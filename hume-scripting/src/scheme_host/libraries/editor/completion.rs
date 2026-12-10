@@ -5,22 +5,23 @@
 use std::sync::Arc;
 
 use hume_core::{AnswerEnd, FirstTab, LspFeature, MatchKind, TriggerListener};
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use crate::ServerRef;
 use crate::host::{CompletionSourceTarget, EmittedWord};
 use crate::procedures::completion::{self, CompletionSourceSpec, MATCH_KINDS};
-use crate::scheme_host::libraries::{keyword, raise, supplied};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::libraries::{keyword, named_or, raise};
+use crate::scheme_host::{ScriptCtx, convert, decode};
 use crate::types::TriggerScope;
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::with_parameters(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::with_parameters(
         "register-completion-source!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[
+        keywords(
+            2,
+            &[
                 NamedParameter {
                     name: "target",
                     required: true,
@@ -31,48 +32,45 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
                 keyword("token-chars"),
                 keyword("cancel"),
             ],
-            rest: false,
-        },
+        ),
         config!(register_completion_source),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "completion-emit!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[
+        keywords(
+            2,
+            &[
                 keyword("incomplete"),
                 keyword("more"),
                 keyword("span"),
                 keyword("prefix"),
             ],
-            rest: false,
-        },
+        ),
         cmd!(completion_emit),
     ),
-    Native::<ScriptEmbedding>::new("completion-top", Arity::Exactly(1), cmd!(completion_top)),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("completion-top", Arity::Exactly(1), cmd!(completion_top)),
+    HostNative::new(
         "completion-accept!",
         Arity::Exactly(1),
         cmd!(completion_accept),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "completion-dismiss!",
         Arity::Exactly(0),
         cmd!(completion_dismiss),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "set-completion-triggers!",
         Arity::Exactly(3),
         set_completion_triggers,
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "set-attachment-completion-triggers!",
         Arity::Exactly(5),
         cmd!(set_attachment_completion_triggers),
     ),
-    Native::<ScriptEmbedding>::new("set-hook-triggers!", Arity::Exactly(3), set_hook_triggers),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("set-hook-triggers!", Arity::Exactly(3), set_hook_triggers),
+    HostNative::new(
         "set-attachment-hook-triggers!",
         Arity::Exactly(5),
         cmd!(set_attachment_hook_triggers),
@@ -96,22 +94,16 @@ fn register_completion_source(
         "#:target",
         &CompletionSourceTarget::NAMED,
     )?;
-    let match_kind = if supplied(arguments, 5) {
-        decode::symbol_of(heap, arguments[4], "#:match", &MATCH_KINDS)?
-    } else {
-        MatchKind::Fuzzy
-    };
-    let priority = if supplied(arguments, 7) {
-        decode::integer(arguments[6], "#:priority")?
-    } else {
-        0
-    };
+    let match_kind = named_or(arguments, 4, MatchKind::Fuzzy, |kind| {
+        decode::symbol_of(heap, kind, "#:match", &MATCH_KINDS)
+    })?;
+    let priority = named_or(arguments, 6, 0, |priority| {
+        decode::integer(priority, "#:priority")
+    })?;
     let resolve = decode::boolean(arguments[8], "#:resolve")?;
-    let token_chars = if supplied(arguments, 11) {
-        decode::string(heap, arguments[10], "#:token-chars")?.into_owned()
-    } else {
-        String::new()
-    };
+    let token_chars = named_or(arguments, 10, String::new(), |chars| {
+        decode::string(heap, chars, "#:token-chars").map(std::borrow::Cow::into_owned)
+    })?;
     let cancel = decode::optional(arguments[12], |cancel| {
         decode::callback(heap, cancel, "#:cancel", 1, ctx)
     })?;
@@ -152,11 +144,9 @@ fn completion_emit(
         decode::char_range(heap, span, "#:span")
     })?
     .map(|(start, end)| start..end);
-    let prefix = if supplied(arguments, 9) {
-        decode::first_tab(heap, arguments[8], "#:prefix")?
-    } else {
-        FirstTab::Common
-    };
+    let prefix = named_or(arguments, 8, FirstTab::Common, |prefix| {
+        decode::first_tab(heap, prefix, "#:prefix")
+    })?;
     let parts = decode::list(heap, arguments[1], "items")?
         .into_iter()
         .map(|item| decode::json_handle(heap, item, "items"))

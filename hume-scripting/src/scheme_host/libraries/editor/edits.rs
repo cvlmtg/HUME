@@ -3,7 +3,7 @@
 //! and `insert-key!`, and the private natives that `paste-text!` and the
 //! paste finishing of `editor.scm` are written over.
 
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use crate::ScriptValue;
 use crate::host::CharTextEdit;
@@ -14,72 +14,59 @@ use crate::procedures::edits::{
     self, EDIT_TEXT_KEYS, EDITS, GotoTarget, LOCATION_KEYS, LOCATION_SHAPES,
 };
 use crate::procedures::shapes::{CHAR_OFFSET, END_CHAR, START_CHAR};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
 use crate::scheme_host::libraries::{keyword, raise};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode, report};
+use crate::scheme_host::{ScriptCtx, convert, decode, report};
 
 const EXPECT_GENERATION: NamedParameter = keyword("expect-generation");
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::with_parameters(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::with_parameters(
         "apply-text-edits!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[EXPECT_GENERATION],
-            rest: false,
-        },
+        keywords(2, &[EXPECT_GENERATION]),
         cmd!(apply_text_edits),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "apply-workspace-edit!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[EXPECT_GENERATION],
-            rest: false,
-        },
+        keywords(2, &[EXPECT_GENERATION]),
         cmd!(apply_workspace_edit),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "edit-text!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[EXPECT_GENERATION],
-            rest: false,
-        },
+        keywords(2, &[EXPECT_GENERATION]),
         cmd!(edit_text),
     ),
-    Native::<ScriptEmbedding>::new("goto-location!", Arity::Exactly(2), cmd!(goto_location)),
-    Native::<ScriptEmbedding>::new("goto-revision!", Arity::Exactly(2), cmd!(goto_revision)),
-    Native::<ScriptEmbedding>::new("insert-key!", Arity::Exactly(2), cmd!(insert_key)),
+    HostNative::new("goto-location!", Arity::Exactly(2), cmd!(goto_location)),
+    HostNative::new("goto-revision!", Arity::Exactly(2), cmd!(goto_revision)),
+    HostNative::new("insert-key!", Arity::Exactly(2), cmd!(insert_key)),
 ];
 
-pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("%paste-text!", Arity::Exactly(2), cmd!(paste_text)),
-    Native::<ScriptEmbedding>::new(
+pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
+    HostNative::new("%paste-text!", Arity::Exactly(2), cmd!(paste_text)),
+    HostNative::new(
         "%start-paste-finish!",
         Arity::Exactly(0),
         start_paste_finish,
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "%paste-event-plugins",
         Arity::Exactly(0),
         paste_event_plugins,
     ),
-    Native::<ScriptEmbedding>::new("%paste-plan", Arity::Exactly(0), paste_plan),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("%paste-plan", Arity::Exactly(0), paste_plan),
+    HostNative::new(
         "%enter-paste-handler!",
         Arity::Exactly(1),
         enter_paste_handler,
     ),
-    Native::<ScriptEmbedding>::new("%paste-result", Arity::Exactly(1), paste_result),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("%paste-result", Arity::Exactly(1), paste_result),
+    HostNative::new(
         "%paste-handler-failed!",
         Arity::Exactly(1),
         paste_handler_failed,
     ),
-    Native::<ScriptEmbedding>::new("%apply-paste!", Arity::Exactly(1), apply_paste),
+    HostNative::new("%apply-paste!", Arity::Exactly(1), apply_paste),
 ];
 
 /// The generation `#:expect-generation` names, `None` for `#f`.
@@ -96,8 +83,7 @@ fn apply_text_edits(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let pane = decode::requester_pane(ctx, pane, "pane")?;
+    let pane = decode::requester(heap, ctx, arguments[0], "pane")?;
     let parsed = decode::list(heap, arguments[1], EDITS)?
         .into_iter()
         .map(|edit| {
@@ -117,13 +103,12 @@ fn apply_workspace_edit(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let pane = decode::requester_pane(ctx, pane, "pane")?;
+    let pane = decode::requester(heap, ctx, arguments[0], "pane")?;
     let (handle, encoding) = decode::tagged_json(heap, arguments[1], "wsedit")?;
     let expect = expect_generation(heap, arguments[2])?;
     let count =
         edits::apply_workspace_edit(ctx, pane, handle.value(), encoding, expect).map_err(raise)?;
-    Ok(Value::Fixnum(count as i64))
+    Ok(convert::integer(count))
 }
 
 /// `(edit-text! pane edits #:expect-generation #f)`: `edits` is a list of
@@ -134,8 +119,7 @@ fn edit_text(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let pane = decode::requester_pane(ctx, pane, "pane")?;
+    let pane = decode::requester(heap, ctx, arguments[0], "pane")?;
     let parsed = decode::entries(heap, arguments[1], EDITS, EDIT_TEXT_KEYS, |entry| {
         Ok(CharTextEdit {
             start: entry.non_negative(START_CHAR)?,
@@ -235,8 +219,7 @@ fn insert_key(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let pane = decode::focused_pane(heap, ctx, arguments[0], "pane")?;
     let spec = decode::string(heap, arguments[1], "key")?;
     let key = single_key(&spec, "key").map_err(raise)?;
     edits::insert_key(ctx, pane, key).map_err(raise)?;
@@ -250,8 +233,7 @@ fn paste_text(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let pane = decode::focused_pane(heap, ctx, arguments[0], "pane")?;
     let values = decode::string_or_strings(heap, arguments[1], "text")?;
     edits::paste_text(ctx, pane, values).map_err(raise)?;
     Ok(Value::Unspecified)
@@ -315,10 +297,7 @@ fn enter_paste_handler(
 ) -> Result<Value, Error> {
     let i = decode::non_negative(arguments[0], "i")?;
     let (proc, depth) = edits::enter_paste_handler(ctx, i).map_err(raise)?;
-    let proc = convert::held(heap, &proc);
-    Ok(Value::Pair(
-        heap.alloc_pair(proc, Value::Fixnum(depth as i64)),
-    ))
+    Ok(convert::entered_command(heap, &proc, depth))
 }
 
 /// `(%paste-result value)`: `value`, what the handler returned, when it is

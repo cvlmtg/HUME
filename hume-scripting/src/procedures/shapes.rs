@@ -1,6 +1,6 @@
-//! The key names and shape texts that several procedure modules and both
-//! script hosts' decoders share. A key list of one procedure lives in its
-//! own module.
+//! The key names and shape texts that several procedure modules and the
+//! host's decoders share. A key list of one procedure lives in its own
+//! module.
 
 /// The keys a position hashmap names its unit with. A char range is
 /// `'start-char s 'end-char e`, char offsets into a whole text (the buffer,

@@ -420,13 +420,10 @@ fn queued_effects_before_failure_are_rolled_back() {
 
     let result = host.activate_plugin_inline(&id, 10_000, &mut NullHost);
 
+    let effects = result.expect("a failed plugin activation must be contained, not propagate");
     assert!(
-        result.is_ok(),
-        "a failed plugin activation must be contained, not propagate; got: {result:?}"
-    );
-    assert!(
-        host.effects_for_test().is_empty(),
-        "failed activation must not leave a queued LSP server op or language registration behind"
+        effects.is_empty(),
+        "failed activation must not hand back its LSP server op or language registration; got: {effects:?}"
     );
 }
 
@@ -507,10 +504,6 @@ fn committed_activation_effects_survive_failed_outer_command() {
             Some(PluginState::Loaded)
         ),
         "B must be Loaded: its activation succeeded before A's own failure"
-    );
-    assert!(
-        host.effects_for_test().is_empty(),
-        "the effect log must be fully drained after take_eval_effects"
     );
 }
 
@@ -595,10 +588,6 @@ fn nested_activation_commit_survives_enclosing_plugin_failure() {
             Some(CommandProc::Mappable(_))
         ),
         "C's command must remain registered: C is Loaded, not rolled back"
-    );
-    assert!(
-        host.effects_for_test().is_empty(),
-        "the effect log must be fully drained after take_eval_effects"
     );
     let messages = host.peek_pending_messages();
     assert!(
@@ -1069,7 +1058,6 @@ fn a_finish_given_no_failure_text_raises_and_the_run_end_fails_the_open_body() {
 
     assert!(err.starts_with("failure: expected a string 42"), "{err}");
     assert_eq!(host.attribution_depth_for_test(), 0);
-    assert!(host.effects_for_test().is_empty());
     assert!(matches!(
         host.registries.lazy_registry.plugins.get(&id),
         Some(PluginState::Failed)

@@ -5,7 +5,7 @@
 
 use hume_core::{DiagSeverity, Side};
 use hume_rope::line::ContentLineCount;
-use hume_scheme::{Arity, Error, Heap, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, Value};
 
 use crate::DocRange;
 use crate::host::DiagnosticRange;
@@ -18,84 +18,66 @@ use crate::procedures::decorations::{
 use crate::procedures::shapes::{
     CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL,
 };
-use crate::scheme_host::libraries::{keyword, raise, supplied};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::libraries::{keyword, named_or, raise};
+use crate::scheme_host::{ScriptCtx, convert, decode};
 use crate::types::{ConcealOverlaps, ScopedSpans, TextFormatSpec};
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("set-inlay-hints!", Arity::Exactly(3), cmd!(set_inlay_hints)),
-    Native::<ScriptEmbedding>::new(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::new("set-inlay-hints!", Arity::Exactly(3), cmd!(set_inlay_hints)),
+    HostNative::new(
         "register-sign-source!",
         Arity::Exactly(3),
         cmd!(register_sign_source),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "unregister-sign-source!",
         Arity::Exactly(2),
         cmd!(unregister_sign_source),
     ),
-    Native::<ScriptEmbedding>::new("set-signs!", Arity::Exactly(3), cmd!(set_signs)),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("set-signs!", Arity::Exactly(3), cmd!(set_signs)),
+    HostNative::new(
         "set-virtual-lines!",
         Arity::Exactly(3),
         cmd!(set_virtual_lines),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "set-eol-text!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[keyword("hide-on-insert-line")],
-            rest: false,
-        },
+        keywords(3, &[keyword("hide-on-insert-line")]),
         cmd!(set_eol_text),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "set-extra-highlights!",
         Arity::Exactly(3),
         cmd!(set_extra_highlights),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "set-conceals!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[keyword("overlaps")],
-            rest: false,
-        },
+        keywords(3, &[keyword("overlaps")]),
         cmd!(set_conceals),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "set-line-backgrounds!",
         Arity::Exactly(3),
         cmd!(set_line_backgrounds),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "set-statusline-text!",
         Arity::Exactly(3),
         cmd!(set_statusline_text),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "diagnostics-for-buffer",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[keyword("severity"), keyword("range")],
-            rest: false,
-        },
+        keywords(1, &[keyword("severity"), keyword("range")]),
         cmd!(diagnostics_for_buffer),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "diagnostic-counts",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[keyword("severity")],
-            rest: false,
-        },
+        keywords(1, &[keyword("severity")]),
         cmd!(diagnostic_counts),
     ),
-    Native::<ScriptEmbedding>::new("diagnostic-glyph", Arity::Exactly(1), diagnostic_glyph),
+    HostNative::new("diagnostic-glyph", Arity::Exactly(1), diagnostic_glyph),
 ];
 
 /// `(set-inlay-hints! pane source hints)`: `hints` is a list of hashmaps with
@@ -394,11 +376,9 @@ fn set_conceals(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let overlaps = if supplied(arguments, 4) {
-        decode::symbol_of(heap, arguments[3], "#:overlaps", &ConcealOverlaps::NAMED)?
-    } else {
-        ConcealOverlaps::Refuse
-    };
+    let overlaps = named_or(arguments, 3, ConcealOverlaps::Refuse, |overlaps| {
+        decode::symbol_of(heap, overlaps, "#:overlaps", &ConcealOverlaps::NAMED)
+    })?;
     let entries = conceal_entries(heap, arguments[2], CONCEALS)?;
     decorations::set_conceals(ctx, buffer, source, entries, overlaps).map_err(raise)?;
     Ok(Value::Unspecified)

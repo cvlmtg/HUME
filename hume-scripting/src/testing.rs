@@ -11,19 +11,13 @@ pub(crate) mod site_host;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-/// A quoted Scheme string literal for `path` (`"…"`, backslashes doubled so
-/// a Windows path like `C:\Users\…` survives embedding), or `None` if `path`
-/// contains `"`.
+/// `path` as a Scheme string literal, its backslashes and quotes escaped,
+/// so a Windows path like `C:\Users\…` survives embedding.
 ///
 /// For a test that builds `.scm` source by string interpolation from a real
 /// filesystem path (`open-buffer!`, `picker!`, `include`, …).
-pub fn script_path_literal(path: &std::path::Path) -> Option<String> {
-    let raw = path.to_string_lossy();
-    if raw.contains('"') {
-        return None;
-    }
-    let escaped = raw.replace('\\', "\\\\");
-    Some(format!("\"{escaped}\""))
+pub fn script_path_literal(path: &std::path::Path) -> String {
+    crate::scheme_host::string_literal(&path.to_string_lossy())
 }
 
 /// The byte offset where each top-level datum of the Scheme text `text` ends,
@@ -41,9 +35,14 @@ mod tests {
 
     /// The literal, read back by the interpreter, is the path itself.
     #[test]
-    fn a_path_literal_with_backslashes_reads_back_as_the_path() {
-        let path = r"C:\Users\x";
-        let literal = script_path_literal(std::path::Path::new(path)).expect("no quote");
+    fn a_path_literal_reads_back_as_the_path() {
+        for path in [r"C:\Users\x", "weird\"quote.txt"] {
+            reads_back(path);
+        }
+    }
+
+    fn reads_back(path: &str) {
+        let literal = script_path_literal(std::path::Path::new(path));
         let mut interpreter = hume_scheme::Interpreter::new();
         interpreter
             .eval(&mut (), "setup", "(import (scheme base))")
@@ -60,14 +59,9 @@ mod tests {
             .eval(&mut (), "length", &format!("(string-length {literal})"))
             .unwrap_or_else(|_| panic!("the literal reads"));
         let chars = i64::try_from(path.chars().count()).expect("a short path");
-        assert!(matches!(*length.get(), hume_scheme::Value::Fixnum(n) if n == chars));
-    }
-
-    #[test]
-    fn a_path_holding_a_quote_has_no_literal() {
-        assert_eq!(
-            script_path_literal(std::path::Path::new("weird\"quote.txt")),
-            None
+        assert!(
+            matches!(*length.get(), hume_scheme::Value::Fixnum(n) if n == chars),
+            "{path}"
         );
     }
 }

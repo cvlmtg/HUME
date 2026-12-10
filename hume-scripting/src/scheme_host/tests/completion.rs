@@ -15,20 +15,7 @@ const THREE: &str = "(lambda (id bid prefix) 1)";
 
 /// The first line of the report of `source`, run as init code.
 fn init_refusal(source: &str) -> String {
-    let mut host = editor_host();
-    let mut editor = RecordingHost::new();
-    let Halted::Error(report) = host
-        .eval("test", source, 1000, &mut editor)
-        .outcome
-        .expect_err("the source is refused")
-    else {
-        panic!("{source} ends in an error");
-    };
-    report
-        .lines()
-        .next()
-        .expect("a report has a line")
-        .to_owned()
+    init_refusal_on(&mut editor_host(), &mut RecordingHost::new(), source)
 }
 
 /// The source `source` registers, run as init code.

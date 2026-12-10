@@ -11,20 +11,7 @@ use crate::{Effect, PendingLanguageReg};
 
 /// The first line of the report of `source`, run as init code.
 fn init_refusal(source: &str) -> String {
-    let mut host = editor_host();
-    let mut editor = RecordingHost::new();
-    let Halted::Error(report) = host
-        .eval("test", source, 1000, &mut editor)
-        .outcome
-        .expect_err("the source is refused")
-    else {
-        panic!("{source} ends in an error");
-    };
-    report
-        .lines()
-        .next()
-        .expect("a report has a line")
-        .to_owned()
+    init_refusal_on(&mut editor_host(), &mut RecordingHost::new(), source)
 }
 
 /// What a `define-language!` effect queued: its name, extensions, globs and
@@ -255,8 +242,8 @@ impl Files {
     fn args(&self, keywords: &str) -> String {
         format!(
             "\"g\" {} \"tree_sitter_g\" {} {keywords}",
-            scheme_literal(&self.library),
-            scheme_literal(&self.highlights),
+            script_path_literal(&self.library),
+            script_path_literal(&self.highlights),
         )
     }
 
@@ -307,7 +294,7 @@ fn register_grammar_takes_each_optional_query_by_the_keyword_of_its_name() {
             &mut editor,
             &format!(
                 "(register-grammar! {})",
-                files.args(&format!("#:{} {}", kind.name(), scheme_literal(&path)))
+                files.args(&format!("#:{} {}", kind.name(), script_path_literal(&path)))
             ),
         );
         assert_eq!(
@@ -319,7 +306,7 @@ fn register_grammar_takes_each_optional_query_by_the_keyword_of_its_name() {
     }
     let all: String = OptionalQuery::ALL
         .iter()
-        .map(|kind| format!("#:{} {} ", kind.name(), scheme_literal(&query(*kind))))
+        .map(|kind| format!("#:{} {} ", kind.name(), script_path_literal(&query(*kind))))
         .collect();
     let mut editor = RecordingHost::new();
     let effects = init_effects(
@@ -354,8 +341,8 @@ fn register_grammar_reads_a_symbol_argument_as_its_name() {
         &mut editor,
         &format!(
             "(register-grammar! \"g\" {} 'tree_sitter_g {})",
-            scheme_literal(&files.library),
-            scheme_literal(&files.highlights),
+            script_path_literal(&files.library),
+            script_path_literal(&files.highlights),
         ),
     );
     assert_eq!(registered(&effects[0]), files.expected(vec![]));
@@ -416,7 +403,7 @@ fn check_grammar_gives_the_host_the_files_of_register_grammar_and_queues_nothing
         let mut editor = RecordingHost::new();
         let call = format!(
             "(%check-grammar! {})",
-            files.args(&format!("#:folds {}", scheme_literal(&path)))
+            files.args(&format!("#:folds {}", script_path_literal(&path)))
         );
         let ran = if session == "init" {
             host.eval("test", &call, 1000, &mut editor)

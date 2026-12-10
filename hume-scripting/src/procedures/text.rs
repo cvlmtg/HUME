@@ -9,7 +9,7 @@ use hume_editing::hunk::ChangeHunk;
 use hume_editing::text::BufferText;
 use hume_editing::word::{WordChars, word_runs};
 use hume_ops::search::{compile_search_input, find_all_str_matches};
-use hume_rope::offset::CharOffset;
+use hume_rope::offset::{CharOffset, ExclusiveRange};
 use regex_cursor::engines::meta::Regex;
 
 use crate::ScriptValue;
@@ -122,20 +122,13 @@ pub(crate) fn word_diff(old: &str, new: &str) -> ScriptValue {
     ScriptValue::Hash(vec![("hunks", ScriptValue::List(hunks))])
 }
 
-/// Every match of `regex` in `text`, in order, as `(start . end)` char
-/// offsets into `text`, end exclusive. As at `/`, none overlaps, none is
-/// empty, and each covers whole clusters.
-pub(crate) fn string_matches(text: &str, regex: &ScriptRegex) -> ScriptValue {
-    let offset = |n: CharOffset| Box::new(ScriptValue::Int(n.index() as i64));
-    ScriptValue::List(
-        find_all_str_matches(text, regex.regex())
-            .into_iter()
-            .map(|range| {
-                let chars = range.chars();
-                ScriptValue::Pair(offset(chars.start), offset(chars.end))
-            })
-            .collect(),
-    )
+/// Every match of `regex` in `text`, in order, as char ranges into `text`.
+/// As at `/`, none overlaps, none is empty, and each covers whole clusters.
+pub(crate) fn string_matches(text: &str, regex: &ScriptRegex) -> Vec<ExclusiveRange<CharOffset>> {
+    find_all_str_matches(text, regex.regex())
+        .into_iter()
+        .map(|range| range.chars())
+        .collect()
 }
 
 /// The JSON in `text`, a container as a handle. `Err` is the parse error.

@@ -1,4 +1,4 @@
-use hume_core::{ConfigOrigin, OptionInput, OptionValue, Severity};
+use hume_core::{ConfigOrigin, OptionInput, OptionValue};
 use hume_platform::path::AbsolutePath;
 use hume_rope::offset::ExclusiveRange;
 use hume_rope::position_encoding::{PositionEncoding, WirePos};
@@ -315,7 +315,7 @@ fn goto_location_takes_a_path_a_pane_or_a_server_location() {
                          (hashmap (make-default-comparator)
                                   'target {} 'line 2 'char-col 3))
                        (open-pane))"#,
-            scheme_literal(&path)
+            script_path_literal(&path)
         ),
     );
     holds_on(
@@ -606,17 +606,6 @@ fn init_on(host: &mut SchemeHost, editor: &mut RecordingHost, source: &str) {
     host.eval("test", source, 1000, editor)
         .outcome
         .unwrap_or_else(|halted| panic!("{source:?} halts: {halted:?}"));
-}
-
-/// The text of the Error messages the host holds.
-fn errors(host: &mut SchemeHost) -> Vec<String> {
-    host.take_pending_messages()
-        .into_iter()
-        .map(|(severity, text)| {
-            assert_eq!(severity, Severity::Error, "{text}");
-            text
-        })
-        .collect()
 }
 
 /// The answers the paste of the last call landed with.

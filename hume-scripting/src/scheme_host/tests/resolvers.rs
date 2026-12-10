@@ -19,7 +19,7 @@ pub(super) fn load_with_include(file_name: &str) -> Vec<i64> {
     let (mut host, _) = host();
     host.eval(
         "load",
-        &format!("(load {})", scheme_literal(&file)),
+        &format!("(load {})", script_path_literal(&file)),
         1000,
         &mut NullHost,
     )
@@ -43,7 +43,7 @@ fn a_load_of_an_absent_file_is_a_file_error() {
     let (mut host, _) = host();
     let source = format!(
         "(guard (e ((file-error? e) \"missing\")) (load {}))",
-        scheme_literal(&absent)
+        script_path_literal(&absent)
     );
     assert_eq!(
         string_or_false(&mut host, &source).as_deref(),

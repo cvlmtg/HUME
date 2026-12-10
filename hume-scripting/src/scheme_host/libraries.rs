@@ -3,11 +3,13 @@
 use std::path::Path;
 
 use hume_scheme::{
-    Error, Heap, Interpreter, LibraryNamePart, NamedParameter, Native, Value, provided_libraries,
+    Error, Heap, Interpreter, LibraryNamePart, NamedParameter, Parameters, Value,
+    provided_libraries,
 };
 
+use super::HostNative;
+use super::convert::string_list;
 use super::{RuntimeFile, ScriptEmbedding, convert};
-use crate::ScriptValue;
 use crate::procedures::fs::FsError;
 
 /// A native function that refuses, with the text of
@@ -82,9 +84,9 @@ pub(super) struct NativeLibrary {
     /// The members of the library's name.
     pub(super) name: &'static [&'static str],
     /// The natives scripts can import.
-    pub(super) exported: &'static [&'static [Native<ScriptEmbedding>]],
+    pub(super) exported: &'static [&'static [HostNative]],
     /// The natives only the source library imports.
-    pub(super) private: &'static [&'static [Native<ScriptEmbedding>]],
+    pub(super) private: &'static [&'static [HostNative]],
 }
 
 /// One library HUME provides.
@@ -134,7 +136,7 @@ impl HumeLibrary {
         self.natives()
             .into_iter()
             .flat_map(|natives| natives.exported)
-            .flat_map(|table| table.iter().map(Native::name))
+            .flat_map(|table| table.iter().map(HostNative::name))
             .chain(scheme.copied())
     }
 
@@ -166,7 +168,7 @@ impl HumeLibrary {
 /// A library of natives with no source library.
 const fn natives_only(
     name: &'static [&'static str],
-    exported: &'static [&'static [Native<ScriptEmbedding>]],
+    exported: &'static [&'static [HostNative]],
 ) -> HumeLibrary {
     HumeLibrary::Natives(NativeLibrary {
         name,
@@ -409,7 +411,7 @@ impl Layers {
 }
 
 /// `text` as an R7RS string literal.
-pub(super) fn string_literal(text: &str) -> String {
+pub(crate) fn string_literal(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
@@ -459,6 +461,34 @@ fn supplied(arguments: &[Value], flag: usize) -> bool {
     matches!(arguments[flag], Value::Bool(true))
 }
 
+/// The value of the optional or named parameter whose value is
+/// `arguments[at]`, when the call supplied it.
+fn named(arguments: &[Value], at: usize) -> Option<Value> {
+    supplied(arguments, at + 1).then_some(arguments[at])
+}
+
+/// [`named`] read by `decode`, or `default` for a parameter the call left
+/// out.
+fn named_or<T>(
+    arguments: &[Value],
+    at: usize,
+    default: T,
+    decode: impl FnOnce(Value) -> Result<T, Error>,
+) -> Result<T, Error> {
+    named(arguments, at).map_or(Ok(default), decode)
+}
+
+/// The parameters of a native that takes `required` positional arguments
+/// and the keywords `named`.
+const fn keywords(required: usize, named: &'static [NamedParameter]) -> Parameters {
+    Parameters {
+        required,
+        optional: 0,
+        named,
+        rest: false,
+    }
+}
+
 /// A keyword a call may leave out.
 const fn keyword(name: &'static str) -> NamedParameter {
     NamedParameter {
@@ -467,17 +497,9 @@ const fn keyword(name: &'static str) -> NamedParameter {
     }
 }
 
-/// A list of `strings`.
-fn string_list(heap: &mut Heap, strings: Vec<String>) -> Value {
-    convert::script_value(
-        heap,
-        ScriptValue::List(strings.into_iter().map(ScriptValue::String).collect()),
-    )
-}
-
 /// `text`, or `#f` for none.
 fn string_or_absent(heap: &mut Heap, text: Option<String>) -> Value {
-    convert::script_value(heap, text.map_or(ScriptValue::ABSENT, ScriptValue::String))
+    text.map_or(convert::ABSENT, |text| convert::string(heap, text))
 }
 
 /// The text of `path`, or `#f` for none.
@@ -498,7 +520,7 @@ fn raise_fs(error: FsError) -> Error {
 /// `interpreter`.
 pub(super) fn define(interpreter: &mut Interpreter<ScriptEmbedding>, libraries: &[HumeLibrary]) {
     for library in libraries.iter().filter_map(HumeLibrary::natives) {
-        let natives: Vec<Native<ScriptEmbedding>> = library
+        let natives: Vec<HostNative> = library
             .exported
             .iter()
             .chain(library.private)

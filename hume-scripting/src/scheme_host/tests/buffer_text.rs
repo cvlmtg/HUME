@@ -370,7 +370,7 @@ fn open_buffer_opens_the_path_and_answers_a_pane_value_with_no_pane_of_its_own()
                       (equal? (buffer-name opened) "new.rs")
                       (eq? (pane-live? opened) #f)
                       (equal? (open-buffer! {path}) opened)))"#,
-            path = scheme_literal(&path)
+            path = script_path_literal(&path)
         ),
     );
     assert_eq!(

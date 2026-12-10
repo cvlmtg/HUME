@@ -1,9 +1,11 @@
 //! The private native through which `editor.scm` hands the host the
 //! procedures Rust calls.
 
-use hume_scheme::{Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Error, Heap, NamedParameter, Value};
 
-use crate::scheme_host::{HostProcedures, ScriptCtx, ScriptEmbedding};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::{HostProcedures, ScriptCtx};
 
 /// A keyword of `%host-procedures!`, which a call must supply.
 const fn procedure(name: &'static str) -> NamedParameter {
@@ -22,17 +24,11 @@ const PROCEDURES: [NamedParameter; 5] = [
     procedure("load-runtime-script"),
 ];
 
-pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] =
-    &[Native::<ScriptEmbedding>::with_parameters(
-        "%host-procedures!",
-        Parameters {
-            required: 0,
-            optional: 0,
-            named: &PROCEDURES,
-            rest: false,
-        },
-        host_procedures,
-    )];
+pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[HostNative::with_parameters(
+    "%host-procedures!",
+    keywords(0, &PROCEDURES),
+    host_procedures,
+)];
 
 /// `(%host-procedures! #:activate-plugin p #:finish-paste p
 /// #:call-held-handler p #:bundled-language-config p #:load-runtime-script

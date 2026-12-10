@@ -591,6 +591,28 @@ pub(super) fn shown_pane(
     shown_handle(ctx, pane(heap, value, parameter)?, parameter)
 }
 
+/// The pane value `value` as [`requester_pane`] takes it, for a native that
+/// checks the pane before every other argument.
+pub(super) fn requester(
+    heap: &Heap,
+    ctx: &mut ScriptCtx<'_>,
+    value: Value,
+    parameter: &str,
+) -> Result<PaneHandle, Error> {
+    requester_pane(ctx, pane(heap, value, parameter)?, parameter)
+}
+
+/// The pane value `value` as [`focused_handle`] takes it, for a native that
+/// checks the pane before every other argument.
+pub(super) fn focused_pane(
+    heap: &Heap,
+    ctx: &mut ScriptCtx<'_>,
+    value: Value,
+    parameter: &str,
+) -> Result<FocusedHandle, Error> {
+    focused_handle(ctx, pane(heap, value, parameter)?, parameter)
+}
+
 /// The buffer of the pane value `value`, which must name an open buffer, for
 /// a native that checks the pane before every other argument.
 pub(super) fn live_pane_buffer(
@@ -788,6 +810,14 @@ pub(super) fn entry<'a>(
     entry_in(heap, value, label, keys, Vec::new())
 }
 
+/// `keys` as a script spells them, `'a 'b 'c`.
+fn quoted_keys(keys: &[&str]) -> String {
+    keys.iter()
+        .map(|key| format!("'{key}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// [`entry`] read into `slots`, the buffer an earlier entry's read left, so
 /// a list read allocates its slots once.
 fn entry_in<'a>(
@@ -797,16 +827,10 @@ fn entry_in<'a>(
     keys: &'a [&'a str],
     mut slots: Vec<Option<Value>>,
 ) -> Result<Entry<'a>, Error> {
-    let expected = || {
-        keys.iter()
-            .map(|key| format!("'{key}"))
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
     if !matches!(value, Value::Hashmap(_)) {
         return Err(refuse(
             label,
-            &format!("a hashmap with keys from {}", expected()),
+            &format!("a hashmap with keys from {}", quoted_keys(keys)),
             value,
         ));
     }
@@ -823,7 +847,7 @@ fn entry_in<'a>(
             return Err(Error::new(
                 format!(
                     "{label}: unknown key '{name}, expected one of {}",
-                    expected()
+                    quoted_keys(keys)
                 ),
                 [],
             ));
@@ -956,11 +980,7 @@ pub(super) fn row_display(heap: &Heap, value: Value, label: &str) -> Result<RowD
             label,
             &format!(
                 "a string or a hashmap with keys from {}",
-                ROW_DISPLAY_KEYS
-                    .iter()
-                    .map(|key| format!("'{key}"))
-                    .collect::<Vec<_>>()
-                    .join(" ")
+                quoted_keys(ROW_DISPLAY_KEYS)
             ),
             value,
         )),

@@ -15,8 +15,6 @@
 //! manifest with `load_plugin` and `finish_manifest_load`. A body that fails
 //! does not fail the run: its failure joins the context's list of failed
 //! activations, which `end_session` logs when the run ends.
-//! The failure's type `F` is the host's, since the text of a raised value
-//! needs the host that raised it.
 
 mod paths;
 
@@ -642,8 +640,8 @@ fn fail_manifest_load(
     Ok(())
 }
 
-/// Ends the session `depth` was taken for, the one order every host's run
-/// ends in: the host-neutral state closes, the activations the run left open
+/// Ends the session `depth` was taken for, in the one order a run ends in:
+/// the session's own state closes, the activations the run left open
 /// are settled as `open` says, then the failed ones are reported. Returns the
 /// first write the session's read-only scope refused, which the caller makes
 /// the run's error when the run returned.

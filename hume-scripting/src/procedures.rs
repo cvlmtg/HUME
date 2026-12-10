@@ -4,7 +4,7 @@
 //!
 //! A function here holds a procedure's whole behaviour: its rules, its error
 //! texts and its waits. One that needs the run takes its
-//! [`RunState`](crate::run_state::RunState). A structured result is a host-neutral
+//! [`RunState`](crate::run_state::RunState). A structured result is a
 //! [`ScriptValue`](crate::ScriptValue), so each key and shape is written once.
 //! A function names no value type of the interpreter.
 

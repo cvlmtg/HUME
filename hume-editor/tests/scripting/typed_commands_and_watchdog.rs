@@ -322,7 +322,7 @@ fn remove_dir_does_not_count_the_delete_against_the_budget() {
 
     test_fixtures::slow_delete::assert_delete_outlasts_budget(budget, |root| {
         h.eval_source_watchdog(
-            &format!("(remove-dir! {})", script_path_literal(root).unwrap()),
+            &format!("(remove-dir! {})", script_path_literal(root)),
             budget,
             &mut mock,
         )
@@ -338,7 +338,7 @@ fn remove_dir_accepts_a_missing_directory() {
     let mut mock = MockHost::new();
 
     let result = h.eval_source(
-        &format!("(remove-dir! {})", script_path_literal(&missing).unwrap()),
+        &format!("(remove-dir! {})", script_path_literal(&missing)),
         &mut mock,
     );
 

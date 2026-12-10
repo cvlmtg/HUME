@@ -1,25 +1,21 @@
 //! The hooks group of `(hume editor)`: `register-hook!`, and the private
 //! native a held handler's `done` calls.
 
-use hume_scheme::{Arity, Error, Heap, Native, Value};
+use hume_scheme::{Arity, Error, Heap, Value};
 
 use crate::procedures::hooks;
+use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::raise;
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
+use crate::scheme_host::{ScriptCtx, decode};
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] =
-    &[Native::<ScriptEmbedding>::new(
-        "register-hook!",
-        Arity::Exactly(2),
-        config!(register_hook),
-    )];
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[HostNative::new(
+    "register-hook!",
+    Arity::Exactly(2),
+    config!(register_hook),
+)];
 
-pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] =
-    &[Native::<ScriptEmbedding>::new(
-        "%held-done",
-        Arity::Exactly(1),
-        held_done,
-    )];
+pub(in crate::scheme_host) const PRIVATE: &[HostNative] =
+    &[HostNative::new("%held-done", Arity::Exactly(1), held_done)];
 
 /// `(register-hook! name proc)`: registers `proc` as a handler of the event
 /// the symbol `name` names. See [`hooks::register_entry`].

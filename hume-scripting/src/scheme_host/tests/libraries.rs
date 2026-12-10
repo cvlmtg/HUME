@@ -113,16 +113,8 @@ fn hidden(_: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Err
 static PROBE: &[HumeLibrary] = &[HumeLibrary::Both {
     natives: NativeLibrary {
         name: &["hume", "%probe"],
-        exported: &[&[Native::<ScriptEmbedding>::new(
-            "shown",
-            Arity::Exactly(0),
-            shown,
-        )]],
-        private: &[&[Native::<ScriptEmbedding>::new(
-            "hidden",
-            Arity::Exactly(0),
-            hidden,
-        )]],
+        exported: &[&[HostNative::new("shown", Arity::Exactly(0), shown)]],
+        private: &[&[HostNative::new("hidden", Arity::Exactly(0), hidden)]],
     },
     source: SourceLibrary {
         name: &["hume", "probe"],

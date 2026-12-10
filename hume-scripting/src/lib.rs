@@ -24,20 +24,18 @@
 #![deny(rustdoc::broken_intra_doc_links)]
 #![deny(rustdoc::private_intra_doc_links)]
 
-// ── Public submodules ─────────────────────────────────────────────────────────
 pub mod attribution;
 pub mod command_name;
+mod command_procs;
+mod dirs;
 pub(crate) mod hooks;
 pub mod host;
+mod ids;
 pub mod json;
 pub(crate) mod keys;
 pub(crate) mod lazy;
 mod plugin_record;
 mod procedures;
-// ── Private implementation details ────────────────────────────────────────────
-mod command_procs;
-mod dirs;
-mod ids;
 mod read_only_host;
 mod rooted;
 mod run_state;
@@ -50,7 +48,6 @@ mod visibility;
 pub use visibility::{Audience, BufferVisibility};
 pub(crate) mod watchdog;
 
-// ── Public API re-exports ─────────────────────────────────────────────────────
 // Types the editor and editor tests use directly.
 pub use command_procs::{CommandProc, MappableProc, TypedProc};
 pub use host::{PendingCompletionSource, PendingTarget};
@@ -68,13 +65,12 @@ pub use types::{
     VirtualLineSpec, WhenUnavailable,
 };
 pub use value::ScriptValue;
+
 // Test-only external visibility: every test crate that builds `.scm` source
 // by interpolating a real filesystem path (`open-buffer!`, `picker!`, …)
 // needs this same Windows-safe escaping.
 #[cfg(any(test, feature = "test-util"))]
 pub use testing::script_path_literal;
-
-// ── Internal imports ──────────────────────────────────────────────────────────
 
 use attribution::AttributionStack;
 use hooks::HookRegistry;

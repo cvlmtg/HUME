@@ -348,8 +348,7 @@ script_value!(JsonHandle as "a JSON handle" => |h| format!("#<json {}>", h.value
 /// `Opaque: Eq + Hash`).
 /// Object hashing is order-insensitive (XOR-combine each entry's own
 /// hash) to agree with `serde_json::Value`'s own `PartialEq` on `Map`, which
-/// (backed by `indexmap` under this workspace's `preserve_order` feature)
-/// already compares as a set of pairs, not a sequence. Array hashing stays
+/// compares as a set of pairs, not a sequence. Array hashing stays
 /// order-sensitive, matching array equality.
 impl std::hash::Hash for JsonHandle {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {

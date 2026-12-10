@@ -3,16 +3,16 @@
 //! A [`SchemeHost`] owns an interpreter, a watchdog for its runs' budgets,
 //! HUME's directories, the held output (the text the scripts wrote to their
 //! ports and the messages the natives log), and the state that outlives a
-//! run: the registries, the attribution frames and the effect queue. Every
+//! run: the registries and the attribution frames. Every
 //! run goes through [`SchemeHost::run`]. It lends the natives a
 //! [`ScriptCtx`] holding the [`RunState`] of a session of the kind the run
 //! is: the budget, the editor host passed in, the output, the directories,
 //! the file locks and the rest of what the natives read. When
 //! the run ends it reads the result, cancels the budget, closes the session,
 //! settles the plugin activations the run left open, reports the ones that
-//! failed and ends the output's last line. The effects the run queued stay
-//! queued for the entry point that started it, which takes them once its
-//! runs have ended.
+//! failed and ends the output's last line. The effects the run queued go
+//! to the queue of the entry point that started it, which takes them once
+//! its runs have ended.
 //!
 //! `init.scm` and every source the user's code is evaluated from run in the
 //! interpreter's interaction environment, which imports the
@@ -49,6 +49,8 @@ use hume_scheme::{Embedding, Error, ExitStatus, Fresh, Halt, Heap, Interpreter, 
 
 pub use capabilities::ScriptClock;
 use capabilities::{HeldOutput, HeldRunOutput, ProcessHost};
+#[cfg(any(test, feature = "test-util"))]
+pub(crate) use libraries::string_literal;
 use libraries::{HumeLibrary, LIBRARIES, Layers, runtime_file_path};
 use resolvers::{include_source, library_source};
 
@@ -232,6 +234,9 @@ impl HeldHandlers {
 /// The embedding of the interpreter of a [`SchemeHost`].
 pub(crate) struct ScriptEmbedding;
 
+/// A native of the libraries a [`SchemeHost`] provides.
+pub(crate) type HostNative = hume_scheme::Native<ScriptEmbedding>;
+
 impl Embedding for ScriptEmbedding {
     type Context<'c> = ScriptCtx<'c>;
 }
@@ -289,14 +294,16 @@ impl ScriptCtx<'_> {
         under_cwd(&path, &cwd, parameter).map_err(libraries::raise)
     }
 
-    /// The procedures `(hume editor)` handed over.
+    /// The procedure of those `(hume editor)` handed over that `pick` names.
     ///
     /// # Panics
     /// Panics on a host whose libraries have no `(hume editor)`.
-    fn procedures(&self) -> HostProcedures {
-        self.host_procedures
-            .clone()
-            .expect("(hume editor) hands its procedures over when it loads")
+    fn procedure(&self, pick: fn(&HostProcedures) -> &hume_scheme::Rooted) -> hume_scheme::Rooted {
+        let procedures = self
+            .host_procedures
+            .as_ref()
+            .expect("(hume editor) hands its procedures over when it loads");
+        pick(procedures).clone()
     }
 }
 
@@ -313,9 +320,6 @@ pub struct SchemeHost {
     /// The frames of attributed code running: plugin bodies and `call!`ed
     /// commands. Empty between runs.
     attribution: AttributionStack,
-    /// The effects the runs of the entry point in progress queued, drained
-    /// when it ends.
-    effects: Vec<QueuedEffect>,
     /// The environment each plugin's code runs in, made on the plugin's
     /// first activation, and the one HUME's runtime scripts share.
     environments: HashMap<EnvironmentOwner, hume_scheme::Rooted>,
@@ -360,22 +364,11 @@ impl SchemeHost {
             dirs: ScriptDirs::new(dirs),
             registries: ScriptingRegistries::default(),
             attribution: AttributionStack::default(),
-            effects: Vec::new(),
             environments: HashMap::new(),
             layers: Layers::new(libraries),
             layered: false,
             procedures: None,
         }
-    }
-
-    /// Runtime directory for core plugins, themes, and docs.
-    pub fn runtime_dir(&self) -> Option<&Path> {
-        self.dirs.runtime_dir.as_deref()
-    }
-
-    /// Data directory for user/third-party plugins.
-    pub fn data_dir(&self) -> Option<&Path> {
-        self.dirs.data_dir.as_deref()
     }
 
     /// The messages the scripts logged and the lines their output and error
@@ -475,7 +468,7 @@ impl SchemeHost {
                 );
             }
         };
-        let start = self.effects.len();
+        let mut effects = Vec::new();
         let outcome = self.eval_user(
             &path.to_string_lossy(),
             &source,
@@ -483,8 +476,9 @@ impl SchemeHost {
             Provenance::own(Owner::User),
             budget_ms,
             host,
+            &mut effects,
         );
-        self.settle(start, outcome).map_err(|e| e.prefixed(&prefix))
+        settle(effects, outcome).map_err(|e| e.prefixed(&prefix))
     }
 
     /// Evaluate the bundled runtime file `file` with `eval_init`'s contract,
@@ -515,7 +509,7 @@ impl SchemeHost {
             Err(e) => return Err(EvalError::from(e).prefixed(&prefix)),
         }
         let base = Provenance::own(Owner::Core);
-        let start = self.effects.len();
+        let mut effects = Vec::new();
         let outcome = match file {
             RuntimeFile::Script(_) => {
                 let path = self.text_root(path.to_string_lossy().into_owned());
@@ -525,9 +519,10 @@ impl SchemeHost {
                     None,
                     base,
                     host,
+                    &mut effects,
                     |interpreter, ctx| {
-                        let procedures = ctx.procedures();
-                        interpreter.call(ctx, &procedures.load_runtime_script, &[&path])
+                        let procedure = ctx.procedure(|procedures| &procedures.load_runtime_script);
+                        interpreter.call(ctx, &procedure, &[&path])
                     },
                 )
             }
@@ -551,6 +546,7 @@ impl SchemeHost {
                     base,
                     budget_ms,
                     host,
+                    &mut effects,
                 );
                 if outcome.is_ok() {
                     self.layers.add_runtime(name);
@@ -558,7 +554,7 @@ impl SchemeHost {
                 outcome
             }
         };
-        self.settle(start, outcome).map_err(|e| e.prefixed(&prefix))
+        settle(effects, outcome).map_err(|e| e.prefixed(&prefix))
     }
 
     /// Activate the entry `id` inline, for the event- and language-activation
@@ -578,19 +574,20 @@ impl SchemeHost {
     ) -> Result<Vec<Effect>, EvalError> {
         let plugin = self.text_root(id.plugin.to_string());
         let entry = self.text_root(id.file.as_str().to_owned());
-        let start = self.effects.len();
+        let mut effects = Vec::new();
         let outcome = self.run(
             budget_ms,
             EvalSession::Runtime,
             None,
             Provenance::own(Owner::Core),
             host,
+            &mut effects,
             |interpreter, ctx| {
-                let procedures = ctx.procedures();
-                interpreter.call(ctx, &procedures.activate_plugin, &[&plugin, &entry])
+                let procedure = ctx.procedure(|procedures| &procedures.activate_plugin);
+                interpreter.call(ctx, &procedure, &[&plugin, &entry])
             },
         );
-        self.settle(start, outcome)
+        settle(effects, outcome)
     }
 
     /// Invoke a script command's proc and return the effects it queued, for
@@ -606,9 +603,9 @@ impl SchemeHost {
         host: &mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
         let base = Provenance::invoked_by_user(Rc::clone(proc.owner()));
-        let start = self.effects.len();
-        let outcome = self.call_proc(proc.proc(self), args, None, base, host);
-        self.settle(start, outcome)
+        let mut effects = Vec::new();
+        let outcome = self.call_proc(proc.proc(self), args, None, base, host, &mut effects);
+        settle(effects, outcome)
     }
 
     /// Fire every handler for `name` that matches `key`, passing `args` to
@@ -659,20 +656,20 @@ impl SchemeHost {
     /// to land.
     pub fn finish_paste(&mut self, host: &mut dyn EditorHost) -> Result<Vec<Effect>, EvalError> {
         let budget_ms = host.settings().script_command_budget_ms();
-        let start = self.effects.len();
+        let mut effects = Vec::new();
         let outcome = self.run(
             budget_ms,
             EvalSession::Runtime,
             None,
             Provenance::own(Owner::Core),
             host,
+            &mut effects,
             |interpreter, ctx| {
-                let procedures = ctx.procedures();
-                interpreter.call(ctx, &procedures.finish_paste, &[])
+                let procedure = ctx.procedure(|procedures| &procedures.finish_paste);
+                interpreter.call(ctx, &procedure, &[])
             },
         );
-        self.settle(start, outcome)
-            .map_err(|e| e.prefixed(PASTE_ERROR_PREFIX))
+        settle(effects, outcome).map_err(|e| e.prefixed(PASTE_ERROR_PREFIX))
     }
 
     /// The handlers registered for the held event `name`
@@ -875,19 +872,20 @@ impl SchemeHost {
     ) -> Result<Option<LanguageFields>, String> {
         let budget_ms = host.settings().script_command_budget_ms();
         let name_root = self.text_root(name.to_owned());
-        let start = self.effects.len();
+        let mut effects = Vec::new();
         let outcome = self.run(
             budget_ms,
             EvalSession::Runtime,
             Some(ReadOnlySession::LanguageConfig),
             Provenance::own(Owner::Core),
             host,
+            &mut effects,
             |interpreter, ctx| {
-                let procedures = ctx.procedures();
-                interpreter.call(ctx, &procedures.bundled_language_config, &[&name_root])
+                let procedure = ctx.procedure(|procedures| &procedures.bundled_language_config);
+                interpreter.call(ctx, &procedure, &[&name_root])
             },
         );
-        let config = self.read_only_value(start, outcome)?;
+        let config = read_only_value(&effects, outcome)?;
         let heap = self.interpreter.heap();
         libraries::editor::syntax::bundled_language_fields(heap, heap.rooted(config.scheme()))
             .map_err(|e| report::error_line(heap, &e))
@@ -907,20 +905,9 @@ impl SchemeHost {
         why: ReadOnlySession,
         host: &mut dyn EditorHost,
     ) -> Result<Rooted, String> {
-        let start = self.effects.len();
-        let outcome = self.call_proc(proc, args, Some(why), base, host);
-        self.read_only_value(start, outcome)
-    }
-
-    /// The value of a read-only run, which queued no effect.
-    fn read_only_value(
-        &mut self,
-        effects_start: usize,
-        outcome: Result<Rooted, Halted>,
-    ) -> Result<Rooted, String> {
-        let queued = take_effects(&mut self.effects, effects_start, outcome.is_err());
-        debug_assert!(queued.is_empty(), "a read-only run queued an effect");
-        outcome.map_err(Halted::into_message)
+        let mut effects = Vec::new();
+        let outcome = self.call_proc(proc, args, Some(why), base, host, &mut effects);
+        read_only_value(&effects, outcome)
     }
 
     /// `text` as a string of the interpreter, rooted for a call.
@@ -954,25 +941,6 @@ impl SchemeHost {
             .collect()
     }
 
-    /// The effects the runs of an entry point queued from `effects_start`
-    /// on, by its `outcome`: all of them when it succeeded, and with its
-    /// error only those a nested plugin activation that succeeded committed
-    /// (`types::take_effects`).
-    fn settle<T>(
-        &mut self,
-        effects_start: usize,
-        outcome: Result<T, Halted>,
-    ) -> Result<Vec<Effect>, EvalError> {
-        let effects = take_effects(&mut self.effects, effects_start, outcome.is_err());
-        match outcome {
-            Ok(_) => Ok(effects),
-            Err(halted) => Err(EvalError {
-                message: halted.into_message(),
-                effects,
-            }),
-        }
-    }
-
     /// [`Self::run_script_calls`] that prefixes each failure's message with
     /// `error_prefix` and also says, per call in order, whether it ran to
     /// completion: `false` for one that raised, and for one an interrupt kept
@@ -987,12 +955,13 @@ impl SchemeHost {
         if calls.is_empty() {
             return (completed, Ok(Vec::new()));
         }
-        let start = self.effects.len();
+        let mut effects = Vec::new();
         let mut first_error: Option<String> = None;
         for (index, call) in calls.into_iter().enumerate() {
             let (callback, args) = call.into_parts();
             let base = callback.provenance().clone();
-            let halted = match self.call_proc(callback.proc(), args, None, base, host) {
+            let halted = match self.call_proc(callback.proc(), args, None, base, host, &mut effects)
+            {
                 Ok(_) => {
                     completed[index] = true;
                     continue;
@@ -1011,7 +980,7 @@ impl SchemeHost {
             }
         }
         let outcome = first_error.map_or(Ok(()), |message| Err(Halted::Error(message)));
-        (completed, self.settle(start, outcome))
+        (completed, settle(effects, outcome))
     }
 
     /// Calls `proc` with `args` in a runtime run credited as `base`, with
@@ -1024,12 +993,17 @@ impl SchemeHost {
         read_only: Option<ReadOnlySession>,
         base: Provenance,
         host: &mut dyn EditorHost,
+        effects: &mut Vec<QueuedEffect>,
     ) -> Result<Rooted, Halted> {
         let budget_ms = host.settings().script_command_budget_ms();
-        self.call_within(proc, args, budget_ms, read_only, base, host)
+        self.call_within(proc, args, budget_ms, read_only, base, host, effects)
     }
 
     /// [`Self::call_proc`] with a budget of `budget_ms` milliseconds.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "call_proc's parameters and the budget it reads"
+    )]
     fn call_within(
         &mut self,
         proc: &Rooted,
@@ -1038,6 +1012,7 @@ impl SchemeHost {
         read_only: Option<ReadOnlySession>,
         base: Provenance,
         host: &mut dyn EditorHost,
+        effects: &mut Vec<QueuedEffect>,
     ) -> Result<Rooted, Halted> {
         let roots: Vec<hume_scheme::Rooted> =
             args.into_iter().map(|arg| self.root_arg(arg)).collect();
@@ -1049,6 +1024,7 @@ impl SchemeHost {
             read_only,
             base,
             host,
+            effects,
             |interpreter, ctx| interpreter.call(ctx, &procedure, &arguments),
         )
     }
@@ -1057,6 +1033,10 @@ impl SchemeHost {
     /// environment, in a session of the kind `session` credited to `base`,
     /// for at most `budget_ms` milliseconds of running Scheme. The value is
     /// rooted, so it stays valid across later runs.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the source, its name, and the run's parameters"
+    )]
     fn eval_user(
         &mut self,
         source_name: &str,
@@ -1065,10 +1045,17 @@ impl SchemeHost {
         base: Provenance,
         budget_ms: u64,
         host: &mut dyn EditorHost,
+        effects: &mut Vec<QueuedEffect>,
     ) -> Result<Rooted, Halted> {
-        self.run(budget_ms, session, None, base, host, |interpreter, ctx| {
-            interpreter.eval(ctx, source_name, source)
-        })
+        self.run(
+            budget_ms,
+            session,
+            None,
+            base,
+            host,
+            effects,
+            |interpreter, ctx| interpreter.eval(ctx, source_name, source),
+        )
     }
 
     /// The one path of every run. `start` runs the interpreter with the
@@ -1081,7 +1068,11 @@ impl SchemeHost {
     /// plugin activations it left open fail, or load when a call of `exit`
     /// ended the run with success, the ones that failed are reported and the
     /// output's last unfinished line ends. The effects the run queued stay
-    /// in the queue.
+    /// in `effects`, the queue of the entry point that started it.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the run's budget, session, credit, editor and effect queue, and what it runs"
+    )]
     fn run(
         &mut self,
         budget_ms: u64,
@@ -1089,6 +1080,7 @@ impl SchemeHost {
         read_only: Option<ReadOnlySession>,
         base: Provenance,
         host: &mut dyn EditorHost,
+        effects: &mut Vec<QueuedEffect>,
         start: impl for<'i> FnOnce(
             &'i mut Interpreter<ScriptEmbedding>,
             &mut ScriptCtx<'_>,
@@ -1104,7 +1096,7 @@ impl SchemeHost {
             registries: &mut self.registries,
             attribution: &mut self.attribution,
             output: &mut output,
-            effects: &mut self.effects,
+            effects,
             dirs: &self.dirs,
             budget: self.watchdog.clock(),
         };
@@ -1184,10 +1176,18 @@ impl SchemeHost {
         budget_ms: u64,
         host: &mut dyn EditorHost,
     ) -> Result<Vec<Effect>, String> {
-        let start = self.effects.len();
+        let mut effects = Vec::new();
         let base = Provenance::own(Owner::User);
-        let outcome = self.eval_user("source", source, EvalSession::Init, base, budget_ms, host);
-        self.settle(start, outcome).map_err(|e| e.message)
+        let outcome = self.eval_user(
+            "source",
+            source,
+            EvalSession::Init,
+            base,
+            budget_ms,
+            host,
+            &mut effects,
+        );
+        settle(effects, outcome).map_err(|e| e.message)
     }
 
     /// Evaluates `source` as the user's code in a runtime run and returns
@@ -1199,7 +1199,7 @@ impl SchemeHost {
         host: &mut dyn EditorHost,
     ) -> Result<Rooted, String> {
         let budget_ms = host.settings().script_command_budget_ms();
-        let start = self.effects.len();
+        let mut effects = Vec::new();
         let base = Provenance::own(Owner::User);
         let outcome = self.eval_user(
             "source",
@@ -1208,11 +1208,11 @@ impl SchemeHost {
             base,
             budget_ms,
             host,
+            &mut effects,
         );
-        let queued = take_effects(&mut self.effects, start, outcome.is_err());
         let value = outcome.map_err(Halted::into_message)?;
-        if !queued.is_empty() {
-            return Err(format!("the source queued {} effects", queued.len()));
+        if !effects.is_empty() {
+            return Err(format!("the source queued {} effects", effects.len()));
         }
         Ok(value)
     }
@@ -1254,12 +1254,6 @@ impl SchemeHost {
         self.registries.plugin_records.plum_names().collect()
     }
 
-    /// The effects still queued. Every entry point takes the ones its runs
-    /// queued, so this is empty between two of them.
-    pub fn effects_for_test(&self) -> Vec<&Effect> {
-        self.effects.iter().map(|queued| &queued.effect).collect()
-    }
-
     /// The value `rooted` holds read back as data: a boolean, exact integer,
     /// character or string as itself, a proper list as a `List` of its items
     /// read the same way, and any other value as `Held` of itself.
@@ -1273,7 +1267,6 @@ impl SchemeHost {
 
     /// Runs a full collection: every script object nothing roots is freed,
     /// so a test finds a value the editor keeps without a root.
-    #[cfg(any(test, feature = "test-util"))]
     pub fn collect_for_test(&mut self) {
         self.interpreter.collect();
     }
@@ -1282,6 +1275,32 @@ impl SchemeHost {
     pub fn peek_pending_messages(&self) -> Vec<(Severity, String)> {
         self.output.borrow().messages()
     }
+}
+
+/// The effects an entry point's runs queued, by its `outcome`: all of them
+/// when it succeeded, and with its error only those a nested plugin
+/// activation that succeeded committed (`types::take_effects`).
+fn settle<T>(
+    effects: Vec<QueuedEffect>,
+    outcome: Result<T, Halted>,
+) -> Result<Vec<Effect>, EvalError> {
+    let effects = take_effects(effects, outcome.is_err());
+    match outcome {
+        Ok(_) => Ok(effects),
+        Err(halted) => Err(EvalError {
+            message: halted.into_message(),
+            effects,
+        }),
+    }
+}
+
+/// The value of a read-only run, which queued no effect.
+fn read_only_value(
+    effects: &[QueuedEffect],
+    outcome: Result<Rooted, Halted>,
+) -> Result<Rooted, String> {
+    debug_assert!(effects.is_empty(), "a read-only run queued an effect");
+    outcome.map_err(Halted::into_message)
 }
 
 /// `value` as [`SchemeHost::read_for_test`] reads it.

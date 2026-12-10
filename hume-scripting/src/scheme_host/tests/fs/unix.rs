@@ -14,8 +14,8 @@ fn first_outside(tmp: &tempfile::TempDir, path: &str) -> Result<Option<String>, 
     let (mut host, mut editor) = (fs_host(), site(tmp));
     let source = format!(
         "(first-path-outside {} (list {}))",
-        scheme_literal(&tmp.path().join("srv")),
-        scheme_literal(&tmp.path().join(path))
+        script_path_literal(&tmp.path().join("srv")),
+        script_path_literal(&tmp.path().join(path))
     );
     let ran = run_session_on(&mut host, &mut editor, &source);
     ran.outcome
@@ -121,7 +121,7 @@ fn a_dest_that_names_no_directory_is_refused_without_being_a_file_error() {
     let (mut host, mut editor) = (fs_host(), site(&tmp));
     let source = format!(
         "(guard (e ((file-error? e) \"file\") (#t \"other\")) (replace-dir! {} \"/\") \"none\")",
-        scheme_literal(&src)
+        script_path_literal(&src)
     );
     assert_eq!(
         text_on(&mut host, &mut editor, &source),

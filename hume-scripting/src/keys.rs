@@ -96,16 +96,14 @@ fn parse_single_key(token: &str) -> Result<KeyEvent, String> {
     }
 
     let code = parse_key_code(key_name)?;
-    // Terminal input reports Shift-Tab as `BackTab`, not `Tab | SHIFT`.
     let (code, modifiers) = normalise_shift_tab(code, modifiers);
     Ok(KeyEvent::new(code, modifiers))
 }
 
 /// Map a bare key name to a [`KeyCode`].
 ///
-/// Named keys are matched case-insensitively via the already-lowercased
-/// `key_name`.  Single-character keys preserve the original case so that
-/// `"G"` → `Char('G')` and `"g"` → `Char('g')` remain distinct.
+/// Named keys match case-insensitively. Single-character keys keep their
+/// case, so `"G"` → `Char('G')` and `"g"` → `Char('g')` stay distinct.
 fn parse_key_code(key_name: &str) -> Result<KeyCode, String> {
     let lower = key_name.to_ascii_lowercase();
     match lower.as_str() {
@@ -137,15 +135,11 @@ fn parse_key_code(key_name: &str) -> Result<KeyCode, String> {
         return Ok(KeyCode::Function(n));
     }
 
-    // Single Unicode character: must be exactly one char.
     let mut chars = key_name.chars();
-    let Some(ch) = chars.next() else {
-        return Err("key name is empty after modifiers".to_string());
-    };
-    if chars.next().is_some() {
-        return Err(format!("unrecognised key name '{key_name}'"));
+    match (chars.next(), chars.next()) {
+        (Some(ch), None) => Ok(KeyCode::Char(ch)),
+        _ => Err(format!("unrecognised key name '{key_name}'")),
     }
-    Ok(KeyCode::Char(ch))
 }
 
 /// Parse a continuous golf-style key stream into a `Vec<KeyEvent>`.

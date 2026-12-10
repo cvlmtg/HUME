@@ -3,6 +3,7 @@
 
 use hume_core::OptionValue;
 use hume_editing::hunk::{ChangeHunk, LineSpan, WordSpans};
+use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_scheme::{Heap, Value};
 
 use crate::ids::ScriptPane;
@@ -35,11 +36,14 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
             heap.alloc_list(&items)
         }
         ScriptValue::Hash(entries) => {
-            let entries: Vec<(&str, Value)> = entries
+            let entries: Vec<(Value, Value)> = entries
                 .into_iter()
-                .map(|(key, value)| (key, script_value(heap, value)))
+                .map(|(key, value)| {
+                    let value = script_value(heap, value);
+                    (Value::Symbol(heap.intern(key)), value)
+                })
                 .collect();
-            hashmap(heap, entries)
+            heap.alloc_hashmap(&entries)
         }
         ScriptValue::StringKeyed(entries) => {
             let entries: Vec<(Value, Value)> = entries
@@ -91,13 +95,7 @@ pub(super) fn script_value(heap: &mut Heap, value: ScriptValue) -> Value {
         }
         ScriptValue::Symbol(name) => Value::Symbol(heap.intern(name)),
         ScriptValue::JsonHandle(handle) => heap.alloc_opaque(handle),
-        ScriptValue::CharRange(range) => hashmap(
-            heap,
-            [
-                (START_CHAR, integer(range.start.index())),
-                (END_CHAR, integer(range.end.index())),
-            ],
-        ),
+        ScriptValue::CharRange(range) => char_range(heap, range),
         ScriptValue::LineRange(range) => hashmap(
             heap,
             [
@@ -213,15 +211,7 @@ fn word_spans(heap: &mut Heap, words: WordSpans) -> Value {
     let new: Vec<Value> = words
         .new
         .into_iter()
-        .map(|range| {
-            hashmap(
-                heap,
-                [
-                    (START_CHAR, integer(range.start.index())),
-                    (END_CHAR, integer(range.end.index())),
-                ],
-            )
-        })
+        .map(|range| char_range(heap, range))
         .collect();
     let new = heap.alloc_list(&new);
     hashmap(heap, [("old", old), ("new", new)])
@@ -238,11 +228,23 @@ fn line_span(heap: &mut Heap, span: LineSpan) -> Value {
     )
 }
 
-fn string(heap: &mut Heap, text: String) -> Value {
+/// A char range as the hashmap of its `start-char` and `end-char`.
+fn char_range(heap: &mut Heap, range: ExclusiveRange<CharOffset>) -> Value {
+    hashmap(
+        heap,
+        [
+            (START_CHAR, integer(range.start.index())),
+            (END_CHAR, integer(range.end.index())),
+        ],
+    )
+}
+
+pub(super) fn string(heap: &mut Heap, text: String) -> Value {
     Value::String(heap.alloc_string(text))
 }
 
-fn string_list(heap: &mut Heap, items: Vec<String>) -> Value {
+/// A list of `items`.
+pub(super) fn string_list(heap: &mut Heap, items: Vec<String>) -> Value {
     let items: Vec<Value> = items.into_iter().map(|item| string(heap, item)).collect();
     heap.alloc_list(&items)
 }
@@ -256,7 +258,14 @@ fn hashmap<'k>(heap: &mut Heap, entries: impl IntoIterator<Item = (&'k str, Valu
     heap.alloc_hashmap(&entries)
 }
 
-/// A count or a position as the integer a script holds.
+/// A count, a depth or a position as the integer a script holds.
 pub(super) fn integer(n: usize) -> Value {
-    Value::Fixnum(n as i64)
+    Value::Fixnum(i64::try_from(n).unwrap_or(i64::MAX))
+}
+
+/// The pair of a command's procedure and the depth the matching
+/// `%leave-command!` restores, as `%enter-command!` answers.
+pub(super) fn entered_command(heap: &mut Heap, proc: &Rooted, depth: usize) -> Value {
+    let proc = held(heap, proc);
+    Value::Pair(heap.alloc_pair(proc, integer(depth)))
 }

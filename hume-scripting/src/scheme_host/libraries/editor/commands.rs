@@ -2,13 +2,15 @@
 //! `define-typed-command!` and `command-plugin`, and the private natives
 //! `call!` is written over.
 
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use crate::command_name::check_quotable;
 use crate::ids::ScriptPane;
 use crate::procedures::commands::{self, FirstArg, NativeArg};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
 use crate::scheme_host::libraries::{keyword, raise};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode, keep, report};
+use crate::scheme_host::{ScriptCtx, convert, decode, keep, report};
 
 const REPEATABLE: NamedParameter = keyword("repeatable");
 
@@ -16,40 +18,30 @@ const INLINE_OUTPUT: NamedParameter = keyword("inline-output");
 
 const COMPLETE: NamedParameter = keyword("complete");
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::with_parameters(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::with_parameters(
         "define-command!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[REPEATABLE, INLINE_OUTPUT],
-            rest: false,
-        },
+        keywords(3, &[REPEATABLE, INLINE_OUTPUT]),
         config!(define_command),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "define-typed-command!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[INLINE_OUTPUT, COMPLETE],
-            rest: false,
-        },
+        keywords(3, &[INLINE_OUTPUT, COMPLETE]),
         config!(define_typed_command),
     ),
-    Native::<ScriptEmbedding>::new("command-plugin", Arity::Exactly(1), command_plugin),
+    HostNative::new("command-plugin", Arity::Exactly(1), command_plugin),
 ];
 
-pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("%enter-command!", Arity::Exactly(1), enter_command),
-    Native::<ScriptEmbedding>::new("%leave-command!", Arity::Exactly(1), leave_command),
-    Native::<ScriptEmbedding>::new("%arm-inline-output!", Arity::Exactly(1), arm_inline_output),
-    Native::<ScriptEmbedding>::new(
+pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
+    HostNative::new("%enter-command!", Arity::Exactly(1), enter_command),
+    HostNative::new("%leave-command!", Arity::Exactly(1), leave_command),
+    HostNative::new("%arm-inline-output!", Arity::Exactly(1), arm_inline_output),
+    HostNative::new(
         "%restore-inline-output!",
         Arity::Exactly(1),
         restore_inline_output,
     ),
-    Native::<ScriptEmbedding>::new("%call-native!", Arity::Exactly(2), call_native),
+    HostNative::new("%call-native!", Arity::Exactly(2), call_native),
 ];
 
 /// The name of a command to define, which must survive being quoted.
@@ -106,12 +98,7 @@ fn command_plugin(
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?;
     let owner = commands::command_plugin(ctx, &name);
-    Ok(Value::String(heap.alloc_string(owner)))
-}
-
-/// A frame depth as the fixnum Scheme holds it.
-fn depth_value(depth: usize) -> Value {
-    Value::Fixnum(i64::try_from(depth).unwrap_or(i64::MAX))
+    Ok(convert::string(heap, owner))
 }
 
 /// `(%enter-command! name)`: `#f` when no mappable script command is defined
@@ -124,11 +111,7 @@ fn enter_command(
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?;
     Ok(match commands::enter_command(ctx, &name) {
-        Some((proc, depth)) => {
-            let proc = convert::held(heap, &proc);
-            let depth = depth_value(depth);
-            Value::Pair(heap.alloc_pair(proc, depth))
-        }
+        Some((proc, depth)) => convert::entered_command(heap, &proc, depth),
         None => convert::ABSENT,
     })
 }
@@ -155,7 +138,7 @@ fn arm_inline_output(
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?;
     Ok(match commands::arm_inline_output(ctx, &name) {
-        Some(depth) => depth_value(depth),
+        Some(depth) => convert::integer(depth),
         None => convert::ABSENT,
     })
 }

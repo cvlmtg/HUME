@@ -4,18 +4,9 @@ use super::*;
 /// `text`.
 fn matches(text: &str, pattern: &str) -> Vec<(i64, i64)> {
     let regex = ScriptRegex::compile(pattern).expect("the pattern compiles");
-    let ScriptValue::List(pairs) = string_matches(text, &regex) else {
-        panic!("the matches are a list");
-    };
-    pairs
+    string_matches(text, &regex)
         .into_iter()
-        .map(|pair| match pair {
-            ScriptValue::Pair(start, end) => match (*start, *end) {
-                (ScriptValue::Int(start), ScriptValue::Int(end)) => (start, end),
-                other => panic!("expected two integers, got {other:?}"),
-            },
-            other => panic!("expected a pair, got {other:?}"),
-        })
+        .map(|chars| (chars.start.index() as i64, chars.end.index() as i64))
         .collect()
 }
 

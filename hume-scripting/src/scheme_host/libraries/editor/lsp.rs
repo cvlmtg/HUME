@@ -4,15 +4,17 @@
 //! locations.
 
 use hume_core::{ListTier, LspServerConfig};
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use crate::host::SupersedeKey;
 use crate::json::JsonHandle;
 use crate::procedures::hooks;
 use crate::procedures::lsp::{self, RequestSpec};
 use crate::procedures::shapes::ENV_PAIR_SHAPE;
-use crate::scheme_host::libraries::{keyword, raise, supplied};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::libraries::{keyword, named_or, raise};
+use crate::scheme_host::{ScriptCtx, convert, decode};
 use crate::types::{RouteSpec, WhenUnavailable};
 use crate::{Callback, ScriptValue, ServerRef};
 
@@ -21,52 +23,49 @@ const COMMAND: NamedParameter = NamedParameter {
     required: true,
 };
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::with_parameters(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::with_parameters(
         "register-lsp-server!",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[
+        keywords(
+            1,
+            &[
                 COMMAND,
                 keyword("args"),
                 keyword("init-options"),
                 keyword("settings"),
                 keyword("env"),
             ],
-            rest: false,
-        },
+        ),
         register_lsp_server,
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "unregister-lsp-server!",
         Arity::Exactly(1),
         unregister_lsp_server,
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "set-language-servers!",
         Arity::Exactly(2),
         set_language_servers,
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "set-default-language-servers!",
         Arity::Exactly(2),
         set_default_language_servers,
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-language-servers",
         Arity::Exactly(1),
         lsp_language_servers,
     ),
-    Native::<ScriptEmbedding>::new("lsp-stop!", Arity::Exactly(1), cmd!(lsp_stop)),
-    Native::<ScriptEmbedding>::new("lsp-restart!", Arity::Exactly(1), cmd!(lsp_restart)),
-    Native::<ScriptEmbedding>::new("lsp-show-status!", Arity::Exactly(1), cmd!(lsp_show_status)),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::new("lsp-stop!", Arity::Exactly(1), cmd!(lsp_stop)),
+    HostNative::new("lsp-restart!", Arity::Exactly(1), cmd!(lsp_restart)),
+    HostNative::new("lsp-show-status!", Arity::Exactly(1), cmd!(lsp_show_status)),
+    HostNative::with_parameters(
         "lsp-request!",
-        Parameters {
-            required: 4,
-            optional: 0,
-            named: &[
+        keywords(
+            4,
+            &[
                 keyword("feature"),
                 keyword("to"),
                 keyword("unavailable"),
@@ -75,16 +74,14 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
                 keyword("require-focus"),
                 keyword("tracked"),
             ],
-            rest: false,
-        },
+        ),
         cmd!(lsp_request),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "lsp-request-all!",
-        Parameters {
-            required: 4,
-            optional: 0,
-            named: &[
+        keywords(
+            4,
+            &[
                 keyword("feature"),
                 keyword("unavailable"),
                 keyword("allow-stale"),
@@ -92,122 +89,106 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
                 keyword("require-focus"),
                 keyword("tracked"),
             ],
-            rest: false,
-        },
+        ),
         cmd!(lsp_request_all),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "lsp-notify!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[keyword("feature"), keyword("to")],
-            rest: false,
-        },
+        keywords(3, &[keyword("feature"), keyword("to")]),
         cmd!(lsp_notify),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "register-lsp-notification-hook!",
         Arity::Exactly(2),
         config!(register_lsp_notification_hook),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-capabilities",
         Arity::Exactly(1),
         cmd!(lsp_capabilities),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "lsp-capability",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[keyword("feature"), keyword("method")],
-            rest: false,
-        },
+        keywords(1, &[keyword("feature"), keyword("method")]),
         cmd!(lsp_capability),
     ),
-    Native::<ScriptEmbedding>::new("lsp-servers", Arity::Exactly(1), cmd!(lsp_servers)),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::new("lsp-servers", Arity::Exactly(1), cmd!(lsp_servers)),
+    HostNative::with_parameters(
         "lsp-route",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[keyword("feature"), keyword("method")],
-            rest: false,
-        },
+        keywords(1, &[keyword("feature"), keyword("method")]),
         cmd!(lsp_route),
     ),
-    Native::<ScriptEmbedding>::new("lsp-server-name", Arity::Exactly(1), lsp_server_name),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("lsp-server-name", Arity::Exactly(1), lsp_server_name),
+    HostNative::new(
         "lsp-server-status",
         Arity::Exactly(0),
         cmd!(lsp_server_status),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-server-registered?",
         Arity::Exactly(1),
         lsp_server_registered,
     ),
-    Native::<ScriptEmbedding>::new("lsp-supersede-key", Arity::Exactly(0), lsp_supersede_key),
-    Native::<ScriptEmbedding>::new("lsp-cancel!", Arity::Exactly(2), cmd!(lsp_cancel)),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("lsp-supersede-key", Arity::Exactly(0), lsp_supersede_key),
+    HostNative::new("lsp-cancel!", Arity::Exactly(2), cmd!(lsp_cancel)),
+    HostNative::new(
         "lsp-document-params",
         Arity::Exactly(1),
         cmd!(lsp_document_params),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-position-params",
         Arity::Exactly(1),
         cmd!(lsp_position_params),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-primary-range-params",
         Arity::Exactly(1),
         cmd!(lsp_primary_range_params),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-linewise-ranges-params",
         Arity::Exactly(1),
         cmd!(lsp_linewise_ranges_params),
     ),
-    Native::<ScriptEmbedding>::new("track-position!", Arity::Exactly(1), cmd!(track_position)),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("track-position!", Arity::Exactly(1), cmd!(track_position)),
+    HostNative::new(
         "tracked-position-params",
         Arity::Exactly(1),
         cmd!(tracked_position_params),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "untrack-position!",
         Arity::Exactly(1),
         cmd!(untrack_position),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "keep-tracked-position!",
         Arity::Exactly(1),
         cmd!(keep_tracked_position),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-position->char-offset",
         Arity::Exactly(2),
         cmd!(lsp_position_to_char_offset),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-range->char-range",
         Arity::Exactly(2),
         cmd!(lsp_range_to_char_range),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-label-offsets->text",
         Arity::Exactly(2),
         lsp_label_offsets_to_text,
     ),
-    Native::<ScriptEmbedding>::new("lsp-location", Arity::Exactly(2), lsp_location),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("lsp-location", Arity::Exactly(2), lsp_location),
+    HostNative::new(
         "lsp-locations->places",
         Arity::Exactly(1),
         cmd!(lsp_locations_to_places),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "lsp-locations->merged-places",
         Arity::Exactly(1),
         cmd!(lsp_locations_to_merged_places),
@@ -224,22 +205,18 @@ fn register_lsp_server(
 ) -> Result<Value, Error> {
     let name = decode::server_name(heap, arguments[0], "name")?;
     let command = decode::string(heap, arguments[1], "#:command")?.into_owned();
-    let args = if supplied(arguments, 4) {
-        decode::strings(heap, arguments[3], "#:args")?
-    } else {
-        Vec::new()
-    };
+    let args = named_or(arguments, 3, Vec::new(), |args| {
+        decode::strings(heap, args, "#:args")
+    })?;
     let init_options = decode::optional(arguments[5], |options| {
         decode::json(heap, options, "#:init-options")
     })?;
     let settings = decode::optional(arguments[7], |settings| {
         decode::json(heap, settings, "#:settings")
     })?;
-    let env = if supplied(arguments, 10) {
-        decode::string_pairs(heap, arguments[9], "#:env", ENV_PAIR_SHAPE)?
-    } else {
-        Vec::new()
-    };
+    let env = named_or(arguments, 9, Vec::new(), |env| {
+        decode::string_pairs(heap, env, "#:env", ENV_PAIR_SHAPE)
+    })?;
     let config = LspServerConfig {
         command,
         args,
@@ -332,8 +309,7 @@ fn lsp_show_status(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let pane = decode::focused_pane(heap, ctx, arguments[0], "pane")?;
     lsp::lsp_show_status(ctx, pane).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -677,7 +653,7 @@ fn lsp_label_offsets_to_text(
     let label = decode::string(heap, arguments[0], "label")?;
     let offsets = decode::opaque::<JsonHandle>(heap, arguments[1], "offsets")?;
     let text = lsp::lsp_label_offsets_to_text(&label, &offsets).map_err(raise)?;
-    Ok(Value::String(heap.alloc_string(text)))
+    Ok(convert::string(heap, text))
 }
 
 /// `(lsp-location uri range)`: see [`lsp::lsp_location`].

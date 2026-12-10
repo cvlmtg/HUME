@@ -1,6 +1,7 @@
 //! The filesystem procedures.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{File, TryLockError};
 use std::io;
@@ -224,16 +225,25 @@ pub(crate) fn data_file(
     let cwd = ctx.editor().buffers().cwd();
     let absolute = under_cwd(Path::new(dir), &cwd, "dir").map_err(FsError::Other)?;
     let file = format!("{name}{DATA_FILE_SUFFIX}");
-    let entries = match std::fs::read_dir(&absolute) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        entries => entries.map_err(|e| FsError::at(&absolute, &e))?,
+    let listed = lists_entry(&absolute, file.as_ref()).map_err(|e| FsError::at(&absolute, &e))?;
+    Ok(listed.then(|| path_join([dir, &file])))
+}
+
+/// Whether the listing of `dir` holds an entry spelled the same as `name`,
+/// case included, `false` when `dir` is missing. A plain stat would match a
+/// differently-cased name on a case-insensitive filesystem and not on
+/// others, and would follow a `..` in `name` out of `dir`.
+pub(crate) fn lists_entry(dir: &Path, name: &OsStr) -> io::Result<bool> {
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        entries => entries?,
     };
     for entry in entries {
-        if entry.map_err(|e| FsError::at(&absolute, &e))?.file_name() == *file {
-            return Ok(Some(path_join([dir, &file])));
+        if entry?.file_name() == name {
+            return Ok(true);
         }
     }
-    Ok(None)
+    Ok(false)
 }
 
 /// The first of `paths` that, with every symlink resolved, lies outside

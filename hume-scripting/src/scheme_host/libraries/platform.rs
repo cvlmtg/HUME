@@ -1,19 +1,20 @@
 //! `(hume platform)`: the operating system, the architecture and the running
 //! editor's version.
 
-use hume_scheme::{Arity, Error, Heap, Native, Value};
+use hume_scheme::{Arity, Error, Heap, Value};
 
 use super::raise;
 use crate::procedures::platform::{version, version_at_least};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::{ScriptCtx, convert, decode};
 
 pub(super) const NAME: &[&str] = &["hume", "platform"];
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("platform-os", Arity::Exactly(0), platform_os),
-    Native::<ScriptEmbedding>::new("platform-arch", Arity::Exactly(0), platform_arch),
-    Native::<ScriptEmbedding>::new("hume-version", Arity::Exactly(0), hume_version),
-    Native::<ScriptEmbedding>::new("hume-version>=?", Arity::Exactly(3), hume_version_at_least),
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::new("platform-os", Arity::Exactly(0), platform_os),
+    HostNative::new("platform-arch", Arity::Exactly(0), platform_arch),
+    HostNative::new("hume-version", Arity::Exactly(0), hume_version),
+    HostNative::new("hume-version>=?", Arity::Exactly(3), hume_version_at_least),
 ];
 
 /// `(platform-os)`: the symbol `std::env::consts::OS` spells.

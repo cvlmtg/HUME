@@ -1,16 +1,17 @@
 //! The timers group of `(hume editor)` that is native: `after!` and
 //! `cancel-timer!`. `debounce` and `debounce-by` are in `editor.scm`.
 
-use hume_scheme::{Arity, Error, Heap, Native, Value};
+use hume_scheme::{Arity, Error, Heap, Value};
 
 use crate::host::TimerHandle;
 use crate::procedures::timers;
+use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::raise;
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
+use crate::scheme_host::{ScriptCtx, decode};
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("after!", Arity::Exactly(2), cmd!(after)),
-    Native::<ScriptEmbedding>::new("cancel-timer!", Arity::Exactly(1), cmd!(cancel_timer)),
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::new("after!", Arity::Exactly(2), cmd!(after)),
+    HostNative::new("cancel-timer!", Arity::Exactly(1), cmd!(cancel_timer)),
 ];
 
 /// `(after! ms thunk)`: a timer for `cancel-timer!`. See [`timers::after`].

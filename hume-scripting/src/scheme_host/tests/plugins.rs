@@ -92,17 +92,6 @@ fn status(host: &SchemeHost, plugin: &str) -> Option<PluginStatus> {
         .map(crate::lazy::PluginState::status)
 }
 
-/// The Error messages the host holds, as text.
-fn errors(host: &mut SchemeHost) -> Vec<String> {
-    host.take_pending_messages()
-        .into_iter()
-        .map(|(severity, text)| {
-            assert_eq!(severity, Severity::Error, "{text}");
-            text
-        })
-        .collect()
-}
-
 /// `source` run as `init.scm`'s code on `store`.
 fn init(host: &mut SchemeHost, store: &mut CommandStoreHost, source: &str) -> Ran<Rooted> {
     host.eval("test", source, 1000, store)
@@ -136,7 +125,7 @@ fn a_manifest_declares_the_lazy_command_and_the_entry_loads_on_call() {
              (guard (e (#t (error-text e))) (buffer-text 5)))
            (define-command! "demo-run" "doc"
              (lambda () (list secret from-helper text-length buffer-text-refusal)))"#,
-        scheme_literal(&note)
+        script_path_literal(&note)
     );
     let (mut host, _dir) = plugin_host(&[
         (

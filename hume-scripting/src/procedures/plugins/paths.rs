@@ -2,6 +2,7 @@
 
 use crate::attribution::{EntryId, PluginId};
 use crate::dirs::ScriptDirs;
+use crate::procedures::fs::lists_entry;
 
 /// The directory a plugin's files live in, given its id: `core:` plugins
 /// under `runtime_dir`, `user/repo` plugins under `data_dir`, a local file's
@@ -40,14 +41,10 @@ pub(super) fn installed_plugin_dir(
     }
 }
 
-/// Probe a path's existence without a pre-flight `.exists()` (avoids TOCTOU).
-/// `NotFound` → `Ok(false)`; other errors propagate.
+/// Whether `path` exists, `Err` when it cannot be told.
 pub(crate) fn path_exists(path: &std::path::Path) -> Result<bool, String> {
-    match std::fs::metadata(path) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(format!("cannot stat path '{}': {e}", path.display())),
-    }
+    path.try_exists()
+        .map_err(|e| format!("cannot stat path '{}': {e}", path.display()))
 }
 
 /// The file `entry` loads, if it exists on disk. A local plugin's one entry is
@@ -76,9 +73,8 @@ pub(super) fn entry_path(
     exact_file_exists(&path).map(|found| found.then_some(path))
 }
 
-/// Whether `path`'s directory holds an entry with `path`'s file
-/// name, case included. A plain stat would match a differently-cased name
-/// on case-insensitive filesystems and not on others.
+/// Whether `path`'s directory lists `path`'s file name, as
+/// [`lists_entry`] matches it.
 fn exact_file_exists(path: &std::path::Path) -> Result<bool, String> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(format!(
@@ -86,16 +82,5 @@ fn exact_file_exists(path: &std::path::Path) -> Result<bool, String> {
             path.display()
         ));
     };
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(format!("cannot read directory '{}': {e}", dir.display())),
-    };
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("cannot read directory '{}': {e}", dir.display()))?;
-        if entry.file_name() == name {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    lists_entry(dir, name).map_err(|e| format!("cannot read directory '{}': {e}", dir.display()))
 }

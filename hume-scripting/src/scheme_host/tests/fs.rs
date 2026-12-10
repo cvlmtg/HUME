@@ -207,8 +207,8 @@ fn entries(dir: &Path) -> Vec<String> {
 fn replace_dir(host: &mut SchemeHost, editor: &mut dyn EditorHost, src: &Path, dest: &Path) {
     let source = format!(
         "(replace-dir! {} {})",
-        scheme_literal(src),
-        scheme_literal(dest)
+        script_path_literal(src),
+        script_path_literal(dest)
     );
     run_on(host, editor, &source);
 }
@@ -230,8 +230,8 @@ fn replace_dir_puts_src_where_dest_was_and_a_missing_src_keeps_dest() {
     let missing = tmp.path().join("stage/missing");
     let source = format!(
         "(guard (e ((file-error? e) \"file\")) (replace-dir! {} {}))",
-        scheme_literal(&missing),
-        scheme_literal(&dest)
+        script_path_literal(&missing),
+        script_path_literal(&dest)
     );
     assert_eq!(
         text_on(&mut host, &mut editor, &source),
@@ -274,7 +274,7 @@ fn replace_dir_clears_a_backup_an_earlier_swap_left() {
 
 /// The Scheme literal of the lock file under `tmp`.
 fn lock_file(tmp: &tempfile::TempDir) -> String {
-    scheme_literal(&tmp.path().join("lock"))
+    script_path_literal(&tmp.path().join("lock"))
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn a_lock_another_holder_has_is_not_taken() {
 fn a_lock_on_a_file_that_cannot_be_opened_is_a_file_error() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
-    let path = scheme_literal(&tmp.path().join("missing/lock"));
+    let path = script_path_literal(&tmp.path().join("missing/lock"));
     holds_on(
         &mut host,
         &mut editor,
@@ -367,7 +367,7 @@ fn server_tree() -> tempfile::TempDir {
 fn the_first_path_outside_is_the_first_that_escapes_in_list_order() {
     let tmp = server_tree();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
-    let under = |name: &str| scheme_literal(&tmp.path().join(name));
+    let under = |name: &str| script_path_literal(&tmp.path().join(name));
     let outside = |editor: &mut SiteHost, host: &mut SchemeHost, paths: &[&str]| {
         let paths: Vec<String> = paths.iter().map(|p| under(p)).collect();
         text_on(
@@ -426,7 +426,7 @@ fn path_entries_lists_what_a_typed_path_completes_to() {
         std::fs::write(tmp.path().join(file), "").unwrap();
     }
     let (mut host, mut editor) = (fs_host(), site(&tmp));
-    let dir = scheme_literal(tmp.path());
+    let dir = script_path_literal(tmp.path());
     let mut listed = |prefix: &str| {
         strings_on(
             &mut host,
@@ -458,18 +458,21 @@ fn a_path_shows_relative_to_the_base_it_is_inside_and_in_display_form_otherwise(
     assert_eq!(
         shown(&format!(
             "(path->display {} #:relative \"proj\")",
-            scheme_literal(&outside)
+            script_path_literal(&outside)
         )),
         outside.display().to_string()
     );
     assert_eq!(
-        shown(&format!("(path->display {})", scheme_literal(&outside))),
+        shown(&format!(
+            "(path->display {})",
+            script_path_literal(&outside)
+        )),
         outside.display().to_string()
     );
     assert_eq!(
         shown(&format!(
             "(path->display {} #:relative #f)",
-            scheme_literal(&outside)
+            script_path_literal(&outside)
         )),
         outside.display().to_string()
     );
@@ -497,7 +500,7 @@ fn a_path_under_the_home_directory_collapses_to_a_tilde() {
         text_on(
             &mut host,
             &mut editor,
-            &format!("(path->display {})", scheme_literal(&input))
+            &format!("(path->display {})", script_path_literal(&input))
         ),
         Some(format!("~{sep}dev{sep}hume{sep}x.rs"))
     );
@@ -541,7 +544,7 @@ fn read_data_file(contents: &str) -> (String, Result<String, String>) {
         "(let ((port (open-output-string)))
            (write (read-data-file {}) port)
            (get-output-string port))",
-        scheme_literal(&path)
+        script_path_literal(&path)
     );
     let mut host = fs_host();
     let outcome = match host.eval("test", &source, 1000, &mut NullHost).outcome {
@@ -581,7 +584,7 @@ fn read_data_file_names_the_file_in_a_read_error() {
 #[test]
 fn read_data_file_of_a_missing_file_is_a_file_error() {
     let tmp = tempfile::tempdir().unwrap();
-    let missing = scheme_literal(&tmp.path().join("missing.scm"));
+    let missing = script_path_literal(&tmp.path().join("missing.scm"));
     let mut host = fs_host();
     holds(
         &mut host,
@@ -760,7 +763,7 @@ fn a_directory_that_cannot_be_deleted_is_a_file_error_naming_it() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("file"), "").unwrap();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
-    let file = scheme_literal(&tmp.path().join("file"));
+    let file = script_path_literal(&tmp.path().join("file"));
     holds_on(
         &mut host,
         &mut editor,
@@ -811,7 +814,7 @@ fn a_data_file_is_found_by_its_exact_name_inside_its_directory() {
         text_on(&mut host, &mut editor, "(data-file \"data\" \"a-b\")"),
         Some(joined("data", "a-b.scm"))
     );
-    let absolute = scheme_literal(&tmp.path().join("data"));
+    let absolute = script_path_literal(&tmp.path().join("data"));
     assert_eq!(
         text_on(
             &mut host,

@@ -11,7 +11,7 @@ use super::{HostBundle, ScriptingRegistries};
 use hume_core::Severity;
 
 /// Where a run's messages go and what releases the terminal to a program the
-/// run starts, as each host holds them.
+/// run starts.
 pub(crate) trait RunOutput {
     /// Queues a message the editor reports when the run ends.
     fn log(&mut self, severity: Severity, text: String);
@@ -25,33 +25,33 @@ pub(crate) trait RunOutput {
     fn holds_port_text(&self) -> bool;
 }
 
-/// What a run of a scripting host reads and writes besides its interpreter:
-/// the editor, the persistent registries, the effect queue, the session the
-/// gates read and the plugin activation state. A procedure that takes one
-/// names no host.
+/// What a run reads and writes besides its interpreter: the editor, the
+/// persistent registries, the effect queue, the session the gates read and
+/// the plugin activation state.
 ///
-/// Persistent state (registries, attribution, effects, messages) is borrowed
-/// from the host; the rest is owned by the run.
+/// The registries, the attribution frames and the messages are borrowed
+/// from the host, and the effect queue from the entry point that started
+/// the run; the rest is owned by the run.
 ///
-/// Errors are text: a host raises them in its own error type.
+/// Errors are text, which a native raises as a Scheme error.
 pub(crate) struct RunState<'a> {
     /// Access to all live editor state during evaluation, read-only while a
     /// read-only scope is open (see [`SessionHost`]).
     ///
     /// In `EvalSession::Init`, the natives that call `host.buffers()`'s
-    /// methods refuse first (`require_cmd`), so those are never called; the
-    /// init-only method (`host.settings().set_global_option`) is always safe.
+    /// methods refuse first (`require_cmd`), except `cwd` and `set-cwd!`,
+    /// which read and set the working directory init may use; the init-only
+    /// method (`host.settings().set_global_option`) is always safe.
     pub(crate) host: SessionHost<'a>,
     /// The persistent registries (`hooks`, `lazy_registry`, `plugin_records`).
     /// Borrowed as a unit, disjoint from the interpreter.
     pub(crate) registries: &'a mut ScriptingRegistries,
     /// Where the run's messages go.
     output: &'a mut dyn RunOutput,
-    /// Side effects queued this eval (and any eval this one is nested
-    /// inside), in the exact order they were pushed. Persistent on the
-    /// host, borrowed here; each eval entry point drains its own
-    /// contribution back out (see `types::Effect`, `push_effect`,
-    /// `types::take_effects`).
+    /// Side effects the runs of the entry point that started this one
+    /// queued, in the order they were pushed. The entry point owns the
+    /// queue and takes it once its runs have ended (see `types::Effect`,
+    /// `push_effect`, `types::take_effects`).
     /// Private so that `push_effect`, which refuses while the session
     /// cannot change the editor, is its one writer.
     effects: &'a mut Vec<QueuedEffect>,
@@ -98,9 +98,10 @@ pub(crate) struct RunState<'a> {
 /// Which entry point started this eval session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EvalSession {
-    /// `eval_source_raw`: init.scm and the plugins it loads, at startup or
-    /// on `:reload-config`. Whether a write may reach the terminal is
-    /// `OutputHost::claim_terminal`'s question, not this one.
+    /// `eval_init` and `eval_runtime`: init.scm, the runtime files and the
+    /// plugins they load, at startup or on `:reload-config`. Whether a write
+    /// may reach the terminal is `OutputHost::claim_terminal`'s question, not
+    /// this one.
     Init,
     /// `call_script_cmd` / `fire_hook` / `run_script_calls` / `activate_plugin_inline`.
     Runtime,
@@ -309,8 +310,8 @@ impl<'a> RunState<'a> {
     /// On `success == false`, discards whatever this body queued, except
     /// entries already committed by a nested successful activation, which are
     /// kept in place (order preserved). Marks are LIFO and both branches only
-    /// touch `[mark..]`, so outer marks and any `effects_start` snapshot
-    /// taken before this activation began stay valid indices.
+    /// touch `[mark..]`, so outer marks taken before this activation began
+    /// stay valid indices.
     ///
     /// Called by `finish_lazy_activation` right after it pops the body off
     /// `attribution`.
@@ -390,8 +391,7 @@ impl<'a> RunState<'a> {
         self.output.holds_port_text()
     }
 
-    /// Opens the session's host-neutral state: the host's native dispatch
-    /// group. Returns the attribution depth [`Self::close_session`] leaves
+    /// Opens the session's own state: the host's native dispatch group. Returns the attribution depth [`Self::close_session`] leaves
     /// the frames above.
     pub(crate) fn open_session(&mut self) -> usize {
         let depth = self.host.attribution().len();

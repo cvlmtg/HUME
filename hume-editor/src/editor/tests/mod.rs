@@ -1717,16 +1717,7 @@ fn repo_runtime_dirs() -> Dirs {
     }
 }
 
-/// Quotes `path` as a Scheme string literal, for building `.scm` source by
-/// `format!` interpolation (`open-buffer!`, `picker!`, …). Every such test
-/// needs a real filesystem path to survive round-tripping through the Scheme
-/// reader, and on Windows `path` contains `\`, which is not embeddable
-/// unescaped (`\U` etc. are invalid Scheme string escapes). Panics on a path
-/// containing `"`, since no test in this suite constructs one on purpose.
-pub(crate) fn script_path(path: &std::path::Path) -> String {
-    hume_scripting::script_path_literal(path)
-        .unwrap_or_else(|| panic!("path cannot be embedded in a script string literal: {path:?}"))
-}
+pub(crate) use hume_scripting::script_path_literal as script_path;
 
 /// Load `init_src` into `ed`, pointing its runtime directory at the repo's
 /// real `runtime/` dir (so the real shipped plugin sources and catalogs are

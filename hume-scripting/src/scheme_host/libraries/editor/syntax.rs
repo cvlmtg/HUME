@@ -5,16 +5,18 @@
 use hume_core::{
     BlockCommentTokens, LanguageField, LanguageFields, LineCommentTokens, OptionalQuery,
 };
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Parameters, Value};
 
 use crate::host::Captures;
 use crate::ids::ParsedText;
 use crate::procedures::shapes::{END_LINE, START_LINE};
 use crate::procedures::syntax::{self, GrammarPaths};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
 use crate::scheme_host::libraries::{
-    keyword, raise, raise_fs, string_list, supplied, text_or_absent,
+    keyword, named_or, raise, raise_fs, string_list, text_or_absent,
 };
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
+use crate::scheme_host::{ScriptCtx, convert, decode};
 
 /// The keywords that name a grammar's optional query files, in the order of
 /// [`OptionalQuery::ALL`].
@@ -28,22 +30,16 @@ const QUERIES: [NamedParameter; 6] = [
 ];
 
 /// The arguments `register-grammar!` and `%check-grammar!` take.
-const GRAMMAR: Parameters = Parameters {
-    required: 4,
-    optional: 0,
-    named: &QUERIES,
-    rest: false,
-};
+const GRAMMAR: Parameters = keywords(4, &QUERIES);
 
-pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] =
-    &[Native::<ScriptEmbedding>::new(
-        "%languages-dir",
-        Arity::Exactly(0),
-        languages_dir,
-    )];
+pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[HostNative::new(
+    "%languages-dir",
+    Arity::Exactly(0),
+    languages_dir,
+)];
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::with_parameters(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::with_parameters(
         "define-language!",
         Parameters {
             required: 1,
@@ -53,50 +49,43 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
         },
         config!(define_language),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "configure-language!",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[
+        keywords(
+            1,
+            &[
                 keyword("roots"),
                 keyword("language-id"),
                 keyword("comment-tokens"),
                 keyword("block-comment-tokens"),
             ],
-            rest: false,
-        },
+        ),
         config!(configure_language),
     ),
-    Native::<ScriptEmbedding>::with_parameters("register-grammar!", GRAMMAR, register_grammar),
-    Native::<ScriptEmbedding>::with_parameters("%check-grammar!", GRAMMAR, check_grammar),
-    Native::<ScriptEmbedding>::new(
+    HostNative::with_parameters("register-grammar!", GRAMMAR, register_grammar),
+    HostNative::with_parameters("%check-grammar!", GRAMMAR, check_grammar),
+    HostNative::new(
         "%grammar-optional-queries",
         Arity::Exactly(0),
         grammar_optional_queries,
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "language-has-grammar?",
         Arity::Exactly(1),
         language_has_grammar,
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "syntax-captures",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[keyword("ranges")],
-            rest: false,
-        },
+        keywords(3, &[keyword("ranges")]),
         cmd!(syntax_captures),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "parsed-text-captures",
         Arity::Exactly(3),
         cmd!(parsed_text_captures),
     ),
-    Native::<ScriptEmbedding>::new("fold-start?", Arity::Exactly(2), cmd!(fold_start)),
-    Native::<ScriptEmbedding>::new("bundled-languages", Arity::Exactly(0), bundled_languages),
+    HostNative::new("fold-start?", Arity::Exactly(2), cmd!(fold_start)),
+    HostNative::new("bundled-languages", Arity::Exactly(0), bundled_languages),
 ];
 
 /// `(define-language! name [extensions '()] [globs '()] [shebangs '()])`:
@@ -108,11 +97,9 @@ fn define_language(
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?.into_owned();
     let list = |at: usize, parameter: &str| {
-        if supplied(arguments, at + 1) {
-            decode::strings(heap, arguments[at], parameter)
-        } else {
-            Ok(Vec::new())
-        }
+        named_or(arguments, at, Vec::new(), |list| {
+            decode::strings(heap, list, parameter)
+        })
     };
     let extensions = list(1, "extensions")?;
     let globs = list(3, "globs")?;
@@ -293,7 +280,7 @@ fn grammar_optional_queries(
         .into_iter()
         .map(|(key, file_name)| {
             let keyword = Value::Keyword(heap.intern(key));
-            let file_name = Value::String(heap.alloc_string(file_name.to_owned()));
+            let file_name = convert::string(heap, file_name.to_owned());
             Value::Pair(heap.alloc_pair(keyword, file_name))
         })
         .collect();
@@ -316,7 +303,7 @@ fn captures_value(heap: &mut Heap, captures: &Captures) -> Value {
     let names: Vec<Value> = captures
         .names
         .iter()
-        .map(|name| Value::String(heap.alloc_string(name.to_string())))
+        .map(|name| convert::string(heap, name.to_string()))
         .collect();
     let matches: Vec<Value> = captures
         .matches
@@ -327,8 +314,8 @@ fn captures_value(heap: &mut Heap, captures: &Captures) -> Value {
                 .map(|entry| {
                     heap.alloc_list(&[
                         names[entry.name as usize],
-                        Value::Fixnum(entry.start_char as i64),
-                        Value::Fixnum(entry.end_char as i64),
+                        convert::integer(entry.start_char),
+                        convert::integer(entry.end_char),
                     ])
                 })
                 .collect();

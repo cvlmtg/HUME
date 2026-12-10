@@ -3,14 +3,16 @@
 //! `plugin-config` and `plugin-dir`, and the private natives that
 //! `load-plugin!` and the activation procedures of `editor.scm` call.
 
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Reader, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Reader, Value};
 
 use crate::attribution::PluginId;
 use crate::procedures::plugins::{self, LoadStep, declare_arg_label};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
 use crate::scheme_host::libraries::{
-    Layers, keyword, raise, string_list, string_or_absent, supplied, text_or_absent,
+    Layers, keyword, named_or, raise, string_list, string_or_absent, supplied, text_or_absent,
 };
-use crate::scheme_host::{EnvironmentOwner, ScriptCtx, ScriptEmbedding, convert, decode, keep};
+use crate::scheme_host::{EnvironmentOwner, ScriptCtx, convert, decode, keep};
 use crate::value::ScriptValue;
 
 const ENTRY: NamedParameter = keyword("entry");
@@ -25,49 +27,47 @@ const LANGUAGES: NamedParameter = keyword("languages");
 
 const CONFIG: NamedParameter = keyword("config");
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::with_parameters(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::with_parameters(
         "declare-plugin!",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[ENTRY, COMMANDS, TYPED_COMMANDS, EVENTS, LANGUAGES, CONFIG],
-            rest: false,
-        },
+        keywords(
+            1,
+            &[ENTRY, COMMANDS, TYPED_COMMANDS, EVENTS, LANGUAGES, CONFIG],
+        ),
         declare_plugin,
     ),
-    Native::<ScriptEmbedding>::new("loaded-plugins", Arity::Exactly(0), loaded_plugins),
-    Native::<ScriptEmbedding>::new("declared-plugins", Arity::Exactly(0), declared_plugins),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("loaded-plugins", Arity::Exactly(0), loaded_plugins),
+    HostNative::new("declared-plugins", Arity::Exactly(0), declared_plugins),
+    HostNative::new(
         "declared-plugin-ref",
         Arity::Exactly(1),
         declared_plugin_ref,
     ),
-    Native::<ScriptEmbedding>::new("plugin-config", Arity::Exactly(0), plugin_config),
-    Native::<ScriptEmbedding>::new("plugin-dir", Arity::Exactly(0), plugin_dir),
+    HostNative::new("plugin-config", Arity::Exactly(0), plugin_config),
+    HostNative::new("plugin-dir", Arity::Exactly(0), plugin_dir),
 ];
 
-pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("%load-plugin!", Arity::Exactly(3), load_plugin),
-    Native::<ScriptEmbedding>::new(
+pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
+    HostNative::new("%load-plugin!", Arity::Exactly(3), load_plugin),
+    HostNative::new(
         "%begin-lazy-activation!",
         Arity::Exactly(2),
         begin_lazy_activation,
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "%finish-lazy-activation!",
         Arity::Exactly(1),
         finish_lazy_activation,
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "%finish-manifest-load!",
         Arity::Exactly(2),
         finish_manifest_load,
     ),
-    Native::<ScriptEmbedding>::new("%lazy-command-owner", Arity::Exactly(1), lazy_command_owner),
-    Native::<ScriptEmbedding>::new("%entry-loaded?", Arity::Exactly(2), entry_loaded),
-    Native::<ScriptEmbedding>::new("%environment", Arity::Exactly(1), environment),
-    Native::<ScriptEmbedding>::new("%keep-environment!", Arity::Exactly(2), keep_environment),
+    HostNative::new("%lazy-command-owner", Arity::Exactly(1), lazy_command_owner),
+    HostNative::new("%entry-loaded?", Arity::Exactly(2), entry_loaded),
+    HostNative::new("%environment", Arity::Exactly(1), environment),
+    HostNative::new("%keep-environment!", Arity::Exactly(2), keep_environment),
 ];
 
 /// The text `declare-plugin!` raises for a `#:config`.
@@ -84,11 +84,9 @@ fn declared_list(
     at: usize,
     keyword: &str,
 ) -> Result<Vec<String>, Error> {
-    if supplied(arguments, at + 1) {
-        decode::strings(heap, arguments[at], &declare_arg_label(ctx, keyword))
-    } else {
-        Ok(Vec::new())
-    }
+    named_or(arguments, at, Vec::new(), |list| {
+        decode::strings(heap, list, &declare_arg_label(ctx, keyword))
+    })
 }
 
 /// `(declare-plugin! name #:entry #f #:commands '() #:typed-commands '()
@@ -107,14 +105,12 @@ fn declare_plugin(
     let commands = declared_list(ctx, heap, arguments, 3, "#:commands")?;
     let typed_commands = declared_list(ctx, heap, arguments, 5, "#:typed-commands")?;
     let events_label = declare_arg_label(ctx, "#:events");
-    let events = if supplied(arguments, 8) {
-        decode::list(heap, arguments[7], &events_label)?
+    let events = named_or(arguments, 7, Vec::new(), |events| {
+        decode::list(heap, events, &events_label)?
             .into_iter()
             .map(|event| decode::symbol(heap, event, &events_label).map(str::to_owned))
-            .collect::<Result<_, _>>()?
-    } else {
-        Vec::new()
-    };
+            .collect()
+    })?;
     let languages = declared_list(ctx, heap, arguments, 9, "#:languages")?;
     plugins::declare_plugin(
         ctx,
@@ -180,7 +176,7 @@ fn load_plugin(
     let step = plugins::load_plugin(ctx, &name, config, git_ref).map_err(raise)?;
     Ok(match step {
         LoadStep::Done => convert::ABSENT,
-        LoadStep::Manifest(path) => Value::String(heap.alloc_string(path)),
+        LoadStep::Manifest(path) => convert::string(heap, path),
         LoadStep::Activate => Value::Bool(true),
     })
 }

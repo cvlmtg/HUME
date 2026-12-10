@@ -59,6 +59,18 @@ pub enum PluginStatus {
     Failed,
 }
 
+impl PluginStatus {
+    /// The status as `:plugin-status` shows it.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Declared => "declared",
+            Self::Loading => "loading",
+            Self::Loaded => "loaded",
+            Self::Failed => "failed",
+        }
+    }
+}
+
 /// Persistent plugin state, activation map and declared languages.
 ///
 /// Borrowed into a run's state for the duration of each eval so that
@@ -221,12 +233,7 @@ impl LazyRegistry {
             .iter()
             .map(|(id, state)| {
                 let id_s = id.to_string();
-                let state_label = match state {
-                    PluginState::Declared { .. } => "declared",
-                    PluginState::Loading => "loading",
-                    PluginState::Loaded => "loaded",
-                    PluginState::Failed => "failed",
-                };
+                let state_label = state.status().label();
                 let activations = match state {
                     PluginState::Declared { .. } => self.pending_activations(id, lazy_cmds),
                     PluginState::Loaded => self.scope_column(id).unwrap_or_default(),
@@ -292,24 +299,16 @@ impl LazyRegistry {
         // Split by kind: `cmd:` names are reachable once bound to a key,
         // `:cmd:` names only from `:`; a flat list couldn't tell the user
         // which a still-`Declared` plugin's pending name would turn out to be.
-        let mut cmds: Vec<&str> = lazy_cmds
-            .iter()
-            .filter(|(_, p, is_typed)| p == id && !is_typed)
-            .map(|(c, ..)| c.as_str())
-            .collect();
-        cmds.sort_unstable();
-        if !cmds.is_empty() {
-            parts.push(format!("cmd:{}", cmds.join(",")));
-        }
-
-        let mut typed_cmds: Vec<&str> = lazy_cmds
-            .iter()
-            .filter(|(_, p, is_typed)| p == id && *is_typed)
-            .map(|(c, ..)| c.as_str())
-            .collect();
-        typed_cmds.sort_unstable();
-        if !typed_cmds.is_empty() {
-            parts.push(format!(":cmd:{}", typed_cmds.join(",")));
+        for (typed, prefix) in [(false, "cmd:"), (true, ":cmd:")] {
+            let mut names: Vec<&str> = lazy_cmds
+                .iter()
+                .filter(|(_, p, is_typed)| p == id && *is_typed == typed)
+                .map(|(c, ..)| c.as_str())
+                .collect();
+            names.sort_unstable();
+            if !names.is_empty() {
+                parts.push(format!("{prefix}{}", names.join(",")));
+            }
         }
 
         let mut evts: Vec<&str> = self

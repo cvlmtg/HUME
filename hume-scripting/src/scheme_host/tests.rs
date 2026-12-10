@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use hume_core::{BufferId, PaneHandle};
 use hume_platform::dirs::Dirs;
 use hume_platform::path::display_form;
-use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
+use hume_scheme::{Arity, Error, LibraryNamePart, Opaque};
 
 use super::*;
 use crate::attribution::{EntryId, PluginId};
@@ -17,7 +17,7 @@ use crate::ids::ScriptPane;
 use crate::run_state::EvalMode;
 use crate::testing::null_host::{NullHost, RecordingInlineOutputHost};
 use crate::testing::site_host::SiteHost;
-use crate::{Callback, ScriptCall};
+use crate::{Callback, ScriptCall, script_path_literal};
 
 mod buffer_text;
 mod buffers;
@@ -63,11 +63,10 @@ struct Ran<T> {
 }
 
 impl SchemeHost {
-    /// What `outcome`, of a run that queued its effects from `start` on,
-    /// ended in.
-    fn ran(&mut self, start: usize, outcome: Result<Rooted, Halted>) -> Ran<Rooted> {
+    /// What `outcome`, of a run that queued `effects`, ended in.
+    fn ran(effects: Vec<QueuedEffect>, outcome: Result<Rooted, Halted>) -> Ran<Rooted> {
         Ran {
-            effects: take_effects(&mut self.effects, start, outcome.is_err()),
+            effects: take_effects(effects, outcome.is_err()),
             outcome,
         }
     }
@@ -103,9 +102,17 @@ impl SchemeHost {
         budget_ms: u64,
         host: &mut dyn EditorHost,
     ) -> Ran<Rooted> {
-        let start = self.effects.len();
-        let outcome = self.eval_user(source_name, source, session, provenance, budget_ms, host);
-        self.ran(start, outcome)
+        let mut effects = Vec::new();
+        let outcome = self.eval_user(
+            source_name,
+            source,
+            session,
+            provenance,
+            budget_ms,
+            host,
+            &mut effects,
+        );
+        Self::ran(effects, outcome)
     }
 
     /// Calls the procedure of `call` with its arguments, in a runtime
@@ -113,10 +120,18 @@ impl SchemeHost {
     /// credited to the code that handed the procedure over.
     fn call(&mut self, call: ScriptCall, budget_ms: u64, host: &mut dyn EditorHost) -> Ran<Rooted> {
         let (callback, args) = call.into_parts();
-        let start = self.effects.len();
+        let mut effects = Vec::new();
         let base = callback.provenance().clone();
-        let outcome = self.call_within(callback.proc(), args, budget_ms, None, base, host);
-        self.ran(start, outcome)
+        let outcome = self.call_within(
+            callback.proc(),
+            args,
+            budget_ms,
+            None,
+            base,
+            host,
+            &mut effects,
+        );
+        Self::ran(effects, outcome)
     }
 }
 
@@ -341,7 +356,7 @@ fn activation_procedure(
     heap: &mut Heap,
     _: &[Value],
 ) -> Result<Value, Error> {
-    Ok(heap.rooted(&ctx.procedures().activate_plugin))
+    Ok(heap.rooted(&ctx.procedure(|procedures| &procedures.activate_plugin)))
 }
 
 /// `(enter-paste-handler!)`: enters the frame of an `on-paste` handler, in
@@ -422,42 +437,34 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
             LibraryNamePart::Identifier("host".into()),
         ],
         &[
-            Native::<ScriptEmbedding>::new("owner-code", Arity::Exactly(0), owner_code),
-            Native::<ScriptEmbedding>::new("behalf-code", Arity::Exactly(0), behalf_code),
-            Native::<ScriptEmbedding>::new("capture", Arity::Exactly(2), capture),
-            Native::<ScriptEmbedding>::new("decode-json", Arity::Exactly(1), decode_json),
-            Native::<ScriptEmbedding>::new("server-json", Arity::Exactly(1), server_json),
-            Native::<ScriptEmbedding>::new("utf8-server-json", Arity::Exactly(1), utf8_server_json),
-            Native::<ScriptEmbedding>::new("open-pane", Arity::Exactly(0), open_pane),
-            Native::<ScriptEmbedding>::new("closed-pane", Arity::Exactly(0), closed_pane),
-            Native::<ScriptEmbedding>::new("open-server", Arity::Exactly(0), open_server),
-            Native::<ScriptEmbedding>::new("open-range", Arity::Exactly(0), open_range),
-            Native::<ScriptEmbedding>::new("parsed-text", Arity::Exactly(0), parsed_text),
-            Native::<ScriptEmbedding>::new("register-prefix", Arity::Exactly(0), register_prefix),
-            Native::<ScriptEmbedding>::new("sleep-waiting", Arity::Exactly(1), sleep_waiting),
-            Native::<ScriptEmbedding>::new("mode-code", Arity::Exactly(0), mode_code),
-            Native::<ScriptEmbedding>::new("queue-effect!", Arity::Exactly(1), queue_effect),
-            Native::<ScriptEmbedding>::new(
-                "begin-activation!",
-                Arity::Exactly(0),
-                begin_activation,
-            ),
-            Native::<ScriptEmbedding>::new(
-                "finish-activation!",
-                Arity::Exactly(1),
-                finish_activation,
-            ),
-            Native::<ScriptEmbedding>::new(
+            HostNative::new("owner-code", Arity::Exactly(0), owner_code),
+            HostNative::new("behalf-code", Arity::Exactly(0), behalf_code),
+            HostNative::new("capture", Arity::Exactly(2), capture),
+            HostNative::new("decode-json", Arity::Exactly(1), decode_json),
+            HostNative::new("server-json", Arity::Exactly(1), server_json),
+            HostNative::new("utf8-server-json", Arity::Exactly(1), utf8_server_json),
+            HostNative::new("open-pane", Arity::Exactly(0), open_pane),
+            HostNative::new("closed-pane", Arity::Exactly(0), closed_pane),
+            HostNative::new("open-server", Arity::Exactly(0), open_server),
+            HostNative::new("open-range", Arity::Exactly(0), open_range),
+            HostNative::new("parsed-text", Arity::Exactly(0), parsed_text),
+            HostNative::new("register-prefix", Arity::Exactly(0), register_prefix),
+            HostNative::new("sleep-waiting", Arity::Exactly(1), sleep_waiting),
+            HostNative::new("mode-code", Arity::Exactly(0), mode_code),
+            HostNative::new("queue-effect!", Arity::Exactly(1), queue_effect),
+            HostNative::new("begin-activation!", Arity::Exactly(0), begin_activation),
+            HostNative::new("finish-activation!", Arity::Exactly(1), finish_activation),
+            HostNative::new(
                 "enter-call-as-plugin!",
                 Arity::Exactly(0),
                 enter_call_as_plugin,
             ),
-            Native::<ScriptEmbedding>::new(
+            HostNative::new(
                 "enter-paste-handler!",
                 Arity::Exactly(0),
                 enter_paste_handler,
             ),
-            Native::<ScriptEmbedding>::new(
+            HostNative::new(
                 "activation-procedure",
                 Arity::Exactly(0),
                 activation_procedure,
@@ -473,13 +480,6 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
     .outcome
     .expect("the test library imports");
     (host, clock)
-}
-
-/// `path` as an R7RS string literal: a backslash and a quote are escaped,
-/// since hume-scheme rejects a backslash that starts no escape.
-fn scheme_literal(path: &Path) -> String {
-    let text = path.to_str().expect("a test path is UTF-8 text");
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// What `read` makes of the value of `source`, run as the user's code.
@@ -614,7 +614,13 @@ fn holds(host: &mut SchemeHost, source: &str) {
 
 /// The first line of the report of `source`, which an error ends.
 fn refusal(host: &mut SchemeHost, source: &str) -> String {
-    let Halted::Error(report) = halted(host, source) else {
+    report_line(halted(host, source), source)
+}
+
+/// The first line of the report `halted`, which must be an error, that
+/// `source` ended in.
+fn report_line(halted: Halted, source: &str) -> String {
+    let Halted::Error(report) = halted else {
         panic!("{source} ends in an error");
     };
     report
@@ -622,6 +628,27 @@ fn refusal(host: &mut SchemeHost, source: &str) -> String {
         .next()
         .expect("a report has a line")
         .to_owned()
+}
+
+/// The first line of the report of `source`, run as `init.scm`'s code on
+/// `editor`, which an error ends.
+fn init_refusal_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> String {
+    let halted = host
+        .eval("test", source, 1000, editor)
+        .outcome
+        .expect_err("the source is refused");
+    report_line(halted, source)
+}
+
+/// The messages the runs so far logged, each an error.
+fn errors(host: &mut SchemeHost) -> Vec<String> {
+    host.take_pending_messages()
+        .into_iter()
+        .map(|(severity, text)| {
+            assert_eq!(severity, hume_core::Severity::Error, "{text}");
+            text
+        })
+        .collect()
 }
 
 /// The editor of the tests: its working directory is `dir`.
@@ -663,17 +690,10 @@ fn holds_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) {
 
 /// The first line of the report of `source`, which an error ends.
 fn refusal_on(host: &mut SchemeHost, editor: &mut dyn EditorHost, source: &str) -> String {
-    let Halted::Error(report) = run_session_on(host, editor, source)
+    let halted = run_session_on(host, editor, source)
         .outcome
-        .expect_err("the source halts")
-    else {
-        panic!("{source} ends in an error");
-    };
-    report
-        .lines()
-        .next()
-        .expect("a report has a line")
-        .to_owned()
+        .expect_err("the source halts");
+    report_line(halted, source)
 }
 
 #[test]

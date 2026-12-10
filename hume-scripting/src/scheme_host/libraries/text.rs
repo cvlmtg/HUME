@@ -3,37 +3,38 @@
 use hume_core::TruncateEnd;
 use hume_editing::hunk::text_hunks;
 use hume_editing::text::BufferContent;
-use hume_scheme::{Arity, Error, Heap, Native, Value};
+use hume_scheme::{Arity, Error, Heap, Value};
 
 use super::{raise, string_list};
 use crate::json::JsonHandle;
 use crate::procedures::text::{
     self as procedures, ScriptRegex, common_prefix, hunks_value, split_words, word_diff,
 };
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::{ScriptCtx, convert, decode};
 
 pub(super) const NAME: &[&str] = &["hume", "text"];
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("regex", Arity::Exactly(1), regex),
-    Native::<ScriptEmbedding>::new("string-matches", Arity::Exactly(2), string_matches),
-    Native::<ScriptEmbedding>::new("split-words", Arity::Exactly(2), split_words_native),
-    Native::<ScriptEmbedding>::new(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::new("regex", Arity::Exactly(1), regex),
+    HostNative::new("string-matches", Arity::Exactly(2), string_matches),
+    HostNative::new("split-words", Arity::Exactly(2), split_words_native),
+    HostNative::new(
         "string-common-prefix",
         Arity::Exactly(1),
         string_common_prefix,
     ),
-    Native::<ScriptEmbedding>::new("string-fit", Arity::Exactly(3), string_fit),
-    Native::<ScriptEmbedding>::new("string-width", Arity::Exactly(1), string_width),
-    Native::<ScriptEmbedding>::new("diff-lines", Arity::Exactly(2), diff_lines),
-    Native::<ScriptEmbedding>::new("diff-words", Arity::Exactly(2), diff_words),
-    Native::<ScriptEmbedding>::new("json-parse", Arity::Exactly(1), json_parse),
-    Native::<ScriptEmbedding>::new("json-ref", Arity::AtLeast(2), json_ref),
-    Native::<ScriptEmbedding>::new("json-contains?", Arity::AtLeast(1), json_contains),
-    Native::<ScriptEmbedding>::new("json-ref-or", Arity::AtLeast(3), json_ref_or),
-    Native::<ScriptEmbedding>::new("json-list", Arity::Exactly(1), json_list),
-    Native::<ScriptEmbedding>::new("json-array?", Arity::Exactly(1), is_json_array),
-    Native::<ScriptEmbedding>::new("json-object?", Arity::Exactly(1), is_json_object),
+    HostNative::new("string-fit", Arity::Exactly(3), string_fit),
+    HostNative::new("string-width", Arity::Exactly(1), string_width),
+    HostNative::new("diff-lines", Arity::Exactly(2), diff_lines),
+    HostNative::new("diff-words", Arity::Exactly(2), diff_words),
+    HostNative::new("json-parse", Arity::Exactly(1), json_parse),
+    HostNative::new("json-ref", Arity::AtLeast(2), json_ref),
+    HostNative::new("json-contains?", Arity::AtLeast(1), json_contains),
+    HostNative::new("json-ref-or", Arity::AtLeast(3), json_ref_or),
+    HostNative::new("json-list", Arity::Exactly(1), json_list),
+    HostNative::new("json-array?", Arity::Exactly(1), is_json_array),
+    HostNative::new("json-object?", Arity::Exactly(1), is_json_object),
 ];
 
 /// `(regex pattern)`: see [`ScriptRegex::compile`].
@@ -52,10 +53,15 @@ fn string_matches(
 ) -> Result<Value, Error> {
     let text = decode::string(heap, arguments[0], "text")?;
     let re = decode::opaque::<ScriptRegex>(heap, arguments[1], "re")?;
-    Ok(convert::script_value(
-        heap,
-        procedures::string_matches(&text, &re),
-    ))
+    let pairs: Vec<Value> = procedures::string_matches(&text, &re)
+        .into_iter()
+        .map(|chars| {
+            let start = convert::integer(chars.start.index());
+            let end = convert::integer(chars.end.index());
+            Value::Pair(heap.alloc_pair(start, end))
+        })
+        .collect();
+    Ok(heap.alloc_list(&pairs))
 }
 
 /// `(split-words line word-chars)`: see [`split_words`].
@@ -78,7 +84,7 @@ fn string_common_prefix(
 ) -> Result<Value, Error> {
     let strings = decode::strings(heap, arguments[0], "strings")?;
     let prefix = common_prefix(&strings).to_owned();
-    Ok(Value::String(heap.alloc_string(prefix)))
+    Ok(convert::string(heap, prefix))
 }
 
 /// `(string-width s)`: the terminal cells `s` takes as a list row shows it.
@@ -98,7 +104,7 @@ fn string_fit(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Re
     let cells = decode::non_negative(arguments[1], "cells")?;
     let side = decode::symbol_of(heap, arguments[2], "side", &TruncateEnd::NAMED)?;
     let fitted = hume_rope::width::truncate_marked(&s, cells, side).into_owned();
-    Ok(Value::String(heap.alloc_string(fitted)))
+    Ok(convert::string(heap, fitted))
 }
 
 /// `(diff-lines old-text new-text)`: a hashmap `hunks` of the changed

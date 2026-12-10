@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use hume_editing::text::BufferText;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
-use hume_scheme::{Arity, Error, LibraryNamePart, Native, Opaque};
+use hume_scheme::{Arity, Error, LibraryNamePart, Opaque};
 
 use super::*;
 use crate::ids::ScriptPane;
@@ -172,26 +172,22 @@ fn decoding_host() -> SchemeHost {
             LibraryNamePart::Identifier("decode".into()),
         ],
         &[
-            Native::<ScriptEmbedding>::new("d-string", Arity::Exactly(1), d_string),
-            Native::<ScriptEmbedding>::new("d-text", Arity::Exactly(1), d_text),
-            Native::<ScriptEmbedding>::new("d-symbol", Arity::Exactly(1), d_symbol),
-            Native::<ScriptEmbedding>::new("d-direction", Arity::Exactly(1), d_direction),
-            Native::<ScriptEmbedding>::new("d-integer", Arity::Exactly(1), d_integer),
-            Native::<ScriptEmbedding>::new("d-natural", Arity::Exactly(1), d_natural),
-            Native::<ScriptEmbedding>::new("d-boolean", Arity::Exactly(1), d_boolean),
-            Native::<ScriptEmbedding>::new(
-                "d-optional-string",
-                Arity::Exactly(1),
-                d_optional_string,
-            ),
-            Native::<ScriptEmbedding>::new("d-path", Arity::Exactly(1), d_path),
-            Native::<ScriptEmbedding>::new("d-pane", Arity::Exactly(1), d_pane),
-            Native::<ScriptEmbedding>::new("d-list", Arity::Exactly(1), d_list),
-            Native::<ScriptEmbedding>::new("d-hashmap", Arity::Exactly(1), d_hashmap),
-            Native::<ScriptEmbedding>::new("d-params", Arity::Exactly(1), d_params),
-            Native::<ScriptEmbedding>::new("make-doc-pos", Arity::Exactly(0), make_doc_pos),
-            Native::<ScriptEmbedding>::new("make-doc-range", Arity::Exactly(0), make_doc_range),
-            Native::<ScriptEmbedding>::new("make-doc-uri", Arity::Exactly(0), make_doc_uri),
+            HostNative::new("d-string", Arity::Exactly(1), d_string),
+            HostNative::new("d-text", Arity::Exactly(1), d_text),
+            HostNative::new("d-symbol", Arity::Exactly(1), d_symbol),
+            HostNative::new("d-direction", Arity::Exactly(1), d_direction),
+            HostNative::new("d-integer", Arity::Exactly(1), d_integer),
+            HostNative::new("d-natural", Arity::Exactly(1), d_natural),
+            HostNative::new("d-boolean", Arity::Exactly(1), d_boolean),
+            HostNative::new("d-optional-string", Arity::Exactly(1), d_optional_string),
+            HostNative::new("d-path", Arity::Exactly(1), d_path),
+            HostNative::new("d-pane", Arity::Exactly(1), d_pane),
+            HostNative::new("d-list", Arity::Exactly(1), d_list),
+            HostNative::new("d-hashmap", Arity::Exactly(1), d_hashmap),
+            HostNative::new("d-params", Arity::Exactly(1), d_params),
+            HostNative::new("make-doc-pos", Arity::Exactly(0), make_doc_pos),
+            HostNative::new("make-doc-range", Arity::Exactly(0), make_doc_range),
+            HostNative::new("make-doc-uri", Arity::Exactly(0), make_doc_uri),
         ],
     );
     host.eval(

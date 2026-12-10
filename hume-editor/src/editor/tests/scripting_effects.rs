@@ -10,9 +10,8 @@ use hume_platform::dirs::Dirs;
 /// its own independent rollback via `pop_effect_marks`, already covered by
 /// `hume-scripting`'s `queued_effects_before_failure_are_rolled_back`). A
 /// command body that queues a `register-lsp-server!` effect and then errors
-/// must leave nothing behind in the log. With no nested activation to
-/// commit anything, `SchemeHost::take_eval_effects` has nothing to
-/// salvage on `Err`, so the whole eval's own uncommitted entries are dropped.
+/// hands back no effect. With no nested activation to commit anything, the
+/// error carries none of the eval's own uncommitted entries.
 #[test]
 fn failed_command_eval_effects_do_not_leak() {
     let mut ed = editor_from("-[a]>bcdef\n");
@@ -33,13 +32,10 @@ fn failed_command_eval_effects_do_not_leak() {
         let mut ih = init_host!(ed);
         host.call_script_cmd_by_name("efx-fail", vec![], &mut ih)
     };
+    let err = result.expect_err("the command must fail on its intentional error");
     assert!(
-        result.is_err(),
-        "the command must fail on its intentional error"
-    );
-    assert!(
-        host.effects_for_test().is_empty(),
+        err.effects.is_empty(),
         "the failed command's queued register-lsp-server! effect must not survive; got: {:?}",
-        host.effects_for_test()
+        err.effects
     );
 }

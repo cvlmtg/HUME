@@ -2,64 +2,29 @@
 //! `unbind-key!`, `attach-keymap!`, `detach-keymap!` and
 //! `set-register-prefix!`.
 
-use std::borrow::Cow;
-
 use hume_core::BindMode;
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use crate::procedures::{keys, registers};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
 use crate::scheme_host::libraries::{keyword, raise};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
+use crate::scheme_host::{ScriptCtx, decode};
 
 const KEYMAP: NamedParameter = keyword("keymap");
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::with_parameters(
-        "bind-key!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[KEYMAP],
-            rest: false,
-        },
-        bind_key,
-    ),
-    Native::<ScriptEmbedding>::with_parameters(
-        "bind-key-extend!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[KEYMAP],
-            rest: false,
-        },
-        bind_key_extend,
-    ),
-    Native::<ScriptEmbedding>::with_parameters(
-        "unbind-key!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[KEYMAP],
-            rest: false,
-        },
-        unbind_key,
-    ),
-    Native::<ScriptEmbedding>::new("attach-keymap!", Arity::Exactly(2), cmd!(attach_keymap)),
-    Native::<ScriptEmbedding>::new("detach-keymap!", Arity::Exactly(2), cmd!(detach_keymap)),
-    Native::<ScriptEmbedding>::new(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::with_parameters("bind-key!", keywords(3, &[KEYMAP]), bind_key),
+    HostNative::with_parameters("bind-key-extend!", keywords(3, &[KEYMAP]), bind_key_extend),
+    HostNative::with_parameters("unbind-key!", keywords(2, &[KEYMAP]), unbind_key),
+    HostNative::new("attach-keymap!", Arity::Exactly(2), cmd!(attach_keymap)),
+    HostNative::new("detach-keymap!", Arity::Exactly(2), cmd!(detach_keymap)),
+    HostNative::new(
         "set-register-prefix!",
         Arity::Exactly(1),
         cmd!(set_register_prefix),
     ),
 ];
-
-/// The keymap `value` names, `None` for `#f` (the global keymap), read for
-/// the parameter `#:keymap`.
-fn keymap(heap: &Heap, value: Value) -> Result<Option<String>, Error> {
-    decode::optional(value, |name| {
-        decode::string(heap, name, "#:keymap").map(Cow::into_owned)
-    })
-}
 
 /// `(bind-key! mode key command #:keymap name)`: see [`keys::bind_key`].
 fn bind_key(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
@@ -85,7 +50,7 @@ fn bind(
     let mode = decode::symbol_of(heap, arguments[0], "mode", &BindMode::NAMED)?;
     let key = decode::string(heap, arguments[1], "key")?;
     let command = decode::string(heap, arguments[2], "command")?.into_owned();
-    let keymap = keymap(heap, arguments[3])?;
+    let keymap = decode::optional_string(heap, arguments[3], "#:keymap")?;
     keys::bind_key(ctx, mode, &key, command, force_extend, keymap).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -98,7 +63,7 @@ fn unbind_key(
 ) -> Result<Value, Error> {
     let mode = decode::symbol_of(heap, arguments[0], "mode", &BindMode::NAMED)?;
     let key = decode::string(heap, arguments[1], "key")?;
-    let keymap = keymap(heap, arguments[2])?;
+    let keymap = decode::optional_string(heap, arguments[2], "#:keymap")?;
     keys::unbind_key(ctx, mode, &key, keymap).map_err(raise)?;
     Ok(Value::Unspecified)
 }

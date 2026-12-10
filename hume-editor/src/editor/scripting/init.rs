@@ -49,7 +49,7 @@ impl Editor {
         );
         // Trace the resolved directories so they're visible in `:messages`.
         // A missing runtime dir is a warning because `core:*` plugins need it.
-        match host.runtime_dir() {
+        match self.state.dirs.runtime.as_deref() {
             Some(rt) => self.report(
                 Severity::Trace,
                 format!("scripting: runtime dir = {}", rt.display()),
@@ -59,7 +59,7 @@ impl Editor {
                 "scripting: no runtime directory found; set HUME_RUNTIME to fix",
             ),
         }
-        match host.data_dir() {
+        match self.state.dirs.data.as_deref() {
             Some(d) => self.report(
                 Severity::Trace,
                 format!("scripting: data dir = {}", d.display()),

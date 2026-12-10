@@ -10,14 +10,16 @@
 use std::path::Path;
 
 use hume_platform::path::{completion_entries, is_safe_segment};
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use super::{keyword, raise, raise_fs, string_list, string_or_absent, text_or_absent};
 use crate::procedures::fs::{
     FsError, data_file, data_file_names, dir_entries, first_path_outside, path_join,
     path_to_display, remove_dir_tree_if_present, replace_dir, stems_with_suffix,
 };
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::{ScriptCtx, convert, decode};
 
 /// The name of the source library `(hume fs)`.
 pub(in crate::scheme_host) const SOURCE_NAME: &[&str] = &["hume", "fs"];
@@ -27,50 +29,41 @@ pub(super) const NAME: &[&str] = &["hume", "%fs"];
 
 const RELATIVE: NamedParameter = keyword("relative");
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("data-dir", Arity::Exactly(0), data_dir),
-    Native::<ScriptEmbedding>::new("runtime-dir", Arity::Exactly(0), runtime_dir),
-    Native::<ScriptEmbedding>::new("home-dir", Arity::Exactly(0), home_dir),
-    Native::<ScriptEmbedding>::new("cwd", Arity::Exactly(0), cwd),
-    Native::<ScriptEmbedding>::new("set-cwd!", Arity::Exactly(1), set_cwd),
-    Native::<ScriptEmbedding>::new("path-join", Arity::AtLeast(1), join),
-    Native::<ScriptEmbedding>::with_parameters(
-        "path->display",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[RELATIVE],
-            rest: false,
-        },
-        to_display,
-    ),
-    Native::<ScriptEmbedding>::new("safe-path-segment?", Arity::Exactly(1), safe_path_segment),
-    Native::<ScriptEmbedding>::new("replace-dir!", Arity::Exactly(2), replace_dir_native),
-    Native::<ScriptEmbedding>::new(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::new("data-dir", Arity::Exactly(0), data_dir),
+    HostNative::new("runtime-dir", Arity::Exactly(0), runtime_dir),
+    HostNative::new("home-dir", Arity::Exactly(0), home_dir),
+    HostNative::new("cwd", Arity::Exactly(0), cwd),
+    HostNative::new("set-cwd!", Arity::Exactly(1), set_cwd),
+    HostNative::new("path-join", Arity::AtLeast(1), join),
+    HostNative::with_parameters("path->display", keywords(1, &[RELATIVE]), to_display),
+    HostNative::new("safe-path-segment?", Arity::Exactly(1), safe_path_segment),
+    HostNative::new("replace-dir!", Arity::Exactly(2), replace_dir_native),
+    HostNative::new(
         "first-path-outside",
         Arity::Exactly(2),
         first_path_outside_native,
     ),
-    Native::<ScriptEmbedding>::new("path-entries", Arity::Exactly(2), path_entries),
-    Native::<ScriptEmbedding>::new("try-lock-file!", Arity::Exactly(1), try_lock_file),
-    Native::<ScriptEmbedding>::new("unlock-file!", Arity::Exactly(1), unlock_file),
-    Native::<ScriptEmbedding>::new("dir?", Arity::Exactly(1), is_dir),
-    Native::<ScriptEmbedding>::new("file?", Arity::Exactly(1), is_file),
-    Native::<ScriptEmbedding>::new("symlink?", Arity::Exactly(1), is_symlink),
-    Native::<ScriptEmbedding>::new("dir-entries", Arity::Exactly(1), dir_entries_native),
-    Native::<ScriptEmbedding>::new("make-dir!", Arity::Exactly(1), make_dir),
-    Native::<ScriptEmbedding>::new("remove-dir!", Arity::Exactly(1), remove_dir),
-    Native::<ScriptEmbedding>::new("remove-file!", Arity::Exactly(1), remove_file),
-    Native::<ScriptEmbedding>::new("rename-file!", Arity::Exactly(2), rename_file),
-    Native::<ScriptEmbedding>::new("read-file", Arity::Exactly(1), read_file),
-    Native::<ScriptEmbedding>::new("write-file!", Arity::Exactly(2), write_file),
-    Native::<ScriptEmbedding>::new("path-parent", Arity::Exactly(1), path_parent),
-    Native::<ScriptEmbedding>::new("path-file-name", Arity::Exactly(1), path_file_name),
-    Native::<ScriptEmbedding>::new("path-absolute?", Arity::Exactly(1), path_absolute),
-    Native::<ScriptEmbedding>::new("path-separator", Arity::Exactly(0), path_separator),
-    Native::<ScriptEmbedding>::new("stems-with-suffix", Arity::Exactly(2), stems),
-    Native::<ScriptEmbedding>::new("data-file-names", Arity::Exactly(1), data_file_stems),
-    Native::<ScriptEmbedding>::new("data-file", Arity::Exactly(2), data_file_path),
+    HostNative::new("path-entries", Arity::Exactly(2), path_entries),
+    HostNative::new("try-lock-file!", Arity::Exactly(1), try_lock_file),
+    HostNative::new("unlock-file!", Arity::Exactly(1), unlock_file),
+    HostNative::new("dir?", Arity::Exactly(1), is_dir),
+    HostNative::new("file?", Arity::Exactly(1), is_file),
+    HostNative::new("symlink?", Arity::Exactly(1), is_symlink),
+    HostNative::new("dir-entries", Arity::Exactly(1), dir_entries_native),
+    HostNative::new("make-dir!", Arity::Exactly(1), make_dir),
+    HostNative::new("remove-dir!", Arity::Exactly(1), remove_dir),
+    HostNative::new("remove-file!", Arity::Exactly(1), remove_file),
+    HostNative::new("rename-file!", Arity::Exactly(2), rename_file),
+    HostNative::new("read-file", Arity::Exactly(1), read_file),
+    HostNative::new("write-file!", Arity::Exactly(2), write_file),
+    HostNative::new("path-parent", Arity::Exactly(1), path_parent),
+    HostNative::new("path-file-name", Arity::Exactly(1), path_file_name),
+    HostNative::new("path-absolute?", Arity::Exactly(1), path_absolute),
+    HostNative::new("path-separator", Arity::Exactly(0), path_separator),
+    HostNative::new("stems-with-suffix", Arity::Exactly(2), stems),
+    HostNative::new("data-file-names", Arity::Exactly(1), data_file_stems),
+    HostNative::new("data-file", Arity::Exactly(2), data_file_path),
 ];
 
 /// `(data-dir)`: HUME's data directory, or `#f` when none is set.
@@ -115,7 +108,7 @@ fn join(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<V
         .map(|&segment| decode::text(heap, segment, "segment"))
         .collect::<Result<Vec<_>, _>>()?;
     let joined = path_join(segments.iter().map(|segment| &**segment));
-    Ok(Value::String(heap.alloc_string(joined)))
+    Ok(convert::string(heap, joined))
 }
 
 /// `(path->display path #:relative base)`: see [`path_to_display`].
@@ -127,7 +120,7 @@ fn to_display(
     let path = ctx.path_arg(heap, arguments[0], "path")?;
     let base = decode::optional(arguments[1], |base| ctx.path_arg(heap, base, "#:relative"))?;
     let shown = path_to_display(&path, base.as_ref());
-    Ok(Value::String(heap.alloc_string(shown)))
+    Ok(convert::string(heap, shown))
 }
 
 /// `(safe-path-segment? value)`: `#t` for a string that is safe as one path
@@ -257,7 +250,7 @@ fn remove_dir(
     let dir = ctx.path_arg(heap, arguments[0], "dir")?;
     ctx.while_waiting(|| remove_dir_tree_if_present(&dir))
         .map_err(|e| {
-            let shown = Value::String(heap.alloc_string(dir.display().to_string()));
+            let shown = convert::string(heap, dir.display().to_string());
             Error::file(e.to_string(), [shown])
         })?;
     Ok(Value::Unspecified)
@@ -296,7 +289,7 @@ fn read_file(
 ) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
     let text = std::fs::read_to_string(&path).map_err(|e| file_error(&path, &e))?;
-    Ok(Value::String(heap.alloc_string(text)))
+    Ok(convert::string(heap, text))
 }
 
 /// `(write-file! path text)`: creates the file with `text`, or replaces its

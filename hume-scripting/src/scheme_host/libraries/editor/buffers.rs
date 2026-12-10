@@ -4,14 +4,16 @@
 //! diff a buffer's text.
 
 use hume_core::PaneHandle;
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use crate::host::SelectionInfo;
 use crate::ids::{BufferGeneration, ScriptBufferKey, ScriptPane};
 use crate::procedures::text::ScriptRegex;
 use crate::procedures::{buffers, diff};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
 use crate::scheme_host::libraries::{keyword, raise, string_list, string_or_absent};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::{ScriptCtx, convert, decode};
 
 const IN_SCOPE: NamedParameter = keyword("in-scope");
 
@@ -21,170 +23,133 @@ const RANGE: NamedParameter = keyword("range");
 
 const DISCARD_UNSAVED: NamedParameter = keyword("discard-unsaved");
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("pane?", Arity::Exactly(1), is_pane),
-    Native::<ScriptEmbedding>::new("selection-anchor", Arity::Exactly(1), selection_anchor),
-    Native::<ScriptEmbedding>::new("selection-head", Arity::Exactly(1), selection_head),
-    Native::<ScriptEmbedding>::new(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::new("pane?", Arity::Exactly(1), is_pane),
+    HostNative::new("selection-anchor", Arity::Exactly(1), selection_anchor),
+    HostNative::new("selection-head", Arity::Exactly(1), selection_head),
+    HostNative::new(
         "selection-start-char",
         Arity::Exactly(1),
         selection_start_char,
     ),
-    Native::<ScriptEmbedding>::new("selection-end-char", Arity::Exactly(1), selection_end_char),
-    Native::<ScriptEmbedding>::new("selection-primary?", Arity::Exactly(1), selection_primary),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("selection-end-char", Arity::Exactly(1), selection_end_char),
+    HostNative::new("selection-primary?", Arity::Exactly(1), selection_primary),
+    HostNative::new(
         "buffer-selections",
         Arity::Exactly(1),
         cmd!(buffer_selections),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "selections-linewise?",
         Arity::Exactly(1),
         cmd!(selections_linewise),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "selections-charwise?",
         Arity::Exactly(1),
         cmd!(selections_charwise),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
-        "focused-pane",
-        Parameters {
-            required: 0,
-            optional: 0,
-            named: &[IN_SCOPE],
-            rest: false,
-        },
-        cmd!(focused_pane),
-    ),
-    Native::<ScriptEmbedding>::new("buffers", Arity::Exactly(0), cmd!(open_buffers)),
-    Native::<ScriptEmbedding>::new("panes", Arity::Exactly(0), cmd!(open_panes)),
-    Native::<ScriptEmbedding>::new("buffer-panes", Arity::Exactly(1), cmd!(buffer_panes)),
-    Native::<ScriptEmbedding>::new("buffer-key", Arity::Exactly(1), buffer_key),
-    Native::<ScriptEmbedding>::new("buffer-path", Arity::Exactly(1), cmd!(buffer_path)),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters("focused-pane", keywords(0, &[IN_SCOPE]), cmd!(focused_pane)),
+    HostNative::new("buffers", Arity::Exactly(0), cmd!(open_buffers)),
+    HostNative::new("panes", Arity::Exactly(0), cmd!(open_panes)),
+    HostNative::new("buffer-panes", Arity::Exactly(1), cmd!(buffer_panes)),
+    HostNative::new("buffer-key", Arity::Exactly(1), buffer_key),
+    HostNative::new("buffer-path", Arity::Exactly(1), cmd!(buffer_path)),
+    HostNative::with_parameters(
         "buffer-display-path",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[RELATIVE],
-            rest: false,
-        },
+        keywords(1, &[RELATIVE]),
         cmd!(buffer_display_path),
     ),
-    Native::<ScriptEmbedding>::new("buffer-name", Arity::Exactly(1), cmd!(buffer_name)),
-    Native::<ScriptEmbedding>::new("buffer-dirty?", Arity::Exactly(1), cmd!(buffer_dirty)),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("buffer-name", Arity::Exactly(1), cmd!(buffer_name)),
+    HostNative::new("buffer-dirty?", Arity::Exactly(1), cmd!(buffer_dirty)),
+    HostNative::new(
         "buffer-read-only?",
         Arity::Exactly(1),
         cmd!(buffer_read_only),
     ),
-    Native::<ScriptEmbedding>::new("buffer-live?", Arity::Exactly(1), cmd!(buffer_live)),
-    Native::<ScriptEmbedding>::new("pane-live?", Arity::Exactly(1), cmd!(pane_live)),
-    Native::<ScriptEmbedding>::with_parameters(
-        "buffer-text",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[RANGE],
-            rest: false,
-        },
-        cmd!(buffer_text),
-    ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("buffer-live?", Arity::Exactly(1), cmd!(buffer_live)),
+    HostNative::new("pane-live?", Arity::Exactly(1), cmd!(pane_live)),
+    HostNative::with_parameters("buffer-text", keywords(1, &[RANGE]), cmd!(buffer_text)),
+    HostNative::new(
         "buffer-line-count",
         Arity::Exactly(1),
         cmd!(buffer_line_count),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "buffer-char-count",
         Arity::Exactly(1),
         cmd!(buffer_char_count),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
-        "buffer-lines",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[RANGE],
-            rest: false,
-        },
-        cmd!(buffer_lines),
-    ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::with_parameters("buffer-lines", keywords(1, &[RANGE]), cmd!(buffer_lines)),
+    HostNative::new(
         "buffer-cursor-line",
         Arity::Exactly(1),
         cmd!(buffer_cursor_line),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "char-offset->line",
         Arity::Exactly(2),
         cmd!(char_offset_to_line),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "line->char-offset",
         Arity::Exactly(2),
         cmd!(line_to_char_offset),
     ),
-    Native::<ScriptEmbedding>::new("viewport-range", Arity::Exactly(1), cmd!(viewport_range)),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("viewport-range", Arity::Exactly(1), cmd!(viewport_range)),
+    HostNative::new(
         "buffer-viewport-ranges",
         Arity::Exactly(1),
         cmd!(buffer_viewport_ranges),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "buffer-generation",
         Arity::Exactly(1),
         cmd!(buffer_generation),
     ),
-    Native::<ScriptEmbedding>::new("buffer-search", Arity::Exactly(2), cmd!(buffer_search)),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new("buffer-search", Arity::Exactly(2), cmd!(buffer_search)),
+    HostNative::new(
         "word-search-pattern",
         Arity::Exactly(2),
         cmd!(word_search_pattern),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "symbol-under-cursor",
         Arity::Exactly(1),
         cmd!(symbol_under_cursor),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "buffer-undo-tree",
         Arity::Exactly(1),
         cmd!(buffer_undo_tree),
     ),
-    Native::<ScriptEmbedding>::new("open-buffer!", Arity::Exactly(1), cmd!(open_buffer)),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::new("open-buffer!", Arity::Exactly(1), cmd!(open_buffer)),
+    HostNative::with_parameters(
         "close-buffer!",
-        Parameters {
-            required: 1,
-            optional: 0,
-            named: &[DISCARD_UNSAVED],
-            rest: false,
-        },
+        keywords(1, &[DISCARD_UNSAVED]),
         cmd!(close_buffer),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "switch-to-buffer!",
         Arity::Exactly(2),
         cmd!(switch_to_buffer),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "show-read-only-buffer!",
         Arity::Exactly(3),
         cmd!(show_read_only_buffer),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "diff-buffer-lines",
         Arity::Exactly(2),
         cmd!(diff_buffer_lines),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "buffer-revision-diff",
         Arity::Exactly(2),
         cmd!(buffer_revision_diff),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "buffer-changes-since",
         Arity::Exactly(2),
         cmd!(buffer_changes_since),
@@ -219,7 +184,7 @@ fn selection_anchor(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    Ok(Value::Fixnum(selection(heap, arguments)?.anchor as i64))
+    Ok(convert::integer(selection(heap, arguments)?.anchor))
 }
 
 /// `(selection-head sel)`: the char offset of `sel`'s head, its cursor.
@@ -228,7 +193,7 @@ fn selection_head(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    Ok(Value::Fixnum(selection(heap, arguments)?.head as i64))
+    Ok(convert::integer(selection(heap, arguments)?.head))
 }
 
 /// `(selection-start-char sel)`: the first char offset `sel` covers.
@@ -237,7 +202,7 @@ fn selection_start_char(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    Ok(Value::Fixnum(selection(heap, arguments)?.start as i64))
+    Ok(convert::integer(selection(heap, arguments)?.start))
 }
 
 /// `(selection-end-char sel)`: the char offset one past the last one `sel`
@@ -247,7 +212,7 @@ fn selection_end_char(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    Ok(Value::Fixnum(selection(heap, arguments)?.end as i64))
+    Ok(convert::integer(selection(heap, arguments)?.end))
 }
 
 /// `(selection-primary? sel)`: whether `sel` is the primary selection.
@@ -273,10 +238,10 @@ fn buffer_selections(
         .into_iter()
         .map(|sel| {
             heap.alloc_list(&[
-                Value::Fixnum(sel.anchor as i64),
-                Value::Fixnum(sel.head as i64),
-                Value::Fixnum(sel.start as i64),
-                Value::Fixnum(sel.end as i64),
+                convert::integer(sel.anchor),
+                convert::integer(sel.head),
+                convert::integer(sel.start),
+                convert::integer(sel.end),
                 Value::Bool(sel.primary),
             ])
         })
@@ -381,7 +346,7 @@ fn buffer_name(
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let name = buffers::buffer_name(ctx.editor(), buffer).map_err(raise)?;
-    Ok(Value::String(heap.alloc_string(name)))
+    Ok(convert::string(heap, name))
 }
 
 /// `(buffer-dirty? pane)`: see [`buffers::buffer_dirty`].
@@ -443,7 +408,7 @@ fn buffer_text(
         decode::char_range(heap, range, "#:range")
     })?;
     let text = buffers::buffer_text(ctx.editor(), buffer, range).map_err(raise)?;
-    Ok(Value::String(heap.alloc_string(text)))
+    Ok(convert::string(heap, text))
 }
 
 /// `(buffer-line-count pane)`: see [`buffers::buffer_line_count`].
@@ -454,7 +419,7 @@ fn buffer_line_count(
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let count = buffers::buffer_line_count(ctx.editor(), buffer).map_err(raise)?;
-    Ok(Value::Fixnum(count as i64))
+    Ok(convert::integer(count))
 }
 
 /// `(buffer-char-count pane)`: see [`buffers::buffer_char_count`].
@@ -465,7 +430,7 @@ fn buffer_char_count(
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let count = buffers::buffer_char_count(ctx.editor(), buffer).map_err(raise)?;
-    Ok(Value::Fixnum(count as i64))
+    Ok(convert::integer(count))
 }
 
 /// `(buffer-lines pane #:range range)`: see [`buffers::buffer_lines`].
@@ -490,7 +455,7 @@ fn buffer_cursor_line(
 ) -> Result<Value, Error> {
     let pane = decode::shown_pane(heap, ctx, arguments[0], "pane")?;
     let line = buffers::buffer_cursor_line(ctx.editor(), pane).map_err(raise)?;
-    Ok(Value::Fixnum(line as i64))
+    Ok(convert::integer(line))
 }
 
 /// `(char-offset->line pane idx)`: see [`buffers::char_offset_to_line`].
@@ -503,7 +468,7 @@ fn char_offset_to_line(
     let idx = decode::non_negative(arguments[1], "idx")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let line = buffers::char_offset_to_line(ctx.editor(), buffer, idx).map_err(raise)?;
-    Ok(Value::Fixnum(line as i64))
+    Ok(convert::integer(line))
 }
 
 /// `(line->char-offset pane line)`: see [`buffers::line_to_char_offset`].
@@ -516,7 +481,7 @@ fn line_to_char_offset(
     let line = decode::non_negative(arguments[1], "line")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let offset = buffers::line_to_char_offset(ctx.editor(), buffer, line).map_err(raise)?;
-    Ok(Value::Fixnum(offset as i64))
+    Ok(convert::integer(offset))
 }
 
 /// `(viewport-range pane)`: see [`buffers::viewport_range`].
@@ -575,7 +540,7 @@ fn word_search_pattern(
     let word = decode::string(heap, arguments[1], "word")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let pattern = buffers::word_search_pattern(ctx.editor(), buffer, &word).map_err(raise)?;
-    Ok(Value::String(heap.alloc_string(pattern)))
+    Ok(convert::string(heap, pattern))
 }
 
 /// `(symbol-under-cursor pane)`: see [`buffers::symbol_under_cursor`].
@@ -586,7 +551,7 @@ fn symbol_under_cursor(
 ) -> Result<Value, Error> {
     let pane = decode::shown_pane(heap, ctx, arguments[0], "pane")?;
     let symbol = buffers::symbol_under_cursor(ctx.editor(), pane).map_err(raise)?;
-    Ok(Value::String(heap.alloc_string(symbol)))
+    Ok(convert::string(heap, symbol))
 }
 
 /// `(buffer-undo-tree pane)`: see [`buffers::buffer_undo_tree`].

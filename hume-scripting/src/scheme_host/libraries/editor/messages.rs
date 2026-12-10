@@ -3,28 +3,28 @@
 //! with.
 
 use hume_core::Severity;
-use hume_scheme::{Arity, Error, Heap, Native, Value};
+use hume_scheme::{Arity, Error, Heap, Value};
 
 use crate::procedures::commands::command_callable;
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, decode, report};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::{ScriptCtx, convert, decode, report};
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("error-text", Arity::Exactly(1), error_text),
-    Native::<ScriptEmbedding>::new("log!", Arity::AtLeast(2), log),
-    Native::<ScriptEmbedding>::new("command-exists?", Arity::Exactly(1), command_exists),
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::new("error-text", Arity::Exactly(1), error_text),
+    HostNative::new("log!", Arity::AtLeast(2), log),
+    HostNative::new("command-exists?", Arity::Exactly(1), command_exists),
 ];
 
-pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] =
-    &[Native::<ScriptEmbedding>::new(
-        "%error-report",
-        Arity::Exactly(1),
-        error_report,
-    )];
+pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[HostNative::new(
+    "%error-report",
+    Arity::Exactly(1),
+    error_report,
+)];
 
 /// `(error-text value)`: see [`report::error_text`].
 fn error_text(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let text = report::error_text(heap, arguments[0]);
-    Ok(Value::String(heap.alloc_string(text)))
+    Ok(convert::string(heap, text))
 }
 
 /// `(%error-report value)`: see [`report::error_report`].
@@ -34,7 +34,7 @@ fn error_report(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let text = report::error_report(heap, arguments[0]);
-    Ok(Value::String(heap.alloc_string(text)))
+    Ok(convert::string(heap, text))
 }
 
 /// `(log! severity message irritant ...)`: queues the message, then the

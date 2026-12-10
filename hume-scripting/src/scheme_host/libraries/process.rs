@@ -1,13 +1,15 @@
 //! `(hume process)`: programs run for a script, in the foreground, in the
 //! background and on the terminal.
 
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
-use super::{keyword, raise, text_or_absent};
+use super::{keyword, named_or, raise, text_or_absent};
 use crate::host::{JobHandle, process_value};
 use crate::procedures::process;
 use crate::procedures::shapes::ENV_PAIR_SHAPE;
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::{ScriptCtx, convert, decode};
 
 pub(super) const NAME: &[&str] = &["hume", "process"];
 
@@ -15,40 +17,17 @@ const CWD: NamedParameter = keyword("cwd");
 
 const ENV: NamedParameter = keyword("env");
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::with_parameters(
-        "run-capture!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[CWD],
-            rest: false,
-        },
-        run_capture,
-    ),
-    Native::<ScriptEmbedding>::with_parameters(
-        "spawn-async!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[CWD],
-            rest: false,
-        },
-        cmd!(spawn_async),
-    ),
-    Native::<ScriptEmbedding>::new("cancel-async!", Arity::Exactly(1), cmd!(cancel_async)),
-    Native::<ScriptEmbedding>::with_parameters(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::with_parameters("run-capture!", keywords(2, &[CWD]), run_capture),
+    HostNative::with_parameters("spawn-async!", keywords(3, &[CWD]), cmd!(spawn_async)),
+    HostNative::new("cancel-async!", Arity::Exactly(1), cmd!(cancel_async)),
+    HostNative::with_parameters(
         "run-inline-output!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[CWD, ENV],
-            rest: false,
-        },
+        keywords(2, &[CWD, ENV]),
         run_inline_output,
     ),
-    Native::<ScriptEmbedding>::new("find-program", Arity::Exactly(1), find_program),
-    Native::<ScriptEmbedding>::new("path-programs", Arity::Exactly(3), cmd!(path_programs)),
+    HostNative::new("find-program", Arity::Exactly(1), find_program),
+    HostNative::new("path-programs", Arity::Exactly(3), cmd!(path_programs)),
 ];
 
 /// `(run-capture! cmd args #:cwd dir)`: see [`process::run_capture`]. A
@@ -102,11 +81,9 @@ fn run_inline_output(
     let cmd = decode::string(heap, arguments[0], "cmd")?;
     let args = decode::strings(heap, arguments[1], "args")?;
     let cwd = decode::optional(arguments[2], |dir| decode::path(heap, dir, "cwd"))?;
-    let (env, supplied) = (arguments[4], arguments[5]);
-    let env = match supplied {
-        Value::Bool(true) => decode::string_pairs(heap, env, "env", ENV_PAIR_SHAPE)?,
-        _ => Vec::new(),
-    };
+    let env = named_or(arguments, 4, Vec::new(), |env| {
+        decode::string_pairs(heap, env, "env", ENV_PAIR_SHAPE)
+    })?;
     process::run_inline_output(ctx, &cmd, &args, cwd.as_deref(), &env).map_err(raise)?;
     Ok(Value::Unspecified)
 }

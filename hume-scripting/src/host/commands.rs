@@ -131,7 +131,7 @@ pub trait CommandHost {
     /// `pane`'s buffer isn't live, `pane` doesn't resolve as above, or
     /// `call.arg` doesn't match what the command takes.
     ///
-    /// Valid only in command mode; gated by the caller's `cmd`-kind registration.
+    /// Valid only in command mode, which the caller checks first.
     fn run_command_sync(
         &mut self,
         name: &str,

@@ -4,73 +4,53 @@
 //! `%live-picker!`.
 
 use hume_core::{HostToken, PopupLayout, TruncateEnd};
-use hume_scheme::{Arity, Error, Heap, Native, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, Value};
 
 use crate::ScriptValue;
 use crate::host::{
     LivePickerOpts, PickerCommonOpts, PickerFeedMode, PickerOpts, PickerStep, PopupKind,
 };
 use crate::procedures::ui;
-use crate::scheme_host::libraries::{keyword, raise, supplied};
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::HostNative;
+use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::libraries::{keyword, named, named_or, raise};
+use crate::scheme_host::{ScriptCtx, convert, decode};
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::with_parameters(
-        "prompt!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[keyword("prefill")],
-            rest: false,
-        },
-        cmd!(prompt),
-    ),
-    Native::<ScriptEmbedding>::new("on-next-char!", Arity::Exactly(1), cmd!(on_next_char)),
-    Native::<ScriptEmbedding>::with_parameters(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::with_parameters("prompt!", keywords(3, &[keyword("prefill")]), cmd!(prompt)),
+    HostNative::new("on-next-char!", Arity::Exactly(1), cmd!(on_next_char)),
+    HostNative::with_parameters(
         "show-popup!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[keyword("anchor"), keyword("kind"), keyword("lang")],
-            rest: false,
-        },
+        keywords(2, &[keyword("anchor"), keyword("kind"), keyword("lang")]),
         cmd!(show_popup),
     ),
-    Native::<ScriptEmbedding>::new("close-popup!", Arity::Exactly(1), cmd!(close_popup)),
-    Native::<ScriptEmbedding>::new("show-menu!", Arity::Exactly(3), cmd!(show_menu)),
-    Native::<ScriptEmbedding>::new("close-menu!", Arity::Exactly(1), cmd!(close_menu)),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::new("close-popup!", Arity::Exactly(1), cmd!(close_popup)),
+    HostNative::new("show-menu!", Arity::Exactly(3), cmd!(show_menu)),
+    HostNative::new("close-menu!", Arity::Exactly(1), cmd!(close_menu)),
+    HostNative::with_parameters(
         "show-drawer-list!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[keyword("selected"), keyword("truncate"), keyword("render")],
-            rest: false,
-        },
+        keywords(
+            3,
+            &[keyword("selected"), keyword("truncate"), keyword("render")],
+        ),
         cmd!(show_drawer_list),
     ),
-    Native::<ScriptEmbedding>::new("close-drawer!", Arity::Exactly(1), cmd!(close_drawer)),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::new("close-drawer!", Arity::Exactly(1), cmd!(close_drawer)),
+    HostNative::with_parameters(
         "update-drawer-list!",
-        Parameters {
-            required: 4,
-            optional: 0,
-            named: &[keyword("render")],
-            rest: false,
-        },
+        keywords(4, &[keyword("render")]),
         cmd!(update_drawer_list),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "drawer-selection",
         Arity::Exactly(1),
         cmd!(drawer_selection),
     ),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::with_parameters(
         "picker!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[
+        keywords(
+            3,
+            &[
                 keyword("prompt"),
                 keyword("pending"),
                 keyword("query"),
@@ -78,61 +58,36 @@ pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
                 keyword("render"),
                 keyword("on-close"),
             ],
-            rest: false,
-        },
+        ),
         cmd!(picker),
     ),
-    Native::<ScriptEmbedding>::new("picker-push!", Arity::Exactly(2), cmd!(picker_push)),
-    Native::<ScriptEmbedding>::new("picker-replace!", Arity::Exactly(2), cmd!(picker_replace)),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::new("picker-push!", Arity::Exactly(2), cmd!(picker_push)),
+    HostNative::new("picker-replace!", Arity::Exactly(2), cmd!(picker_replace)),
+    HostNative::with_parameters(
         "picker-source-spawn!",
-        Parameters {
-            required: 3,
-            optional: 0,
-            named: &[keyword("cwd"), keyword("nul"), keyword("ok-exit-codes")],
-            rest: false,
-        },
+        keywords(
+            3,
+            &[keyword("cwd"), keyword("nul"), keyword("ok-exit-codes")],
+        ),
         cmd!(picker_source_spawn),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "picker-source-stop!",
         Arity::Exactly(1),
         cmd!(picker_source_stop),
     ),
-    Native::<ScriptEmbedding>::new("picker-close!", Arity::Exactly(1), cmd!(picker_close)),
-    Native::<ScriptEmbedding>::with_parameters(
+    HostNative::new("picker-close!", Arity::Exactly(1), cmd!(picker_close)),
+    HostNative::with_parameters(
         "picker-move!",
-        Parameters {
-            required: 2,
-            optional: 0,
-            named: &[keyword("by")],
-            rest: false,
-        },
+        keywords(2, &[keyword("by")]),
         cmd!(picker_move),
     ),
 ];
 
-pub(in crate::scheme_host) const PRIVATE: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("%live-picker!", Arity::Exactly(8), cmd!(live_picker)),
-    Native::<ScriptEmbedding>::new("%callable?", Arity::Exactly(2), is_callable),
+pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
+    HostNative::new("%live-picker!", Arity::Exactly(8), cmd!(live_picker)),
+    HostNative::new("%callable?", Arity::Exactly(2), is_callable),
 ];
-
-/// The value of the named parameter whose value is `arguments[at]`, when the
-/// call supplied it.
-fn named(arguments: &[Value], at: usize) -> Option<Value> {
-    supplied(arguments, at + 1).then_some(arguments[at])
-}
-
-/// [`named`] read by `decode`, or `default` for a parameter the call left
-/// out.
-fn named_or<T>(
-    arguments: &[Value],
-    at: usize,
-    default: T,
-    decode: impl FnOnce(Value) -> Result<T, Error>,
-) -> Result<T, Error> {
-    named(arguments, at).map_or(Ok(default), decode)
-}
 
 /// What an opener returns: the token of the widget, or `#f` when the open
 /// was dropped.
@@ -171,8 +126,7 @@ fn show_popup(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let pane = decode::focused_pane(heap, ctx, arguments[0], "pane")?;
     let text = decode::string(heap, arguments[1], "text")?.into_owned();
     let layout = named_or(arguments, 2, PopupLayout::Cursor, |value| {
         decode::symbol_of(heap, value, "#:anchor", &PopupLayout::NAMED)
@@ -180,9 +134,7 @@ fn show_popup(
     let kind = named_or(arguments, 4, PopupKind::Sticky, |value| {
         decode::symbol_of(heap, value, "#:kind", &PopupKind::NAMED)
     })?;
-    let lang = decode::optional(arguments[6], |lang| {
-        decode::string(heap, lang, "#:lang").map(std::borrow::Cow::into_owned)
-    })?;
+    let lang = decode::optional_string(heap, arguments[6], "#:lang")?;
     let token = ui::show_popup(ctx, pane, text, kind, layout, lang).map_err(raise)?;
     Ok(token_or_absent(heap, token))
 }
@@ -322,8 +274,7 @@ fn common_opts(
 /// #:truncate 'head #:render #f #:on-close #f)`: the token of the picker, or
 /// `#f` under `.` replay. See [`ui::picker`].
 fn picker(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let pane = decode::focused_pane(heap, ctx, arguments[0], "pane")?;
     let items = decode::picker_items(heap, arguments[1])?;
     let keymap = decode::picker_keymap(heap, arguments[2], "keymap", ctx)?;
     let pending = decode::boolean(arguments[5], "#:pending")?;
@@ -351,8 +302,7 @@ fn live_picker(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let pane = decode::focused_handle(ctx, pane, "pane")?;
+    let pane = decode::focused_pane(heap, ctx, arguments[0], "pane")?;
     let keymap = decode::picker_keymap(heap, arguments[1], "keymap", ctx)?;
     let on_query_change = decode::callback(heap, arguments[4], "on-query-change", 2, ctx)?;
     let common = common_opts(

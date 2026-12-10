@@ -996,7 +996,6 @@ fn a_render_that_answers_the_wrong_rows_or_writes_is_an_error() {
         .render_rows(&writes, one_row, 5, None, &mut NullHost)
         .expect_err("a render changes nothing");
     assert!(error.contains("render"), "{error}");
-    assert!(host.effects.is_empty());
 }
 
 #[test]
@@ -1227,7 +1226,6 @@ fn a_language_read_changes_nothing_and_a_later_read_is_unaffected_by_a_failed_on
         .expect("the next read succeeds")
         .expect("the file exists");
     assert_eq!(good.roots, Some(owned(&["b"])));
-    assert!(host.effects.is_empty());
 }
 
 #[test]
@@ -1245,7 +1243,6 @@ fn a_value_is_read_only_from_a_source_that_queued_no_effect() {
             .expect_err("an effect nothing applies is an error"),
         "the source queued 1 effects"
     );
-    assert!(host.effects.is_empty());
 }
 
 #[test]

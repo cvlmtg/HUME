@@ -887,21 +887,6 @@ fn the_servers_of_a_buffer_and_their_names_and_status_are_read_from_the_host() {
 }
 
 /// The first line of the report of `source`, run as init code.
-fn init_refusal(host: &mut SchemeHost, editor: &mut RecordingHost, source: &str) -> String {
-    let Halted::Error(report) = host
-        .eval("test", source, 1000, editor)
-        .outcome
-        .expect_err("the source is refused")
-    else {
-        panic!("{source} ends in an error");
-    };
-    report
-        .lines()
-        .next()
-        .expect("a report has a line")
-        .to_owned()
-}
-
 /// What the registry holds for notification hooks: each handler's methods
 /// and whether it takes `done`.
 fn notification_handlers(host: &SchemeHost) -> Vec<(Option<Vec<String>>, bool)> {
@@ -955,7 +940,7 @@ fn a_notification_hook_registers_for_one_method_or_a_list_and_checks_the_events_
             "methods: expected a string or a list of strings 5",
         ),
     ] {
-        let text = init_refusal(&mut host, &mut editor, call);
+        let text = init_refusal_on(&mut host, &mut editor, call);
         assert!(text.starts_with(expected), "{call}: {text}");
     }
     assert_eq!(notification_handlers(&host).len(), 2);

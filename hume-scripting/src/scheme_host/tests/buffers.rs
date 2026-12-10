@@ -314,7 +314,7 @@ fn the_buffer_readers_answer_with_the_hosts_buffer() {
                       (eq? (buffer-dirty? lib) #t)
                       (eq? (buffer-read-only? scratch) #f)
                       (eq? (buffer-read-only? lib) #t)))"#,
-            scheme_literal(&path)
+            script_path_literal(&path)
         ),
     );
 }
@@ -337,10 +337,10 @@ fn buffer_display_path_with_no_base_is_the_display_form_and_with_one_is_relative
                       (equal? (buffer-display-path lib #:relative {base}) {inside})
                       (equal? (buffer-display-path lib #:relative {other}) {path})
                       (eq? (buffer-display-path scratch #:relative {base}) #f)))"#,
-            path = scheme_literal(&path),
-            base = scheme_literal(&base),
-            other = scheme_literal(&other),
-            inside = scheme_literal(&inside),
+            path = script_path_literal(&path),
+            base = script_path_literal(&base),
+            other = script_path_literal(&other),
+            inside = script_path_literal(&inside),
         ),
     );
 }

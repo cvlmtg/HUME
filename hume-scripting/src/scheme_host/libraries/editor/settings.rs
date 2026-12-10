@@ -2,27 +2,28 @@
 //! `set-buffer-option!`, `get-buffer-option` and `set-scope-styles!`.
 
 use hume_core::ScopeStyleInput;
-use hume_scheme::{Arity, Error, Heap, Native, Value};
+use hume_scheme::{Arity, Error, Heap, Value};
 
 use crate::ScriptValue;
 use crate::procedures::settings::{self, SCOPE_STYLE_KEYS, SCOPE_STYLES, UNDERLINE_KEYS};
+use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::raise;
-use crate::scheme_host::{ScriptCtx, ScriptEmbedding, convert, decode};
+use crate::scheme_host::{ScriptCtx, convert, decode};
 
-pub(in crate::scheme_host) const NATIVES: &[Native<ScriptEmbedding>] = &[
-    Native::<ScriptEmbedding>::new("set-option!", Arity::Exactly(2), set_option),
-    Native::<ScriptEmbedding>::new("get-option", Arity::Exactly(1), get_option),
-    Native::<ScriptEmbedding>::new(
+pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
+    HostNative::new("set-option!", Arity::Exactly(2), set_option),
+    HostNative::new("get-option", Arity::Exactly(1), get_option),
+    HostNative::new(
         "set-buffer-option!",
         Arity::Exactly(3),
         cmd!(set_buffer_option),
     ),
-    Native::<ScriptEmbedding>::new(
+    HostNative::new(
         "get-buffer-option",
         Arity::Exactly(2),
         cmd!(get_buffer_option),
     ),
-    Native::<ScriptEmbedding>::new("set-scope-styles!", Arity::Exactly(1), set_scope_styles),
+    HostNative::new("set-scope-styles!", Arity::Exactly(1), set_scope_styles),
 ];
 
 /// `(set-option! key value)`: see [`settings::set_option`].
