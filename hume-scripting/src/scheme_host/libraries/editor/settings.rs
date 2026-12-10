@@ -89,42 +89,43 @@ fn set_scope_styles(
         arguments[0],
         SCOPE_STYLES,
         SCOPE_STYLE_KEYS,
-        |entry| scope_style(heap, entry),
+        |slots| scope_style(heap, slots),
     )?;
     settings::set_scope_styles(ctx, styles).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
-fn scope_style(heap: &Heap, entry: &decode::Entry<'_>) -> Result<ScopeStyleInput, Error> {
-    let scope = entry.string(heap, "scope")?;
-    let (underline_style, underline_color) = match entry.optional("underline") {
+fn scope_style(
+    heap: &Heap,
+    [scope, fg, bg, underline, modifiers]: [decode::Slot<'_>; 5],
+) -> Result<ScopeStyleInput, Error> {
+    let scope_name = scope.string(heap)?;
+    let (underline_style, underline_color) = match underline.optional() {
         None => (None, None),
-        Some(underline) => {
-            let label = entry.label("underline").to_string();
-            let underline = decode::entry(heap, underline, &label, UNDERLINE_KEYS)?;
-            let style = underline
-                .optional("style")
-                .map(|style| {
-                    decode::symbol(heap, style, &underline.label("style")).map(str::to_owned)
-                })
+        Some(value) => {
+            let label = underline.label().to_string();
+            let [style, color] = decode::entry(heap, value, &label, UNDERLINE_KEYS)?;
+            let style_name = style
+                .optional()
+                .map(|value| decode::symbol(heap, value, &style.label()).map(str::to_owned))
                 .transpose()?;
-            (style, underline.optional_string(heap, "color")?)
+            (style_name, color.optional_string(heap)?)
         }
     };
-    let modifiers = match entry.optional("modifiers") {
+    let modifiers = match modifiers.optional() {
         None => Vec::new(),
-        Some(modifiers) => {
-            let label = entry.label("modifiers");
-            decode::list(heap, modifiers, &label)?
+        Some(value) => {
+            let label = modifiers.label();
+            decode::list(heap, value, &label)?
                 .into_iter()
                 .map(|modifier| decode::symbol(heap, modifier, &label).map(str::to_owned))
                 .collect::<Result<_, _>>()?
         }
     };
     Ok(ScopeStyleInput {
-        scope,
-        fg: entry.optional_string(heap, "fg")?,
-        bg: entry.optional_string(heap, "bg")?,
+        scope: scope_name,
+        fg: fg.optional_string(heap)?,
+        bg: bg.optional_string(heap)?,
         underline_color,
         underline_style,
         modifiers,

@@ -10,16 +10,16 @@ use crate::run_state::RunState;
 use crate::types::{Effect, QueuedEffect};
 
 /// The keys of the statusline's sections hashmap, each a list of element names.
-pub(crate) const SECTION_KEYS: &[&str] = &["left", "center", "right"];
+pub(crate) const SECTION_KEYS: &[&str; 3] = &["left", "center", "right"];
 
 /// The list `set-scope-styles!` takes, named in its errors.
 pub(crate) const SCOPE_STYLES: &str = "styles";
 
 /// The keys of a scope style, of which only `scope` is required.
-pub(crate) const SCOPE_STYLE_KEYS: &[&str] = &["scope", "fg", "bg", "underline", "modifiers"];
+pub(crate) const SCOPE_STYLE_KEYS: &[&str; 5] = &["scope", "fg", "bg", "underline", "modifiers"];
 
 /// The keys of a scope style's `underline` hashmap.
-pub(crate) const UNDERLINE_KEYS: &[&str] = &["style", "color"];
+pub(crate) const UNDERLINE_KEYS: &[&str; 2] = &["style", "color"];
 
 /// Sets the global setting `key` to `value`, which the editor's settings
 /// layer validates whoever calls. A `BufferIntrinsicOption` (`language`,

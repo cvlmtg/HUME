@@ -709,13 +709,12 @@ fn server_list_entry(heap: &Heap, item: Value, parameter: &str) -> Result<ListEn
         return list_entry(server_name(heap, item, parameter)?, None, None)
             .map_err(libraries::raise);
     }
-    let entry = entry(heap, item, parameter, SERVER_ENTRY_KEYS)?;
-    let name = server_name(heap, entry.required("name")?, parameter)?;
-    let features = |key: &str| -> Result<Option<LspFeatureSet>, Error> {
-        entry
-            .optional(key)
+    let [name, only, except] = entry(heap, item, parameter, SERVER_ENTRY_KEYS)?;
+    let name = server_name(heap, name.required()?, parameter)?;
+    let features = |slot: Slot<'_>| -> Result<Option<LspFeatureSet>, Error> {
+        slot.optional()
             .map(|set| {
-                let label = entry.label(key);
+                let label = slot.label();
                 list(heap, set, &label)?
                     .into_iter()
                     .map(|feature| name_of(heap, feature, &label, &LspFeature::NAMED))
@@ -723,12 +722,7 @@ fn server_list_entry(heap: &Heap, item: Value, parameter: &str) -> Result<ListEn
             })
             .transpose()
     };
-    list_entry(
-        name,
-        features("only-features")?,
-        features("except-features")?,
-    )
-    .map_err(libraries::raise)
+    list_entry(name, features(only)?, features(except)?).map_err(libraries::raise)
 }
 
 /// The params of `lsp-request-all!`: the params every server receives, or a
@@ -789,44 +783,59 @@ pub(super) fn selection(
     ))
 }
 
-/// A hashmap with symbol keys, read against the keys a caller names: a key
-/// outside them is refused, and which of them are required is the caller's
-/// to say. Values sit in slots parallel to `keys`.
-pub(super) struct Entry<'a> {
-    label: &'a str,
-    keys: &'a [&'a str],
-    // scheme-value-transient: values of the hashmap a native is decoding, dropped before the native returns.
-    slots: Vec<Option<Value>>,
+/// One key of a hashmap [`entry`] read: the key, which an error names the
+/// value by, and the value when the hashmap has one.
+#[derive(Clone, Copy)]
+pub(super) struct Slot<'a> {
+    entry: &'a str,
+    key: &'a str,
+    // scheme-value-transient: a value of the hashmap a native is decoding, dropped before the native returns.
+    value: Option<Value>,
 }
 
-/// The hashmap `value`, whatever its comparator, as an [`Entry`] over `keys`
-/// that an error names `label`.
-pub(super) fn entry<'a>(
+impl<'a> Slot<'a> {
+    /// What an error names the value by.
+    pub(super) fn label(self) -> KeyLabel<'a> {
+        KeyLabel {
+            ctx_name: self.entry,
+            key: self.key,
+        }
+    }
+
+    pub(super) fn optional(self) -> Option<Value> {
+        self.value
+    }
+
+    pub(super) fn required(self) -> Result<Value, Error> {
+        self.value
+            .ok_or_else(|| Error::new(format!("{}: missing '{}", self.entry, self.key), []))
+    }
+
+    pub(super) fn non_negative(self) -> Result<usize, Error> {
+        non_negative(self.required()?, &self.label())
+    }
+
+    pub(super) fn string(self, heap: &Heap) -> Result<String, Error> {
+        string(heap, self.required()?, &self.label()).map(Cow::into_owned)
+    }
+
+    pub(super) fn optional_string(self, heap: &Heap) -> Result<Option<String>, Error> {
+        self.value
+            .map(|value| string(heap, value, &self.label()).map(Cow::into_owned))
+            .transpose()
+    }
+}
+
+/// The hashmap `value`, whatever its comparator, read against `keys`: one
+/// [`Slot`] per key, in the order of `keys`. A key outside them is refused,
+/// and which of them are required is the caller's to say. An error names
+/// the hashmap `label`.
+pub(super) fn entry<'a, const N: usize>(
     heap: &Heap,
     value: Value,
     label: &'a str,
-    keys: &'a [&'a str],
-) -> Result<Entry<'a>, Error> {
-    entry_in(heap, value, label, keys, Vec::new())
-}
-
-/// `keys` as a script spells them, `'a 'b 'c`.
-fn quoted_keys(keys: &[&str]) -> String {
-    keys.iter()
-        .map(|key| format!("'{key}"))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// [`entry`] read into `slots`, the buffer an earlier entry's read left, so
-/// a list read allocates its slots once.
-fn entry_in<'a>(
-    heap: &Heap,
-    value: Value,
-    label: &'a str,
-    keys: &'a [&'a str],
-    mut slots: Vec<Option<Value>>,
-) -> Result<Entry<'a>, Error> {
+    keys: &[&'a str; N],
+) -> Result<[Slot<'a>; N], Error> {
     if !matches!(value, Value::Hashmap(_)) {
         return Err(refuse(
             label,
@@ -835,8 +844,7 @@ fn entry_in<'a>(
         ));
     }
     let refused = || refuse(label, "a hashmap with symbol or string keys", value);
-    slots.clear();
-    slots.resize(keys.len(), None);
+    let mut values = [None; N];
     for (key, entry) in heap.hashmap_entries(value).map_err(|_| refused())? {
         let name = match key {
             Value::Symbol(symbol) => heap.symbol_name(symbol),
@@ -852,85 +860,48 @@ fn entry_in<'a>(
                 [],
             ));
         };
-        slots[at] = Some(entry);
+        values[at] = Some(entry);
     }
-    Ok(Entry { label, keys, slots })
+    Ok(std::array::from_fn(|at| Slot {
+        entry: label,
+        key: keys[at],
+        value: values[at],
+    }))
 }
 
-impl Entry<'_> {
-    /// What an error names the value of `key` by.
-    pub(super) fn label<'k>(&'k self, key: &'k str) -> KeyLabel<'k> {
-        KeyLabel {
-            ctx_name: self.label,
-            key,
-        }
-    }
-
-    /// The value of `key`, which the caller took from the keys it named.
-    pub(super) fn optional(&self, key: &str) -> Option<Value> {
-        let at = self
-            .keys
-            .iter()
-            .position(|known| *known == key)
-            .expect("key is one of the keys passed to entry");
-        self.slots[at]
-    }
-
-    pub(super) fn required(&self, key: &str) -> Result<Value, Error> {
-        self.optional(key)
-            .ok_or_else(|| Error::new(format!("{}: missing '{key}", self.label), []))
-    }
-
-    pub(super) fn non_negative(&self, key: &str) -> Result<usize, Error> {
-        non_negative(self.required(key)?, &self.label(key))
-    }
-
-    pub(super) fn string(&self, heap: &Heap, key: &str) -> Result<String, Error> {
-        string(heap, self.required(key)?, &self.label(key)).map(Cow::into_owned)
-    }
-
-    pub(super) fn optional_string(&self, heap: &Heap, key: &str) -> Result<Option<String>, Error> {
-        self.optional(key)
-            .map(|value| string(heap, value, &self.label(key)).map(Cow::into_owned))
-            .transpose()
-    }
+/// `keys` as a script spells them, `'a 'b 'c`.
+fn quoted_keys(keys: &[&str]) -> String {
+    keys.iter()
+        .map(|key| format!("'{key}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-/// The items of the proper list `value`, each read as an [`Entry`] over
-/// `keys` that `row` turns into a `T`. An error names the item `<list>
+/// The items of the proper list `value`, each read by [`entry`] against
+/// `keys` and turned into a `T` by `row`. An error names the item `<list>
 /// <index>`.
-pub(super) fn entries<T>(
+pub(super) fn entries<T, const N: usize>(
     heap: &Heap,
     value: Value,
     list_label: &str,
-    keys: &[&str],
-    mut row: impl FnMut(&Entry<'_>) -> Result<T, Error>,
+    keys: &[&str; N],
+    mut row: impl FnMut([Slot<'_>; N]) -> Result<T, Error>,
 ) -> Result<Vec<T>, Error> {
     let items = list(heap, value, list_label)?;
     let mut rows = Vec::with_capacity(items.len());
     let mut label = String::new();
-    let mut slots = Vec::new();
     for (index, item) in items.into_iter().enumerate() {
         write_item_label(&mut label, list_label, index);
-        let entry = entry_in(heap, item, &label, keys, slots)?;
-        rows.push(row(&entry)?);
-        slots = entry.slots;
+        rows.push(row(entry(heap, item, &label, keys)?)?);
     }
     Ok(rows)
 }
 
 /// The `(start, end)` of the range hashmap `value` that an error names
 /// `label`, each under the key given and a non-negative exact integer.
-fn range(
-    heap: &Heap,
-    value: Value,
-    label: &str,
-    start: &str,
-    end: &str,
-) -> Result<(usize, usize), Error> {
-    let keys = [start, end];
-    let entry = entry(heap, value, label, &keys)?;
-    Ok((entry.non_negative(start)?, entry.non_negative(end)?))
+fn range(heap: &Heap, value: Value, label: &str, keys: [&str; 2]) -> Result<(usize, usize), Error> {
+    let [start, end] = entry(heap, value, label, &keys)?;
+    Ok((start.non_negative()?, end.non_negative()?))
 }
 
 /// What a menu, drawer or picker row hands its callback: anything but `#f`,
@@ -953,28 +924,26 @@ pub(super) fn row_display(heap: &Heap, value: Value, label: &str) -> Result<RowD
             selected_scope: None,
         }),
         Value::Hashmap(_) => {
-            let row = entry(heap, value, label, ROW_DISPLAY_KEYS)?;
-            let text = row.string(heap, "text")?;
-            let spans = match row.optional("spans") {
-                Some(spans) => entries(
+            let [text, spans, selected_scope] = entry(heap, value, label, ROW_DISPLAY_KEYS)?;
+            let text = text.string(heap)?;
+            let span_list = match spans.optional() {
+                Some(list) => entries(
                     heap,
-                    spans,
-                    &row.label("spans").to_string(),
+                    list,
+                    &spans.label().to_string(),
                     ROW_SPAN_KEYS,
-                    |span| {
-                        let start = span.non_negative(START_CHAR)?;
-                        let end = span.non_negative(END_CHAR)?;
+                    |[start, end, scope, selected]| {
                         let scopes = RowSpanScopes {
-                            scope: span.string(heap, "scope")?,
-                            selected: span.optional_string(heap, "selected-scope")?,
+                            scope: scope.string(heap)?,
+                            selected: selected.optional_string(heap)?,
                         };
-                        Ok((start, end, scopes))
+                        Ok((start.non_negative()?, end.non_negative()?, scopes))
                     },
                 )?,
                 None => Vec::new(),
             };
-            let selected_scope = row.optional_string(heap, "selected-scope")?;
-            styled_row(text, spans, &row.label("spans"), selected_scope).map_err(libraries::raise)
+            let selected_scope = selected_scope.optional_string(heap)?;
+            styled_row(text, span_list, &spans.label(), selected_scope).map_err(libraries::raise)
         }
         _ => Err(refuse(
             label,
@@ -1061,12 +1030,12 @@ pub(super) fn picker_keymap(
 
 /// The `(start, end)` char offsets of a `start-char`/`end-char` hashmap.
 pub(super) fn char_range(heap: &Heap, value: Value, label: &str) -> Result<(usize, usize), Error> {
-    range(heap, value, label, START_CHAR, END_CHAR)
+    range(heap, value, label, [START_CHAR, END_CHAR])
 }
 
 /// The `(start, end)` lines of a `start-line`/`end-line` hashmap.
 pub(super) fn line_range(heap: &Heap, value: Value, label: &str) -> Result<(usize, usize), Error> {
-    range(heap, value, label, START_LINE, END_LINE)
+    range(heap, value, label, [START_LINE, END_LINE])
 }
 
 /// `value` as the editor's option layer takes it. Nothing is refused here: a
@@ -1102,12 +1071,12 @@ pub(super) fn option_input(heap: &Heap, value: Value) -> OptionInput {
 /// The statusline's sections: each of `left`, `center` and `right` a list of
 /// element names.
 fn option_sections(heap: &Heap, value: Value) -> Result<StatuslineSections, Error> {
-    let entry = entry(heap, value, "sections", SECTION_KEYS)?;
-    let section = |key: &str| option_strings(heap, entry.required(key)?, &entry.label(key));
+    let [left, center, right] = entry(heap, value, "sections", SECTION_KEYS)?;
+    let section = |slot: Slot<'_>| option_strings(heap, slot.required()?, &slot.label());
     Ok(StatuslineSections {
-        left: section("left")?,
-        center: section("center")?,
-        right: section("right")?,
+        left: section(left)?,
+        center: section(center)?,
+        right: section(right)?,
     })
 }
 

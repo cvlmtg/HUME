@@ -21,10 +21,10 @@ use crate::visibility::Audience;
 pub(crate) const EDITS: &str = "edits";
 
 /// The keys of one `edit-text!` entry.
-pub(crate) const EDIT_TEXT_KEYS: &[&str] = &[START_CHAR, END_CHAR, "text"];
+pub(crate) const EDIT_TEXT_KEYS: &[&str; 3] = &[START_CHAR, END_CHAR, "text"];
 
 /// The keys of a `goto-location!` location that is a hashmap.
-pub(crate) const LOCATION_KEYS: &[&str] = &["target", "line", "char-col", CHAR_OFFSET];
+pub(crate) const LOCATION_KEYS: &[&str; 4] = &["target", "line", "char-col", CHAR_OFFSET];
 
 /// What a `goto-location!` location is, for the refusal of anything else.
 pub(crate) const LOCATION_SHAPES: &str = "a Location handle from a server response or \
@@ -144,18 +144,25 @@ pub(crate) fn edit_text(
         .edit_text(pane, edits, expect_gen)
 }
 
-/// `Err` when a hashmap location holds a key of the other
-/// char-indexed shape. `pane_target` says which shape its target names and
-/// `has` whether the location holds a key.
-pub(crate) fn check_place_keys(
-    pane_target: bool,
-    has: impl Fn(&str) -> bool,
-) -> Result<(), String> {
+/// Which of the keys of the two char-indexed shapes a hashmap location
+/// holds.
+pub(crate) struct PlaceKeys {
+    pub(crate) line: bool,
+    pub(crate) char_col: bool,
+    pub(crate) char_offset: bool,
+}
+
+/// `Err` when a hashmap location holds a key of the other char-indexed
+/// shape. `pane_target` says which shape its target names.
+pub(crate) fn check_place_keys(pane_target: bool, keys: &PlaceKeys) -> Result<(), String> {
     if pane_target {
-        if let Some(key) = ["line", "char-col"].into_iter().find(|key| has(key)) {
+        let other = [("line", keys.line), ("char-col", keys.char_col)]
+            .into_iter()
+            .find_map(|(key, held)| held.then_some(key));
+        if let Some(key) = other {
             return Err(format!("a pane target takes '{CHAR_OFFSET}, not '{key}"));
         }
-    } else if has(CHAR_OFFSET) {
+    } else if keys.char_offset {
         return Err(format!(
             "a path target takes 'line and 'char-col, not '{CHAR_OFFSET}"
         ));

@@ -11,7 +11,7 @@ use crate::{PendingLspServerReg, ScriptValue};
 use super::lsp_server_registered;
 
 /// The keys of a server list entry that is a hashmap.
-pub(crate) const SERVER_ENTRY_KEYS: &[&str] = &["name", "only-features", "except-features"];
+pub(crate) const SERVER_ENTRY_KEYS: &[&str; 3] = &["name", "only-features", "except-features"];
 
 /// The name of the argument a server list's entries are given as.
 const ENTRIES: &str = "entries";

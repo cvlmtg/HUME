@@ -15,9 +15,6 @@ use crate::procedures::decorations::{
     SEGMENT_KEYS, SIGN_KEYS, SIGNS, ScopedSpansBuilder, VIRTUAL_LINE_KEYS, VIRTUAL_LINES,
     VirtualLineEntry,
 };
-use crate::procedures::shapes::{
-    CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL,
-};
 use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::libraries::{keyword, raise};
@@ -95,17 +92,18 @@ fn set_inlay_hints(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let hints = decode::entries(heap, arguments[2], HINTS, HINT_KEYS, |entry| {
-        let offset = entry.non_negative(CHAR_OFFSET)?;
-        let text = entry.string(heap, "text")?;
-        let side = decode::symbol_of(
-            heap,
-            entry.required("side")?,
-            &entry.label("side"),
-            &Side::NAMED,
-        )?;
-        Ok((offset, text, side))
-    })?;
+    let hints = decode::entries(
+        heap,
+        arguments[2],
+        HINTS,
+        HINT_KEYS,
+        |[offset, text, side]| {
+            let offset = offset.non_negative()?;
+            let text = text.string(heap)?;
+            let side = decode::symbol_of(heap, side.required()?, &side.label(), &Side::NAMED)?;
+            Ok((offset, text, side))
+        },
+    )?;
     decorations::set_inlay_hints(ctx, buffer, source, hints).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -141,11 +139,11 @@ fn unregister_sign_source(
 
 /// The `line` of an entry and its `end-line` when given, as a script wrote
 /// them.
-fn line_mark(entry: &decode::Entry<'_>) -> Result<LineMark, Error> {
-    let line = entry.non_negative("line")?;
-    let end = entry
-        .optional(END_LINE)
-        .map(|end| decode::non_negative(end, &entry.label(END_LINE)))
+fn line_mark(line: decode::Slot<'_>, end_line: decode::Slot<'_>) -> Result<LineMark, Error> {
+    let line = line.non_negative()?;
+    let end = end_line
+        .optional()
+        .map(|end| decode::non_negative(end, &end_line.label()))
         .transpose()?;
     Ok((line, end))
 }
@@ -161,13 +159,19 @@ fn set_signs(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let source = decode::source_name(heap, arguments[1], "source")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let signs = decode::entries(heap, arguments[2], SIGNS, SIGN_KEYS, |entry| {
-        Ok((
-            line_mark(entry)?,
-            entry.string(heap, "text")?,
-            entry.string(heap, "scope")?,
-        ))
-    })?;
+    let signs = decode::entries(
+        heap,
+        arguments[2],
+        SIGNS,
+        SIGN_KEYS,
+        |[line, end_line, text, scope]| {
+            Ok((
+                line_mark(line, end_line)?,
+                text.string(heap)?,
+                scope.string(heap)?,
+            ))
+        },
+    )?;
     decorations::set_signs(ctx, buffer, source, signs).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -188,25 +192,25 @@ fn set_virtual_lines(
         arguments[2],
         VIRTUAL_LINES,
         VIRTUAL_LINE_KEYS,
-        |entry| {
-            let side = match entry.optional("side") {
-                Some(side) => decode::symbol_of(heap, side, &entry.label("side"), &Side::NAMED)?,
+        |[line, text, side, scope, segments]| {
+            let side = match side.optional() {
+                Some(value) => decode::symbol_of(heap, value, &side.label(), &Side::NAMED)?,
                 None => Side::After,
             };
-            let line = entry.non_negative("line")?;
-            let text = entry.string(heap, "text")?;
-            let scope = entry.optional_string(heap, "scope")?;
-            let segments = match entry.optional("segments") {
-                Some(segments) => decode::entries(
+            let line = line.non_negative()?;
+            let text = text.string(heap)?;
+            let scope = scope.optional_string(heap)?;
+            let segments = match segments.optional() {
+                Some(list) => decode::entries(
                     heap,
-                    segments,
-                    &entry.label("segments").to_string(),
+                    list,
+                    &segments.label().to_string(),
                     SEGMENT_KEYS,
-                    |segment| {
+                    |[start, end, scope]| {
                         Ok((
-                            segment.non_negative(START_CHAR_COL)?,
-                            segment.non_negative(END_CHAR_COL)?,
-                            segment.string(heap, "scope")?,
+                            start.non_negative()?,
+                            end.non_negative()?,
+                            scope.string(heap)?,
                         ))
                     },
                 )?,
@@ -240,11 +244,11 @@ fn set_eol_text(
     let pane = decode::pane(heap, pane, "pane")?;
     let source = decode::source_name(heap, source, "source")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let lines = decode::entries(heap, lines, EOL_LINES, EOL_KEYS, |entry| {
+    let lines = decode::entries(heap, lines, EOL_LINES, EOL_KEYS, |[line, text, scope]| {
         Ok((
-            entry.non_negative("line")?,
-            entry.string(heap, "text")?,
-            entry.string(heap, "scope")?,
+            line.non_negative()?,
+            text.string(heap)?,
+            scope.string(heap)?,
         ))
     })?;
     let hide_on_insert_line =
@@ -257,10 +261,10 @@ fn set_eol_text(
 /// with the keys of [`HIGHLIGHT_KEYS`].
 fn highlight_spans(heap: &Heap, value: Value, label: &str) -> Result<ScopedSpans, Error> {
     let mut spans = ScopedSpansBuilder::default();
-    decode::entries(heap, value, label, HIGHLIGHT_KEYS, |entry| {
-        let start = entry.non_negative(START_CHAR)?;
-        let end = entry.non_negative(END_CHAR)?;
-        let scope = decode::string(heap, entry.required("scope")?, &entry.label("scope"))?;
+    decode::entries(heap, value, label, HIGHLIGHT_KEYS, |[start, end, scope]| {
+        let start = start.non_negative()?;
+        let end = end.non_negative()?;
+        let scope = scope.string(heap)?;
         spans.push(start, end, &scope);
         Ok(())
     })?;
@@ -270,28 +274,34 @@ fn highlight_spans(heap: &Heap, value: Value, label: &str) -> Result<ScopedSpans
 /// The conceal entries of the list `value`, which an error names `label`:
 /// hashmaps with the keys of [`CONCEAL_KEYS`].
 fn conceal_entries(heap: &Heap, value: Value, label: &str) -> Result<Vec<ConcealEntry>, Error> {
-    decode::entries(heap, value, label, CONCEAL_KEYS, |entry| {
-        let start = entry.non_negative(START_CHAR)?;
-        let end = entry.non_negative(END_CHAR)?;
-        let scope = entry.optional_string(heap, "scope")?;
-        let text = entry.optional_string(heap, "text")?;
-        let reveal = entry
-            .optional("reveal")
-            .map(|reveal| {
-                decode::optional(reveal, |lines| {
-                    decode::line_range(heap, lines, &entry.label("reveal").to_string())
+    decode::entries(
+        heap,
+        value,
+        label,
+        CONCEAL_KEYS,
+        |[start, end, text, scope, reveal]| {
+            let start = start.non_negative()?;
+            let end = end.non_negative()?;
+            let scope = scope.optional_string(heap)?;
+            let text = text.optional_string(heap)?;
+            let reveal = reveal
+                .optional()
+                .map(|value| {
+                    decode::optional(value, |lines| {
+                        decode::line_range(heap, lines, &reveal.label().to_string())
+                    })
                 })
+                .transpose()?
+                .flatten();
+            Ok(ConcealEntry {
+                start,
+                end,
+                text,
+                scope,
+                reveal,
             })
-            .transpose()?
-            .flatten();
-        Ok(ConcealEntry {
-            start,
-            end,
-            text,
-            scope,
-            reveal,
-        })
-    })
+        },
+    )
 }
 
 /// The line background entries of the list `value`, which an error names
@@ -301,13 +311,17 @@ fn line_background_entries(
     value: Value,
     label: &str,
 ) -> Result<Vec<LineBackgroundEntry>, Error> {
-    decode::entries(heap, value, label, LINE_BACKGROUND_KEYS, |entry| {
-        Ok((line_mark(entry)?, entry.string(heap, "scope")?))
-    })
+    decode::entries(
+        heap,
+        value,
+        label,
+        LINE_BACKGROUND_KEYS,
+        |[line, end_line, scope]| Ok((line_mark(line, end_line)?, scope.string(heap)?)),
+    )
 }
 
 /// The keys of what a `format-text/<lang>` command returns.
-const TEXT_FORMAT_KEYS: &[&str] = &["conceals", "overlaps", "line-backgrounds", "highlights"];
+const TEXT_FORMAT_KEYS: &[&str; 4] = &["conceals", "overlaps", "line-backgrounds", "highlights"];
 
 /// What a `format-text/<lang>` command returned for a text of `line_count`
 /// content lines: a hashmap whose `conceals`, `line-backgrounds` and
@@ -320,29 +334,30 @@ pub(in crate::scheme_host) fn text_format(
     value: Value,
     line_count: ContentLineCount,
 ) -> Result<TextFormatSpec, Error> {
-    let entry = decode::entry(heap, value, "result", TEXT_FORMAT_KEYS)?;
-    let list = |key: &str| {
+    let [conceals, overlaps, line_backgrounds, highlights] =
+        decode::entry(heap, value, "result", TEXT_FORMAT_KEYS)?;
+    let list = |slot: decode::Slot<'_>| {
         (
-            entry.optional(key).unwrap_or(Value::EmptyList),
-            entry.label(key).to_string(),
+            slot.optional().unwrap_or(Value::EmptyList),
+            slot.label().to_string(),
         )
     };
-    let (conceals, conceals_label) = list("conceals");
-    let (line_backgrounds, line_backgrounds_label) = list("line-backgrounds");
-    let (highlights, highlights_label) = list("highlights");
+    let (conceals, conceals_label) = list(conceals);
+    let (line_backgrounds, line_backgrounds_label) = list(line_backgrounds);
+    let (highlights, highlights_label) = list(highlights);
     let conceals = conceal_entries(heap, conceals, &conceals_label)?;
     let line_backgrounds =
         line_background_entries(heap, line_backgrounds, &line_backgrounds_label)?;
     Ok(TextFormatSpec {
         conceals: decorations::conceal_specs(conceals, &conceals_label, line_count)
             .map_err(raise)?,
-        overlaps: entry
-            .optional("overlaps")
-            .map(|overlaps| {
+        overlaps: overlaps
+            .optional()
+            .map(|value| {
                 decode::symbol_of(
                     heap,
-                    overlaps,
-                    &entry.label("overlaps").to_string(),
+                    value,
+                    &overlaps.label().to_string(),
                     &ConcealOverlaps::NAMED,
                 )
             })

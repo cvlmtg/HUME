@@ -44,28 +44,28 @@ pub(crate) const CONCEALS: &str = "entries";
 pub(crate) const LINE_BACKGROUNDS: &str = "entries";
 
 /// The keys of an inlay hint entry.
-pub(crate) const HINT_KEYS: &[&str] = &[CHAR_OFFSET, "text", "side"];
+pub(crate) const HINT_KEYS: &[&str; 3] = &[CHAR_OFFSET, "text", "side"];
 
 /// The keys of a sign entry.
-pub(crate) const SIGN_KEYS: &[&str] = &["line", END_LINE, "text", "scope"];
+pub(crate) const SIGN_KEYS: &[&str; 4] = &["line", END_LINE, "text", "scope"];
 
 /// The keys of a virtual line entry.
-pub(crate) const VIRTUAL_LINE_KEYS: &[&str] = &["line", "text", "side", "scope", "segments"];
+pub(crate) const VIRTUAL_LINE_KEYS: &[&str; 5] = &["line", "text", "side", "scope", "segments"];
 
 /// The keys of a virtual line's segment.
-pub(crate) const SEGMENT_KEYS: &[&str] = &[START_CHAR_COL, END_CHAR_COL, "scope"];
+pub(crate) const SEGMENT_KEYS: &[&str; 3] = &[START_CHAR_COL, END_CHAR_COL, "scope"];
 
 /// The keys of an EOL text entry.
-pub(crate) const EOL_KEYS: &[&str] = &["line", "text", "scope"];
+pub(crate) const EOL_KEYS: &[&str; 3] = &["line", "text", "scope"];
 
 /// The keys of an extra highlight entry.
-pub(crate) const HIGHLIGHT_KEYS: &[&str] = &[START_CHAR, END_CHAR, "scope"];
+pub(crate) const HIGHLIGHT_KEYS: &[&str; 3] = &[START_CHAR, END_CHAR, "scope"];
 
 /// The keys of a conceal entry.
-pub(crate) const CONCEAL_KEYS: &[&str] = &[START_CHAR, END_CHAR, "text", "scope", "reveal"];
+pub(crate) const CONCEAL_KEYS: &[&str; 5] = &[START_CHAR, END_CHAR, "text", "scope", "reveal"];
 
 /// The keys of a line background entry.
-pub(crate) const LINE_BACKGROUND_KEYS: &[&str] = &["line", END_LINE, "scope"];
+pub(crate) const LINE_BACKGROUND_KEYS: &[&str; 3] = &["line", END_LINE, "scope"];
 
 /// The lines a line-anchored entry names as a script wrote them: its `'line`
 /// and, when given, its `'end-line`.

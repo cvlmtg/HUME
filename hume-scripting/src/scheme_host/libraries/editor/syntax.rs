@@ -364,12 +364,13 @@ fn syntax_captures(
     let query = decode::string(heap, query, "query")?.into_owned();
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
     let ranges = decode::optional(or_false(ranges), |ranges| {
-        decode::entries(heap, ranges, "#:ranges", &[START_LINE, END_LINE], |entry| {
-            Ok((
-                entry.non_negative(START_LINE)?,
-                entry.non_negative(END_LINE)?,
-            ))
-        })
+        decode::entries(
+            heap,
+            ranges,
+            "#:ranges",
+            &[START_LINE, END_LINE],
+            |[start, end]| Ok((start.non_negative()?, end.non_negative()?)),
+        )
     })?;
     let captures =
         syntax::syntax_captures(ctx, buffer, &language, &query, ranges).map_err(raise)?;

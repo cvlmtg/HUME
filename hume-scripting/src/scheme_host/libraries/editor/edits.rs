@@ -11,9 +11,8 @@ use crate::ids::{BufferGeneration, ScriptPane};
 use crate::json::JsonHandle;
 use crate::keys::single_key;
 use crate::procedures::edits::{
-    self, EDIT_TEXT_KEYS, EDITS, GotoTarget, LOCATION_KEYS, LOCATION_SHAPES,
+    self, EDIT_TEXT_KEYS, EDITS, GotoTarget, LOCATION_KEYS, LOCATION_SHAPES, PlaceKeys,
 };
-use crate::procedures::shapes::{CHAR_OFFSET, END_CHAR, START_CHAR};
 use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::libraries::{keyword, raise};
@@ -135,11 +134,11 @@ fn edit_text(
     }: Arguments<2, 0, 1>,
 ) -> Result<Value, Error> {
     let pane = decode::requester(heap, ctx, pane, "pane")?;
-    let parsed = decode::entries(heap, edits, EDITS, EDIT_TEXT_KEYS, |entry| {
+    let parsed = decode::entries(heap, edits, EDITS, EDIT_TEXT_KEYS, |[start, end, text]| {
         Ok(CharTextEdit {
-            start: entry.non_negative(START_CHAR)?,
-            end: entry.non_negative(END_CHAR)?,
-            text: entry.string(heap, "text")?,
+            start: start.non_negative()?,
+            end: end.non_negative()?,
+            text: text.string(heap)?,
         })
     })?;
     let expect = expect_generation(heap, or_false(expected))?;
@@ -172,22 +171,25 @@ fn goto_location(
     let handle;
     let target = match loc {
         Value::Hashmap(_) if holds_target(heap, loc) => {
-            let fields = decode::entry(heap, loc, "loc", LOCATION_KEYS)?;
-            let target = fields.required("target")?;
+            let [target, line, char_col, char_offset] =
+                decode::entry(heap, loc, "loc", LOCATION_KEYS)?;
+            let target = target.required()?;
             let buffer_target = heap.opaque::<ScriptPane>(target).map(|pane| pane.0);
-            edits::check_place_keys(buffer_target.is_some(), |key| {
-                fields.optional(key).is_some()
-            })
-            .map_err(raise)?;
+            let keys = PlaceKeys {
+                line: line.optional().is_some(),
+                char_col: char_col.optional().is_some(),
+                char_offset: char_offset.optional().is_some(),
+            };
+            edits::check_place_keys(buffer_target.is_some(), &keys).map_err(raise)?;
             match buffer_target {
                 Some(pane) => GotoTarget::Buffer {
                     buffer: pane.buffer(),
-                    char_offset: fields.non_negative(CHAR_OFFSET)?,
+                    char_offset: char_offset.non_negative()?,
                 },
                 None => GotoTarget::Path {
                     path: decode::string(heap, target, "target")?.into_owned(),
-                    line: fields.non_negative("line")?,
-                    char_col: fields.non_negative("char-col")?,
+                    line: line.non_negative()?,
+                    char_col: char_col.non_negative()?,
                 },
             }
         }

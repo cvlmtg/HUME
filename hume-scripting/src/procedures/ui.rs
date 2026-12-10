@@ -24,10 +24,10 @@ use crate::{Callback, Rooted};
 pub(crate) const ITEMS: &str = "items";
 
 /// The keys of a hashmap row display.
-pub(crate) const ROW_DISPLAY_KEYS: &[&str] = &["text", "spans", "selected-scope"];
+pub(crate) const ROW_DISPLAY_KEYS: &[&str; 3] = &["text", "spans", "selected-scope"];
 
 /// The keys of one span of a hashmap row display.
-pub(crate) const ROW_SPAN_KEYS: &[&str] = &[START_CHAR, END_CHAR, "scope", "selected-scope"];
+pub(crate) const ROW_SPAN_KEYS: &[&str; 4] = &[START_CHAR, END_CHAR, "scope", "selected-scope"];
 
 /// A row's display from its `text`, its `spans` (each a `(start, end,
 /// scopes)` of char offsets into `text`) and its `selected_scope`. A span
