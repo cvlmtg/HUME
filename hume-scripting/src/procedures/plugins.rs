@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use hume_core::Severity;
 
 use crate::attribution::{EntryFile, EntryId, Opened, Owner, PluginId};
-use crate::host::{EventShape, EventSubject, check_lazy_claim};
+use crate::host::{CommandWrites, EventShape, EventSubject, check_lazy_claim};
 use crate::lazy::PluginState;
 use crate::plugin_record::{GitRef, LoadCall, Resolution};
 use crate::procedures::hooks;
@@ -431,9 +431,18 @@ fn fail_plugin_activation(run: &mut RunState<'_>, id: &EntryId) {
         .lazy_registry
         .plugins
         .insert(id.clone(), PluginState::Failed);
-    if let Ok(writes) = run.host.write() {
-        writes.commands().unregister_lazy_stubs_of(id);
-    }
+    activation_commands(run).unregister_lazy_stubs_of(id);
+}
+
+/// The editor's commands, for an activation to drop its stubs and roll
+/// back its commands. The write gate admits them: an activation begins
+/// only while the session may change the editor (`begin_lazy_activation`
+/// asks first), and no read-only scope opens around a body.
+fn activation_commands<'r>(run: &'r mut RunState<'_>) -> &'r mut dyn CommandWrites {
+    run.host
+        .write()
+        .expect("an activation runs only while the session may change the editor")
+        .commands()
 }
 
 /// Parses the `(plugin entry-file)` pair `begin_lazy_activation` and
@@ -508,9 +517,7 @@ fn fail_activation_body(
     failure: String,
 ) {
     fail_plugin_activation(run, &id);
-    if let Ok(writes) = run.host.write() {
-        writes.commands().unregister_commands_registered_in(&id);
-    }
+    activation_commands(run).unregister_commands_registered_in(&id);
     run.registries.hooks.remove_registered_in(&id);
     failures.push((id, failure));
 }
@@ -553,9 +560,7 @@ pub(crate) fn finish_lazy_activation(
 fn load_activation_body(run: &mut RunState<'_>, id: EntryId) {
     // Drop any `Lazy` stub the plugin didn't replace via `define-command!`:
     // dead weight once the plugin is Loaded, since its body never runs again.
-    if let Ok(writes) = run.host.write() {
-        writes.commands().unregister_lazy_stubs_of(&id);
-    }
+    activation_commands(run).unregister_lazy_stubs_of(&id);
     run.registries
         .lazy_registry
         .plugins
