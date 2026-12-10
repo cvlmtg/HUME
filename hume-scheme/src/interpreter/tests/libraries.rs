@@ -4,7 +4,7 @@ use std::ops::Range;
 use super::environments::environment_of;
 use super::*;
 use crate::embedding::Native;
-use crate::features::FEATURES;
+use crate::features;
 use crate::heap::EnvironmentHandle;
 use crate::library::LibraryNamePart;
 use crate::testing::{
@@ -349,7 +349,7 @@ fn features_lists_the_feature_identifiers() {
         };
         names.insert(interpreter.heap().symbol_name(name).to_owned());
     }
-    let expected: BTreeSet<String> = FEATURES.iter().map(|&name| name.to_owned()).collect();
+    let expected: BTreeSet<String> = features::all().into_iter().map(str::to_owned).collect();
     assert_eq!(names, expected);
     assert!(names.contains("r7rs"));
     assert!(names.contains("srfi-128"));

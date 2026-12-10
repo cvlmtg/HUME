@@ -1,6 +1,7 @@
 use super::libraries::assert_programs;
 use super::*;
 use crate::heap::Collection;
+use crate::probes::{self, Probe};
 use crate::testing::{
     SRFI_152_BUILDER_NAMES, SRFI_152_CALLBACK_FREE_NAMES, SRFI_152_SCAN_NAMES, assert_raises,
     defined, serve_libraries, string_text,
@@ -353,18 +354,18 @@ fn a_search_makes_a_number_of_comparisons_linear_in_its_inputs() {
          (define needle (string-append (make-string 1000 #\\a) \"b\"))",
     );
     for call in ["string-contains", "string-contains-right"] {
-        let before = interpreter.heap().stats.match_steps.get();
+        let before = probes::taken(Probe::Match);
         assert_values(
             &mut interpreter,
             &[(&format!("({call} haystack needle)"), "#f")],
         );
-        let steps = interpreter.heap().stats.match_steps.get() - before;
+        let steps = probes::taken(Probe::Match) - before;
         assert!(
             steps <= 4 * (100_000 + 1001),
             "{call} made {steps} comparisons"
         );
     }
-    let before = interpreter.heap().stats.match_steps.get();
+    let before = probes::taken(Probe::Match);
     assert_values(
         &mut interpreter,
         &[(
@@ -372,7 +373,7 @@ fn a_search_makes_a_number_of_comparisons_linear_in_its_inputs() {
             "2",
         )],
     );
-    let steps = interpreter.heap().stats.match_steps.get() - before;
+    let steps = probes::taken(Probe::Match) - before;
     assert!(steps <= 4 * (200_001 + 1001), "split made {steps}");
 }
 

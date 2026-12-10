@@ -14,16 +14,16 @@ use super::operation::{ListOperation, ListPending};
 use crate::builtin::Builtin;
 use crate::code::{ListLoop, Loop, Protocol};
 use crate::error::Error;
-use crate::operation::{Awaits, Machine, Next, Operation, Pending, Twin};
+use crate::operation::{Awaits, Machine, Next, Operation, Pending};
 use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that map by calling a procedure back.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::List(ListOperation::AppendMap(Twin::Pure))),
-    Builtin::operation(Operation::List(ListOperation::AppendMap(Twin::Linear))),
-    Builtin::operation(Operation::List(ListOperation::MapLinear)),
-    Builtin::operation(Operation::List(ListOperation::PairForEach)),
-    Builtin::operation(Operation::List(ListOperation::FilterMap)),
+    Builtin::operation("append-map", Operation::List(ListOperation::AppendMap)),
+    Builtin::operation("append-map!", Operation::List(ListOperation::AppendMap)),
+    Builtin::operation("map!", Operation::List(ListOperation::MapLinear)),
+    Builtin::operation("pair-for-each", Operation::List(ListOperation::PairForEach)),
+    Builtin::operation("filter-map", Operation::List(ListOperation::FilterMap)),
     Builtin::protocol("map-in-order", Protocol::Loop(Loop::List(ListLoop::Map))),
 ];
 

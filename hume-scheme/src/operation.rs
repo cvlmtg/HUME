@@ -105,40 +105,6 @@ pub(crate) enum Operation {
 }
 
 impl Operation {
-    /// The name of the procedure that carries out the operation.
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Invoke(Invoker::TestType) => "comparator-test-type",
-            Self::Invoke(Invoker::CheckType) => "comparator-check-type",
-            Self::Invoke(Invoker::Hash) => "comparator-hash",
-            Self::Compare(Relation::Equal) => "=?",
-            Self::Compare(Relation::Less) => "<?",
-            Self::Compare(Relation::Greater) => ">?",
-            Self::Compare(Relation::LessOrEqual) => "<=?",
-            Self::Compare(Relation::GreaterOrEqual) => ">=?",
-            Self::Ordered(Source::Arguments) => "mapping/ordered",
-            Self::Ordered(Source::Alist) => "alist->mapping/ordered",
-            Self::Entries(kind) => maps::named!(kind, "-entries"),
-            Self::Lookup(lookup) => lookup.name(),
-            Self::Update(update) => update.name(),
-            Self::Extreme(End::Min) => "mapping-min-entry",
-            Self::Extreme(End::Max) => "mapping-max-entry",
-            Self::Modify(modify) => modify.name(),
-            Self::Pop(kind, Twin::Pure) => maps::named!(kind, "-pop"),
-            Self::Pop(kind, Twin::Linear) => maps::named!(kind, "-pop!"),
-            Self::Catenate(twin) => catenate::name(twin),
-            Self::Iterate(kind, visit) => visit.name(kind),
-            Self::Unfold(sink) => unfold::name(sink),
-            Self::Search(kind, twin) => search::name(kind, twin),
-            Self::Relate(kind, relate) => relate.name(kind),
-            Self::Continue(kind, continuation) => continuation.name(kind),
-            Self::DefaultHash => "default-hash",
-            Self::List(operation) => operation.name(),
-            Self::Sort(operation) => operation.name(),
-            Self::String(operation) => operation.name(),
-        }
-    }
-
     /// Whether the operation takes a call of `argc` arguments: an invoker
     /// takes a comparator and an object, a comparison a comparator and two
     /// objects or more. SRFI 128: `(comparator-test-type comparator obj)`,

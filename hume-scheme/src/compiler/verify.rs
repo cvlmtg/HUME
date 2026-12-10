@@ -14,7 +14,9 @@ mod tests;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::index;
-use crate::code::{CaptureSource, Clauses, Code, DirectCall, Instr, Reg};
+use crate::code::{
+    CaptureIndex, CaptureSource, CellIndex, Clauses, Code, ConstantIndex, DirectCall, Instr, Reg,
+};
 
 /// The registers written on a path, one bit each, up to the highest
 /// written one's word.
@@ -199,29 +201,34 @@ fn pass(
             }
             Ok::<(), String>(())
         };
-        let within = |index: u32, len: usize, past: &str| {
-            if (index as usize) < len {
+        let within = |index: usize, len: usize, past: &str| {
+            if index < len {
                 Ok(())
             } else {
                 Err(format!("{instr:?} at {pc} names {past}"))
             }
         };
-        let cell = |cell| {
+        let cell = |cell: CellIndex| {
             within(
-                cell,
+                cell.index(),
                 clause_cells as usize,
                 "a cell past its clause's cells",
             )
         };
-        let capture = |capture| {
+        let capture = |capture: CaptureIndex| {
             within(
-                capture,
+                capture.index(),
                 code.captures.len(),
                 "a capture past the code's captures",
             )
         };
-        let constant =
-            |constant| within(constant, constants, "a constant past the unit's constants");
+        let constant = |constant: ConstantIndex| {
+            within(
+                constant.index(),
+                constants,
+                "a constant past the unit's constants",
+            )
+        };
         let mut ends_path = false;
         match instr {
             Instr::Move { dst, src } => {
@@ -266,7 +273,7 @@ fn pass(
                 write(&mut written, dst)?;
             }
             Instr::MakeClosure { dst, code: index } => {
-                let made = codes.get(index as usize).ok_or_else(|| {
+                let made = codes.get(index.index()).ok_or_else(|| {
                     format!("{instr:?} at {pc} names a code past the unit's codes")
                 })?;
                 for &source in made.captures.iter().flatten() {
@@ -398,7 +405,7 @@ fn pass(
                 jump(&written, pc, target)?;
             }
             Instr::CallDirect { dst, first, call } => {
-                let direct = directs.get(call as usize).ok_or_else(|| {
+                let direct = directs.get(call.index()).ok_or_else(|| {
                     format!("{instr:?} at {pc} names a direct call past the unit's")
                 })?;
                 for argument in 0..direct.argc {
@@ -478,7 +485,7 @@ fn tested(test: Instr, directs: &[DirectCall]) -> Option<Vec<Reg>> {
         | Instr::JumpUnlessEq { a, b, .. }
         | Instr::JumpUnlessChars { a, b, .. } => Some(vec![a, b]),
         Instr::JumpUnlessDirect { first, call, .. } => {
-            let direct = directs.get(call as usize)?;
+            let direct = directs.get(call.index())?;
             Some(
                 (0..direct.argc)
                     .map(|argument| first.plus(argument))

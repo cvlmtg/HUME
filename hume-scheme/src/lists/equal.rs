@@ -13,9 +13,10 @@ use crate::operation::{Machine, Next, Operation, Pending};
 use crate::value::{Value, procedure};
 
 /// `list=`.
-pub(crate) const PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::List(
-    ListOperation::ListEquals,
-))];
+pub(crate) const PROCEDURES: &[Builtin] = &[Builtin::operation(
+    "list=",
+    Operation::List(ListOperation::ListEquals),
+)];
 
 /// The slot of the first list: the equality comes before it.
 const FIRST: usize = 1;

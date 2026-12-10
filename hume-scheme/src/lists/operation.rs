@@ -16,7 +16,7 @@ use super::select::{self, Select};
 use super::set::{self, Lset};
 use super::unfold::{self, Side, Stage};
 use crate::error::Error;
-use crate::operation::{Answer, Machine, Next, Twin};
+use crate::operation::{Answer, Machine, Next};
 
 /// A procedure of SRFI 1 the VM carries out as an operation.
 #[derive(Clone, Copy)]
@@ -25,7 +25,7 @@ pub(crate) enum ListOperation {
     CarCdr,
     /// `split-at` or `split-at!`: the first `k` elements of a list, and what is
     /// left.
-    SplitAt(Twin),
+    SplitAt,
     /// `unzip2`, ..., `unzip5`: the lists of the first elements, the second
     /// elements and so on of a list of tuples.
     Unzip2,
@@ -48,7 +48,7 @@ pub(crate) enum ListOperation {
     /// `unfold` or `unfold-right`.
     Unfold(Side),
     /// `append-map` or `append-map!`: the results of the procedure, appended.
-    AppendMap(Twin),
+    AppendMap,
     /// `filter-map`: the true results of the procedure.
     FilterMap,
     /// `map!`, which is `map` that raises on a later list shorter than the
@@ -57,20 +57,20 @@ pub(crate) enum ListOperation {
     /// `pair-for-each`: the procedure called on each tuple of pairs.
     PairForEach,
     /// `filter`, `remove` or `partition`, or the twin that `!` names.
-    Select(Select, Twin),
+    Select(Select),
     /// `find`, `find-tail`, `take-while`, `drop-while`, `span` or `break`, or
     /// the twin that `!` names.
     Scan(Scan),
     /// `any`, `every` or `list-index`.
     Probe(Probe),
     /// `delete` or `alist-delete`, or the twin that `!` names.
-    Delete(Delete, Twin),
+    Delete(Delete),
     /// `delete-duplicates` or `delete-duplicates!`.
-    DeleteDuplicates(Twin),
+    DeleteDuplicates,
     /// `list=`.
     ListEquals,
     /// A set operation of `(srfi 1)`, or the twin that `!` names.
-    Lset(Lset, Twin),
+    Lset(Lset),
 }
 
 /// What the next answer of a list operation is for.
@@ -129,56 +129,21 @@ impl ListPending {
 }
 
 impl ListOperation {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::CarCdr => "car+cdr",
-            Self::SplitAt(Twin::Pure) => "split-at",
-            Self::SplitAt(Twin::Linear) => "split-at!",
-            Self::Unzip2 => "unzip2",
-            Self::Unzip3 => "unzip3",
-            Self::Unzip4 => "unzip4",
-            Self::Unzip5 => "unzip5",
-            Self::Tabulate => "list-tabulate",
-            Self::Count => "count",
-            Self::Fold(Items::Elements) => "fold",
-            Self::Fold(Items::Pairs) => "pair-fold",
-            Self::FoldRight(Items::Elements) => "fold-right",
-            Self::FoldRight(Items::Pairs) => "pair-fold-right",
-            Self::Reduce => "reduce",
-            Self::ReduceRight => "reduce-right",
-            Self::Unfold(Side::Left) => "unfold",
-            Self::Unfold(Side::Right) => "unfold-right",
-            Self::AppendMap(Twin::Pure) => "append-map",
-            Self::AppendMap(Twin::Linear) => "append-map!",
-            Self::FilterMap => "filter-map",
-            Self::MapLinear => "map!",
-            Self::PairForEach => "pair-for-each",
-            Self::Select(select, twin) => select.name(twin),
-            Self::Scan(scan) => scan.name(),
-            Self::Probe(probe) => probe.name(),
-            Self::Delete(delete, twin) => delete.name(twin),
-            Self::DeleteDuplicates(Twin::Pure) => "delete-duplicates",
-            Self::DeleteDuplicates(Twin::Linear) => "delete-duplicates!",
-            Self::ListEquals => "list=",
-            Self::Lset(lset, twin) => lset.name(twin),
-        }
-    }
-
     pub(crate) fn accepts(self, argc: usize) -> bool {
         match self {
-            Self::SplitAt(_) | Self::Tabulate => argc == 2,
+            Self::SplitAt | Self::Tabulate => argc == 2,
             Self::CarCdr | Self::Unzip2 | Self::Unzip3 | Self::Unzip4 | Self::Unzip5 => argc == 1,
             Self::Count
-            | Self::AppendMap(_)
+            | Self::AppendMap
             | Self::FilterMap
             | Self::MapLinear
             | Self::PairForEach => argc >= 2,
-            Self::Select(..) | Self::Scan(_) => argc == 2,
+            Self::Select(_) | Self::Scan(_) => argc == 2,
             Self::Probe(_) => argc >= 2,
-            Self::Delete(..) => (2..=3).contains(&argc),
-            Self::DeleteDuplicates(_) => (1..=2).contains(&argc),
+            Self::Delete(_) => (2..=3).contains(&argc),
+            Self::DeleteDuplicates => (1..=2).contains(&argc),
             Self::ListEquals => argc >= 1,
-            Self::Lset(lset, _) => lset.accepts(argc),
+            Self::Lset(lset) => lset.accepts(argc),
             Self::Fold(_) | Self::FoldRight(_) => argc >= 3,
             Self::Reduce | Self::ReduceRight => argc == 3,
             Self::Unfold(_) => (4..=5).contains(&argc),
@@ -193,7 +158,7 @@ impl ListOperation {
                 let values = [machine.heap.car(pair), machine.heap.cdr(pair)];
                 Ok(machine.give_values(&values))
             }
-            Self::SplitAt(_) => {
+            Self::SplitAt => {
                 let (prefix, rest) = split(machine.heap, machine.slot(0), machine.slot(1))?;
                 Ok(machine.give_values(&[prefix, rest]))
             }
@@ -208,17 +173,17 @@ impl ListOperation {
             Self::Reduce => fold::reduce(machine),
             Self::ReduceRight => fold::reduce_right(machine),
             Self::Unfold(side) => unfold::unfold(machine, side),
-            Self::AppendMap(_) => map::start(machine, Mapped::AppendMap),
+            Self::AppendMap => map::start(machine, Mapped::AppendMap),
             Self::FilterMap => map::start(machine, Mapped::FilterMap),
             Self::MapLinear => map::start(machine, Mapped::Map),
             Self::PairForEach => map::start(machine, Mapped::PairForEach),
-            Self::Select(select, _) => select::start(machine, select),
+            Self::Select(select) => select::start(machine, select),
             Self::Scan(scan) => search::start_scan(machine, scan),
             Self::Probe(probe) => search::start_probe(machine, probe),
-            Self::Delete(delete, _) => delete::start_delete(machine, delete),
-            Self::DeleteDuplicates(_) => delete::start_deduplicate(machine),
+            Self::Delete(delete) => delete::start_delete(machine, delete),
+            Self::DeleteDuplicates => delete::start_deduplicate(machine),
             Self::ListEquals => equal::start(machine),
-            Self::Lset(lset, _) => set::start(machine, lset),
+            Self::Lset(lset) => set::start(machine, lset),
         }
     }
 }

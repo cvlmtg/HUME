@@ -10,6 +10,21 @@ use crate::testing::{
     srfi_146_hash_names, top_level,
 };
 
+impl Library {
+    /// Each name the library exports, for a test that lists some.
+    pub(crate) fn names(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.exports.keys().copied()
+    }
+}
+
+impl Libraries {
+    /// The library `parts` names, if it is loaded, for a test that reads its
+    /// counters.
+    pub(crate) fn loaded(&self, parts: &[LibraryNamePart]) -> Option<&Library> {
+        self.loaded.get(parts)
+    }
+}
+
 /// The exports of `(scheme base)`, as R7RS Appendix A lists them, with the
 /// `_` the text of the report drops.
 const BASE: &[&str] = &[

@@ -21,31 +21,31 @@ use crate::value::procedure;
 /// SRFI 146: `(mapping-unfold stop? mapper successor seed comparator)`.
 pub(crate) const ARITY: usize = 5;
 
-pub(crate) const MAPPING_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
-    Sink::Located(Kind::Ordered),
-))];
+pub(crate) const MAPPING_PROCEDURES: &[Builtin] = &[Builtin::operation(
+    "mapping-unfold",
+    Operation::Unfold(Sink::Located(Kind::Ordered)),
+)];
 
-pub(crate) const HASHMAP_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
-    Sink::Located(Kind::Hashmap),
-))];
+pub(crate) const HASHMAP_PROCEDURES: &[Builtin] = &[Builtin::operation(
+    "hashmap-unfold",
+    Operation::Unfold(Sink::Located(Kind::Hashmap)),
+)];
 
-pub(crate) const SET_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
-    Sink::Located(Kind::Set),
-))];
+pub(crate) const SET_PROCEDURES: &[Builtin] = &[Builtin::operation(
+    "set-unfold",
+    Operation::Unfold(Sink::Located(Kind::Set)),
+)];
 
-pub(crate) const BAG_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(
-    Sink::Located(Kind::Bag),
-))];
+pub(crate) const BAG_PROCEDURES: &[Builtin] = &[Builtin::operation(
+    "bag-unfold",
+    Operation::Unfold(Sink::Located(Kind::Bag)),
+)];
 
 /// The unfold only a mapping has.
-pub(crate) const PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Unfold(Sink::Ordered))];
-
-pub(crate) const fn name(sink: Sink) -> &'static str {
-    match sink {
-        Sink::Located(kind) => super::named!(kind, "-unfold"),
-        Sink::Ordered => "mapping-unfold/ordered",
-    }
-}
+pub(crate) const PROCEDURES: &[Builtin] = &[Builtin::operation(
+    "mapping-unfold/ordered",
+    Operation::Unfold(Sink::Ordered),
+)];
 
 /// What an unfold awaits.
 #[derive(Clone, Copy)]

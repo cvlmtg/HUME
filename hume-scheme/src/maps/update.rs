@@ -45,53 +45,50 @@ use crate::value::Value;
 macro_rules! updaters {
     (
         $table:ident, $prefix:literal, $kind:expr,
-        [$($lookup:ident),*],
+        [$(($lookup:ident, $looks:literal)),*],
         $one:expr, $from:literal, $many:expr,
         [$(($suffix:literal, $rule:expr)),*]
     ) => {
         pub(crate) const $table: &[Builtin] = &[
-            $(Builtin::operation(Operation::Lookup(Lookup::$lookup($kind))),)*
-            updater(&Update::constructor($kind, $prefix, $one)),
-            updater(&Update::constructor($kind, concat!($from, $prefix), $many)),
-            updater(&Update::linear(
-                $kind,
+            $(Builtin::operation(
+                concat!($prefix, $looks),
+                Operation::Lookup(Lookup::$lookup($kind)),
+            ),)*
+            updater($prefix, &Update::constructor($kind, $one)),
+            updater(
+                concat!($from, $prefix),
+                &Update::constructor($kind, $many),
+            ),
+            updater(
                 concat!($from, $prefix, "!"),
-                Rule::Adjoin,
-                $many,
-            )),
+                &Update::linear($kind, Rule::Adjoin, $many),
+            ),
             $(
-                updater(&Update::pure($kind, concat!($prefix, $suffix), $rule, $one)),
-                updater(&Update::linear(
-                    $kind,
+                updater(
+                    concat!($prefix, $suffix),
+                    &Update::pure($kind, $rule, $one),
+                ),
+                updater(
                     concat!($prefix, $suffix, "!"),
-                    $rule,
-                    $one,
-                )),
+                    &Update::linear($kind, $rule, $one),
+                ),
             )*
-            updater(&Update::pure(
-                $kind,
+            updater(
                 concat!($prefix, "-delete"),
-                Rule::Delete,
-                Entries::Keys,
-            )),
-            updater(&Update::linear(
-                $kind,
+                &Update::pure($kind, Rule::Delete, Entries::Keys),
+            ),
+            updater(
                 concat!($prefix, "-delete!"),
-                Rule::Delete,
-                Entries::Keys,
-            )),
-            updater(&Update::pure(
-                $kind,
+                &Update::linear($kind, Rule::Delete, Entries::Keys),
+            ),
+            updater(
                 concat!($prefix, "-delete-all"),
-                Rule::Delete,
-                Entries::KeyList,
-            )),
-            updater(&Update::linear(
-                $kind,
+                &Update::pure($kind, Rule::Delete, Entries::KeyList),
+            ),
+            updater(
                 concat!($prefix, "-delete-all!"),
-                Rule::Delete,
-                Entries::KeyList,
-            )),
+                &Update::linear($kind, Rule::Delete, Entries::KeyList),
+            ),
         ];
     };
 }
@@ -105,7 +102,11 @@ macro_rules! shared {
             $table,
             $prefix,
             $kind,
-            [Contains, RefDefault, Ref],
+            [
+                (Contains, "-contains?"),
+                (RefDefault, "-ref/default"),
+                (Ref, "-ref")
+            ],
             Entries::Pairs,
             "alist->",
             Entries::Alist,
@@ -129,7 +130,7 @@ macro_rules! elements {
             $table,
             $prefix,
             $kind,
-            [Contains, Member],
+            [(Contains, "-contains?"), (Member, "-member")],
             Entries::Keys,
             "list->",
             Entries::KeyList,
@@ -145,48 +146,54 @@ elements!(BAG_PROCEDURES, "bag", Kind::Bag);
 /// count of an element, the construction from an association list of
 /// counts, and the change of a count.
 pub(crate) const BAG_COUNTS: &[Builtin] = &[
-    Builtin::operation(Operation::Lookup(Lookup::Occurrences)),
-    updater(&Update::constructor(
-        Kind::Bag,
+    Builtin::operation("bag-element-count", Operation::Lookup(Lookup::Occurrences)),
+    updater(
         "alist->bag",
-        Entries::Alist,
-    )),
-    updater(&Update::linear(
-        Kind::Bag,
+        &Update::constructor(Kind::Bag, Entries::Alist),
+    ),
+    updater(
         "bag-increment!",
-        Rule::Raise,
-        Entries::Pairs,
-    )),
-    updater(&Update::linear(
-        Kind::Bag,
+        &Update::linear(Kind::Bag, Rule::Raise, Entries::Pairs),
+    ),
+    updater(
         "bag-decrement!",
-        Rule::Lower,
-        Entries::Pairs,
-    )),
+        &Update::linear(Kind::Bag, Rule::Lower, Entries::Pairs),
+    ),
 ];
 
 /// The procedures that locate and update only mappings have, besides the
 /// constructors of ordered runs.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::Lookup(Lookup::Neighbor(Side::Before))),
-    Builtin::operation(Operation::Lookup(Lookup::Neighbor(Side::After))),
-    Builtin::operation(Operation::Lookup(Lookup::Split(Twin::Pure))),
-    Builtin::operation(Operation::Lookup(Lookup::Split(Twin::Linear))),
-    updater(&Update::ordered(
+    Builtin::operation(
+        "mapping-key-predecessor",
+        Operation::Lookup(Lookup::Neighbor(Side::Before)),
+    ),
+    Builtin::operation(
+        "mapping-key-successor",
+        Operation::Lookup(Lookup::Neighbor(Side::After)),
+    ),
+    Builtin::operation(
+        "mapping-split",
+        Operation::Lookup(Lookup::Split(Twin::Pure)),
+    ),
+    Builtin::operation(
+        "mapping-split!",
+        Operation::Lookup(Lookup::Split(Twin::Linear)),
+    ),
+    updater(
         "alist->mapping/ordered!",
-        Rule::Adjoin,
-        Entries::Alist,
-    )),
+        &Update::ordered(Rule::Adjoin, Entries::Alist),
+    ),
 ];
 
-const fn updater(update: &'static Update) -> Builtin {
-    Builtin::operation(Operation::Update(update))
+const fn updater(name: &'static str, update: &'static Update) -> Builtin {
+    Builtin::operation(name, Operation::Update(update))
 }
 
-static MAPPING_STORING: Update = Update::constructor(Kind::Ordered, "mapping-map", Entries::Pairs);
-static HASHMAP_STORING: Update = Update::constructor(Kind::Hashmap, "hashmap-map", Entries::Pairs);
-static SET_STORING: Update = Update::constructor(Kind::Set, "set-map", Entries::Keys);
-static BAG_STORING: Update = Update::constructor(Kind::Bag, "bag-map", Entries::Keys);
+static MAPPING_STORING: Update = Update::constructor(Kind::Ordered, Entries::Pairs);
+static HASHMAP_STORING: Update = Update::constructor(Kind::Hashmap, Entries::Pairs);
+static SET_STORING: Update = Update::constructor(Kind::Set, Entries::Keys);
+static BAG_STORING: Update = Update::constructor(Kind::Bag, Entries::Keys);
 
 /// The updater that stores one pair at a time, or one element for a set or
 /// a bag, into a collection of `kind` for a stage of another operation: the
@@ -203,19 +210,19 @@ pub(super) fn storing(kind: Kind) -> &'static Update {
 
 static MAPPING_REPLACING: Update = Update {
     rule: Rule::Set,
-    ..Update::constructor(Kind::Ordered, "mapping-search", Entries::Pairs)
+    ..Update::constructor(Kind::Ordered, Entries::Pairs)
 };
 static HASHMAP_REPLACING: Update = Update {
     rule: Rule::Set,
-    ..Update::constructor(Kind::Hashmap, "hashmap-search", Entries::Pairs)
+    ..Update::constructor(Kind::Hashmap, Entries::Pairs)
 };
 static SET_REPLACING: Update = Update {
     rule: Rule::Set,
-    ..Update::constructor(Kind::Set, "set-search!", Entries::Keys)
+    ..Update::constructor(Kind::Set, Entries::Keys)
 };
 static BAG_REPLACING: Update = Update {
     rule: Rule::Set,
-    ..Update::constructor(Kind::Bag, "bag-search!", Entries::Pairs)
+    ..Update::constructor(Kind::Bag, Entries::Pairs)
 };
 
 /// As [`storing`], with the later of two equal keys prevailing.
@@ -230,20 +237,20 @@ pub(super) fn replacing(kind: Kind) -> &'static Update {
 
 /// The procedures that read by where a key stands, one per cut and twin.
 pub(crate) const RANGES: &[Builtin] = &[
-    ranged(Cut::Less, Twin::Pure),
-    ranged(Cut::Less, Twin::Linear),
-    ranged(Cut::LessOrEqual, Twin::Pure),
-    ranged(Cut::LessOrEqual, Twin::Linear),
-    ranged(Cut::Equal, Twin::Pure),
-    ranged(Cut::Equal, Twin::Linear),
-    ranged(Cut::GreaterOrEqual, Twin::Pure),
-    ranged(Cut::GreaterOrEqual, Twin::Linear),
-    ranged(Cut::Greater, Twin::Pure),
-    ranged(Cut::Greater, Twin::Linear),
+    ranged("mapping-range<", Cut::Less, Twin::Pure),
+    ranged("mapping-range<!", Cut::Less, Twin::Linear),
+    ranged("mapping-range<=", Cut::LessOrEqual, Twin::Pure),
+    ranged("mapping-range<=!", Cut::LessOrEqual, Twin::Linear),
+    ranged("mapping-range=", Cut::Equal, Twin::Pure),
+    ranged("mapping-range=!", Cut::Equal, Twin::Linear),
+    ranged("mapping-range>=", Cut::GreaterOrEqual, Twin::Pure),
+    ranged("mapping-range>=!", Cut::GreaterOrEqual, Twin::Linear),
+    ranged("mapping-range>", Cut::Greater, Twin::Pure),
+    ranged("mapping-range>!", Cut::Greater, Twin::Linear),
 ];
 
-const fn ranged(cut: Cut, twin: Twin) -> Builtin {
-    Builtin::operation(Operation::Lookup(Lookup::Range(cut, twin)))
+const fn ranged(name: &'static str, cut: Cut, twin: Twin) -> Builtin {
+    Builtin::operation(name, Operation::Lookup(Lookup::Range(cut, twin)))
 }
 
 /// A procedure that reads a collection by one key: the key in slot 1 of the
@@ -271,20 +278,6 @@ pub(crate) enum Lookup {
 }
 
 impl Lookup {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Contains(kind) => super::named!(kind, "-contains?"),
-            Self::RefDefault(kind) => super::named!(kind, "-ref/default"),
-            Self::Ref(kind) => super::named!(kind, "-ref"),
-            Self::Member(kind) => super::named!(kind, "-member"),
-            Self::Occurrences => "bag-element-count",
-            Self::Neighbor(side) => side.name(),
-            Self::Range(cut, twin) => cut.name(twin),
-            Self::Split(Twin::Pure) => "mapping-split",
-            Self::Split(Twin::Linear) => "mapping-split!",
-        }
-    }
-
     /// SRFI 146: `(mapping-contains? mapping key)`,
     /// `(mapping-ref/default mapping key default)`, `(mapping-ref mapping
     /// key [failure [success]])`, `(mapping-key-predecessor mapping obj
@@ -383,7 +376,6 @@ impl Entries {
 /// An updating procedure, or a constructor that is one over an empty
 /// collection.
 pub(crate) struct Update {
-    name: &'static str,
     /// What kind of collection it takes and makes.
     pub(super) kind: Kind,
     origin: Origin,
@@ -397,9 +389,8 @@ pub(crate) struct Update {
 
 impl Update {
     /// A constructor: `Adjoin` over the empty collection of a comparator.
-    const fn constructor(kind: Kind, name: &'static str, entries: Entries) -> Self {
+    const fn constructor(kind: Kind, entries: Entries) -> Self {
         Self {
-            name,
             kind,
             origin: Origin::Comparator,
             rule: Rule::Adjoin,
@@ -410,9 +401,8 @@ impl Update {
     }
 
     /// An updater of a collection of `kind` that leaves it as it is.
-    const fn pure(kind: Kind, name: &'static str, rule: Rule, entries: Entries) -> Self {
+    const fn pure(kind: Kind, rule: Rule, entries: Entries) -> Self {
         Self {
-            name,
             kind,
             origin: Origin::Collection,
             rule,
@@ -423,23 +413,19 @@ impl Update {
     }
 
     /// An updater of a collection of `kind` that spends it.
-    const fn linear(kind: Kind, name: &'static str, rule: Rule, entries: Entries) -> Self {
+    const fn linear(kind: Kind, rule: Rule, entries: Entries) -> Self {
         Self {
             twin: Twin::Linear,
-            ..Self::pure(kind, name, rule, entries)
+            ..Self::pure(kind, rule, entries)
         }
     }
 
     /// A linear updater of a mapping whose keys must ascend.
-    const fn ordered(name: &'static str, rule: Rule, entries: Entries) -> Self {
+    const fn ordered(rule: Rule, entries: Entries) -> Self {
         Self {
             ordered: true,
-            ..Self::linear(Kind::Ordered, name, rule, entries)
+            ..Self::linear(Kind::Ordered, rule, entries)
         }
-    }
-
-    pub(crate) const fn name(&self) -> &'static str {
-        self.name
     }
 
     /// The index above the slots of the key of the entry `index` of the

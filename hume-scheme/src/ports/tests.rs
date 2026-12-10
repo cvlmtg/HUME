@@ -7,6 +7,45 @@ use crate::interpreter::Interpreter;
 use crate::testing::{InputLog, StreamLog, as_port, assert_values};
 use crate::value::Value;
 
+impl Port {
+    /// The input of a textual input port, for the tests that bound what its
+    /// operations do.
+    fn as_text_input(&self) -> &Input<String> {
+        match &self.0 {
+            Kind::TextInput(port) => &port.input,
+            Kind::BinaryInput(_) | Kind::TextOutput(_) | Kind::BinaryOutput(_) => {
+                panic!("the port is a textual input port")
+            }
+        }
+    }
+
+    /// What the operations of a textual input port did.
+    pub(crate) fn stats(&self) -> &PortStats {
+        &self.as_text_input().stats
+    }
+
+    /// [`BUFFER_SIZE`], for the tests of other modules.
+    pub(crate) const BUFFER_SIZE: usize = BUFFER_SIZE;
+
+    /// The input bytes a textual input port holds, as [`Input::buffered`].
+    pub(crate) fn buffered(&self) -> usize {
+        self.as_text_input().buffered()
+    }
+}
+
+impl<T: Buffer> Input<T> {
+    /// The input bytes the port holds: its whole buffer, the input already
+    /// read included, and the start of a character its stream is yet to
+    /// finish.
+    fn buffered(&self) -> usize {
+        let carried = match &self.supplier {
+            Supplier::Feed(feed) => feed.carried,
+            Supplier::Memory | Supplier::Absent(_) | Supplier::Closed => 0,
+        };
+        self.buffer.as_bytes().len() + carried
+    }
+}
+
 #[test]
 fn port_text_counts_in_live_bytes() {
     let mut heap = Heap::default();

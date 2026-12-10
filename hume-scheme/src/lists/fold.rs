@@ -17,13 +17,25 @@ use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that fold and count.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::List(ListOperation::Count)),
-    Builtin::operation(Operation::List(ListOperation::Fold(Items::Elements))),
-    Builtin::operation(Operation::List(ListOperation::FoldRight(Items::Elements))),
-    Builtin::operation(Operation::List(ListOperation::Fold(Items::Pairs))),
-    Builtin::operation(Operation::List(ListOperation::FoldRight(Items::Pairs))),
-    Builtin::operation(Operation::List(ListOperation::Reduce)),
-    Builtin::operation(Operation::List(ListOperation::ReduceRight)),
+    Builtin::operation("count", Operation::List(ListOperation::Count)),
+    Builtin::operation(
+        "fold",
+        Operation::List(ListOperation::Fold(Items::Elements)),
+    ),
+    Builtin::operation(
+        "fold-right",
+        Operation::List(ListOperation::FoldRight(Items::Elements)),
+    ),
+    Builtin::operation(
+        "pair-fold",
+        Operation::List(ListOperation::Fold(Items::Pairs)),
+    ),
+    Builtin::operation(
+        "pair-fold-right",
+        Operation::List(ListOperation::FoldRight(Items::Pairs)),
+    ),
+    Builtin::operation("reduce", Operation::List(ListOperation::Reduce)),
+    Builtin::operation("reduce-right", Operation::List(ListOperation::ReduceRight)),
 ];
 
 /// A procedure that goes forward through its lists.

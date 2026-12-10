@@ -113,7 +113,8 @@ use rustc_hash::FxHashSet;
 
 use crate::builtin::{self, BinaryFn, Ranged2Fn, UnaryFn};
 use crate::code::{
-    Arity, Closed, CodeRef, Direct, ExtendedFormals, InlineOp, NamedFormal, Protocol, Unit,
+    Arity, CaptureIndex, Closed, CodeIndex, CodeRef, Direct, ExtendedFormals, InlineOp,
+    NamedFormal, Protocol, Unit,
 };
 use crate::comparators::{ComparatorKind, ComparatorSlot, Equivalence};
 use crate::compiler::Environment;
@@ -134,10 +135,14 @@ use crate::symbol::{Symbol, SymbolTable};
 use crate::value::Value;
 use crate::vm::Continuation;
 
+#[cfg(test)]
+mod census;
 mod reclaim;
 mod spare;
 mod text;
 
+#[cfg(test)]
+pub(crate) use census::{Census, Count};
 pub(crate) use reclaim::Reclaim;
 use spare::Pools;
 pub(crate) use spare::{Pooled, Spare};
@@ -1725,18 +1730,12 @@ pub(crate) struct HeapStats {
     pub(crate) collections: usize,
     /// How many pairs list walks stepped over.
     pub(crate) walk_steps: std::cell::Cell<usize>,
-    /// How many characters widening a string converted.
-    pub(crate) widen_steps: std::cell::Cell<usize>,
-    /// How many character comparisons substring searches made.
-    pub(crate) match_steps: std::cell::Cell<usize>,
     /// How many pairs of values `equal?` compared.
     pub(crate) equal_steps: std::cell::Cell<usize>,
     /// How many pairs of containers `equal?` merged into one class.
     pub(crate) equal_merges: std::cell::Cell<usize>,
     /// How many objects [`Heap::freeze`] entered.
     pub(crate) freeze_steps: usize,
-    /// The live bytes the last collection left.
-    pub(crate) kept: usize,
     /// The most live bytes any collection left.
     pub(crate) kept_peak: usize,
     /// The longest the marking worklist got during the last collection.
@@ -1813,12 +1812,6 @@ impl Heap {
     /// `symbol`.
     pub fn symbol_name(&self, symbol: Symbol) -> &str {
         self.symbols.name(symbol)
-    }
-
-    /// How many symbols the heap has interned, the predefined ones included.
-    #[cfg(test)]
-    pub(crate) fn symbol_count(&self) -> usize {
-        self.symbols.len()
     }
 
     /// Reserves storage for the new slots `count` pairs need beyond the pair
@@ -2146,12 +2139,6 @@ impl Heap {
         &self.spare
     }
 
-    /// The bytes of the spare storage.
-    #[cfg(test)]
-    pub(crate) fn spare_storage_bytes(&self) -> usize {
-        self.spare.bytes()
-    }
-
     /// Allocates a string of `text`.
     pub(crate) fn alloc_text(&mut self, text: Text) -> StringHandle {
         self.fresh_text(text).handle()
@@ -2181,12 +2168,7 @@ impl Heap {
             &mut self.live_bytes,
             |text| k < text.view().char_count(),
             |text| {
-                text.set(
-                    k,
-                    c,
-                    #[cfg(test)]
-                    &self.stats,
-                );
+                text.set(k, c);
             },
         )
     }
@@ -2201,12 +2183,7 @@ impl Heap {
         c: char,
     ) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
-            text.fill(
-                range,
-                c,
-                #[cfg(test)]
-                &self.stats,
-            );
+            text.fill(range, c);
         });
     }
 
@@ -2226,12 +2203,7 @@ impl Heap {
             from.0,
             &mut self.live_bytes,
             |target, source| match source {
-                Some(source) => target.write(
-                    at,
-                    source.view().slice(range),
-                    #[cfg(test)]
-                    &self.stats,
-                ),
+                Some(source) => target.write(at, source.view().slice(range)),
                 None => target.copy_within(range, at),
             },
         );
@@ -2240,11 +2212,7 @@ impl Heap {
     /// Appends `c` to the string, widening it first when `c` is wider.
     pub(crate) fn string_push(&mut self, Writable(string): Writable<StringHandle>, c: char) {
         self.strings.change(string.0, &mut self.live_bytes, |text| {
-            text.push(
-                c,
-                #[cfg(test)]
-                &self.stats,
-            );
+            text.push(c);
         });
     }
 
@@ -2252,12 +2220,6 @@ impl Heap {
     pub(crate) fn string_reverse(&mut self, Writable(string): Writable<StringHandle>) {
         self.strings
             .change(string.0, &mut self.live_bytes, Text::reverse);
-    }
-
-    /// The bytes of the string's storage beyond its characters.
-    #[cfg(test)]
-    pub(crate) fn string_spare_bytes(&self, string: StringHandle) -> usize {
-        self.strings.get(string.0).spare_bytes()
     }
 
     /// Drops the string's spare capacity.
@@ -2381,20 +2343,6 @@ impl Heap {
         )
     }
 
-    /// Replaces the bytes of the bytevector from `at` with `with`. Panics
-    /// when `with` runs past the end.
-    pub(crate) fn bytevector_write(
-        &mut self,
-        Writable(bytevector): Writable<BytevectorHandle>,
-        at: usize,
-        with: &[u8],
-    ) {
-        self.bytevectors
-            .change(bytevector.0, &mut self.live_bytes, |bytes| {
-                bytes[at..at + with.len()].copy_from_slice(with);
-            });
-    }
-
     /// Copies the bytes of `range` of `from` into `to` from `at`. When the
     /// two are one bytevector the source is copied as it was before the
     /// copy. Panics when either range runs past its bytevector's end.
@@ -2493,10 +2441,15 @@ impl Heap {
         self.alloc_native_slot(NativeCode::Carried(Carried::Parameter { value, converter }))
     }
 
-    /// Allocates a native named for `operation` that carries it out with
+    /// Allocates the native `name` that carries out `operation` with
     /// `bound` as its first argument.
-    pub(crate) fn alloc_bound(&mut self, operation: Operation, bound: Value) -> NativeHandle {
-        let name = self.intern(operation.name());
+    pub(crate) fn alloc_bound(
+        &mut self,
+        name: &'static str,
+        operation: Operation,
+        bound: Value,
+    ) -> NativeHandle {
+        let name = self.intern(name);
         self.alloc_native_slot(NativeCode::Carried(Carried::Bound {
             name,
             operation,
@@ -2533,7 +2486,8 @@ impl Heap {
     /// Allocates the closure of `unit`'s code 0, which captures nothing: the
     /// procedure that runs the top-level form `unit` compiled.
     pub(crate) fn alloc_form(&mut self, unit: Rc<Unit>) -> ClosureHandle {
-        self.alloc_closure(CodeRef { unit, index: 0 }, Box::new([]))
+        let index = CodeIndex::new(0);
+        self.alloc_closure(CodeRef { unit, index }, Box::new([]))
     }
 
     /// Allocates a closure of `code` that captured `captures`.
@@ -2554,10 +2508,15 @@ impl Heap {
     }
 
     /// Fills the pending capture `index` of `closure` with `value`.
-    pub(crate) fn patch_capture(&mut self, closure: ClosureHandle, index: u32, value: Value) {
+    pub(crate) fn patch_capture(
+        &mut self,
+        closure: ClosureHandle,
+        index: CaptureIndex,
+        value: Value,
+    ) {
         self.closures
             .change(closure.0, &mut self.live_bytes, |slot| {
-                slot.captures[index as usize] = Variable::Value(value);
+                slot.captures[index.index()] = Variable::Value(value);
             });
     }
 
@@ -2796,14 +2755,13 @@ impl Heap {
 
     /// Allocates `environment` as the standard environment, which the heap
     /// keeps for its life.
-    pub(crate) fn alloc_standard(&mut self, environment: Environment) -> EnvironmentHandle {
+    pub(crate) fn alloc_standard(&mut self, environment: Environment) {
         debug_assert!(
             self.standard.is_none(),
             "a heap has one standard environment"
         );
         let standard = self.alloc_environment(environment);
         self.standard = Some(standard);
-        standard
     }
 
     /// The standard environment. Panics in a heap no interpreter owns.
@@ -2843,11 +2801,14 @@ impl Heap {
         environment: EnvironmentHandle,
         own: &[(Symbol, GlobalSlot)],
     ) {
-        let mut interaction = Environment::interaction(self.standard(), own, self);
-        for builtin in keywords::PROCEDURES {
-            let (name, native) = builtin.alloc(self);
-            interaction.bind(name, Value::Native(native), &mut self.locations);
-        }
+        let keywords: Vec<_> = keywords::PROCEDURES
+            .iter()
+            .map(|builtin| {
+                let (name, native) = builtin.alloc(self);
+                (name, self.locations.bound(name, Value::Native(native)))
+            })
+            .collect();
+        let interaction = Environment::interaction(self.standard(), own, keywords, self);
         self.environment_mut(environment, |environment, _| {
             *environment = interaction;
         });
@@ -2882,6 +2843,27 @@ impl Heap {
         let spare = &self.spare;
         self.ports
             .change(port.0, &mut self.live_bytes, |port| change(port, spare))
+    }
+
+    /// As [`Heap::port_mut`], with the bytes of `bytevector` for `change` to
+    /// fill from the port. The bytes leave the bytevector while `change`
+    /// runs and go back once it returns, each move a write that keeps the
+    /// live bytes.
+    pub(crate) fn port_mut_with_bytes<R>(
+        &mut self,
+        port: PortHandle,
+        Writable(bytevector): Writable<BytevectorHandle>,
+        change: impl FnOnce(&mut Port, &mut [u8]) -> R,
+    ) -> R {
+        let mut bytes = self
+            .bytevectors
+            .change(bytevector.0, &mut self.live_bytes, mem::take);
+        let result = self.ports.change(port.0, &mut self.live_bytes, |port| {
+            change(port, &mut bytes)
+        });
+        self.bytevectors
+            .change(bytevector.0, &mut self.live_bytes, |slot| *slot = bytes);
+        result
     }
 
     /// Flushes every open output port's stream, a failure dropped. Writes
@@ -3073,12 +3055,6 @@ impl Heap {
         &self.equal_classes
     }
 
-    /// How many objects the table `equal?` keeps has room for.
-    #[cfg(test)]
-    pub(crate) fn equal_classes_capacity(&self) -> usize {
-        self.equal_classes.borrow().capacity()
-    }
-
     pub(crate) fn locations(&self) -> &Locations {
         &self.locations
     }
@@ -3153,13 +3129,6 @@ impl Heap {
             ports,
             boxes,
         ]
-    }
-
-    /// Frees every object that no held root and none of `objects` reaches,
-    /// and every location no environment or unit they reach names.
-    #[cfg(test)]
-    pub(crate) fn collect(&mut self, objects: impl IntoIterator<Item = HeapRef>) {
-        self.collect_as(Collection::Full, objects);
     }
 
     /// Runs `collection` with the held roots and `objects` as roots. A young
@@ -3264,7 +3233,6 @@ impl Heap {
         {
             self.stats.units_marked = seen.len();
             self.stats.collections += 1;
-            self.stats.kept = self.live_bytes;
             self.stats.kept_peak = self.stats.kept_peak.max(self.live_bytes);
         }
     }
@@ -3473,158 +3441,12 @@ fn mark_locations(
     }
 }
 
-/// Occupied and total slot counts of one arena, read from the slots rather
-/// than from the free list.
-#[cfg(test)]
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Count {
-    pub(crate) live: usize,
-    pub(crate) slots: usize,
-}
-
-#[cfg(test)]
-impl Count {
-    fn since(&self, before: &Count) -> Count {
-        Count {
-            live: self.live - before.live,
-            slots: self.slots - before.slots,
-        }
-    }
-}
-
 /// Whether `value` is an object [`Heap::freeze`] can enter.
 fn freezable(value: &Value) -> bool {
     matches!(
         value,
         Value::Pair(_) | Value::Vector(_) | Value::String(_) | Value::Bytevector(_)
     )
-}
-
-#[cfg(test)]
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Census {
-    pub(crate) pairs: Count,
-    pub(crate) vectors: Count,
-    pub(crate) strings: Count,
-    pub(crate) bytevectors: Count,
-    pub(crate) natives: Count,
-    pub(crate) closures: Count,
-    pub(crate) records: Count,
-    pub(crate) record_types: Count,
-    pub(crate) opaques: Count,
-    pub(crate) error_objects: Count,
-    pub(crate) promises: Count,
-    pub(crate) promise_states: Count,
-    pub(crate) comparators: Count,
-    pub(crate) mappings: Count,
-    pub(crate) tree_nodes: Count,
-    pub(crate) hashed: Count,
-    pub(crate) trie_nodes: Count,
-    pub(crate) environments: Count,
-    pub(crate) ports: Count,
-    pub(crate) boxes: Count,
-}
-
-#[cfg(test)]
-impl Census {
-    /// What each arena gained from `before` to `self`.
-    pub(crate) fn since(&self, before: &Census) -> Census {
-        Census {
-            pairs: self.pairs.since(&before.pairs),
-            vectors: self.vectors.since(&before.vectors),
-            strings: self.strings.since(&before.strings),
-            bytevectors: self.bytevectors.since(&before.bytevectors),
-            natives: self.natives.since(&before.natives),
-            closures: self.closures.since(&before.closures),
-            records: self.records.since(&before.records),
-            record_types: self.record_types.since(&before.record_types),
-            opaques: self.opaques.since(&before.opaques),
-            error_objects: self.error_objects.since(&before.error_objects),
-            promises: self.promises.since(&before.promises),
-            promise_states: self.promise_states.since(&before.promise_states),
-            comparators: self.comparators.since(&before.comparators),
-            mappings: self.mappings.since(&before.mappings),
-            tree_nodes: self.tree_nodes.since(&before.tree_nodes),
-            hashed: self.hashed.since(&before.hashed),
-            trie_nodes: self.trie_nodes.since(&before.trie_nodes),
-            environments: self.environments.since(&before.environments),
-            ports: self.ports.since(&before.ports),
-            boxes: self.boxes.since(&before.boxes),
-        }
-    }
-}
-
-#[cfg(test)]
-impl Heap {
-    /// [`COLLECTION_FLOOR`], for the tests of other modules.
-    pub(crate) const FLOOR: usize = COLLECTION_FLOOR;
-    /// The bytes of every live object.
-    pub(crate) fn live_bytes(&self) -> usize {
-        self.live_bytes
-    }
-    /// The bytes a pair counts for.
-    pub(crate) const PAIR_BYTES: usize = mem::size_of::<Slot<PairSlot>>();
-    /// The bytes a closure that captured nothing counts for.
-    pub(crate) const CLOSURE_BYTES: usize = mem::size_of::<Slot<ClosureSlot>>();
-    /// The bytes a promise counts for, with its state.
-    pub(crate) const PROMISE_BYTES: usize =
-        mem::size_of::<Slot<PromiseSlot>>() + mem::size_of::<Slot<PromiseState>>();
-
-    /// Counts every arena and checks the free lists of the arenas and the
-    /// root table.
-    pub(crate) fn census(&self) -> Census {
-        let roots = self.roots.borrow();
-        assert_free_list(&roots.free, roots.entries.iter().map(Option::is_none));
-        Census {
-            pairs: count(&self.pairs),
-            vectors: count(&self.vectors),
-            strings: count(&self.strings),
-            bytevectors: count(&self.bytevectors),
-            natives: count(&self.natives),
-            closures: count(&self.closures),
-            records: count(&self.records),
-            record_types: count(&self.record_types),
-            opaques: count(&self.opaques),
-            error_objects: count(&self.error_objects),
-            promises: count(&self.promises),
-            promise_states: count(&self.promise_states),
-            comparators: count(&self.comparators),
-            mappings: count(&self.mappings),
-            tree_nodes: count(&self.tree_nodes),
-            hashed: count(&self.hashed),
-            trie_nodes: count(&self.trie_nodes),
-            environments: count(&self.environments),
-            ports: count(&self.ports),
-            boxes: count(&self.boxes),
-        }
-    }
-}
-
-/// Counts `arena` and checks that its free list names every free slot once
-/// and no other slot.
-#[cfg(test)]
-fn count<T>(arena: &Arena<T>) -> Count {
-    let free: Vec<bool> = arena
-        .slots
-        .iter()
-        .map(|slot| matches!(slot, Slot::Free { .. }))
-        .collect();
-    assert_free_list(arena.reclaim.free_list(), free.iter().copied());
-    Count {
-        live: free.iter().filter(|&&free| !free).count(),
-        slots: free.len(),
-    }
-}
-
-#[cfg(test)]
-fn assert_free_list(free: &[u32], is_free: impl Iterator<Item = bool>) {
-    let mut listed = free.to_vec();
-    listed.sort_unstable();
-    let expected: Vec<u32> = (0u32..)
-        .zip(is_free)
-        .filter_map(|(index, is_free)| is_free.then_some(index))
-        .collect();
-    assert_eq!(listed, expected);
 }
 
 #[cfg(test)]

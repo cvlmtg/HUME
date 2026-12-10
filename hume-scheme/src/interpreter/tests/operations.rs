@@ -1,5 +1,5 @@
 use super::*;
-use crate::comparators::walk::probes;
+use crate::probes::{self, Probe};
 use crate::testing::{assert_raises, constructed_comparators, real_comparators};
 
 #[test]
@@ -496,19 +496,23 @@ fn a_walk_remembers_nothing_for_its_first_256_steps() {
         &mut interpreter,
         "(define (counted n) (do ((i n (- i 1)) (l '() (cons i l))) ((= i 0) l)))",
     );
-    let before = probes::taken();
+    let before = probes::taken(Probe::Cycle);
     assert_values(
         &mut interpreter,
         &[("(=? num-list (counted 200) (counted 200))", "#t")],
     );
-    assert_eq!(probes::taken(), before, "two lists of 200 elements");
+    assert_eq!(
+        probes::taken(Probe::Cycle),
+        before,
+        "two lists of 200 elements"
+    );
 
-    let before = probes::taken();
+    let before = probes::taken(Probe::Cycle);
     assert_values(
         &mut interpreter,
         &[("(=? num-list (counted 10000) (counted 10000))", "#t")],
     );
-    let probed = probes::taken() - before;
+    let probed = probes::taken(Probe::Cycle) - before;
     let visits = 10_001;
     assert!(probed > 0 && probed <= visits - 256, "{probed} probes");
 }

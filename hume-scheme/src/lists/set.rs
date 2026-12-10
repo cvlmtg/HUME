@@ -14,28 +14,28 @@ use super::operation::{ListOperation, ListPending};
 use super::{Builder, Walk, proper_length};
 use crate::builtin::Builtin;
 use crate::error::Error;
-use crate::operation::{Machine, Next, Operation, Pending, Twin};
+use crate::operation::{Machine, Next, Operation, Pending};
 use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that treat lists as sets.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    lset(Lset::Subset, Twin::Pure),
-    lset(Lset::Equal, Twin::Pure),
-    lset(Lset::Adjoin, Twin::Pure),
-    lset(Lset::Union, Twin::Pure),
-    lset(Lset::Union, Twin::Linear),
-    lset(Lset::Intersection, Twin::Pure),
-    lset(Lset::Intersection, Twin::Linear),
-    lset(Lset::Difference, Twin::Pure),
-    lset(Lset::Difference, Twin::Linear),
-    lset(Lset::Xor, Twin::Pure),
-    lset(Lset::Xor, Twin::Linear),
-    lset(Lset::DiffIntersection, Twin::Pure),
-    lset(Lset::DiffIntersection, Twin::Linear),
+    lset("lset<=", Lset::Subset),
+    lset("lset=", Lset::Equal),
+    lset("lset-adjoin", Lset::Adjoin),
+    lset("lset-union", Lset::Union),
+    lset("lset-union!", Lset::Union),
+    lset("lset-intersection", Lset::Intersection),
+    lset("lset-intersection!", Lset::Intersection),
+    lset("lset-difference", Lset::Difference),
+    lset("lset-difference!", Lset::Difference),
+    lset("lset-xor", Lset::Xor),
+    lset("lset-xor!", Lset::Xor),
+    lset("lset-diff+intersection", Lset::DiffIntersection),
+    lset("lset-diff+intersection!", Lset::DiffIntersection),
 ];
 
-const fn lset(lset: Lset, twin: Twin) -> Builtin {
-    Builtin::operation(Operation::List(ListOperation::Lset(lset, twin)))
+const fn lset(name: &'static str, lset: Lset) -> Builtin {
+    Builtin::operation(name, Operation::List(ListOperation::Lset(lset)))
 }
 
 /// A set operation.
@@ -72,24 +72,6 @@ enum Route {
 }
 
 impl Lset {
-    pub(crate) const fn name(self, twin: Twin) -> &'static str {
-        match (self, twin) {
-            (Self::Subset, _) => "lset<=",
-            (Self::Equal, _) => "lset=",
-            (Self::Adjoin, _) => "lset-adjoin",
-            (Self::Union, Twin::Pure) => "lset-union",
-            (Self::Union, Twin::Linear) => "lset-union!",
-            (Self::Intersection, Twin::Pure) => "lset-intersection",
-            (Self::Intersection, Twin::Linear) => "lset-intersection!",
-            (Self::Difference, Twin::Pure) => "lset-difference",
-            (Self::Difference, Twin::Linear) => "lset-difference!",
-            (Self::DiffIntersection, Twin::Pure) => "lset-diff+intersection",
-            (Self::DiffIntersection, Twin::Linear) => "lset-diff+intersection!",
-            (Self::Xor, Twin::Pure) => "lset-xor",
-            (Self::Xor, Twin::Linear) => "lset-xor!",
-        }
-    }
-
     /// Whether the operation takes `argc` arguments: the equality, then the
     /// lists, of which some take at least one and the others two.
     pub(crate) fn accepts(self, argc: usize) -> bool {

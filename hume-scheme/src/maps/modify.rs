@@ -21,14 +21,38 @@ use crate::value::Value;
 macro_rules! shared {
     ($table:ident, $kind:expr) => {
         pub(crate) const $table: &[Builtin] = &[
-            modifier(Modify::Intern($kind, Twin::Pure)),
-            modifier(Modify::Intern($kind, Twin::Linear)),
-            modifier(Modify::Update($kind, Twin::Pure)),
-            modifier(Modify::Update($kind, Twin::Linear)),
-            modifier(Modify::UpdateDefault($kind, Twin::Pure)),
-            modifier(Modify::UpdateDefault($kind, Twin::Linear)),
-            Builtin::operation(Operation::Pop($kind, Twin::Pure)),
-            Builtin::operation(Operation::Pop($kind, Twin::Linear)),
+            modifier(
+                super::named!($kind, "-intern"),
+                Modify::Intern($kind, Twin::Pure),
+            ),
+            modifier(
+                super::named!($kind, "-intern!"),
+                Modify::Intern($kind, Twin::Linear),
+            ),
+            modifier(
+                super::named!($kind, "-update"),
+                Modify::Update($kind, Twin::Pure),
+            ),
+            modifier(
+                super::named!($kind, "-update!"),
+                Modify::Update($kind, Twin::Linear),
+            ),
+            modifier(
+                super::named!($kind, "-update/default"),
+                Modify::UpdateDefault($kind, Twin::Pure),
+            ),
+            modifier(
+                super::named!($kind, "-update!/default"),
+                Modify::UpdateDefault($kind, Twin::Linear),
+            ),
+            Builtin::operation(
+                super::named!($kind, "-pop"),
+                Operation::Pop($kind, Twin::Pure),
+            ),
+            Builtin::operation(
+                super::named!($kind, "-pop!"),
+                Operation::Pop($kind, Twin::Linear),
+            ),
         ];
     };
 }
@@ -36,8 +60,8 @@ macro_rules! shared {
 shared!(MAPPING_PROCEDURES, Kind::Ordered);
 shared!(HASHMAP_PROCEDURES, Kind::Hashmap);
 
-const fn modifier(modify: Modify) -> Builtin {
-    Builtin::operation(Operation::Modify(modify))
+const fn modifier(name: &'static str, modify: Modify) -> Builtin {
+    Builtin::operation(name, Operation::Modify(modify))
 }
 
 /// A procedure that changes a collection of the kind it names at the key in
@@ -56,17 +80,6 @@ pub(crate) enum Modify {
 }
 
 impl Modify {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Intern(kind, Twin::Pure) => super::named!(kind, "-intern"),
-            Self::Intern(kind, Twin::Linear) => super::named!(kind, "-intern!"),
-            Self::Update(kind, Twin::Pure) => super::named!(kind, "-update"),
-            Self::Update(kind, Twin::Linear) => super::named!(kind, "-update!"),
-            Self::UpdateDefault(kind, Twin::Pure) => super::named!(kind, "-update/default"),
-            Self::UpdateDefault(kind, Twin::Linear) => super::named!(kind, "-update!/default"),
-        }
-    }
-
     /// SRFI 146: `(mapping-intern mapping key failure)`, `(mapping-update
     /// mapping key updater [failure [success]])`, `(mapping-update/default
     /// mapping key updater default)`.

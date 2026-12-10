@@ -26,30 +26,54 @@ use std::ops::Range;
 /// The procedures of `(srfi 152)` that call a procedure on the characters of
 /// a substring.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::String(StringOperation::Check(Check::Every))),
-    Builtin::operation(Operation::String(StringOperation::Check(Check::Any))),
-    seek(Seek::Locate(Direction::Left, Stop::OnTrue)),
-    seek(Seek::Locate(Direction::Right, Stop::OnTrue)),
-    seek(Seek::Locate(Direction::Left, Stop::OnFalse)),
-    seek(Seek::Locate(Direction::Right, Stop::OnFalse)),
-    seek(Seek::Cut(Cut::TakeWhile)),
-    seek(Seek::Cut(Cut::TakeWhileRight)),
-    seek(Seek::Cut(Cut::DropWhile)),
-    seek(Seek::Cut(Cut::DropWhileRight)),
-    seek(Seek::Cut(Cut::Span)),
-    seek(Seek::Cut(Cut::Break)),
-    seek(Seek::Cut(Cut::Trim)),
-    seek(Seek::Cut(Cut::TrimRight)),
-    seek(Seek::Cut(Cut::TrimBoth)),
-    Builtin::operation(Operation::String(StringOperation::Count)),
-    Builtin::operation(Operation::String(StringOperation::Fold(Direction::Left))),
-    Builtin::operation(Operation::String(StringOperation::Fold(Direction::Right))),
-    Builtin::operation(Operation::String(StringOperation::Filter(Filter::Keep))),
-    Builtin::operation(Operation::String(StringOperation::Filter(Filter::Remove))),
+    Builtin::operation(
+        "string-every",
+        Operation::String(StringOperation::Check(Check::Every)),
+    ),
+    Builtin::operation(
+        "string-any",
+        Operation::String(StringOperation::Check(Check::Any)),
+    ),
+    seek("string-index", Seek::Locate(Direction::Left, Stop::OnTrue)),
+    seek(
+        "string-index-right",
+        Seek::Locate(Direction::Right, Stop::OnTrue),
+    ),
+    seek("string-skip", Seek::Locate(Direction::Left, Stop::OnFalse)),
+    seek(
+        "string-skip-right",
+        Seek::Locate(Direction::Right, Stop::OnFalse),
+    ),
+    seek("string-take-while", Seek::Cut(Cut::TakeWhile)),
+    seek("string-take-while-right", Seek::Cut(Cut::TakeWhileRight)),
+    seek("string-drop-while", Seek::Cut(Cut::DropWhile)),
+    seek("string-drop-while-right", Seek::Cut(Cut::DropWhileRight)),
+    seek("string-span", Seek::Cut(Cut::Span)),
+    seek("string-break", Seek::Cut(Cut::Break)),
+    seek("string-trim", Seek::Cut(Cut::Trim)),
+    seek("string-trim-right", Seek::Cut(Cut::TrimRight)),
+    seek("string-trim-both", Seek::Cut(Cut::TrimBoth)),
+    Builtin::operation("string-count", Operation::String(StringOperation::Count)),
+    Builtin::operation(
+        "string-fold",
+        Operation::String(StringOperation::Fold(Direction::Left)),
+    ),
+    Builtin::operation(
+        "string-fold-right",
+        Operation::String(StringOperation::Fold(Direction::Right)),
+    ),
+    Builtin::operation(
+        "string-filter",
+        Operation::String(StringOperation::Filter(Filter::Keep)),
+    ),
+    Builtin::operation(
+        "string-remove",
+        Operation::String(StringOperation::Filter(Filter::Remove)),
+    ),
 ];
 
-const fn seek(seek: Seek) -> Builtin {
-    Builtin::operation(Operation::String(StringOperation::Seek(seek)))
+const fn seek(name: &'static str, seek: Seek) -> Builtin {
+    Builtin::operation(name, Operation::String(StringOperation::Seek(seek)))
 }
 
 /// Which end of a string a walk, a search or a build starts from.
@@ -204,13 +228,6 @@ pub(crate) enum Check {
 
 impl Check {
     const LAYOUT: Layout = Layout::PredicateFirst;
-
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Every => "string-every",
-            Self::Any => "string-any",
-        }
-    }
 }
 
 pub(super) fn start_check(machine: &mut Machine<'_>, check: Check) -> Result<Next, Error> {
@@ -314,24 +331,6 @@ pub(crate) enum Cut {
 
 impl Seek {
     const LAYOUT: Layout = Layout::StringFirst;
-
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Locate(Direction::Left, Stop::OnTrue) => "string-index",
-            Self::Locate(Direction::Right, Stop::OnTrue) => "string-index-right",
-            Self::Locate(Direction::Left, Stop::OnFalse) => "string-skip",
-            Self::Locate(Direction::Right, Stop::OnFalse) => "string-skip-right",
-            Self::Cut(Cut::TakeWhile) => "string-take-while",
-            Self::Cut(Cut::TakeWhileRight) => "string-take-while-right",
-            Self::Cut(Cut::DropWhile) => "string-drop-while",
-            Self::Cut(Cut::DropWhileRight) => "string-drop-while-right",
-            Self::Cut(Cut::Span) => "string-span",
-            Self::Cut(Cut::Break) => "string-break",
-            Self::Cut(Cut::Trim) => "string-trim",
-            Self::Cut(Cut::TrimRight) => "string-trim-right",
-            Self::Cut(Cut::TrimBoth) => "string-trim-both",
-        }
-    }
 
     /// Whether the call may leave its predicate out.
     pub(crate) const fn trims(self) -> bool {
@@ -483,13 +482,6 @@ pub(crate) enum Filter {
 
 impl Filter {
     const LAYOUT: Layout = Layout::PredicateFirst;
-
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Keep => "string-filter",
-            Self::Remove => "string-remove",
-        }
-    }
 
     const fn keeps(self, verdict: bool) -> bool {
         matches!(self, Self::Keep) == verdict

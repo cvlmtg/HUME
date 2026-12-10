@@ -11,21 +11,21 @@ use super::forward::{Items, Tuple, finished, push_builder, push_kept, push_tuple
 use super::operation::{ListOperation, ListPending};
 use crate::builtin::Builtin;
 use crate::error::Error;
-use crate::operation::{Awaits, Machine, Next, Operation, Pending, Twin};
+use crate::operation::{Awaits, Machine, Next, Operation, Pending};
 use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that filter and partition.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    select(Select::Filter, Twin::Pure),
-    select(Select::Filter, Twin::Linear),
-    select(Select::Remove, Twin::Pure),
-    select(Select::Remove, Twin::Linear),
-    select(Select::Partition, Twin::Pure),
-    select(Select::Partition, Twin::Linear),
+    select("filter", Select::Filter),
+    select("filter!", Select::Filter),
+    select("remove", Select::Remove),
+    select("remove!", Select::Remove),
+    select("partition", Select::Partition),
+    select("partition!", Select::Partition),
 ];
 
-const fn select(select: Select, twin: Twin) -> Builtin {
-    Builtin::operation(Operation::List(ListOperation::Select(select, twin)))
+const fn select(name: &'static str, select: Select) -> Builtin {
+    Builtin::operation(name, Operation::List(ListOperation::Select(select)))
 }
 
 /// How a predicate's answer splits a list.
@@ -47,17 +47,6 @@ const LIST: usize = 1;
 const MOST_LISTS: usize = 2;
 
 impl Select {
-    pub(crate) const fn name(self, twin: Twin) -> &'static str {
-        match (self, twin) {
-            (Self::Filter, Twin::Pure) => "filter",
-            (Self::Filter, Twin::Linear) => "filter!",
-            (Self::Remove, Twin::Pure) => "remove",
-            (Self::Remove, Twin::Linear) => "remove!",
-            (Self::Partition, Twin::Pure) => "partition",
-            (Self::Partition, Twin::Linear) => "partition!",
-        }
-    }
-
     /// How many lists the operation makes.
     const fn lists(self) -> usize {
         match self {

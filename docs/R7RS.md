@@ -145,8 +145,8 @@ of its sets into a new open environment, which it seals. A sealed environment
 accepts no definition (`immutable environment`) and binds no name, so a reference to
 a name it lacks is a location only the referencing code names, which is freed with
 that code. `scheme-report-environment` and `null-environment` return one sealed
-environment each, built once: the `(scheme r5rs)` exports, and those of them that
-are syntax. Only the version 5 is accepted.
+environment each, built at the first call: the `(scheme r5rs)` exports, and those of
+them that are syntax. Only the version 5 is accepted.
 
 `load` asks the include resolver for the file, with no including source, and its
 frame reads one datum at a time: it compiles each form after the one before it

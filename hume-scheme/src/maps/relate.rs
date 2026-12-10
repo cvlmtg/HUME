@@ -60,20 +60,72 @@ const BLOCK: usize = 6;
 macro_rules! shared {
     ($table:ident, $kind:expr) => {
         pub(crate) const $table: &[Builtin] = &[
-            related($kind, Relate::Disjoint),
-            related($kind, Relate::Subset(Relation::Equal)),
-            related($kind, Relate::Subset(Relation::Less)),
-            related($kind, Relate::Subset(Relation::Greater)),
-            related($kind, Relate::Subset(Relation::LessOrEqual)),
-            related($kind, Relate::Subset(Relation::GreaterOrEqual)),
-            related($kind, Relate::Select(Select::Intersection, Twin::Pure)),
-            related($kind, Relate::Select(Select::Intersection, Twin::Linear)),
-            related($kind, Relate::Select(Select::Difference, Twin::Pure)),
-            related($kind, Relate::Select(Select::Difference, Twin::Linear)),
-            related($kind, Relate::Combine(Combine::Union, Twin::Pure)),
-            related($kind, Relate::Combine(Combine::Union, Twin::Linear)),
-            related($kind, Relate::Combine(Combine::Xor, Twin::Pure)),
-            related($kind, Relate::Combine(Combine::Xor, Twin::Linear)),
+            related(super::named!($kind, "-disjoint?"), $kind, Relate::Disjoint),
+            related(
+                super::named!($kind, "=?"),
+                $kind,
+                Relate::Subset(Relation::Equal),
+            ),
+            related(
+                super::named!($kind, "<?"),
+                $kind,
+                Relate::Subset(Relation::Less),
+            ),
+            related(
+                super::named!($kind, ">?"),
+                $kind,
+                Relate::Subset(Relation::Greater),
+            ),
+            related(
+                super::named!($kind, "<=?"),
+                $kind,
+                Relate::Subset(Relation::LessOrEqual),
+            ),
+            related(
+                super::named!($kind, ">=?"),
+                $kind,
+                Relate::Subset(Relation::GreaterOrEqual),
+            ),
+            related(
+                super::named!($kind, "-intersection"),
+                $kind,
+                Relate::Select(Select::Intersection, Twin::Pure),
+            ),
+            related(
+                super::named!($kind, "-intersection!"),
+                $kind,
+                Relate::Select(Select::Intersection, Twin::Linear),
+            ),
+            related(
+                super::named!($kind, "-difference"),
+                $kind,
+                Relate::Select(Select::Difference, Twin::Pure),
+            ),
+            related(
+                super::named!($kind, "-difference!"),
+                $kind,
+                Relate::Select(Select::Difference, Twin::Linear),
+            ),
+            related(
+                super::named!($kind, "-union"),
+                $kind,
+                Relate::Combine(Combine::Union, Twin::Pure),
+            ),
+            related(
+                super::named!($kind, "-union!"),
+                $kind,
+                Relate::Combine(Combine::Union, Twin::Linear),
+            ),
+            related(
+                super::named!($kind, "-xor"),
+                $kind,
+                Relate::Combine(Combine::Xor, Twin::Pure),
+            ),
+            related(
+                super::named!($kind, "-xor!"),
+                $kind,
+                Relate::Combine(Combine::Xor, Twin::Linear),
+            ),
         ];
     };
 }
@@ -85,13 +137,25 @@ shared!(BAG_PROCEDURES, Kind::Bag);
 
 /// The sums of bags, and of a bag and a set.
 pub(crate) const BAG_SUMS: &[Builtin] = &[
-    related(Kind::Bag, Relate::Combine(Combine::Sum, Twin::Pure)),
-    related(Kind::Bag, Relate::Combine(Combine::Sum, Twin::Linear)),
-    related(Kind::Bag, Relate::Combine(Combine::Absorb, Twin::Linear)),
+    related(
+        "bag-sum",
+        Kind::Bag,
+        Relate::Combine(Combine::Sum, Twin::Pure),
+    ),
+    related(
+        "bag-sum!",
+        Kind::Bag,
+        Relate::Combine(Combine::Sum, Twin::Linear),
+    ),
+    related(
+        "set->bag!",
+        Kind::Bag,
+        Relate::Combine(Combine::Absorb, Twin::Linear),
+    ),
 ];
 
-const fn related(kind: Kind, relate: Relate) -> Builtin {
-    Builtin::operation(Operation::Relate(kind, relate))
+const fn related(name: &'static str, kind: Kind, relate: Relate) -> Builtin {
+    Builtin::operation(name, Operation::Relate(kind, relate))
 }
 
 /// A procedure that finds the entries of one collection in another.
@@ -154,34 +218,6 @@ pub(crate) enum Select {
 }
 
 impl Relate {
-    pub(crate) const fn name(self, kind: Kind) -> &'static str {
-        match self {
-            Self::Disjoint => super::named!(kind, "-disjoint?"),
-            Self::Subset(Relation::Equal) => super::named!(kind, "=?"),
-            Self::Subset(Relation::Less) => super::named!(kind, "<?"),
-            Self::Subset(Relation::Greater) => super::named!(kind, ">?"),
-            Self::Subset(Relation::LessOrEqual) => super::named!(kind, "<=?"),
-            Self::Subset(Relation::GreaterOrEqual) => super::named!(kind, ">=?"),
-            Self::Select(Select::Intersection, Twin::Pure) => {
-                super::named!(kind, "-intersection")
-            }
-            Self::Select(Select::Intersection, Twin::Linear) => {
-                super::named!(kind, "-intersection!")
-            }
-            Self::Select(Select::Difference, Twin::Pure) => super::named!(kind, "-difference"),
-            Self::Select(Select::Difference, Twin::Linear) => {
-                super::named!(kind, "-difference!")
-            }
-            Self::Combine(Combine::Union, Twin::Pure) => super::named!(kind, "-union"),
-            Self::Combine(Combine::Union, Twin::Linear) => super::named!(kind, "-union!"),
-            Self::Combine(Combine::Xor, Twin::Pure) => super::named!(kind, "-xor"),
-            Self::Combine(Combine::Xor, Twin::Linear) => super::named!(kind, "-xor!"),
-            Self::Combine(Combine::Sum, Twin::Pure) => "bag-sum",
-            Self::Combine(Combine::Sum, Twin::Linear) => "bag-sum!",
-            Self::Combine(Combine::Absorb, _) => "set->bag!",
-        }
-    }
-
     /// SRFI 146: `(mapping-disjoint? mapping1 mapping2)`, `(mapping=?
     /// comparator mapping1 mapping2 ...)`, `(mapping-intersection mapping1
     /// mapping2 ...)`, `(mapping-union mapping1 mapping2 ...)`,

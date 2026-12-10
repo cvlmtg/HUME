@@ -14,23 +14,27 @@ use crate::builtin::Builtin;
 use crate::equivalence::Prepared;
 use crate::error::Error;
 use crate::heap::{Heap, PairHandle};
-use crate::operation::{Answer, Machine, Next, Operation, Pending, Twin};
+use crate::operation::{Answer, Machine, Next, Operation, Pending};
 use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that delete.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    delete(Delete::Element, Twin::Pure),
-    delete(Delete::Element, Twin::Linear),
-    delete(Delete::Key, Twin::Pure),
-    delete(Delete::Key, Twin::Linear),
-    Builtin::operation(Operation::List(ListOperation::DeleteDuplicates(Twin::Pure))),
-    Builtin::operation(Operation::List(ListOperation::DeleteDuplicates(
-        Twin::Linear,
-    ))),
+    delete("delete", Delete::Element),
+    delete("delete!", Delete::Element),
+    delete("alist-delete", Delete::Key),
+    delete("alist-delete!", Delete::Key),
+    Builtin::operation(
+        "delete-duplicates",
+        Operation::List(ListOperation::DeleteDuplicates),
+    ),
+    Builtin::operation(
+        "delete-duplicates!",
+        Operation::List(ListOperation::DeleteDuplicates),
+    ),
 ];
 
-const fn delete(delete: Delete, twin: Twin) -> Builtin {
-    Builtin::operation(Operation::List(ListOperation::Delete(delete, twin)))
+const fn delete(name: &'static str, delete: Delete) -> Builtin {
+    Builtin::operation(name, Operation::List(ListOperation::Delete(delete)))
 }
 
 /// What `delete` compares its first argument with.
@@ -40,17 +44,6 @@ pub(crate) enum Delete {
     Element,
     /// `alist-delete`: the car of each entry.
     Key,
-}
-
-impl Delete {
-    pub(crate) const fn name(self, twin: Twin) -> &'static str {
-        match (self, twin) {
-            (Self::Element, Twin::Pure) => "delete",
-            (Self::Element, Twin::Linear) => "delete!",
-            (Self::Key, Twin::Pure) => "alist-delete",
-            (Self::Key, Twin::Linear) => "alist-delete!",
-        }
-    }
 }
 
 /// The slot of the list: the value deleted comes before it, the equality

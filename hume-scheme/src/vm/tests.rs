@@ -116,11 +116,11 @@ fn a_native_error_gets_the_calling_frames_span() {
         vec![
             Instr::Constant {
                 dst: Reg::new(0),
-                constant: 0,
+                constant: ConstantIndex::new(0),
             },
             Instr::Constant {
                 dst: Reg::new(1),
-                constant: 1,
+                constant: ConstantIndex::new(1),
             },
             Instr::Call {
                 base: Reg::new(0),

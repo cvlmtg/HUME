@@ -1,5 +1,6 @@
 use crate::heap::Census;
 use crate::interpreter::Interpreter;
+use crate::probes::{self, Probe};
 use crate::testing::{
     as_bytevector, assert_bound, assert_raises, assert_values, call_growth, eval, eval_error,
     new_objects, string_text,
@@ -402,14 +403,10 @@ fn bytevector_procedures_allocate_what_they_return() {
         ("(utf8->string u)", &one_string),
     ] {
         let thunk = eval(&mut interpreter, &format!("(lambda () {call})"));
-        let widen_before = interpreter.heap().stats.widen_steps.get();
+        let widen_before = probes::taken(Probe::Widen);
         let (_, growth) = call_growth(&mut interpreter, thunk, &[]);
         assert_eq!(&growth, expected, "{call}");
-        assert_eq!(
-            interpreter.heap().stats.widen_steps.get(),
-            widen_before,
-            "{call}"
-        );
+        assert_eq!(probes::taken(Probe::Widen), widen_before, "{call}");
     }
     let text = eval(&mut interpreter, "(utf8->string u)");
     assert_eq!(string_text(&interpreter, text), "aλ𝔸");

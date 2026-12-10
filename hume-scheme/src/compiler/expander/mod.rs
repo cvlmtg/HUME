@@ -126,7 +126,7 @@ use self::core::{AUXILIARY, Core};
 use self::derived::{Expansion, Rewrite};
 use self::environment::{Bound, Effects, Hold, Meaning, Reads, Refusal, Target};
 use self::include::SourceRead;
-use crate::code::{ExtendedFormals, FormalsShape};
+use crate::code::{CaptureIndex, CodeIndex, ExtendedFormals, FormalsShape};
 use crate::error::{Error, Location, Span};
 use crate::globals::GlobalSlot;
 use crate::heap::{EnvironmentHandle, Heap, HeapRef, PairHandle, StringHandle};
@@ -156,8 +156,8 @@ impl LambdaId {
 
     /// The index of the lambda's code in its unit: every lambda has one,
     /// in order.
-    pub(crate) fn code(self) -> u32 {
-        self.0
+    pub(crate) fn code(self) -> CodeIndex {
+        CodeIndex::new(self.0)
     }
 }
 
@@ -206,7 +206,7 @@ impl<B> Ast<B> {
     }
 
     /// The index of `binding` among the captures of `lambda`, if it is one.
-    pub(crate) fn capture(&self, lambda: LambdaId, binding: BindingId) -> Option<u32> {
+    pub(crate) fn capture(&self, lambda: LambdaId, binding: BindingId) -> Option<CaptureIndex> {
         self.lambda(lambda)
             .captures
             .get(&binding)
@@ -321,6 +321,7 @@ impl Ast<Variable> {
                     (true, false) => Storage::Cell,
                     (true, true) => Storage::Box { checked: true },
                 },
+                references: variable.references,
             })
             .collect();
         Ast {
@@ -430,7 +431,7 @@ impl Default for ClauseAst {
 #[derive(Clone, Copy)]
 pub(crate) struct Capture {
     /// Its index among the closure's captures.
-    pub(crate) index: u32,
+    pub(crate) index: CaptureIndex,
     /// Whether the closure is made before the variable has a value: it is
     /// the value of an earlier definition of the variable's body, or of its
     /// own, and the variable's definition fills the capture once it has
@@ -446,6 +447,8 @@ pub(crate) struct Variable {
     pub(crate) name: Symbol,
     /// Whether a `set!` assigns it.
     set: bool,
+    /// How many references and `set!`s name it.
+    references: u32,
 }
 
 /// A variable of a compiled form: where its frame keeps it.
@@ -453,6 +456,9 @@ pub(crate) struct Binding {
     pub(crate) lambda: LambdaId,
     pub(crate) name: Symbol,
     pub(crate) storage: Storage,
+    /// How many references and `set!`s of the expanded form name it, or
+    /// more when the loop pass dropped some.
+    pub(crate) references: u32,
 }
 
 /// Where a frame keeps a variable, and how its code reads and assigns it.
@@ -2061,6 +2067,7 @@ impl Expander<'_> {
             lambda: scope.lambda,
             name: name.plain(),
             set: false,
+            references: 0,
         });
         scope.names.push(name.clone());
         self.shadows
@@ -2381,7 +2388,7 @@ impl Expander<'_> {
             // A lambda that already captures the binding has every lambda
             // between it and the binding's own capturing it too.
             let captures = &mut self.lambdas[lambda.0 as usize].captures;
-            let next = index(captures.len());
+            let next = CaptureIndex::new(index(captures.len()));
             let Entry::Vacant(entry) = captures.entry(binding) else {
                 break;
             };
@@ -2391,6 +2398,7 @@ impl Expander<'_> {
             });
             end = first;
         }
+        self.bindings[binding.0 as usize].references += 1;
         Ok(VarRef::Local(binding))
     }
 

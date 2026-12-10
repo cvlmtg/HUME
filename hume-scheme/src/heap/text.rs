@@ -21,8 +21,6 @@ use std::convert::Infallible;
 use std::ops::Range;
 use std::{iter, slice, str};
 
-#[cfg(test)]
-use super::HeapStats;
 use super::OutOfMemory;
 use super::spare::{Buffer, Pools, Spare};
 
@@ -364,23 +362,17 @@ impl Text {
     /// where it is called, and the conversion, which runs at most twice in a
     /// text's life, out of line.
     #[inline]
-    fn widen(&mut self, width: Width, #[cfg(test)] stats: &HeapStats) {
+    fn widen(&mut self, width: Width) {
         if width > self.width() {
-            self.convert(
-                width,
-                #[cfg(test)]
-                stats,
-            );
+            self.convert(width);
         }
     }
 
     /// Converts the text to `width`, which is wider.
     #[inline(never)]
-    fn convert(&mut self, width: Width, #[cfg(test)] stats: &HeapStats) {
+    fn convert(&mut self, width: Width) {
         #[cfg(test)]
-        stats
-            .widen_steps
-            .set(stats.widen_steps.get() + self.view().char_count());
+        crate::probes::count(crate::probes::Probe::Widen, self.view().char_count());
         self.0 = match (&self.0, width) {
             (Storage::Ascii(text), Width::Bmp) => {
                 Storage::Bmp(text.bytes().map(u16::from).collect())
@@ -392,17 +384,8 @@ impl Text {
     /// Replaces the characters from `at` with those of `with`, widening the
     /// text first when `with` holds a wider character. Panics when `with`
     /// runs past the text's end.
-    pub(crate) fn write(
-        &mut self,
-        at: usize,
-        with: StringText<'_>,
-        #[cfg(test)] stats: &HeapStats,
-    ) {
-        self.widen(
-            with.width_held(),
-            #[cfg(test)]
-            stats,
-        );
+    pub(crate) fn write(&mut self, at: usize, with: StringText<'_>) {
+        self.widen(with.width_held());
         let range = at..at + with.char_count();
         match &mut self.0 {
             Storage::Ascii(text) => text.replace_range(range, &with.to_str()),
@@ -421,12 +404,8 @@ impl Text {
 
     /// Replaces character `k` with `c`, widening the text first when `c` is
     /// wider. Panics when `k` is not below the character count.
-    pub(crate) fn set(&mut self, k: usize, c: char, #[cfg(test)] stats: &HeapStats) {
-        self.widen(
-            Width::of(c),
-            #[cfg(test)]
-            stats,
-        );
+    pub(crate) fn set(&mut self, k: usize, c: char) {
+        self.widen(Width::of(c));
         match &mut self.0 {
             Storage::Ascii(text) => text.replace_range(k..k + 1, c.encode_utf8(&mut [0; 4])),
             Storage::Bmp(units) => units[k] = bmp_unit(c),
@@ -436,12 +415,8 @@ impl Text {
 
     /// Stores `c` in the characters of `range`, widening the text first
     /// when `c` is wider. Panics when `range` runs past the text's end.
-    pub(crate) fn fill(&mut self, range: Range<usize>, c: char, #[cfg(test)] stats: &HeapStats) {
-        self.widen(
-            Width::of(c),
-            #[cfg(test)]
-            stats,
-        );
+    pub(crate) fn fill(&mut self, range: Range<usize>, c: char) {
+        self.widen(Width::of(c));
         match &mut self.0 {
             Storage::Ascii(text) => {
                 let run = c.encode_utf8(&mut [0; 4]).repeat(range.len());
@@ -468,18 +443,14 @@ impl Text {
     }
 
     /// Appends `c`, widening the text first when `c` is wider.
-    pub(crate) fn push(&mut self, c: char, #[cfg(test)] stats: &HeapStats) {
+    pub(crate) fn push(&mut self, c: char) {
         if let Storage::Ascii(text) = &mut self.0
             && c.is_ascii()
         {
             text.push(c);
             return;
         }
-        self.widen(
-            Width::of(c),
-            #[cfg(test)]
-            stats,
-        );
+        self.widen(Width::of(c));
         match &mut self.0 {
             Storage::Ascii(text) => text.push(c),
             Storage::Bmp(units) => units.push(bmp_unit(c)),

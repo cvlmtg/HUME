@@ -1,5 +1,5 @@
-use crate::comparators::walk::probes;
 use crate::interpreter::Interpreter;
+use crate::probes::{self, Probe};
 use crate::testing::{assert_raises, assert_values, defined, eval, eval_error, eval_written};
 
 /// An interpreter that has imported `(srfi 128)` and bound `d` to the
@@ -341,24 +341,24 @@ fn shared_structure_is_not_circular() {
 fn two_lists_of_200_elements_cost_no_cycle_probe() {
     let mut interpreter = importing();
     eval(&mut interpreter, COUNTED);
-    let before = probes::taken();
+    let before = probes::taken(Probe::Cycle);
     assert_values(
         &mut interpreter,
         &[("(=? d (counted 200) (counted 200))", "#t")],
     );
-    assert_eq!(probes::taken(), before);
+    assert_eq!(probes::taken(Probe::Cycle), before);
 }
 
 #[test]
 fn two_lists_of_10000_elements_cost_one_cycle_probe_per_pair_past_256() {
     let mut interpreter = importing();
     eval(&mut interpreter, COUNTED);
-    let before = probes::taken();
+    let before = probes::taken(Probe::Cycle);
     assert_values(
         &mut interpreter,
         &[("(=? d (counted 10000) (counted 10000))", "#t")],
     );
-    let probed = probes::taken() - before;
+    let probed = probes::taken(Probe::Cycle) - before;
     assert!(probed > 0 && probed <= 10_000 - 256, "{probed} probes");
 }
 

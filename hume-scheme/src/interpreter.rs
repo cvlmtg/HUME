@@ -227,12 +227,6 @@ impl<E: Embedding> Interpreter<E> {
         }
     }
 
-    /// How many natives the libraries of natives define.
-    #[cfg(test)]
-    pub(crate) fn natives_defined(&self) -> usize {
-        self.natives.len()
-    }
-
     /// Runs a full collection now, with the roots a run's safe point has:
     /// it frees every object nothing reaches, whatever its age. An
     /// embedder's tests call it to check that what they keep is rooted.
@@ -240,13 +234,6 @@ impl<E: Embedding> Interpreter<E> {
     pub fn collect(&mut self) {
         self.vm
             .collect(&mut self.heap, &self.top, crate::heap::Collection::Full);
-    }
-
-    /// As [`Interpreter::collect`], a young collection.
-    #[cfg(test)]
-    pub(crate) fn collect_young(&mut self) {
-        self.vm
-            .collect(&mut self.heap, &self.top, crate::heap::Collection::Young);
     }
 
     /// A handle that interrupts the interpreter's runs from any thread.
@@ -397,12 +384,6 @@ impl<T> Fresh<'_, T> {
     /// the returned holder drops. Panics as [`Interpreter::root`] does.
     pub fn root(&self, value: Value) -> Rooted {
         self.heap.root(value)
-    }
-
-    /// The item, apart from the borrow that keeps its objects live.
-    #[cfg(test)]
-    pub(crate) fn into_inner(self) -> T {
-        self.item
     }
 }
 

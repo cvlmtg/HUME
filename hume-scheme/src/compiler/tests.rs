@@ -1,12 +1,19 @@
 use rustc_hash::FxHashSet;
 
 use super::*;
+use crate::code::CodeIndex;
 use crate::globals::GlobalSlot;
 use crate::heap::PairHandle;
 use crate::testing::{
     Compilation, MILLION, as_pair, at, compile_form, compile_source, form_unit, top_level, unit_of,
 };
 use crate::toplevel::TopLevel;
+
+const CELL_0: CellIndex = CellIndex::new(0);
+const CAPTURE_0: CaptureIndex = CaptureIndex::new(0);
+const CAPTURE_1: CaptureIndex = CaptureIndex::new(1);
+const CODE_2: CodeIndex = CodeIndex::new(2);
+const CODE_3: CodeIndex = CodeIndex::new(3);
 
 /// The outcome of compiling the one datum of a source in a fresh
 /// interaction environment.
@@ -205,6 +212,20 @@ fn compiled_unit(source: &str) -> Rc<Unit> {
 }
 
 #[test]
+fn an_or_test_binds_its_variable_only_for_a_second_test_that_names_it() {
+    let operands = " b".repeat(40);
+    let unit = compiled_unit(&format!("(lambda (a b) (if (or a (list{operands})) 1 2))"));
+    let binds_false = |unit: &Unit| {
+        unit.constants
+            .iter()
+            .any(|constant| matches!(constant, Value::Bool(false)))
+    };
+    assert!(!binds_false(&unit), "{:?}", unit.codes[1].instructions);
+    let unit = compiled_unit("(lambda (a b) (if ((lambda (x) (if x x (list b x))) a) 1 2))");
+    assert!(binds_false(&unit));
+}
+
+#[test]
 fn captures_propagate_through_intermediate_lambdas() {
     let unit = compiled_unit("(lambda (a) (lambda () (lambda () a)))");
     let captures: Vec<&[Option<CaptureSource>]> =
@@ -215,7 +236,7 @@ fn captures_propagate_through_intermediate_lambdas() {
             &[][..],
             &[],
             &[Some(CaptureSource::Local(Reg::new(0)))],
-            &[Some(CaptureSource::Capture(0))],
+            &[Some(CaptureSource::Capture(CAPTURE_0))],
         ]
     );
 }
@@ -669,7 +690,7 @@ fn a_directly_applied_lambda_makes_no_closure() {
     // a cell, the scope's first.
     let unit = compiled_unit("(lambda (a) (let ((x a)) (set! x 2) (lambda () x)))");
     assert_eq!(unit.codes[1].captures, []);
-    assert_eq!(unit.codes[2].captures, [Some(CaptureSource::Cell(0))]);
+    assert_eq!(unit.codes[2].captures, [Some(CaptureSource::Cell(CELL_0))]);
 }
 
 #[test]
@@ -825,14 +846,14 @@ fn a_clause_boxes_a_captured_definition_before_any_init_runs() {
         matches!(
             instructions,
             [
-                Instr::BoxCell { cell: 0 },
+                Instr::BoxCell { cell: CELL_0 },
                 Instr::Move { .. },
-                Instr::MakeClosure { code: 2, .. },
+                Instr::MakeClosure { code: CODE_2, .. },
                 Instr::Call { .. },
                 Instr::Move { dst, .. },
                 Instr::Constant { .. },
-                Instr::SetCell { cell: 0, .. },
-                Instr::MakeClosure { code: 3, .. },
+                Instr::SetCell { cell: CELL_0, .. },
+                Instr::MakeClosure { code: CODE_3, .. },
                 Instr::Return { .. },
             ] if *dst == Reg::new(1)
         ),
@@ -859,25 +880,25 @@ fn only_a_defined_variable_is_read_and_assigned_checked() {
     // runs. A read of `p` for its effect is no instruction, as a read of a
     // capture that needs no check is.
     let [
-        Instr::BoxCell { cell: 0 },
+        Instr::BoxCell { cell: CELL_0 },
         Instr::Move { .. },
-        Instr::MakeClosure { code: 2, .. },
+        Instr::MakeClosure { code: CODE_2, .. },
         Instr::Call { .. },
         Instr::Move { .. },
         Instr::Constant { .. },
-        Instr::SetCell { cell: 0, .. },
+        Instr::SetCell { cell: CELL_0, .. },
         Instr::CheckedCell {
-            cell: 0,
+            cell: CELL_0,
             name: read,
             ..
         },
         Instr::Constant { .. },
         Instr::CheckedSetCell {
-            cell: 0,
+            cell: CELL_0,
             name: assigned,
             ..
         },
-        Instr::MakeClosure { code: 3, .. },
+        Instr::MakeClosure { code: CODE_3, .. },
         Instr::Return { .. },
     ] = *outer
     else {
@@ -886,13 +907,13 @@ fn only_a_defined_variable_is_read_and_assigned_checked() {
     let inner = &unit.codes[3].instructions[..];
     let [
         Instr::CheckedCapture {
-            capture: 1,
+            capture: CAPTURE_1,
             name: captured_read,
             ..
         },
         Instr::Constant { .. },
         Instr::CheckedSetCapture {
-            capture: 1,
+            capture: CAPTURE_1,
             name: captured_assigned,
             ..
         },
@@ -904,8 +925,8 @@ fn only_a_defined_variable_is_read_and_assigned_checked() {
     };
     // The unit holds the variable's name once.
     assert_eq!([assigned, captured_read, captured_assigned], [read; 3]);
-    let Value::Symbol(name) = unit.constants[read as usize] else {
-        panic!("constant {read} is {:?}", unit.constants[read as usize]);
+    let Value::Symbol(name) = unit.constants[read.index()] else {
+        panic!("constant {read:?} is {:?}", unit.constants[read.index()]);
     };
     assert_eq!(heap.symbol_name(name), "d");
 }

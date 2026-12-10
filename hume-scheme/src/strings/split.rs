@@ -50,7 +50,6 @@ fn pieces(
     delimiter: StringText<'_>,
     offset: usize,
     limit: Option<usize>,
-    #[cfg(test)] stats: &crate::heap::HeapStats,
 ) -> Vec<Range<usize>> {
     let length = text.char_count();
     let width = delimiter.char_count();
@@ -62,19 +61,9 @@ fn pieces(
             start += 1;
         }
     } else {
-        let matcher = Matcher::new(
-            delimiter,
-            Direction::Left,
-            #[cfg(test)]
-            stats,
-        );
+        let matcher = Matcher::new(delimiter, Direction::Left);
         while limit.is_none_or(|limit| ranges.len() < limit) {
-            let Some(found) = matcher.find(
-                text,
-                start,
-                #[cfg(test)]
-                stats,
-            ) else {
+            let Some(found) = matcher.find(text, start) else {
                 break;
             };
             ranges.push(offset + start..offset + found.start);
@@ -104,8 +93,6 @@ fn split(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
         heap.string(delimiter),
         range.start,
         limit,
-        #[cfg(test)]
-        &heap.stats,
     );
     match grammar {
         Grammar::Prefix if ranges[0].is_empty() => {

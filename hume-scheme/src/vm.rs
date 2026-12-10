@@ -135,9 +135,9 @@ use std::rc::Rc;
 
 use crate::builtin::call_closed;
 use crate::code::{
-    Arithmetic, CaptureSource, Clause, Clauses, Closed, CodeRef, Direct, DirectCall,
-    ExtendedFormals, FormalsShape, IndexedLoop, Instr, ListLoop, Loop, Protocol, Raise, Reg,
-    Relation, Sequence, Takes,
+    Arithmetic, CaptureIndex, CaptureSource, CellIndex, Clause, Clauses, Closed, CodeRef,
+    ConstantIndex, Direct, DirectCall, ExtendedFormals, FormalsShape, IndexedLoop, Instr, ListLoop,
+    Loop, Protocol, Raise, Reg, Relation, Sequence, Takes,
 };
 use crate::embedding::Natives;
 use crate::error::{Error, Halt, Location};
@@ -798,11 +798,11 @@ impl Vm {
             if !Rc::ptr_eq(&code.unit, &unit) {
                 unit = Rc::clone(&code.unit);
             }
-            let compiled = &unit.codes[code.index as usize];
+            let compiled = &unit.codes[code.index.index()];
             let (instructions, constants) = (&compiled.instructions, &unit.constants);
             self.stacks.open_window(base + compiled.registers as usize);
             let at = |register: Reg| base + register.index();
-            let cell_at = |cell: u32| cells + cell as usize;
+            let cell_at = |cell: CellIndex| cells + cell.index();
             let mut pc = pc;
             // Runs a test: when it jumps, on to its target.
             macro_rules! jump {
@@ -847,7 +847,7 @@ impl Vm {
                         Ok(())
                     }
                     Instr::Constant { dst, constant } => {
-                        self.stacks[at(dst)] = constants[constant as usize];
+                        self.stacks[at(dst)] = constants[constant.index()];
                         Ok(())
                     }
                     Instr::Unspecified { dst } => {
@@ -1120,7 +1120,7 @@ impl Vm {
                         {
                             self.stats.direct_calls += 1;
                         }
-                        let direct = &unit.directs[call as usize];
+                        let direct = &unit.directs[call.index()];
                         let first = at(first);
                         let arguments = &self.stacks.values()[first..first + direct.argc as usize];
                         let ran = direct
@@ -1210,7 +1210,7 @@ impl Vm {
                             required: required as usize,
                             rest,
                         };
-                        let formals = unit.constants[formals as usize];
+                        let formals = unit.constants[formals.index()];
                         self.receive(heap, shape, formals, 1)?;
                         if heap.needs_collection() {
                             return Ok(());
@@ -1294,7 +1294,7 @@ impl Vm {
                 {
                     self.stats.direct_calls += 1;
                 }
-                let direct = &directs[call as usize];
+                let direct = &directs[call.index()];
                 let first = at(first);
                 let arguments = &self.stacks.values()[first..first + direct.argc as usize];
                 let value = direct.function.call(heap, arguments, &direct.operator)?;
@@ -1379,7 +1379,7 @@ impl Vm {
                     .copy_within(values_at.., receive_at);
                 self.stacks.cut_values(receive_at + count);
                 self.save_pc(receive + 1);
-                let formals = running.code(heap).unit.constants[formals as usize];
+                let formals = running.code(heap).unit.constants[formals.index()];
                 self.receive(heap, shape, formals, count)
             }
             View::Loop(_) => wrong(),
@@ -2205,10 +2205,10 @@ fn checked(
     constants: &[Value],
     heap: &Heap,
     variable: Variable,
-    name: u32,
+    name: ConstantIndex,
 ) -> Result<Value, Error> {
     variable.assigned(heap).ok_or_else(|| {
-        let Value::Symbol(name) = constants[name as usize] else {
+        let Value::Symbol(name) = constants[name.index()] else {
             unreachable!("a checked instruction names its variable by a symbol");
         };
         Error::unassigned_variable(name)
@@ -2225,8 +2225,8 @@ fn assign(heap: &mut Heap, variable: &mut Variable, value: Value) {
 }
 
 /// Capture `index` of `closure`.
-fn capture(heap: &Heap, closure: ClosureHandle, index: u32) -> Variable {
-    heap.closure(closure).captures[index as usize]
+fn capture(heap: &Heap, closure: ClosureHandle, index: CaptureIndex) -> Variable {
+    heap.closure(closure).captures[index.index()]
 }
 
 /// Allocates a closure of `code`, which captures the registers and cells
@@ -2243,10 +2243,10 @@ fn make_closure(
     cells: usize,
     closure: ClosureHandle,
 ) -> ClosureHandle {
-    let sources = code.unit.codes[code.index as usize].captures.iter();
+    let sources = code.unit.codes[code.index.index()].captures.iter();
     let captures = heap.spare().collected(sources.map(|&source| match source {
         Some(CaptureSource::Local(register)) => Variable::Value(stacks[base + register.index()]),
-        Some(CaptureSource::Cell(cell)) => stacks.cells()[cells + cell as usize],
+        Some(CaptureSource::Cell(cell)) => stacks.cells()[cells + cell.index()],
         Some(CaptureSource::Capture(index)) => capture(heap, closure, index),
         None => Variable::Unassigned,
     }));
@@ -2254,7 +2254,7 @@ fn make_closure(
 }
 
 /// Assigns `value` to `closure`'s capture `index`, which is boxed.
-fn set_capture(heap: &mut Heap, closure: ClosureHandle, index: u32, value: Value) {
+fn set_capture(heap: &mut Heap, closure: ClosureHandle, index: CaptureIndex, value: Value) {
     let Variable::Boxed(variable_box) = capture(heap, closure, index) else {
         unreachable!("an assigned capture is boxed");
     };

@@ -41,6 +41,8 @@ mod operation;
 mod owner;
 mod ports;
 mod printer;
+#[cfg(test)]
+mod probes;
 mod range_table;
 mod reader;
 mod records;

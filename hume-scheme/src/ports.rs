@@ -51,7 +51,7 @@ use crate::chars::character;
 use crate::error::Error;
 use crate::heap::{
     BytevectorHandle, Carried, Heap, NativeCode, NativeHandle, PortFn, PortHandle, Spare,
-    StringHandle, Text,
+    StringHandle, Text, Writable,
 };
 use crate::host::Capability;
 use crate::printer::{PRINT_STEPS, PrintMode, Printing};
@@ -449,34 +449,6 @@ impl Port {
         }
     }
 
-    /// The input of a textual input port, for the tests that bound what its
-    /// operations do.
-    #[cfg(test)]
-    fn as_text_input(&self) -> &Input<String> {
-        match &self.0 {
-            Kind::TextInput(port) => &port.input,
-            Kind::BinaryInput(_) | Kind::TextOutput(_) | Kind::BinaryOutput(_) => {
-                panic!("the port is a textual input port")
-            }
-        }
-    }
-
-    /// What the operations of a textual input port did.
-    #[cfg(test)]
-    pub(crate) fn stats(&self) -> &PortStats {
-        &self.as_text_input().stats
-    }
-
-    /// [`BUFFER_SIZE`], for the tests of other modules.
-    #[cfg(test)]
-    pub(crate) const BUFFER_SIZE: usize = BUFFER_SIZE;
-
-    /// The input bytes a textual input port holds, as [`Input::buffered`].
-    #[cfg(test)]
-    pub(crate) fn buffered(&self) -> usize {
-        self.as_text_input().buffered()
-    }
-
     /// The bytes of storage the port's buffers and its reader's stacks hold.
     pub(crate) fn capacity_bytes(&self) -> usize {
         match &self.0 {
@@ -541,18 +513,6 @@ impl<T: Buffer> Input<T> {
     /// when `waits` is set.
     fn reading(stream: Box<dyn Read>, waits: bool) -> Self {
         Self::new(T::default(), Supplier::Feed(Feed::new(stream, waits)))
-    }
-
-    /// The input bytes the port holds: its whole buffer, the input already
-    /// read included, and the start of a character its stream is yet to
-    /// finish.
-    #[cfg(test)]
-    fn buffered(&self) -> usize {
-        let carried = match &self.supplier {
-            Supplier::Feed(feed) => feed.carried,
-            Supplier::Memory | Supplier::Absent(_) | Supplier::Closed => 0,
-        };
-        self.buffer.as_bytes().len() + carried
     }
 
     /// The bytes of storage the buffer and the chunk of the stream hold.
@@ -762,20 +722,36 @@ impl Input<Vec<u8>> {
         Ok((byte, Consumed::of(usize::from(byte.is_some()))))
     }
 
-    /// The next `count` bytes, or as many as there are, or `None` when none
-    /// are left and `count` is not 0.
-    fn take_bytes(&mut self, count: usize) -> Result<(Option<Vec<u8>>, Consumed), Fault> {
+    /// The next `count` unread bytes, or as many as there are once the
+    /// input ends, or `None` when none are left and `count` is not 0.
+    fn unread_up_to(&mut self, count: usize) -> Result<Option<&[u8]>, Fault> {
         if count == 0 {
-            return Ok((Some(Vec::new()), Consumed::of(0)));
+            return Ok(Some(&[]));
         }
         while self.unread().len() < count && self.refill()? {}
         let bytes = self.unread();
         if bytes.is_empty() {
-            return Ok((None, Consumed::of(0)));
+            return Ok(None);
         }
-        let taken = bytes[..count.min(bytes.len())].to_vec();
-        let consumed = Consumed::of(taken.len());
-        Ok((Some(taken), consumed))
+        Ok(Some(&bytes[..count.min(bytes.len())]))
+    }
+
+    /// The next `count` bytes, as [`Input::unread_up_to`] gives them, copied.
+    fn take_bytes(&mut self, count: usize) -> Result<(Option<Vec<u8>>, Consumed), Fault> {
+        let taken = self.unread_up_to(count)?.map(<[u8]>::to_vec);
+        let consumed = Consumed::of(taken.as_ref().map_or(0, Vec::len));
+        Ok((taken, consumed))
+    }
+
+    /// Reads the next bytes, as many as `target` holds or as there are,
+    /// into `target`, and returns how many, or `None` when none are left and
+    /// `target` is not empty.
+    fn read_into(&mut self, target: &mut [u8]) -> Result<(Option<usize>, Consumed), Fault> {
+        let read = self.unread_up_to(target.len())?.map(|bytes| {
+            target[..bytes.len()].copy_from_slice(bytes);
+            bytes.len()
+        });
+        Ok((read, Consumed::of(read.unwrap_or(0))))
     }
 }
 
@@ -820,6 +796,14 @@ impl<T: Buffer> Output<T> {
             return Err(Fault::NoHost(capability));
         }
         Ok(mem::take(&mut self.buffer))
+    }
+
+    /// Appends to the buffer with `append`, as a call that reads nothing of
+    /// the heap does, between [`Output::begin`] and [`Output::end`].
+    fn append(&mut self, append: impl FnOnce(&mut T)) -> Result<(), Fault> {
+        let mut buffer = self.begin()?;
+        append(&mut buffer);
+        self.end(buffer)
     }
 
     /// Puts back the buffer [`Output::begin`] took, with what the call
@@ -1049,6 +1033,22 @@ fn operate_with_spare<P: ?Sized, R>(
     .map_err(|fault| raise(heap, port, fault))
 }
 
+/// As [`operate`], with the bytes of `bytevector` for `operation` to read
+/// the port's input into.
+fn operate_with_bytes<P: ?Sized, R>(
+    heap: &mut Heap,
+    value: Value,
+    bytevector: Writable<BytevectorHandle>,
+    access: impl FnOnce(&mut Port, Value) -> Result<&mut P, Error>,
+    operation: impl FnOnce(&mut P, &mut [u8]) -> Result<R, Fault>,
+) -> Result<R, Error> {
+    let port = handle_of(value)?;
+    heap.port_mut_with_bytes(port, bytevector, |slot, bytes| {
+        access(slot, value).map(|reached| operation(reached, bytes))
+    })?
+    .map_err(|fault| raise(heap, port, fault))
+}
+
 /// Closes `port`. A closed port stays closed, and closing one again has no
 /// effect. What an accumulating port holds is kept, and a stream port
 /// flushes its stream and releases it.
@@ -1071,6 +1071,19 @@ where
     let mut buffer = operate(heap, value, access, Output::begin)?;
     append(heap, &mut buffer);
     operate(heap, value, access, |port| port.end(buffer))?;
+    Ok(Value::Unspecified)
+}
+
+/// Appends to the buffer of the port `value`, an open output port that
+/// `access` reaches, with `append`, which reads nothing of the heap, and
+/// ends the call, in one access to the port.
+fn appended<T: Buffer>(
+    heap: &mut Heap,
+    value: Value,
+    access: impl FnOnce(&mut Port, Value) -> Result<&mut Output<T>, Error>,
+    append: impl FnOnce(&mut T),
+) -> Result<Value, Error> {
+    operate(heap, value, access, |output| output.append(append))?;
     Ok(Value::Unspecified)
 }
 
@@ -1343,14 +1356,10 @@ fn read_bytevector_into(
     let (bytevector, range) = range_of::<BytevectorHandle>(heap, target, bounds)?;
     operate(heap, port, binary_input, |_| Ok(()))?;
     let bytevector = heap.writable(bytevector)?;
-    let Some(bytes) = operate(heap, port, binary_input, |input| {
-        input.consume(|input| input.take_bytes(range.len()))
-    })?
-    else {
-        return Ok(Value::Eof);
-    };
-    heap.bytevector_write(bytevector, range.start, &bytes);
-    Ok(Value::count(bytes.len()))
+    let read = operate_with_bytes(heap, port, bytevector, binary_input, |input, bytes| {
+        input.consume(|input| input.read_into(&mut bytes[range]))
+    })?;
+    Ok(read.map_or(Value::Eof, Value::count))
 }
 
 /// Writes the next round of `printing` to the port `port`, an open textual
@@ -1368,17 +1377,17 @@ pub(crate) fn print_round(
 }
 
 fn newline(heap: &mut Heap, port: Value) -> Result<Value, Error> {
-    output(heap, port, text_output, |_, text| text.push('\n'))
+    appended(heap, port, text_output, |text| text.push('\n'))
 }
 
 fn write_char(heap: &mut Heap, c: Value, port: Value) -> Result<Value, Error> {
     let c = character(c)?;
-    output(heap, port, text_output, |_, text| text.push(c))
+    appended(heap, port, text_output, |text| text.push(c))
 }
 
 fn write_u8(heap: &mut Heap, byte: Value, port: Value) -> Result<Value, Error> {
     let byte = bytevectors::byte(byte)?;
-    output(heap, port, binary_output, |_, bytes| bytes.push(byte))
+    appended(heap, port, binary_output, |bytes| bytes.push(byte))
 }
 
 /// `write-string string port [start [end]]`: the characters of the range.

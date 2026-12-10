@@ -709,6 +709,17 @@ pub const WORKLOADS: &[Workload] = &[
         run: Run::Expression("(split-text 5)"),
     },
     Workload {
+        name: "string-contains 200k",
+        imports: "(srfi 152)",
+        definitions: "
+(define (contains-count n)
+  (let loop ((i 0) (found 0))
+    (if (= i n) found
+        (loop (+ i 1) (if (string-contains \"the quick brown fox\" \"q\") (+ found 1) found)))))",
+        steel: None,
+        run: Run::Expression("(contains-count 200000)"),
+    },
+    Workload {
         name: "words 5k lines x2",
         imports: "",
         definitions: "
@@ -767,6 +778,20 @@ pub const WORKLOADS: &[Workload] = &[
   (let loop ((r 0) (n 0)) (if (= r reps) n (loop (+ r 1) (+ n (table-text 3000))))))",
         steel: None,
         run: Run::Expression("(tables 10)"),
+    },
+    Workload {
+        name: "write-char 1M",
+        imports: "",
+        definitions: "
+(define (write-chars n)
+  (let ((out (open-output-string)))
+    (let loop ((i 0))
+      (when (< i n)
+        (write-char #\\a out)
+        (loop (+ i 1))))
+    (string-length (get-output-string out))))",
+        steel: None,
+        run: Run::Expression("(write-chars 1000000)"),
     },
     Workload {
         name: "records 500k",
@@ -888,6 +913,19 @@ pub const WORKLOADS: &[Workload] = &[
                (let loop ((n n)) (if (eof-object? (read in)) n (loop (+ n 1)))))))))",
         steel: None,
         run: Run::Expression("(read-rows 10)"),
+    },
+    Workload {
+        name: "read-bytevector! 4M",
+        imports: "",
+        definitions: "
+(define source-bytes (make-bytevector 4000000 7))
+(define (read-chunks)
+  (let ((in (open-input-bytevector source-bytes)) (buffer (make-bytevector 4096)))
+    (let loop ((n 0))
+      (let ((k (read-bytevector! buffer in)))
+        (if (eof-object? k) n (loop (+ n k)))))))",
+        steel: None,
+        run: Run::Expression("(read-chunks)"),
     },
     Workload {
         name: "write 2000 data rows x10",

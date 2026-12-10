@@ -11,7 +11,7 @@ use super::derived::sequence;
 use super::stx::{OpenObjects, ProperRest, Stx};
 use super::{Expander, Site, Spans};
 use crate::error::{Error, Source, Span};
-use crate::features::FEATURES;
+use crate::features;
 use crate::heap::{Heap, HeapRef, StringHandle};
 use crate::library::{Libraries, LibraryName};
 use crate::symbol::Symbol;
@@ -163,7 +163,7 @@ fn requirement_holds(
             Step::Evaluate(requirement) => {
                 if let Some(identifier) = requirement.identifier() {
                     let name = heap.symbol_name(identifier.plain());
-                    values.push(FEATURES.contains(&name));
+                    values.push(features::holds(name));
                     continue;
                 }
                 let head = requirement.car(heap)?;

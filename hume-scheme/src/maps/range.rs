@@ -7,7 +7,6 @@ use super::tree;
 use super::update::Position;
 use super::with_tree;
 use crate::heap::{Heap, MappingHandle};
-use crate::operation::Twin;
 use crate::value::Value;
 
 /// Which neighbour of a key `mapping-key-predecessor` or
@@ -25,13 +24,6 @@ impl Side {
         match self {
             Self::Before => position.rank.checked_sub(1),
             Self::After => Some(position.rank + usize::from(position.found())),
-        }
-    }
-
-    pub(super) const fn name(self) -> &'static str {
-        match self {
-            Self::Before => "mapping-key-predecessor",
-            Self::After => "mapping-key-successor",
         }
     }
 }
@@ -56,21 +48,6 @@ impl Cut {
         Self::GreaterOrEqual,
         Self::Greater,
     ];
-
-    pub(super) const fn name(self, twin: Twin) -> &'static str {
-        match (self, twin) {
-            (Self::Less, Twin::Pure) => "mapping-range<",
-            (Self::Less, Twin::Linear) => "mapping-range<!",
-            (Self::LessOrEqual, Twin::Pure) => "mapping-range<=",
-            (Self::LessOrEqual, Twin::Linear) => "mapping-range<=!",
-            (Self::Equal, Twin::Pure) => "mapping-range=",
-            (Self::Equal, Twin::Linear) => "mapping-range=!",
-            (Self::GreaterOrEqual, Twin::Pure) => "mapping-range>=",
-            (Self::GreaterOrEqual, Twin::Linear) => "mapping-range>=!",
-            (Self::Greater, Twin::Pure) => "mapping-range>",
-            (Self::Greater, Twin::Linear) => "mapping-range>!",
-        }
-    }
 
     /// The ranks of the entries the cut keeps in a mapping of `len` entries,
     /// when the key of the object is at `position`.

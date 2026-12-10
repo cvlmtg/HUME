@@ -5,7 +5,7 @@ use super::merges::{self, Merging};
 use super::neighbors::{self, Scan};
 use super::selects::{self, Selecting, Selection};
 use super::sorts::{self, Sorting};
-use super::{Sequence, Stability, check};
+use super::{Sequence, check};
 use crate::error::Error;
 use crate::operation::{Answer, Machine, Next, Twin};
 
@@ -17,8 +17,9 @@ pub(crate) enum SortOperation {
     Sorted(Sequence),
     /// A sort, or the twin `!` names: the linear twin of a list sort is the
     /// sort, and the linear twin of a vector sort stores the result in the
-    /// vector.
-    Sort(Sequence, Stability, Twin),
+    /// vector. Every sort keeps equal elements in their order, so a stable
+    /// sort is the same operation.
+    Sort(Sequence, Twin),
     /// `list-merge`, `vector-merge` or the `!` name: the linear twin of a
     /// list merge relinks the pairs of its lists, and the linear twin of a
     /// vector merge stores the result in a vector.
@@ -66,33 +67,6 @@ impl SortPending {
 }
 
 impl SortOperation {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Sorted(Sequence::List) => "list-sorted?",
-            Self::Sorted(Sequence::Vector) => "vector-sorted?",
-            Self::Sort(Sequence::List, Stability::Unspecified, Twin::Pure) => "list-sort",
-            Self::Sort(Sequence::List, Stability::Stable, Twin::Pure) => "list-stable-sort",
-            Self::Sort(Sequence::List, Stability::Unspecified, Twin::Linear) => "list-sort!",
-            Self::Sort(Sequence::List, Stability::Stable, Twin::Linear) => "list-stable-sort!",
-            Self::Sort(Sequence::Vector, Stability::Unspecified, Twin::Pure) => "vector-sort",
-            Self::Sort(Sequence::Vector, Stability::Stable, Twin::Pure) => "vector-stable-sort",
-            Self::Sort(Sequence::Vector, Stability::Unspecified, Twin::Linear) => "vector-sort!",
-            Self::Sort(Sequence::Vector, Stability::Stable, Twin::Linear) => "vector-stable-sort!",
-            Self::Merge(Sequence::List, Twin::Pure) => "list-merge",
-            Self::Merge(Sequence::List, Twin::Linear) => "list-merge!",
-            Self::Merge(Sequence::Vector, Twin::Pure) => "vector-merge",
-            Self::Merge(Sequence::Vector, Twin::Linear) => "vector-merge!",
-            Self::Neighbors(Sequence::List, Twin::Pure) => "list-delete-neighbor-dups",
-            Self::Neighbors(Sequence::List, Twin::Linear) => "list-delete-neighbor-dups!",
-            Self::Neighbors(Sequence::Vector, Twin::Pure) => "vector-delete-neighbor-dups",
-            Self::Neighbors(Sequence::Vector, Twin::Linear) => "vector-delete-neighbor-dups!",
-            Self::Select(Selection::Element) => "vector-select!",
-            Self::Select(Selection::Separation) => "vector-separate!",
-            Self::Median(Twin::Pure) => "vector-find-median",
-            Self::Median(Twin::Linear) => "vector-find-median!",
-        }
-    }
-
     /// Whether the operation takes a call of `argc` arguments. SRFI 132:
     /// `(list-sort < lis)`, `(vector-sort < v [start [end]])`,
     /// `(list-delete-neighbor-dups = lis)`, and the merges of
@@ -101,7 +75,7 @@ impl SortOperation {
     /// [`medians::accepts`].
     pub(crate) fn accepts(self, argc: usize) -> bool {
         match self {
-            Self::Sorted(sequence) | Self::Sort(sequence, ..) | Self::Neighbors(sequence, _) => {
+            Self::Sorted(sequence) | Self::Sort(sequence, _) | Self::Neighbors(sequence, _) => {
                 sequence.accepts(argc)
             }
             Self::Merge(sequence, twin) => merges::accepts(sequence, twin, argc),
@@ -114,7 +88,7 @@ impl SortOperation {
     pub(crate) fn start(self, machine: &mut Machine<'_>) -> Result<Next, Error> {
         match self {
             Self::Sorted(sequence) => check::start(machine, sequence),
-            Self::Sort(sequence, _, twin) => sorts::start(machine, sequence, twin),
+            Self::Sort(sequence, twin) => sorts::start(machine, sequence, twin),
             Self::Merge(sequence, twin) => merges::start(machine, sequence, twin),
             Self::Neighbors(sequence, twin) => neighbors::start(machine, sequence, twin),
             Self::Select(selection) => selects::start(machine, selection),

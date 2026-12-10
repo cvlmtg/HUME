@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::code::{
     Arithmetic, BinaryOp, Closed, Direct, EnvironmentFn, Exit, IndexedLoop, InlineOp, ListLoop,
-    Loop, NumericOp, Protocol, Raise, Sequence, TernaryOp, TwoValues, UnaryOp,
+    Loop, NumericOp, Protocol, Raise, Report, Sequence, TernaryOp, TwoValues, UnaryOp,
 };
 use crate::error::Error;
 use crate::globals::GlobalSlot;
@@ -20,8 +20,8 @@ use crate::sequence::Bounds;
 use crate::symbol::Symbol;
 use crate::value::{Value, eqv};
 use crate::{
-    booleans, bytevectors, chars, control, equivalence, features, host, lists, numbers, ports,
-    sequence, strings, symbols, vectors,
+    booleans, bytevectors, chars, control, equivalence, features, host, library, lists, numbers,
+    ports, sequence, strings, symbols, vectors,
 };
 
 /// The code of a builtin written as a native function of a slice of its
@@ -190,9 +190,9 @@ impl Builtin {
         Self::op(name, InlineOp::Binary(BinaryOp::Numeric(op)))
     }
 
-    /// The builtin the VM carries out as `operation`, which names it.
-    pub(crate) const fn operation(operation: Operation) -> Self {
-        Self::protocol(operation.name(), Protocol::Operation(operation))
+    /// The builtin the VM carries out as `operation`.
+    pub(crate) const fn operation(name: &'static str, operation: Operation) -> Self {
+        Self::protocol(name, Protocol::Operation(operation))
     }
 
     /// The builtin the VM carries out as `protocol`.
@@ -483,7 +483,7 @@ impl Closed {
     pub(crate) fn accepts(&self, count: usize) -> bool {
         match self {
             Self::Nullary(_) | Self::Environment(EnvironmentFn::Interaction(_)) => count == 0,
-            Self::Unary(_) | Self::Environment(EnvironmentFn::Report(_)) => count == 1,
+            Self::Unary(_) | Self::Environment(EnvironmentFn::Report(..)) => count == 1,
         }
     }
 }
@@ -503,12 +503,44 @@ pub(crate) fn call_closed(
         (Closed::Environment(EnvironmentFn::Interaction(environment)), []) => {
             Ok(Value::Environment(*environment))
         }
-        (Closed::Environment(EnvironmentFn::Report(environment)), &[version]) => match version {
-            Value::Fixnum(REPORT_VERSION) => Ok(Value::Environment(*environment)),
-            _ => Err(Error::unsupported_report_version(version)),
-        },
+        (Closed::Environment(EnvironmentFn::Report(environment, report)), &[version]) => {
+            match version {
+                Value::Fixnum(REPORT_VERSION) => Ok(Value::Environment(report_environment(
+                    heap,
+                    *environment,
+                    *report,
+                ))),
+                _ => Err(Error::unsupported_report_version(version)),
+            }
+        }
         _ => wrong_number(operator, arguments),
     }
+}
+
+/// The environment of `report`, `environment`, which its procedure
+/// returns. The interpreter makes it open and empty, and the first call
+/// fills it from the standard environment and seals it, so an interpreter
+/// that never asks for it never builds it.
+fn report_environment(
+    heap: &mut Heap,
+    environment: EnvironmentHandle,
+    report: Report,
+) -> EnvironmentHandle {
+    if heap.environment(environment).is_sealed() {
+        return environment;
+    }
+    let standard = heap.standard();
+    let mut imports = library::r5rs_exports(heap, standard);
+    if let Report::Null = report {
+        imports.retain(|(_, export)| !export.is_variable());
+    }
+    heap.environment_mut(environment, |environment, _| {
+        environment
+            .import_all(standard, imports)
+            .expect("the names of a library are distinct");
+        environment.seal();
+    });
+    environment
 }
 
 /// `value` as a count or an index, for an argument whose template is k.
@@ -718,9 +750,12 @@ pub(crate) fn standard_variables(
     for (name, function) in [
         (
             "scheme-report-environment",
-            EnvironmentFn::Report(environments.report),
+            EnvironmentFn::Report(environments.report, Report::Full),
         ),
-        ("null-environment", EnvironmentFn::Report(environments.null)),
+        (
+            "null-environment",
+            EnvironmentFn::Report(environments.null, Report::Null),
+        ),
     ] {
         let name = heap.intern(name);
         let procedure = heap.alloc_closed(name, Closed::Environment(function));

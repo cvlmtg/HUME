@@ -68,7 +68,6 @@ use super::syntax_rules::Macro;
 use crate::globals::{GlobalSlot, Locations};
 use crate::heap::{EnvironmentHandle, Heap};
 use crate::symbol::Symbol;
-use crate::value::Value;
 
 /// What a top-level name is bound to. Two bindings are the same when they
 /// hold the same location, the same macro, the same core form or the same
@@ -395,6 +394,11 @@ impl Environment {
         self.kind == Kind::Interaction
     }
 
+    /// Whether the environment accepts no definition.
+    pub(crate) fn is_sealed(&self) -> bool {
+        self.kind == Kind::Sealed
+    }
+
     /// Seals the environment: it accepts no definition from now on.
     pub(crate) fn seal(&mut self) {
         self.kind = Kind::Sealed;
@@ -405,11 +409,14 @@ impl Environment {
     /// standard location, which nothing assigns, and a definition of its
     /// name binds a new location. Each name of `own` is a standard
     /// procedure the environment imports from its paired location in place
-    /// of the standard one, then and in every later import. Panics for a
-    /// name the standard environment binds to no variable.
+    /// of the standard one, then and in every later import. Each name of
+    /// `variables` is bound to its location, a variable of the
+    /// environment's own, as a definition binds it. Panics for a name of
+    /// `own` the standard environment binds to no variable.
     pub(crate) fn interaction(
         standard: EnvironmentHandle,
         own: &[(Symbol, GlobalSlot)],
+        variables: impl IntoIterator<Item = (Symbol, GlobalSlot)>,
         heap: &Heap,
     ) -> Self {
         let kind = Kind::Interaction;
@@ -428,6 +435,7 @@ impl Environment {
                 let binding = replaced(&replacements, entry.binding().clone());
                 (name, kind.imported(binding))
             })
+            .chain(variables_bound(variables).map(|(name, binding)| (name, Entry::Own(binding))))
             .collect();
         let mut environment = Self::with(kind, entries, vec![standard]);
         environment.replacements = replacements;
@@ -438,15 +446,6 @@ impl Environment {
     pub(super) fn get(&self, name: Symbol, locations: &Locations) -> Meaning {
         self.probe();
         meaning(self.entries.get(&name), locations)
-    }
-
-    /// The entry of `name`, whose pending location is its binding once it
-    /// holds a value.
-    fn settled(&mut self, name: Symbol, locations: &Locations) -> Option<&mut Entry> {
-        self.probe();
-        let entry = self.entries.get_mut(&name)?;
-        *entry = settle(entry, locations);
-        Some(entry)
     }
 
     /// Puts `entry` in the map as the binding of `name`.
@@ -467,30 +466,6 @@ impl Environment {
             debug_assert!(previous.is_none(), "a referenced name had no binding");
         }
         slot
-    }
-
-    /// Binds `name` to `value`, as a definition does: assigns the variable
-    /// of its own it is bound to, or the location of its own its procedures
-    /// read an import at, which becomes that variable, or binds it to a new
-    /// location that holds `value`, in place of the syntax or the import it
-    /// was bound to. Panics for an import its procedures read at the
-    /// import's own location, whose definition is refused.
-    pub(crate) fn bind(&mut self, name: Symbol, value: Value, locations: &mut Locations) {
-        let slot = match self.settled(name, locations) {
-            Some(&mut Entry::Own(Binding::Variable(slot))) => {
-                locations.assign(slot, value);
-                return;
-            }
-            Some(&mut Entry::Imported(Binding::Variable(_))) => {
-                panic!("an embedder binds an import that procedures read")
-            }
-            Some(&mut Entry::Copied { own, .. }) => {
-                locations.assign(own, value);
-                own
-            }
-            Some(_) | None => locations.bound(name, value),
-        };
-        self.insert(name, Entry::Own(Binding::Variable(slot)));
     }
 
     /// What `name` is bound to here, as a library that exports it exports

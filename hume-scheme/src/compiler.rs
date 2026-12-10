@@ -39,8 +39,9 @@ use std::{iter, mem};
 use rustc_hash::FxHashMap;
 
 use crate::code::{
-    Arithmetic, BinaryOp, CaptureSource, Clause, Clauses, Code, Direct, DirectCall, ExtendedClause,
-    InlineOp, Instr, NumericOp, Reg, Relation, Takes, TernaryOp, UnaryOp, Unit, span_at,
+    Arithmetic, BinaryOp, CaptureIndex, CaptureSource, CellIndex, Clause, Clauses, Code,
+    ConstantIndex, Direct, DirectCall, DirectIndex, ExtendedClause, InlineOp, Instr, NumericOp,
+    Reg, Relation, Takes, TernaryOp, UnaryOp, Unit, span_at,
 };
 use crate::error::{Error, Location, Source, Span};
 use crate::globals::GlobalSlot;
@@ -371,10 +372,6 @@ enum Task<'a> {
     },
 }
 
-/// How many nodes of an `or`'s second test are searched for its variable
-/// before the test is taken to name it.
-const NAMES_SEARCHED: usize = 32;
-
 /// A loop node, with the parts of it the head of its code emits.
 #[derive(Clone, Copy)]
 struct LoopNode<'a> {
@@ -407,13 +404,13 @@ struct Emitter<'a> {
     directs: Vec<DirectCall>,
     /// The constant that holds each variable name a checked instruction
     /// names.
-    names: FxHashMap<Symbol, u32>,
+    names: FxHashMap<Symbol, ConstantIndex>,
     /// The register of each variable that has one and no cell, from where
     /// the variable is bound on.
     locals: FxHashMap<BindingId, Reg>,
     /// The cell of each variable that has one, counted in its clause's
     /// frame, from where the variable is bound on.
-    cells: FxHashMap<BindingId, u32>,
+    cells: FxHashMap<BindingId, CellIndex>,
     /// How many cells the clause being emitted has numbered.
     clause_cells: u32,
     instructions: Vec<Instr>,
@@ -424,7 +421,7 @@ struct Emitter<'a> {
     /// For each variable whose definition has yet to run, the register of
     /// each closure made before it that holds a pending capture of it, with
     /// that capture's index, in the order the closures were made.
-    awaiting: FxHashMap<BindingId, Vec<(Reg, u32)>>,
+    awaiting: FxHashMap<BindingId, Vec<(Reg, CaptureIndex)>>,
     /// The head of each loop whose body is being emitted, which its jumps
     /// land on: the frame runs the code of the body again for each.
     heads: FxHashMap<NodeId, LoopHead>,
@@ -501,7 +498,7 @@ impl<'a> Emitter<'a> {
         let captures = lambda.parent.map_or_else(Vec::new, |parent| {
             let mut captures = vec![None; lambda.captures.len()];
             for (&binding, capture) in &lambda.captures {
-                captures[capture.index as usize] =
+                captures[capture.index.index()] =
                     (!capture.pending).then(|| self.source(parent, binding));
             }
             captures
@@ -1124,8 +1121,8 @@ impl<'a> Emitter<'a> {
 
     /// The index, among the unit's direct calls, of a new one of `native`
     /// that runs `function` with `argc` arguments.
-    fn direct_entry(&mut self, native: NativeHandle, function: Direct, argc: usize) -> u32 {
-        let call = index(self.directs.len());
+    fn direct_entry(&mut self, native: NativeHandle, function: Direct, argc: usize) -> DirectIndex {
+        let call = DirectIndex::new(index(self.directs.len()));
         self.directs.push(DirectCall {
             function,
             argc: index(argc),
@@ -1322,23 +1319,6 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Whether `node` or a node in it may name `variable`: one of the first
-    /// [`NAMES_SEARCHED`] nodes of it does, or it has more nodes than that.
-    /// An `or` the expander made never names its variable in its second
-    /// test, and the bound keeps a chain of them linear to compile.
-    fn may_name(&self, node: NodeId, variable: BindingId) -> bool {
-        let mut pending = vec![node];
-        let mut searched = 0;
-        while let Some(node) = pending.pop() {
-            searched += 1;
-            if searched > NAMES_SEARCHED || self.ast.names(node) == Some(variable) {
-                return true;
-            }
-            pending.extend(self.ast.children(node));
-        }
-        false
-    }
-
     /// Queues the code of the test `test`, which goes on to the next
     /// instruction when the test's truth is `goes_on` and jumps to `label`
     /// otherwise. A `not`, an `and` and an `or` jump as their parts decide
@@ -1395,7 +1375,9 @@ impl<'a> Emitter<'a> {
                 label,
                 free: free.plus(1),
             });
-            if self.may_name(second, variable) {
+            // The `if`'s test and consequent are two of the variable's
+            // references, so any other is in the second test.
+            if self.ast.binding(variable).references > 2 {
                 let constant = self.add_constant(Value::Bool(false));
                 let bind = Instr::Constant {
                     dst: free,
@@ -1761,7 +1743,7 @@ impl<'a> Emitter<'a> {
     /// assigns it with checked instructions, which a variable a body
     /// defines needs when code can reach it before its definition has run.
     /// The name joins the unit's constants once.
-    fn checked_name(&mut self, binding: BindingId) -> Option<u32> {
+    fn checked_name(&mut self, binding: BindingId) -> Option<ConstantIndex> {
         let binding = self.ast.binding(binding);
         if !matches!(
             binding.storage,
@@ -1771,15 +1753,15 @@ impl<'a> Emitter<'a> {
         }
         let constants = &mut self.constants;
         Some(*self.names.entry(binding.name).or_insert_with(|| {
-            let constant = index(constants.len());
+            let constant = ConstantIndex::new(index(constants.len()));
             constants.push(Value::Symbol(binding.name));
             constant
         }))
     }
 
     /// Adds `value` to the unit's constants and returns its index.
-    fn add_constant(&mut self, value: Value) -> u32 {
-        let constant = index(self.constants.len());
+    fn add_constant(&mut self, value: Value) -> ConstantIndex {
+        let constant = ConstantIndex::new(index(self.constants.len()));
         self.constants.push(value);
         constant
     }
@@ -1813,8 +1795,8 @@ impl<'a> Emitter<'a> {
 
     /// Numbers a cell of the clause being emitted for `binding`, a variable
     /// it binds that is boxed or checked.
-    fn new_cell(&mut self, binding: BindingId) -> u32 {
-        let cell = self.clause_cells;
+    fn new_cell(&mut self, binding: BindingId) -> CellIndex {
+        let cell = CellIndex::new(self.clause_cells);
         self.clause_cells += 1;
         let previous = self.cells.insert(binding, cell);
         debug_assert!(previous.is_none(), "a variable has one cell");
@@ -1850,7 +1832,7 @@ impl<'a> Emitter<'a> {
 
     /// The cell of `binding`, a variable of the lambda being emitted that
     /// lives in one.
-    fn cell(&self, binding: BindingId) -> u32 {
+    fn cell(&self, binding: BindingId) -> CellIndex {
         *self
             .cells
             .get(&binding)
@@ -2172,10 +2154,10 @@ fn reach(instr: Instr, directs: &[DirectCall]) -> u32 {
             reach(instr.forward().expect("a back test has its test"), directs)
         }
         Instr::CallDirect { dst, first, call } => {
-            past(dst).max(index(first.index()) + directs[call as usize].argc)
+            past(dst).max(index(first.index()) + directs[call.index()].argc)
         }
         Instr::JumpUnlessDirect { first, call, .. } => {
-            index(first.index()) + directs[call as usize].argc
+            index(first.index()) + directs[call.index()].argc
         }
         Instr::Move { dst, src }
         | Instr::PatchCapture {

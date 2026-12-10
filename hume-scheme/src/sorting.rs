@@ -39,44 +39,65 @@ use crate::value::Value;
 
 /// The procedures of `(srfi 132)`.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::Sort(SortOperation::Sorted(Sequence::List))),
-    Builtin::operation(Operation::Sort(SortOperation::Sorted(Sequence::Vector))),
-    sort_row(Sequence::List, Stability::Unspecified, Twin::Pure),
-    sort_row(Sequence::List, Stability::Stable, Twin::Pure),
-    sort_row(Sequence::List, Stability::Unspecified, Twin::Linear),
-    sort_row(Sequence::List, Stability::Stable, Twin::Linear),
-    sort_row(Sequence::Vector, Stability::Unspecified, Twin::Pure),
-    sort_row(Sequence::Vector, Stability::Stable, Twin::Pure),
-    sort_row(Sequence::Vector, Stability::Unspecified, Twin::Linear),
-    sort_row(Sequence::Vector, Stability::Stable, Twin::Linear),
-    merge_row(Sequence::List, Twin::Pure),
-    merge_row(Sequence::List, Twin::Linear),
-    merge_row(Sequence::Vector, Twin::Pure),
-    merge_row(Sequence::Vector, Twin::Linear),
-    neighbors_row(Sequence::List, Twin::Pure),
-    neighbors_row(Sequence::List, Twin::Linear),
-    neighbors_row(Sequence::Vector, Twin::Pure),
-    neighbors_row(Sequence::Vector, Twin::Linear),
-    Builtin::operation(Operation::Sort(SortOperation::Select(Selection::Element))),
-    Builtin::operation(Operation::Sort(SortOperation::Select(
-        Selection::Separation,
-    ))),
-    Builtin::operation(Operation::Sort(SortOperation::Median(Twin::Pure))),
-    Builtin::operation(Operation::Sort(SortOperation::Median(Twin::Linear))),
+    Builtin::operation(
+        "list-sorted?",
+        Operation::Sort(SortOperation::Sorted(Sequence::List)),
+    ),
+    Builtin::operation(
+        "vector-sorted?",
+        Operation::Sort(SortOperation::Sorted(Sequence::Vector)),
+    ),
+    sort_row("list-sort", Sequence::List, Twin::Pure),
+    sort_row("list-stable-sort", Sequence::List, Twin::Pure),
+    sort_row("list-sort!", Sequence::List, Twin::Linear),
+    sort_row("list-stable-sort!", Sequence::List, Twin::Linear),
+    sort_row("vector-sort", Sequence::Vector, Twin::Pure),
+    sort_row("vector-stable-sort", Sequence::Vector, Twin::Pure),
+    sort_row("vector-sort!", Sequence::Vector, Twin::Linear),
+    sort_row("vector-stable-sort!", Sequence::Vector, Twin::Linear),
+    merge_row("list-merge", Sequence::List, Twin::Pure),
+    merge_row("list-merge!", Sequence::List, Twin::Linear),
+    merge_row("vector-merge", Sequence::Vector, Twin::Pure),
+    merge_row("vector-merge!", Sequence::Vector, Twin::Linear),
+    neighbors_row("list-delete-neighbor-dups", Sequence::List, Twin::Pure),
+    neighbors_row("list-delete-neighbor-dups!", Sequence::List, Twin::Linear),
+    neighbors_row("vector-delete-neighbor-dups", Sequence::Vector, Twin::Pure),
+    neighbors_row(
+        "vector-delete-neighbor-dups!",
+        Sequence::Vector,
+        Twin::Linear,
+    ),
+    Builtin::operation(
+        "vector-select!",
+        Operation::Sort(SortOperation::Select(Selection::Element)),
+    ),
+    Builtin::operation(
+        "vector-separate!",
+        Operation::Sort(SortOperation::Select(Selection::Separation)),
+    ),
+    Builtin::operation(
+        "vector-find-median",
+        Operation::Sort(SortOperation::Median(Twin::Pure)),
+    ),
+    Builtin::operation(
+        "vector-find-median!",
+        Operation::Sort(SortOperation::Median(Twin::Linear)),
+    ),
 ];
 
-const fn merge_row(sequence: Sequence, twin: Twin) -> Builtin {
-    Builtin::operation(Operation::Sort(SortOperation::Merge(sequence, twin)))
+const fn merge_row(name: &'static str, sequence: Sequence, twin: Twin) -> Builtin {
+    Builtin::operation(name, Operation::Sort(SortOperation::Merge(sequence, twin)))
 }
 
-const fn neighbors_row(sequence: Sequence, twin: Twin) -> Builtin {
-    Builtin::operation(Operation::Sort(SortOperation::Neighbors(sequence, twin)))
+const fn neighbors_row(name: &'static str, sequence: Sequence, twin: Twin) -> Builtin {
+    Builtin::operation(
+        name,
+        Operation::Sort(SortOperation::Neighbors(sequence, twin)),
+    )
 }
 
-const fn sort_row(sequence: Sequence, stability: Stability, twin: Twin) -> Builtin {
-    Builtin::operation(Operation::Sort(SortOperation::Sort(
-        sequence, stability, twin,
-    )))
+const fn sort_row(name: &'static str, sequence: Sequence, twin: Twin) -> Builtin {
+    Builtin::operation(name, Operation::Sort(SortOperation::Sort(sequence, twin)))
 }
 
 /// What a procedure orders.
@@ -84,14 +105,6 @@ const fn sort_row(sequence: Sequence, stability: Stability, twin: Twin) -> Built
 pub(crate) enum Sequence {
     List,
     Vector,
-}
-
-/// Whether a sort's name promises equal elements keep their order. Every
-/// sort here does, so the name is all it changes.
-#[derive(Clone, Copy)]
-pub(crate) enum Stability {
-    Unspecified,
-    Stable,
 }
 
 /// What an operation keeps above its slots for each element of a list or a

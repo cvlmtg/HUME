@@ -33,8 +33,14 @@ pub(crate) const ARITY: usize = 4;
 macro_rules! shared {
     ($table:ident, $kind:expr) => {
         pub(crate) const $table: &[Builtin] = &[
-            Builtin::operation(Operation::Search($kind, Twin::Pure)),
-            Builtin::operation(Operation::Search($kind, Twin::Linear)),
+            Builtin::operation(
+                super::named!($kind, "-search"),
+                Operation::Search($kind, Twin::Pure),
+            ),
+            Builtin::operation(
+                super::named!($kind, "-search!"),
+                Operation::Search($kind, Twin::Linear),
+            ),
         ];
     };
 }
@@ -43,23 +49,16 @@ shared!(MAPPING_PROCEDURES, Kind::Ordered);
 shared!(HASHMAP_PROCEDURES, Kind::Hashmap);
 
 /// SRFI 113 has `set-search!` and no pure twin.
-pub(crate) const SET_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Search(
-    Kind::Set,
-    Twin::Linear,
-))];
+pub(crate) const SET_PROCEDURES: &[Builtin] = &[Builtin::operation(
+    "set-search!",
+    Operation::Search(Kind::Set, Twin::Linear),
+)];
 
 /// The same of bags.
-pub(crate) const BAG_PROCEDURES: &[Builtin] = &[Builtin::operation(Operation::Search(
-    Kind::Bag,
-    Twin::Linear,
-))];
-
-pub(crate) const fn name(kind: Kind, twin: Twin) -> &'static str {
-    match twin {
-        Twin::Pure => super::named!(kind, "-search"),
-        Twin::Linear => super::named!(kind, "-search!"),
-    }
-}
+pub(crate) const BAG_PROCEDURES: &[Builtin] = &[Builtin::operation(
+    "bag-search!",
+    Operation::Search(Kind::Bag, Twin::Linear),
+)];
 
 /// The elements of a search's record.
 mod record {
@@ -139,11 +138,9 @@ fn bound(
     continuation: Continuation,
     record: Value,
 ) -> Value {
-    Value::Native(
-        machine
-            .heap
-            .alloc_bound(Operation::Continue(kind, continuation), record),
-    )
+    let name = continuation.name(kind);
+    let operation = Operation::Continue(kind, continuation);
+    Value::Native(machine.heap.alloc_bound(name, operation, record))
 }
 
 /// Calls `failure` or `success` once the key stands at `place`, with the

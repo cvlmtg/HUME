@@ -23,6 +23,26 @@ use crate::testing::{
     serve_loads, span_of, unit_of, written,
 };
 
+impl<E: Embedding> Interpreter<E> {
+    /// How many natives the libraries of natives define.
+    pub(crate) fn natives_defined(&self) -> usize {
+        self.natives.len()
+    }
+
+    /// As [`Interpreter::collect`], a young collection.
+    pub(crate) fn collect_young(&mut self) {
+        self.vm
+            .collect(&mut self.heap, &self.top, Collection::Young);
+    }
+}
+
+impl<T> Fresh<'_, T> {
+    /// The item, apart from the borrow that keeps its objects live.
+    pub(crate) fn into_inner(self) -> T {
+        self.item
+    }
+}
+
 mod arities;
 mod boxes;
 mod compat_matrix;
@@ -2701,7 +2721,7 @@ fn collections_over_garbage(live: usize) -> (usize, usize, usize) {
     let per_call = mem::size_of::<Box<[u8]>>() + GARBAGE_LENGTH;
     (
         interpreter.heap.stats.collections - before,
-        interpreter.heap.stats.kept,
+        interpreter.heap.kept_bytes(),
         GARBAGE_CALLS * per_call,
     )
 }
@@ -2755,7 +2775,7 @@ fn an_idle_collection_is_young_until_young_collections_kept_the_floor() {
     );
     eval(&mut interpreter, &format!("(define old (bytes {DROPPED}))"));
     interpreter.collect();
-    let full_kept = interpreter.heap.stats.kept;
+    let full_kept = interpreter.heap.kept_bytes();
     eval(
         &mut interpreter,
         &format!("(set! old #f) (bytes {DROPPED})"),
@@ -2765,7 +2785,7 @@ fn an_idle_collection_is_young_until_young_collections_kept_the_floor() {
     let collections = interpreter.heap.stats.collections;
     interpreter.collect_idle();
     assert_eq!(interpreter.heap.stats.collections, collections + 1);
-    let kept = interpreter.heap.stats.kept;
+    let kept = interpreter.heap.kept_bytes();
     assert!(kept >= full_kept, "{kept} bytes kept, {full_kept} before");
 
     eval(
@@ -2777,7 +2797,7 @@ fn an_idle_collection_is_young_until_young_collections_kept_the_floor() {
     let pair = eval(&mut interpreter, "(cons 1 2)");
     let pair = interpreter.root(pair);
     interpreter.collect_idle();
-    let kept = interpreter.heap.stats.kept;
+    let kept = interpreter.heap.kept_bytes();
     assert!(
         kept < full_kept - DROPPED / 2,
         "{kept} bytes kept, {full_kept} before"

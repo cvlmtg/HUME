@@ -15,9 +15,12 @@ use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that make a list by calling a procedure.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::List(ListOperation::Tabulate)),
-    Builtin::operation(Operation::List(ListOperation::Unfold(Side::Left))),
-    Builtin::operation(Operation::List(ListOperation::Unfold(Side::Right))),
+    Builtin::operation("list-tabulate", Operation::List(ListOperation::Tabulate)),
+    Builtin::operation("unfold", Operation::List(ListOperation::Unfold(Side::Left))),
+    Builtin::operation(
+        "unfold-right",
+        Operation::List(ListOperation::Unfold(Side::Right)),
+    ),
 ];
 
 /// Which end of the list an unfold makes first.

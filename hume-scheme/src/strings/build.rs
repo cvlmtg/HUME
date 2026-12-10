@@ -18,9 +18,18 @@ use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 152)` that make a string by calling a procedure.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::String(StringOperation::Tabulate)),
-    Builtin::operation(Operation::String(StringOperation::Unfold(Direction::Left))),
-    Builtin::operation(Operation::String(StringOperation::Unfold(Direction::Right))),
+    Builtin::operation(
+        "string-tabulate",
+        Operation::String(StringOperation::Tabulate),
+    ),
+    Builtin::operation(
+        "string-unfold",
+        Operation::String(StringOperation::Unfold(Direction::Left)),
+    ),
+    Builtin::operation(
+        "string-unfold-right",
+        Operation::String(StringOperation::Unfold(Direction::Right)),
+    ),
 ];
 
 /// Adds what `value`, a result of a procedure, contributes to `to`, at its

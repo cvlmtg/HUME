@@ -90,7 +90,7 @@ impl Anchor {
             return Ok(());
         }
         #[cfg(test)]
-        super::walk::probes::count();
+        crate::probes::count(crate::probes::Probe::Cycle, 1);
         let here = (EqvKey::of(first), EqvKey::of(second));
         let seen = self.seen.get_or_insert_default();
         if !seen.set.insert(here) {

@@ -358,15 +358,24 @@ pub(crate) enum EnvironmentFn {
     Interaction(EnvironmentHandle),
     /// `scheme-report-environment` or `null-environment`, of the version of
     /// the report, which must be the one it supports.
-    Report(EnvironmentHandle),
+    Report(EnvironmentHandle, Report),
 }
 
 impl EnvironmentFn {
     pub(crate) fn environment(self) -> EnvironmentHandle {
         match self {
-            Self::Interaction(environment) | Self::Report(environment) => environment,
+            Self::Interaction(environment) | Self::Report(environment, _) => environment,
         }
     }
+}
+
+/// What a report environment binds.
+#[derive(Clone, Copy)]
+pub(crate) enum Report {
+    /// Every name `(scheme r5rs)` exports: `scheme-report-environment`'s.
+    Full,
+    /// The syntax of those names alone: `null-environment`'s.
+    Null,
 }
 
 /// A call [`Instr::CallDirect`] makes: what it runs, with how many
@@ -427,13 +436,12 @@ impl Unit {
 #[derive(Clone)]
 pub(crate) struct CodeRef {
     pub(crate) unit: Rc<Unit>,
-    /// The index of the code in `unit.codes`.
-    pub(crate) index: u32,
+    pub(crate) index: CodeIndex,
 }
 
 impl CodeRef {
     pub(crate) fn compiled(&self) -> &Code {
-        &self.unit.codes[self.index as usize]
+        &self.unit.codes[self.index.index()]
     }
 }
 
@@ -527,9 +535,9 @@ pub(crate) enum CaptureSource {
     /// That frame's register.
     Local(Reg),
     /// That frame's cell.
-    Cell(u32),
+    Cell(CellIndex),
     /// A capture of that frame's own closure.
-    Capture(u32),
+    Capture(CaptureIndex),
 }
 
 /// A register of a frame: the value its slot of that index holds.
@@ -551,6 +559,47 @@ impl Reg {
     }
 }
 
+/// An index into one table of a unit or of a frame, as a type of its own,
+/// so an index of one table is never read as another's.
+macro_rules! table_index {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub(crate) struct $name(u32);
+
+        impl $name {
+            pub(crate) const fn new(index: u32) -> Self {
+                Self(index)
+            }
+
+            pub(crate) const fn index(self) -> usize {
+                self.0 as usize
+            }
+        }
+    };
+}
+
+table_index!(
+    /// A constant of a unit, in `Unit::constants`.
+    ConstantIndex
+);
+table_index!(
+    /// A cell of a frame.
+    CellIndex
+);
+table_index!(
+    /// A capture of a closure.
+    CaptureIndex
+);
+table_index!(
+    /// A code of a unit, in `Unit::codes`.
+    CodeIndex
+);
+table_index!(
+    /// A direct call of a unit, in `Unit::directs`.
+    DirectIndex
+);
+
 /// What the continuation of a call takes of the values the call delivers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Takes {
@@ -571,7 +620,7 @@ pub(crate) enum Instr {
     /// Sets `dst` to the unit's constant at the index `constant`.
     Constant {
         dst: Reg,
-        constant: u32,
+        constant: ConstantIndex,
     },
     Unspecified {
         dst: Reg,
@@ -598,7 +647,7 @@ pub(crate) enum Instr {
     /// Sets `dst` to the value of the frame's cell, which is assigned.
     Cell {
         dst: Reg,
-        cell: u32,
+        cell: CellIndex,
     },
     /// As [`Instr::Cell`] for a variable a body defines that code can reach
     /// before its definition has run. Raises
@@ -606,67 +655,67 @@ pub(crate) enum Instr {
     /// the variable's name, while it is unassigned.
     CheckedCell {
         dst: Reg,
-        cell: u32,
-        name: u32,
+        cell: CellIndex,
+        name: ConstantIndex,
     },
     /// Assigns the frame's cell, through its box when it holds one.
     SetCell {
-        cell: u32,
+        cell: CellIndex,
         src: Reg,
     },
     /// As [`Instr::SetCell`], raising as [`Instr::CheckedCell`] does.
     CheckedSetCell {
-        cell: u32,
+        cell: CellIndex,
         src: Reg,
-        name: u32,
+        name: ConstantIndex,
     },
     /// Puts a fresh box holding the value of `src` in the frame's cell.
     InitBox {
-        cell: u32,
+        cell: CellIndex,
         src: Reg,
     },
     /// Moves the value of the frame's cell into a fresh box that the cell
     /// then holds. The box of an unassigned cell is unassigned.
     BoxCell {
-        cell: u32,
+        cell: CellIndex,
     },
     /// Makes the frame's cell unassigned, as it is when the frame starts.
     ClearCell {
-        cell: u32,
+        cell: CellIndex,
     },
     /// Sets `dst` to the value of the running closure's capture.
     Capture {
         dst: Reg,
-        capture: u32,
+        capture: CaptureIndex,
     },
     /// As [`Instr::Capture`], raising as [`Instr::CheckedCell`] does.
     CheckedCapture {
         dst: Reg,
-        capture: u32,
-        name: u32,
+        capture: CaptureIndex,
+        name: ConstantIndex,
     },
     /// Assigns the running closure's capture, which is boxed.
     SetCapture {
-        capture: u32,
+        capture: CaptureIndex,
         src: Reg,
     },
     /// As [`Instr::SetCapture`], raising as [`Instr::CheckedCell`] does.
     CheckedSetCapture {
-        capture: u32,
+        capture: CaptureIndex,
         src: Reg,
-        name: u32,
+        name: ConstantIndex,
     },
     /// Fills the pending capture `capture` of the closure in `closure` with
     /// the value of `src`.
     PatchCapture {
         closure: Reg,
-        capture: u32,
+        capture: CaptureIndex,
         src: Reg,
     },
     /// Sets `dst` to a new closure of the unit's code at the index `code`.
     MakeClosure {
         dst: Reg,
-        code: u32,
+        code: CodeIndex,
     },
     Add {
         dst: Reg,
@@ -883,7 +932,7 @@ pub(crate) enum Instr {
     },
     JumpUnlessDirectBack {
         first: Reg,
-        call: u32,
+        call: DirectIndex,
         target: u32,
     },
     /// Sets `dst` to the value of the unit's direct call at the index
@@ -892,14 +941,14 @@ pub(crate) enum Instr {
     CallDirect {
         dst: Reg,
         first: Reg,
-        call: u32,
+        call: DirectIndex,
     },
     /// Makes the unit's direct call at the index `call`, as
     /// [`Instr::CallDirect`] does, and continues at `target` when its value
     /// is `#f`.
     JumpUnlessDirect {
         first: Reg,
-        call: u32,
+        call: DirectIndex,
         target: u32,
     },
     /// Calls the value of `base` with the `argc` registers after it, and
@@ -939,7 +988,7 @@ pub(crate) enum Instr {
         base: Reg,
         required: u32,
         rest: bool,
-        formals: u32,
+        formals: ConstantIndex,
     },
 }
 

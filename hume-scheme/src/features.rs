@@ -1,5 +1,6 @@
-//! The feature identifiers this build provides, the one list that
-//! `cond-expand` and `features` read.
+//! The feature identifiers this build provides, which `cond-expand` and
+//! `features` read: those of the build, and the one of each provided
+//! library.
 //!
 //! R7RS Appendix B: an implementation "must not provide a feature
 //! identifier if it does not provide the corresponding feature". An
@@ -10,6 +11,7 @@
 use crate::builtin::Builtin;
 use crate::error::Error;
 use crate::heap::Heap;
+use crate::library::provided_features;
 use crate::lists;
 use crate::value::Value;
 
@@ -23,19 +25,12 @@ const fn architecture(arch: &'static str) -> &'static str {
     }
 }
 
-/// The feature identifiers, in no particular order.
-pub(crate) const FEATURES: &[&str] = &[
+/// The feature identifiers of the build, in no particular order.
+const BUILD: &[&str] = &[
     "r7rs",
     "ieee-float",
     "full-unicode",
     "hume-scheme",
-    "srfi-1",
-    "srfi-111",
-    "srfi-113",
-    "srfi-128",
-    "srfi-132",
-    "srfi-146",
-    "srfi-152",
     #[cfg(unix)]
     "unix",
     #[cfg(unix)]
@@ -61,11 +56,24 @@ pub(crate) const FEATURES: &[&str] = &[
     "ilp32",
 ];
 
+/// Whether `name` is a feature identifier this build provides.
+pub(crate) fn holds(name: &str) -> bool {
+    BUILD.contains(&name) || provided_features().any(|feature| feature == name)
+}
+
+/// Every feature identifier this build provides, sorted, each once.
+pub(crate) fn all() -> Vec<&'static str> {
+    let mut all: Vec<_> = BUILD.iter().copied().chain(provided_features()).collect();
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
 /// R7RS §6.14: "Returns a list of the feature identifiers which
 /// cond-expand treats as true."
 fn features(heap: &mut Heap) -> Result<Value, Error> {
-    let names: Vec<Value> = FEATURES
-        .iter()
+    let names: Vec<Value> = all()
+        .into_iter()
         .map(|name| Value::Symbol(heap.intern(name)))
         .collect();
     Ok(lists::from_slice(heap, &names))
@@ -80,7 +88,7 @@ mod tests {
 
     #[test]
     fn features_name_this_build() {
-        let provided = FEATURES;
+        let provided = all();
         for name in ["r7rs", "ieee-float", "full-unicode", "hume-scheme"] {
             assert!(provided.contains(&name), "{name}");
         }

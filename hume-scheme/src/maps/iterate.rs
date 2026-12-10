@@ -33,46 +33,62 @@ use crate::value::{Value, procedure};
 /// `$kind`, as a table, with the walks `$extra` names that only some kinds
 /// have.
 macro_rules! shared {
-    ($table:ident, $kind:expr, [$($extra:expr),*]) => {
+    ($table:ident, $kind:expr, [$(($suffix:literal, $extra:expr)),*]) => {
         pub(crate) const $table: &[Builtin] = &[
-            visiting($kind, Visit::Find),
-            visiting($kind, Visit::Count),
-            visiting($kind, Visit::Any),
-            visiting($kind, Visit::Every),
-            visiting($kind, Visit::ForEach),
-            visiting($kind, Visit::Fold),
-            visiting($kind, Visit::Filter(Twin::Pure)),
-            visiting($kind, Visit::Filter(Twin::Linear)),
-            visiting($kind, Visit::Remove(Twin::Pure)),
-            visiting($kind, Visit::Remove(Twin::Linear)),
-            visiting($kind, Visit::Partition(Twin::Pure)),
-            visiting($kind, Visit::Partition(Twin::Linear)),
-            visiting($kind, Visit::Pairs(Pairs::Map)),
-            $(visiting($kind, $extra)),*
+            visiting(super::named!($kind, "-find"), $kind, Visit::Find),
+            visiting(super::named!($kind, "-count"), $kind, Visit::Count),
+            visiting(super::named!($kind, "-any?"), $kind, Visit::Any),
+            visiting(super::named!($kind, "-every?"), $kind, Visit::Every),
+            visiting(super::named!($kind, "-for-each"), $kind, Visit::ForEach),
+            visiting(super::named!($kind, "-fold"), $kind, Visit::Fold),
+            visiting(super::named!($kind, "-filter"), $kind, Visit::Filter(Twin::Pure)),
+            visiting(super::named!($kind, "-filter!"), $kind, Visit::Filter(Twin::Linear)),
+            visiting(super::named!($kind, "-remove"), $kind, Visit::Remove(Twin::Pure)),
+            visiting(super::named!($kind, "-remove!"), $kind, Visit::Remove(Twin::Linear)),
+            visiting(super::named!($kind, "-partition"), $kind, Visit::Partition(Twin::Pure)),
+            visiting(super::named!($kind, "-partition!"), $kind, Visit::Partition(Twin::Linear)),
+            visiting(super::named!($kind, "-map"), $kind, Visit::Pairs(Pairs::Map)),
+            $(visiting(super::named!($kind, $suffix), $kind, $extra)),*
         ];
     };
 }
 
-shared!(MAPPING_PROCEDURES, Kind::Ordered, [Visit::ToList]);
-shared!(HASHMAP_PROCEDURES, Kind::Hashmap, [Visit::ToList]);
+shared!(
+    MAPPING_PROCEDURES,
+    Kind::Ordered,
+    [("-map->list", Visit::ToList)]
+);
+shared!(
+    HASHMAP_PROCEDURES,
+    Kind::Hashmap,
+    [("-map->list", Visit::ToList)]
+);
 shared!(SET_PROCEDURES, Kind::Set, []);
 shared!(BAG_PROCEDURES, Kind::Bag, []);
 
 /// The procedures that walk a bag by its elements, each with its count.
 pub(crate) const BAG_UNIQUE: &[Builtin] = &[
-    visiting(Kind::Bag, Visit::ForEachUnique),
-    visiting(Kind::Bag, Visit::FoldUnique),
+    visiting("bag-for-each-unique", Kind::Bag, Visit::ForEachUnique),
+    visiting("bag-fold-unique", Kind::Bag, Visit::FoldUnique),
 ];
 
 /// The procedures that walk a mapping by the order of its keys only.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    visiting(Kind::Ordered, Visit::FoldReverse),
-    visiting(Kind::Ordered, Visit::Pairs(Pairs::Monotone(Twin::Pure))),
-    visiting(Kind::Ordered, Visit::Pairs(Pairs::Monotone(Twin::Linear))),
+    visiting("mapping-fold/reverse", Kind::Ordered, Visit::FoldReverse),
+    visiting(
+        "mapping-map/monotone",
+        Kind::Ordered,
+        Visit::Pairs(Pairs::Monotone(Twin::Pure)),
+    ),
+    visiting(
+        "mapping-map/monotone!",
+        Kind::Ordered,
+        Visit::Pairs(Pairs::Monotone(Twin::Linear)),
+    ),
 ];
 
-const fn visiting(kind: Kind, visit: Visit) -> Builtin {
-    Builtin::operation(Operation::Iterate(kind, visit))
+const fn visiting(name: &'static str, kind: Kind, visit: Visit) -> Builtin {
+    Builtin::operation(name, Operation::Iterate(kind, visit))
 }
 
 /// A procedure that walks a collection, with what it does with the value of
@@ -124,14 +140,6 @@ pub(crate) enum Pairs {
 }
 
 impl Pairs {
-    const fn name(self, kind: Kind) -> &'static str {
-        match self {
-            Self::Map => super::named!(kind, "-map"),
-            Self::Monotone(Twin::Pure) => "mapping-map/monotone",
-            Self::Monotone(Twin::Linear) => "mapping-map/monotone!",
-        }
-    }
-
     const fn twin(self) -> Twin {
         match self {
             Self::Map => Twin::Pure,
@@ -149,28 +157,6 @@ impl Pairs {
 }
 
 impl Visit {
-    pub(crate) const fn name(self, kind: Kind) -> &'static str {
-        match self {
-            Self::Find => super::named!(kind, "-find"),
-            Self::Count => super::named!(kind, "-count"),
-            Self::Any => super::named!(kind, "-any?"),
-            Self::Every => super::named!(kind, "-every?"),
-            Self::ForEach => super::named!(kind, "-for-each"),
-            Self::ToList => super::named!(kind, "-map->list"),
-            Self::Fold => super::named!(kind, "-fold"),
-            Self::FoldReverse => "mapping-fold/reverse",
-            Self::ForEachUnique => "bag-for-each-unique",
-            Self::FoldUnique => "bag-fold-unique",
-            Self::Filter(Twin::Pure) => super::named!(kind, "-filter"),
-            Self::Filter(Twin::Linear) => super::named!(kind, "-filter!"),
-            Self::Remove(Twin::Pure) => super::named!(kind, "-remove"),
-            Self::Remove(Twin::Linear) => super::named!(kind, "-remove!"),
-            Self::Partition(Twin::Pure) => super::named!(kind, "-partition"),
-            Self::Partition(Twin::Linear) => super::named!(kind, "-partition!"),
-            Self::Pairs(pairs) => pairs.name(kind),
-        }
-    }
-
     /// SRFI 146: `(mapping-find predicate mapping failure)`,
     /// `(mapping-count predicate mapping)`, `(mapping-fold proc nil
     /// mapping)`, `(mapping-map proc comparator mapping)`. SRFI 113:

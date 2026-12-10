@@ -261,7 +261,7 @@ impl Visited {
             return Ok(());
         }
         #[cfg(test)]
-        probes::count();
+        crate::probes::count(crate::probes::Probe::Cycle, 1);
         if self
             .trail
             .meets((EqvKey::of(first), second.map(EqvKey::of)))
@@ -269,25 +269,6 @@ impl Visited {
             return Err(Error::circular_structure(first));
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-pub(crate) mod probes {
-    use std::cell::Cell;
-
-    thread_local! {
-        static PROBES: Cell<usize> = const { Cell::new(0) };
-    }
-
-    pub(in crate::comparators) fn count() {
-        PROBES.set(PROBES.get() + 1);
-    }
-
-    /// How many times a walk on this thread has compared its identities
-    /// with the checkpoint.
-    pub(crate) fn taken() -> usize {
-        PROBES.get()
     }
 }
 

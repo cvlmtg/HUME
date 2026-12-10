@@ -111,7 +111,7 @@ macro_rules! entry_reads {
                     narrow(heap, a, $kind)?.for_each_entry(heap, |_, value| values.push(value));
                     Ok(lists::from_slice(heap, &values))
                 }),
-                Builtin::operation(Operation::Entries($kind)),
+                Builtin::operation(concat!($prefix, "-entries"), Operation::Entries($kind)),
                 Builtin::unary(concat!($prefix, "->alist"), |heap, a| {
                     to_alist(heap, a, $kind)
                 }),
@@ -149,8 +149,8 @@ element_reads!(BAG_READS, "bag", Kind::Bag);
 /// The ordered constructors and the whole-mapping reads only `(srfi 146)`
 /// has.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::Ordered(Source::Arguments)),
-    Builtin::operation(Operation::Ordered(Source::Alist)),
+    Builtin::operation("mapping/ordered", Operation::Ordered(Source::Arguments)),
+    Builtin::operation("alist->mapping/ordered", Operation::Ordered(Source::Alist)),
     Builtin::unary("mapping-min-key", |heap, a| {
         Ok(extreme_entry(heap, a, End::Min)?.0)
     }),
@@ -163,8 +163,8 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("mapping-max-value", |heap, a| {
         Ok(extreme_entry(heap, a, End::Max)?.1)
     }),
-    Builtin::operation(Operation::Extreme(End::Min)),
-    Builtin::operation(Operation::Extreme(End::Max)),
+    Builtin::operation("mapping-min-entry", Operation::Extreme(End::Min)),
+    Builtin::operation("mapping-max-entry", Operation::Extreme(End::Max)),
 ];
 
 /// Which collection a procedure takes: a mapping, whose tree holds the keys

@@ -67,20 +67,6 @@ impl StringPending {
 }
 
 impl StringOperation {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Check(check) => check.name(),
-            Self::Seek(seek) => seek.name(),
-            Self::Count => "string-count",
-            Self::Fold(Direction::Left) => "string-fold",
-            Self::Fold(Direction::Right) => "string-fold-right",
-            Self::Filter(filter) => filter.name(),
-            Self::Tabulate => "string-tabulate",
-            Self::Unfold(Direction::Left) => "string-unfold",
-            Self::Unfold(Direction::Right) => "string-unfold-right",
-        }
-    }
-
     /// Whether the operation takes a call of `argc` arguments. SRFI 152:
     /// `(string-index string pred [start [end]])`,
     /// `(string-count string pred [start [end]])`,

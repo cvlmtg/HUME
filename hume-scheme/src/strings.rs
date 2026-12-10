@@ -234,11 +234,7 @@ fn from_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let mut pairs = lists::pairs(a);
     while let Some(pair) = pairs.next(heap) {
         let c = character(heap.car(pair?))?;
-        text.push(
-            c,
-            #[cfg(test)]
-            &heap.stats,
-        );
+        text.push(c);
     }
     text.shrink();
     Ok(Value::String(heap.alloc_text(text)))

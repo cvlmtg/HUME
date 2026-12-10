@@ -9,7 +9,7 @@ use crate::compiler::{Environment, IncludeResolver};
 use crate::error::{Error, Source};
 use crate::heap::{EnvironmentHandle, Heap, HeapRef, StringHandle};
 use crate::host::Host;
-use crate::library::{self, Found, Libraries, LibraryName};
+use crate::library::{Found, Libraries, LibraryName};
 use crate::reader::{Reader, SpanTable};
 use crate::value::Value;
 
@@ -56,22 +56,8 @@ impl TopLevel {
         };
         let standard = Environment::standard(builtin::standard_variables(heap, environments, host));
         heap.locations_mut().close_standard();
-        let standard = heap.alloc_standard(standard);
+        heap.alloc_standard(standard);
         heap.make_interaction(environments.interaction, &[]);
-        let report = library::r5rs_exports(heap, standard);
-        let null = report
-            .iter()
-            .filter(|(_, export)| !export.is_variable())
-            .cloned()
-            .collect::<Vec<_>>();
-        for (handle, imports) in [(environments.report, report), (environments.null, null)] {
-            heap.environment_mut(handle, |environment, _| {
-                environment
-                    .import_all(standard, imports)
-                    .expect("the names of a library are distinct");
-                environment.seal();
-            });
-        }
         Self {
             interaction: environments.interaction,
             libraries: Libraries::default(),

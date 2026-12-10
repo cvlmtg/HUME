@@ -258,15 +258,37 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("comparator-equality-predicate", equality_predicate),
     Builtin::unary("comparator-ordering-predicate", ordering_predicate),
     Builtin::unary("comparator-hash-function", hash_function),
-    Builtin::operation(Operation::Invoke(Invoker::TestType)),
-    Builtin::operation(Operation::Invoke(Invoker::CheckType)),
-    Builtin::operation(Operation::Invoke(Invoker::Hash)),
-    Builtin::operation(Operation::Compare(Relation::Equal)),
-    Builtin::operation(Operation::Compare(Relation::Less)),
-    Builtin::operation(Operation::Compare(Relation::Greater)),
-    Builtin::operation(Operation::Compare(Relation::LessOrEqual)),
-    Builtin::operation(Operation::Compare(Relation::GreaterOrEqual)),
+    invoking(Invoker::TestType),
+    invoking(Invoker::CheckType),
+    invoking(Invoker::Hash),
+    comparing(Relation::Equal),
+    comparing(Relation::Less),
+    comparing(Relation::Greater),
+    comparing(Relation::LessOrEqual),
+    comparing(Relation::GreaterOrEqual),
 ];
+
+/// The procedure that carries out `invoker`.
+pub(crate) const fn invoking(invoker: Invoker) -> Builtin {
+    Builtin::operation(invoker.name(), Operation::Invoke(invoker))
+}
+
+/// The procedure that compares objects under a comparator by `relation`.
+pub(crate) const fn comparing(relation: Relation) -> Builtin {
+    Builtin::operation(comparison_name(relation), Operation::Compare(relation))
+}
+
+/// The name of the procedure that compares objects under a comparator by
+/// `relation`.
+const fn comparison_name(relation: Relation) -> &'static str {
+    match relation {
+        Relation::Equal => "=?",
+        Relation::Less => "<?",
+        Relation::Greater => ">?",
+        Relation::LessOrEqual => "<=?",
+        Relation::GreaterOrEqual => ">=?",
+    }
+}
 
 /// The procedure stored where a comparator has no ordering.
 const NO_ORDERING: Builtin = Builtin::binary("comparator-ordering", |_, _, _| {
@@ -422,12 +444,14 @@ fn make_sequence_comparator(
 }
 
 /// What an accessor of `comparator` returns: for a made comparator, its
-/// own procedure `stored` names, and for any other kind a procedure that
-/// carries out `asking` with the comparator bound as its first argument.
+/// own procedure `stored` names, and for any other kind the procedure
+/// `name` that carries out `asking` with the comparator bound as its first
+/// argument.
 fn predicate(
     heap: &mut Heap,
     comparator: Value,
     stored: fn(&Procedures) -> Value,
+    name: &'static str,
     asking: Operation,
 ) -> Result<Value, Error> {
     match heap.comparator(self::comparator(comparator)?).kind {
@@ -439,29 +463,32 @@ fn predicate(
         | ComparatorKind::Mapping { .. }
         | ComparatorKind::Hashmap { .. }
         | ComparatorKind::Set
-        | ComparatorKind::Bag => Ok(Value::Native(heap.alloc_bound(asking, comparator))),
+        | ComparatorKind::Bag => Ok(Value::Native(heap.alloc_bound(name, asking, comparator))),
     }
 }
 
 fn type_test_predicate(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    predicate(
-        heap,
-        a,
-        |p| p.type_test,
-        Operation::Invoke(Invoker::TestType),
-    )
+    let invoker = Invoker::TestType;
+    let asking = Operation::Invoke(invoker);
+    predicate(heap, a, |p| p.type_test, invoker.name(), asking)
 }
 
 fn equality_predicate(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    predicate(heap, a, |p| p.equality, Operation::Compare(Relation::Equal))
+    let relation = Relation::Equal;
+    let asking = Operation::Compare(relation);
+    predicate(heap, a, |p| p.equality, comparison_name(relation), asking)
 }
 
 fn ordering_predicate(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    predicate(heap, a, |p| p.ordering, Operation::Compare(Relation::Less))
+    let relation = Relation::Less;
+    let asking = Operation::Compare(relation);
+    predicate(heap, a, |p| p.ordering, comparison_name(relation), asking)
 }
 
 fn hash_function(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    predicate(heap, a, |p| p.hash, Operation::Invoke(Invoker::Hash))
+    let invoker = Invoker::Hash;
+    let asking = Operation::Invoke(invoker);
+    predicate(heap, a, |p| p.hash, invoker.name(), asking)
 }
 
 /// An invoker: a procedure that calls one of a comparator's procedures on
@@ -475,6 +502,17 @@ pub(crate) enum Invoker {
     CheckType,
     /// `comparator-hash`: what the hash function returns.
     Hash,
+}
+
+impl Invoker {
+    /// The name of the procedure that carries out the invoker.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::TestType => "comparator-test-type",
+            Self::CheckType => "comparator-check-type",
+            Self::Hash => "comparator-hash",
+        }
+    }
 }
 
 /// A question a comparator answers, with the objects it is about.

@@ -33,11 +33,10 @@ use super::stx::{self, Element, Identifier, InsertedKeyword, OpenObjects, Proper
 use super::{Expander, Site};
 use crate::builtin::Builtin;
 use crate::code::{ExtendedFormals, FormalsShape, NamedFormal, Relation};
-use crate::comparators::{Invoker, hash};
+use crate::comparators::{self, Invoker, hash};
 use crate::control;
 use crate::error::Error;
 use crate::heap::{Heap, HeapRef, RecordOp};
-use crate::operation::Operation;
 use crate::records;
 use crate::symbol::Symbol;
 use crate::value::{EqvKey, Value};
@@ -461,10 +460,9 @@ fn comparator_if(
     let Ok([first, second, less, equal, greater]) = <[Stx; 5]>::try_from(items) else {
         unreachable!("five operands follow the comparator");
     };
-    let mut embed = |operation: Operation| embedded(expander, &Builtin::operation(operation));
-    let check = embed(Operation::Invoke(Invoker::CheckType));
-    let precedes = embed(Operation::Compare(Relation::Less));
-    let equals = embed(Operation::Compare(Relation::Equal));
+    let check = embedded(expander, &comparators::invoking(Invoker::CheckType));
+    let precedes = embedded(expander, &comparators::comparing(Relation::Less));
+    let equals = embedded(expander, &comparators::comparing(Relation::Equal));
     let variables = [(); 3].map(|()| fresh(expander, Identifier::Symbol(Symbol::COMPARATOR_IF)));
     let [c, a, b] = variables.clone().map(Stx::Identifier);
     let ask = |procedure: Stx| Stx::proper(vec![procedure, c.clone(), a.clone(), b.clone()]);

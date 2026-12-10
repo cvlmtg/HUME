@@ -130,7 +130,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary("string-ci-hash", string_ci),
     Builtin::unary("symbol-hash", symbol),
     Builtin::unary("number-hash", number),
-    Builtin::operation(Operation::DefaultHash),
+    Builtin::operation("default-hash", Operation::DefaultHash),
 ];
 
 /// The hash a hashed collection uses for the keys of a comparator its maker

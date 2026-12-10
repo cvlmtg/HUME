@@ -1,5 +1,6 @@
 use crate::heap::Census;
 use crate::interpreter::Interpreter;
+use crate::probes::{self, Probe};
 use crate::testing::{
     as_vector, assert_bound, assert_raises, assert_values, call_growth, eval, eval_error, fixnums,
     new_objects, string_text,
@@ -416,15 +417,11 @@ fn vector_procedures_allocate_what_they_return() {
         ("(vector->string chars)", &one_string),
     ] {
         let thunk = eval(&mut interpreter, &format!("(lambda () {call})"));
-        let widen_before = interpreter.heap().stats.widen_steps.get();
+        let widen_before = probes::taken(Probe::Widen);
         let walk_before = interpreter.heap().stats.walk_steps.get();
         let (_, growth) = call_growth(&mut interpreter, thunk, &[]);
         assert_eq!(&growth, expected, "{call}");
-        assert_eq!(
-            interpreter.heap().stats.widen_steps.get(),
-            widen_before,
-            "{call}"
-        );
+        assert_eq!(probes::taken(Probe::Widen), widen_before, "{call}");
         let walked = interpreter.heap().stats.walk_steps.get() - walk_before;
         let expected_walk = if call == "(list->vector l)" { 5 } else { 0 };
         assert_eq!(walked, expected_walk, "{call}");
@@ -451,7 +448,7 @@ fn sized_constructors_raise_when_storage_cannot_be_had() {
             ("(make-string 3 #\\λ)", "\"λλλ\""),
         ],
     );
-    let widen_before = interpreter.heap().stats.widen_steps.get();
+    let widen_before = probes::taken(Probe::Widen);
     eval(&mut interpreter, "(make-string 3 #\\x1D538)");
-    assert_eq!(interpreter.heap().stats.widen_steps.get(), widen_before);
+    assert_eq!(probes::taken(Probe::Widen), widen_before);
 }

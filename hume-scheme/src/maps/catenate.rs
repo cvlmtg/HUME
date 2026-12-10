@@ -17,16 +17,9 @@ use crate::operation::{Answer, Machine, Next, Operation, Pending, Twin};
 use crate::value::Value;
 
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::Catenate(Twin::Pure)),
-    Builtin::operation(Operation::Catenate(Twin::Linear)),
+    Builtin::operation("mapping-catenate", Operation::Catenate(Twin::Pure)),
+    Builtin::operation("mapping-catenate!", Operation::Catenate(Twin::Linear)),
 ];
-
-pub(crate) const fn name(twin: Twin) -> &'static str {
-    match twin {
-        Twin::Pure => "mapping-catenate",
-        Twin::Linear => "mapping-catenate!",
-    }
-}
 
 /// SRFI 146: `(mapping-catenate comparator mapping1 key value mapping2)`,
 /// `(mapping-catenate! mapping1 key value mapping2)`.

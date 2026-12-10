@@ -1,5 +1,7 @@
 use super::*;
-use crate::code::{CaptureSource, Clause, FormalsShape, Takes};
+use crate::code::{
+    CaptureIndex, CaptureSource, CellIndex, Clause, CodeIndex, ConstantIndex, FormalsShape, Takes,
+};
 
 const R0: Reg = Reg::new(0);
 const R1: Reg = Reg::new(1);
@@ -34,7 +36,10 @@ fn maker(registers: u32, cells: u32, writes_r1: bool) -> Code {
         instructions.push(Instr::Unspecified { dst: R1 });
     }
     instructions.extend([
-        Instr::MakeClosure { dst: R0, code: 1 },
+        Instr::MakeClosure {
+            dst: R0,
+            code: CodeIndex::new(1),
+        },
         Instr::Return { src: R0 },
     ]);
     code(instructions, registers, cells, Vec::new())
@@ -47,7 +52,7 @@ fn made(captures: Vec<CaptureSource>) -> Code {
         vec![
             Instr::Capture {
                 dst: R0,
-                capture: 0,
+                capture: CaptureIndex::new(0),
             },
             Instr::Return { src: R0 },
         ],
@@ -65,7 +70,7 @@ fn a_well_formed_unit_passes() {
         vec![
             Instr::Constant {
                 dst: R0,
-                constant: 0,
+                constant: ConstantIndex::new(0),
             },
             Instr::Return { src: R0 },
         ],
@@ -81,7 +86,7 @@ fn every_index_an_instruction_names_is_in_range() {
     let returns_r0 = Instr::Return { src: R0 };
     let constant_r0 = Instr::Constant {
         dst: R0,
-        constant: 0,
+        constant: ConstantIndex::new(0),
     };
     let cases: [(&str, Vec<Code>, usize, &str); 9] = [
         (
@@ -90,7 +95,7 @@ fn every_index_an_instruction_names_is_in_range() {
                 vec![
                     Instr::Constant {
                         dst: R1,
-                        constant: 0,
+                        constant: ConstantIndex::new(0),
                     },
                     constant_r0,
                     returns_r0,
@@ -111,7 +116,7 @@ fn every_index_an_instruction_names_is_in_range() {
                         base: R0,
                         required: 2,
                         rest: false,
-                        formals: 0,
+                        formals: ConstantIndex::new(0),
                     },
                     returns_r0,
                 ],
@@ -125,7 +130,14 @@ fn every_index_an_instruction_names_is_in_range() {
         (
             "a cell past the clause's",
             vec![code(
-                vec![constant_r0, Instr::SetCell { cell: 0, src: R0 }, returns_r0],
+                vec![
+                    constant_r0,
+                    Instr::SetCell {
+                        cell: CellIndex::new(0),
+                        src: R0,
+                    },
+                    returns_r0,
+                ],
                 1,
                 0,
                 Vec::new(),
@@ -159,13 +171,19 @@ fn every_index_an_instruction_names_is_in_range() {
         ),
         (
             "a closure capturing a cell past the clause's",
-            vec![maker(1, 0, false), made(vec![CaptureSource::Cell(0)])],
+            vec![
+                maker(1, 0, false),
+                made(vec![CaptureSource::Cell(CellIndex::new(0))]),
+            ],
             0,
             "past its clause's cells",
         ),
         (
             "a closure capturing a capture past the code's",
-            vec![maker(1, 0, false), made(vec![CaptureSource::Capture(0)])],
+            vec![
+                maker(1, 0, false),
+                made(vec![CaptureSource::Capture(CaptureIndex::new(0))]),
+            ],
             0,
             "past the code's captures",
         ),
@@ -181,7 +199,10 @@ fn every_index_an_instruction_names_is_in_range() {
 #[test]
 fn a_jump_back_brings_its_head_what_the_head_reads() {
     let r2 = Reg::new(2);
-    let constant = |dst| Instr::Constant { dst, constant: 0 };
+    let constant = |dst| Instr::Constant {
+        dst,
+        constant: ConstantIndex::new(0),
+    };
     let loop_through = |body: Instr| {
         code(
             vec![
@@ -227,7 +248,10 @@ fn a_jump_back_brings_its_head_what_the_head_reads() {
 #[test]
 fn a_test_that_jumps_back_brings_its_target_what_the_target_reads() {
     let r2 = Reg::new(2);
-    let constant = |dst| Instr::Constant { dst, constant: 0 };
+    let constant = |dst| Instr::Constant {
+        dst,
+        constant: ConstantIndex::new(0),
+    };
     // The loop's test at 3 jumps to its body at 5, and the body ends with
     // the test again, which jumps back to 5 or goes on to the exit at 4.
     let loop_through = |body: Instr| {
@@ -291,7 +315,7 @@ fn call_for_values(receive: u32, between: Option<Instr>) -> Code {
             base: R0,
             required: 0,
             rest: false,
-            formals: 0,
+            formals: ConstantIndex::new(0),
         },
         Instr::Return { src: R0 },
     ]);

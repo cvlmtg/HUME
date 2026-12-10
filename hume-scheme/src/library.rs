@@ -39,6 +39,7 @@ use crate::value::Value;
 pub(crate) use declaration::{Declaration, Included, define_library};
 pub(crate) use import::{ImportSet, import_declaration};
 use provided::ProvidedLibrary;
+pub(crate) use provided::features as provided_features;
 pub use provided::provided_libraries;
 use standard::StandardLibrary;
 
@@ -171,12 +172,6 @@ impl Library {
     /// The environment the library exports from.
     pub(crate) fn environment(&self) -> EnvironmentHandle {
         self.environment
-    }
-
-    /// Each name the library exports, for a test that lists some.
-    #[cfg(test)]
-    pub(crate) fn names(&self) -> impl Iterator<Item = Symbol> + '_ {
-        self.exports.keys().copied()
     }
 
     /// What the library exports as `name`, if it exports it.
@@ -437,13 +432,6 @@ impl Libraries {
             unreachable!("a library is loaded once");
         };
         vacant.insert(library)
-    }
-
-    /// The library `parts` names, if it is loaded, for a test that reads its
-    /// counters.
-    #[cfg(test)]
-    pub(crate) fn loaded(&self, parts: &[LibraryNamePart]) -> Option<&Library> {
-        self.loaded.get(parts)
     }
 
     /// Whether `name` names a library, which a `library` feature

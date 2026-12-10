@@ -42,15 +42,19 @@ impl Member {
     }
 }
 
-/// A provided library: its name, the names it exports as the standard
-/// environment's bindings, the tables of procedures it exports, the
-/// variables it exports and the keywords of the syntax it exports. A
-/// procedure two provided libraries export is a row of a table both list, so
-/// both export one binding; a procedure a provided library shares with the
-/// standard libraries is a name of `standard`, in no table, so one
-/// identifier has one binding in every library that exports it.
+/// A provided library: its name, the feature identifier that names it, the
+/// names it exports as the standard environment's bindings, the tables of
+/// procedures it exports, the variables it exports and the keywords of the
+/// syntax it exports. A procedure two provided libraries export is a row of
+/// a table both list, so both export one binding; a procedure a provided
+/// library shares with the standard libraries is a name of `standard`, in
+/// no table, so one identifier has one binding in every library that
+/// exports it.
 pub(super) struct ProvidedLibrary {
     name: &'static [Member],
+    /// R7RS Appendix B's identifier of the SRFI, which two libraries of
+    /// one SRFI share.
+    feature: &'static str,
     standard: &'static [&'static [&'static str]],
     tables: &'static [&'static [Builtin]],
     variables: &'static [Variable],
@@ -147,6 +151,7 @@ const SRFI: Member = Member::Identifier("srfi");
 const LIBRARIES: &[ProvidedLibrary] = &[
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(128)],
+        feature: "srfi-128",
         standard: &[],
         tables: &[
             comparators::IS_COMPARATOR,
@@ -158,6 +163,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(146)],
+        feature: "srfi-146",
         standard: &[],
         tables: &[
             comparators::IS_COMPARATOR,
@@ -181,6 +187,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(146), Member::Identifier("hash")],
+        feature: "srfi-146",
         standard: &[],
         tables: &[
             comparators::IS_COMPARATOR,
@@ -198,6 +205,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(113)],
+        feature: "srfi-113",
         standard: &[],
         tables: &[
             maps::SET_READS,
@@ -222,6 +230,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(111)],
+        feature: "srfi-111",
         standard: &[],
         tables: &[boxes::PROCEDURES],
         variables: &[],
@@ -229,6 +238,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(1)],
+        feature: "srfi-1",
         standard: &[SRFI_1_BASE, standard::CXR],
         tables: &[
             lists::shape::PROCEDURES,
@@ -249,6 +259,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(132)],
+        feature: "srfi-132",
         standard: &[],
         tables: &[sorting::PROCEDURES],
         variables: &[],
@@ -256,6 +267,7 @@ const LIBRARIES: &[ProvidedLibrary] = &[
     },
     ProvidedLibrary {
         name: &[SRFI, Member::Integer(152)],
+        feature: "srfi-152",
         standard: &[SRFI_152_STANDARD],
         tables: &[
             strings::slice::PROCEDURES,
@@ -277,6 +289,12 @@ pub fn provided_libraries() -> impl Iterator<Item = Box<[LibraryNamePart]>> {
     LIBRARIES
         .iter()
         .map(|library| library.name.iter().map(Member::part).collect())
+}
+
+/// The feature identifier of each provided library, once per library, so
+/// once or more per identifier.
+pub(crate) fn features() -> impl Iterator<Item = &'static str> {
+    LIBRARIES.iter().map(|library| library.feature)
 }
 
 /// The provided library named `name`, if there is one.

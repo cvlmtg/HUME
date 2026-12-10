@@ -6,6 +6,7 @@ use crate::comparators::Procedures;
 use crate::globals::GlobalSlot;
 use crate::interpreter::Interpreter;
 use crate::lists;
+use crate::probes::{self, Probe};
 use crate::testing::{
     MILLION, as_fixnum, as_pair, as_vector, car_chain, cycle, eval, fixnums, form_unit, library,
     panic_message, singleton, top_level, vector_chain, writable,
@@ -1034,7 +1035,7 @@ fn code_with(constants: Vec<Value>) -> CodeRef {
             1,
             Vec::new(),
         ),
-        index: 0,
+        index: CodeIndex::new(0),
     }
 }
 
@@ -1342,10 +1343,10 @@ fn a_string_widens_once_per_width() {
     let string = heap.alloc_string("a".repeat(n));
     let string = writable(&heap, string);
     let widened = |heap: &mut Heap, at: usize, c: char| {
-        let before = heap.stats.widen_steps.get();
+        let before = probes::taken(Probe::Widen);
         heap.string_put(string.handle(), at, c)
             .expect("a string that is no constant takes a character below its end");
-        heap.stats.widen_steps.get() - before
+        probes::taken(Probe::Widen) - before
     };
     assert_eq!(widened(&mut heap, 0, 'b'), 0, "ASCII into ASCII");
     assert_eq!(widened(&mut heap, 1, 'λ'), n, "ASCII to BMP");
@@ -1355,11 +1356,11 @@ fn a_string_widens_once_per_width() {
     assert_eq!(widened(&mut heap, 5, 'λ'), 0, "BMP into wide");
     assert_eq!(widened(&mut heap, 1, 'a'), 0, "ASCII into wide");
     let narrow = heap.alloc_string("a".repeat(n));
-    let before = heap.stats.widen_steps.get();
+    let before = probes::taken(Probe::Widen);
     heap.string_put(narrow, 0, '\u{1F700}')
         .expect("a string that is no constant takes a character below its end");
     assert_eq!(
-        heap.stats.widen_steps.get() - before,
+        probes::taken(Probe::Widen) - before,
         n,
         "ASCII to wide at once"
     );
@@ -1386,11 +1387,11 @@ fn needs_collection_follows_the_floor_whatever_the_live_size() {
         let _root = heap.root(Value::String(live));
         string_of_bytes(&mut heap, 100);
         heap.collect([]);
-        assert_eq!(heap.stats.kept, LIVE);
+        assert_eq!(heap.kept(), LIVE);
         assert!(!heap.needs_collection());
 
         string_of_bytes(&mut heap, since);
-        assert_eq!(heap.live_bytes - heap.stats.kept, since);
+        assert_eq!(heap.live_bytes - heap.kept(), since);
         assert_eq!(heap.needs_collection(), needed, "{since} bytes since");
     }
 }
@@ -1420,7 +1421,7 @@ fn a_full_collection_waits_in_proportion_to_the_slots_it_sweeps() {
         match heap.due() {
             None => {}
             Some(Collection::Young) => heap.collect_as(Collection::Young, []),
-            Some(Collection::Full) => break heap.stats.kept - Heap::PAIR_BYTES,
+            Some(Collection::Full) => break heap.kept() - Heap::PAIR_BYTES,
         }
     };
     assert!(
@@ -1894,9 +1895,9 @@ fn an_environment_keeps_the_environments_it_imports_from_alive() {
     let name = heap.intern("x");
     let census = heap.census();
     let locations = heap.locations().live();
-    let mut exporter = Environment::open();
     let pair = heap.alloc_pair(Value::Fixnum(1), Value::Fixnum(2));
-    exporter.bind(name, Value::Pair(pair), heap.locations_mut());
+    let slot = heap.locations_mut().bound(name, Value::Pair(pair));
+    let exporter = Environment::provided([(name, slot)], []);
     let export = exporter.export(name, heap.locations()).expect("x is bound");
     let exporter = heap.alloc_environment(exporter);
     let mut importer = Environment::open();
@@ -2015,7 +2016,13 @@ fn a_young_object_a_patch_or_a_shared_promise_stores_survives_a_young_collection
         1,
         Vec::new(),
     );
-    let closure = heap.alloc_closure(CodeRef { unit, index: 0 }, Box::new([Variable::Unassigned]));
+    let closure = heap.alloc_closure(
+        CodeRef {
+            unit,
+            index: CodeIndex::new(0),
+        },
+        Box::new([Variable::Unassigned]),
+    );
     let promise = heap.alloc_promise(PromiseState::Forced(Value::Fixnum(0)));
     let _roots = [
         heap.root(Value::Closure(closure)),
@@ -2024,7 +2031,7 @@ fn a_young_object_a_patch_or_a_shared_promise_stores_survives_a_young_collection
     heap.collect([]);
 
     let patched = heap.cons(Value::Fixnum(1), Value::EmptyList);
-    heap.patch_capture(closure, 0, Value::Pair(patched));
+    heap.patch_capture(closure, CaptureIndex::new(0), Value::Pair(patched));
     let shared = heap.cons(Value::Fixnum(2), Value::EmptyList);
     let forced = heap.alloc_promise(PromiseState::Forced(Value::Pair(shared)));
     heap.promise_update(promise, forced);
@@ -2293,7 +2300,10 @@ fn a_dead_closures_captures_serve_the_next_closure_of_their_count() {
         1,
         Vec::new(),
     );
-    let code = CodeRef { unit, index: 0 };
+    let code = CodeRef {
+        unit,
+        index: CodeIndex::new(0),
+    };
     heap.alloc_closure(
         code.clone(),
         Box::new([Variable::Value(Value::Fixnum(1)), Variable::Unassigned]),

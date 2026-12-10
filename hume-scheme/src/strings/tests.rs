@@ -1,6 +1,7 @@
 use std::iter;
 
 use crate::interpreter::Interpreter;
+use crate::probes::{self, Probe};
 use crate::testing::{
     as_fixnum, assert_allocation_independent_of_count, assert_raises_texts, assert_values,
     call_outcome, eval, eval_error, irritant_texts, string_text, wide_string_source,
@@ -321,10 +322,10 @@ fn the_first_offending_argument_is_the_one_reported() {
 /// widening strings converted during the call.
 fn widen_steps(interpreter: &mut Interpreter, name: &str) -> (Value, usize) {
     let thunk = eval(interpreter, name);
-    let before = interpreter.heap().stats.widen_steps.get();
+    let before = probes::taken(Probe::Widen);
     let result =
         call_outcome(interpreter, thunk, &[]).unwrap_or_else(|error| panic!("{name}: {error:?}"));
-    (result, interpreter.heap().stats.widen_steps.get() - before)
+    (result, probes::taken(Probe::Widen) - before)
 }
 
 #[test]

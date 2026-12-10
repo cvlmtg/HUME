@@ -16,31 +16,34 @@ use super::forward::{
 use super::operation::{ListOperation, ListPending};
 use crate::builtin::Builtin;
 use crate::error::Error;
-use crate::operation::{Awaits, Machine, Next, Operation, Pending, Twin};
+use crate::operation::{Awaits, Machine, Next, Operation, Pending};
 use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that search one list.
 pub(crate) const SCANS: &[Builtin] = &[
-    scan(Scan::Find),
-    scan(Scan::FindTail),
-    scan(Scan::TakeWhile(Twin::Pure)),
-    scan(Scan::TakeWhile(Twin::Linear)),
-    scan(Scan::DropWhile),
-    scan(Scan::Span(Twin::Pure)),
-    scan(Scan::Span(Twin::Linear)),
-    scan(Scan::Break(Twin::Pure)),
-    scan(Scan::Break(Twin::Linear)),
+    scan("find", Scan::Find),
+    scan("find-tail", Scan::FindTail),
+    scan("take-while", Scan::TakeWhile),
+    scan("take-while!", Scan::TakeWhile),
+    scan("drop-while", Scan::DropWhile),
+    scan("span", Scan::Span),
+    scan("span!", Scan::Span),
+    scan("break", Scan::Break),
+    scan("break!", Scan::Break),
 ];
 
-const fn scan(scan: Scan) -> Builtin {
-    Builtin::operation(Operation::List(ListOperation::Scan(scan)))
+const fn scan(name: &'static str, scan: Scan) -> Builtin {
+    Builtin::operation(name, Operation::List(ListOperation::Scan(scan)))
 }
 
 /// The procedures of `(srfi 1)` that search lists for a tuple.
 pub(crate) const PROBES: &[Builtin] = &[
-    Builtin::operation(Operation::List(ListOperation::Probe(Probe::Any))),
-    Builtin::operation(Operation::List(ListOperation::Probe(Probe::Every))),
-    Builtin::operation(Operation::List(ListOperation::Probe(Probe::Index))),
+    Builtin::operation("any", Operation::List(ListOperation::Probe(Probe::Any))),
+    Builtin::operation("every", Operation::List(ListOperation::Probe(Probe::Every))),
+    Builtin::operation(
+        "list-index",
+        Operation::List(ListOperation::Probe(Probe::Index)),
+    ),
 ];
 
 /// A search of one list for the first element a predicate is true or false
@@ -52,41 +55,27 @@ pub(crate) enum Scan {
     /// `find-tail`: the pair of that element, or `#f`.
     FindTail,
     /// `take-while`: the elements before the first it is false of.
-    TakeWhile(Twin),
+    TakeWhile,
     /// `drop-while`: the pairs from the first it is false of on.
     DropWhile,
     /// `span`: `take-while` and `drop-while`, as two values.
-    Span(Twin),
+    Span,
     /// `break`: `span` of the negated predicate.
-    Break(Twin),
+    Break,
 }
 
 /// The slot of the list: the predicate comes before it.
 const LIST: usize = 1;
 
 impl Scan {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Find => "find",
-            Self::FindTail => "find-tail",
-            Self::TakeWhile(Twin::Pure) => "take-while",
-            Self::TakeWhile(Twin::Linear) => "take-while!",
-            Self::DropWhile => "drop-while",
-            Self::Span(Twin::Pure) => "span",
-            Self::Span(Twin::Linear) => "span!",
-            Self::Break(Twin::Pure) => "break",
-            Self::Break(Twin::Linear) => "break!",
-        }
-    }
-
     /// The answer of the predicate the search ends on.
     const fn stops_on(self) -> bool {
-        matches!(self, Self::Find | Self::FindTail | Self::Break(_))
+        matches!(self, Self::Find | Self::FindTail | Self::Break)
     }
 
     /// Whether the search collects the elements before the one it ends on.
     const fn collects(self) -> bool {
-        matches!(self, Self::TakeWhile(_) | Self::Span(_) | Self::Break(_))
+        matches!(self, Self::TakeWhile | Self::Span | Self::Break)
     }
 
     /// Where the search keeps the pair the predicate is called on.
@@ -126,12 +115,12 @@ fn scan_round(machine: &mut Machine<'_>, scan: Scan) -> Result<Next, Error> {
 fn scan_ended(machine: &mut Machine<'_>, scan: Scan) -> Next {
     match scan {
         Scan::Find | Scan::FindTail => machine.give(Value::Bool(false)),
-        Scan::TakeWhile(_) => {
+        Scan::TakeWhile => {
             let prefix = finished(machine, 0);
             machine.give(prefix)
         }
         Scan::DropWhile => machine.give(Value::EmptyList),
-        Scan::Span(_) | Scan::Break(_) => {
+        Scan::Span | Scan::Break => {
             let prefix = finished(machine, 0);
             machine.give_values(&[prefix, Value::EmptyList])
         }
@@ -150,11 +139,11 @@ pub(super) fn scanned(machine: &mut Machine<'_>, scan: Scan) -> Result<Next, Err
                 machine.give(element)
             }
             Scan::FindTail | Scan::DropWhile => machine.give(Value::Pair(pair)),
-            Scan::TakeWhile(_) => {
+            Scan::TakeWhile => {
                 let prefix = finished(machine, 0);
                 machine.give(prefix)
             }
-            Scan::Span(_) | Scan::Break(_) => {
+            Scan::Span | Scan::Break => {
                 let prefix = finished(machine, 0);
                 machine.give_values(&[prefix, Value::Pair(pair)])
             }
@@ -180,14 +169,6 @@ pub(crate) enum Probe {
 }
 
 impl Probe {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Any => "any",
-            Self::Every => "every",
-            Self::Index => "list-index",
-        }
-    }
-
     /// Where the search keeps its saved walks: after the count of
     /// `list-index`.
     const fn walks(self) -> usize {
