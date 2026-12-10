@@ -64,7 +64,7 @@ What a server is registered with.
 Each language's servers in priority order. Root markers are not here: they belong to the
 language (`runtime/scheme/languages/<name>.scm`, or `configure-language!`'s `#:roots`).
 
-```scheme
+```text
 (lang-name (servers (server-name [(only-features feature…) | (except-features feature…)])…))
 ```
 

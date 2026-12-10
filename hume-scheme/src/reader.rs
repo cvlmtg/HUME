@@ -1695,17 +1695,26 @@ fn is_dot_subsequent(c: char) -> bool {
     is_sign_subsequent(c) || c == '.'
 }
 
-/// The byte offset where each datum of `text` ends, in order. An embedder's
-/// tests split a source into its top-level forms with it.
+/// The byte offset where each datum of `text` ends, in order, read one datum
+/// per item, so text after the datums taken is never read. A read error is
+/// the last item. An embedder's tests split a source into its top-level
+/// forms with it.
 #[cfg(any(test, feature = "test-util"))]
-pub fn datum_ends(text: &str) -> Result<Vec<usize>, ReadError> {
+pub fn datum_ends(text: &str) -> impl Iterator<Item = Result<usize, ReadError>> + '_ {
     let mut heap = Heap::default();
     let mut reader = Reader::new(text);
-    let mut ends = Vec::new();
-    while reader.read(&mut heap)?.is_some() {
-        ends.push(reader.position());
-    }
-    Ok(ends)
+    let mut failed = false;
+    std::iter::from_fn(move || {
+        if failed {
+            return None;
+        }
+        let end = reader
+            .read(&mut heap)
+            .map(|datum| datum.map(|_| reader.position()))
+            .transpose();
+        failed = matches!(end, Some(Err(_)));
+        end
+    })
 }
 
 #[cfg(test)]

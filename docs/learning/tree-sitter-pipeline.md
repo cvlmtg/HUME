@@ -61,7 +61,7 @@ buffer gets its own syntax tree, and one compiled query walks them all.
 A highlight query is a tree-sitter `.scm` file. Its patterns match subtrees
 and annotate them with named captures:
 
-```scheme
+```text
 (function_item name: (identifier) @function)
 (string_literal) @string
 ["fn" "let" "mut"] @keyword

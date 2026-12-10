@@ -1553,6 +1553,19 @@ fn a_scan_that_runs_out_of_text_goes_on_from_where_the_text_ended() {
 #[test]
 fn datum_ends_gives_the_offset_after_each_top_level_datum() {
     // `(a b)` is bytes 0..5, `c` 6..7, and `"s"` 12..15 after the comment line.
-    let ends = datum_ends("(a b) c ; x\n\"s\"").expect("the text reads");
-    assert_eq!(ends, [5, 7, 15]);
+    let ends: Result<Vec<_>, _> = datum_ends("(a b) c ; x\n\"s\"").collect();
+    assert_eq!(ends.expect("the text reads"), [5, 7, 15]);
+}
+
+#[test]
+fn datum_ends_reads_no_further_than_the_datums_taken() {
+    let mut ends = datum_ends("(a), the count )");
+    assert_eq!(ends.next().map(|end| end.expect("`(a)` reads")), Some(3));
+}
+
+#[test]
+fn datum_ends_stops_after_an_error() {
+    let ends: Vec<_> = datum_ends("(a) ) b").take(3).collect();
+    assert_eq!(ends.len(), 2, "{ends:?}");
+    assert!(ends[1].is_err(), "{ends:?}");
 }

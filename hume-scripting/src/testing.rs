@@ -27,10 +27,12 @@ pub fn script_path_literal(path: &std::path::Path) -> Option<String> {
 }
 
 /// The byte offset where each top-level datum of the Scheme text `text` ends,
-/// as the interpreter's reader reads it. A malformed text gives what is wrong
-/// and the byte offset where it starts.
-pub fn datum_ends(text: &str) -> Result<Vec<usize>, (String, usize)> {
-    hume_scheme::datum_ends(text).map_err(|error| (error.kind.to_string(), error.offset))
+/// as the interpreter's reader reads it, one datum per item. A malformed
+/// datum gives what is wrong and the byte offset where it starts, as the
+/// last item.
+pub fn datum_ends(text: &str) -> impl Iterator<Item = Result<usize, (String, usize)>> + '_ {
+    hume_scheme::datum_ends(text)
+        .map(|end| end.map_err(|error| (error.kind.to_string(), error.offset)))
 }
 
 #[cfg(test)]
