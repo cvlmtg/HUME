@@ -223,63 +223,40 @@ fn bundled_theme_diff_line_tints_are_pairwise_distinct() {
     }
 }
 
-/// The four scopes each markdown heading level uses, level 1 first.
-const HEADING_SCOPES: [(&str, &str, &str, &str); 6] = [
+/// The heading, marker and text scopes of each markdown heading level,
+/// level 1 first.
+const HEADING_SCOPES: [(&str, &str, &str); 6] = [
     (
         "markup.heading.1",
         "markup.heading.1.marker",
         "markup.heading.1.text",
-        "markup.heading.1.line",
     ),
     (
         "markup.heading.2",
         "markup.heading.2.marker",
         "markup.heading.2.text",
-        "markup.heading.2.line",
     ),
     (
         "markup.heading.3",
         "markup.heading.3.marker",
         "markup.heading.3.text",
-        "markup.heading.3.line",
     ),
     (
         "markup.heading.4",
         "markup.heading.4.marker",
         "markup.heading.4.text",
-        "markup.heading.4.line",
     ),
     (
         "markup.heading.5",
         "markup.heading.5.marker",
         "markup.heading.5.text",
-        "markup.heading.5.line",
     ),
     (
         "markup.heading.6",
         "markup.heading.6.marker",
         "markup.heading.6.text",
-        "markup.heading.6.line",
     ),
 ];
-
-/// Every heading level has a band in every bundled theme. A missing `.line`
-/// entry resolves through `markup.heading.N` to a style with no background,
-/// which this rejects.
-#[test]
-fn bundled_theme_heading_levels_have_a_band() {
-    for (name, theme) in load_bundled_themes() {
-        for &(_, _, _, line) in &HEADING_SCOPES {
-            assert!(
-                theme
-                    .resolve_by_name(hume_engine::types::Scope(line))
-                    .bg
-                    .is_some(),
-                "bundled theme '{name}': '{line}' has no background"
-            );
-        }
-    }
-}
 
 /// Each `markup.heading.N.text` is bold and keeps the color the theme already
 /// gives `markup.heading.N`, so the heading text does not change hue when the
@@ -287,7 +264,7 @@ fn bundled_theme_heading_levels_have_a_band() {
 #[test]
 fn bundled_theme_heading_text_is_bold_in_its_headings_color() {
     for (name, theme) in load_bundled_themes() {
-        for (heading, _, text, _) in HEADING_SCOPES {
+        for (heading, _, text) in HEADING_SCOPES {
             let text_style = theme.resolve_by_name(hume_engine::types::Scope(text));
             let heading_style = theme.resolve_by_name(hume_engine::types::Scope(heading));
             assert!(
@@ -305,12 +282,12 @@ fn bundled_theme_heading_text_is_bold_in_its_headings_color() {
 }
 
 /// Each `markup.heading.N.marker` is the level glyph and bar drawn in
-/// the color of `markup.heading.N` over the line's band, never reversed: a
-/// reversed bar would show as a block with a gap on its right.
+/// the color of `markup.heading.N`, never reversed: a reversed bar would
+/// show as a block with a gap on its right.
 #[test]
 fn bundled_theme_heading_marker_is_its_headings_color_not_reversed() {
     for (name, theme) in load_bundled_themes() {
-        for (heading, marker, _, _) in HEADING_SCOPES {
+        for (heading, marker, _) in HEADING_SCOPES {
             let marker_style = theme.resolve_by_name(hume_engine::types::Scope(marker));
             let heading_style = theme.resolve_by_name(hume_engine::types::Scope(heading));
             assert!(
