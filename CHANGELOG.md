@@ -2,30 +2,67 @@
 
 ## Unreleased
 
+HUME now runs `init.scm` and plugins on its own Scheme interpreter in place of Steel. It follows R7RS-small, except for `call/cc`, and runs scripts about 5 times as fast as Steel. HUME also uses less than half the memory, and starts faster: about 5 times as fast with no configuration, and 7 times as fast with the example `init.scm`.
+
 ### Breaking changes
-- `init.scm` and plugins run on HUME's own Scheme, which follows R7RS-small and adds SRFIs 1, 111, 113, 128, 132, 146 and 152, in place of Steel. A configuration or plugin written for Steel needs the changes below; [Scripting Language](user-manual/docs/scripting.md) describes the language.
-- A script runs a built-in command only through `call!`: write `(call! "delete-selection" pane)` for `(delete-selection pane)`.
-- `struct` is gone: declare a record type with `define-record-type`.
-- Hash maps are [SRFI 146](https://srfi.schemers.org/srfi-146/srfi-146.html) hashmaps, and the values HUME hands over and takes, a plugin's `#:config` included, are hashmaps. `(hash 'key value)` still builds one; write `hashmap-ref`, `hashmap-set`, `hashmap-contains?` and `hashmap-delete` for `hash-ref`, `hash-insert`, `hash-contains?` and `hash-remove`.
-- Hash sets are [SRFI 113](https://srfi.schemers.org/srfi-113/srfi-113.html) sets: write `(set (make-default-comparator) x)`, `set-adjoin` and `set-contains?`.
-- `require` and `provide` are gone: a plugin's entry file brings in the files beside it with `(include "lib/file.scm")`, and all of a plugin's files share its definitions.
-- `to-string` is gone: pass the value to `log!` or `error` after the message, as in `(log! 'info "count:" n)`, or convert it with `number->string`.
-- `print!` is gone: inside an `#:inline-output` command, `display` and `write` reach the terminal.
-- Steel's procedures give way to standard and HUME ones: `file-exists?` for `path-exists?`, `delete-file` or `remove-file!` for `delete-file!`, `get-environment-variable` for `maybe-get-env-var`, `current-jiffy` for `current-milliseconds`, `guard` for `with-handler`, `display` and `newline` for `displayln`, `string-prefix?` and `string-suffix?` for `starts-with?` and `ends-with?`, `string-split` for `split-many`, and `make-dir!`, `dir-entries` and `set-cwd!` for `create-directory!`, `read-dir` and `change-current-directory!`.
-- Steel's `command`, `spawn-process` and `wait` are gone: run a program with `run-capture!` or `spawn-async!`. `time/sleep-ms` is gone too: run code later with `after!`.
-- The `core:stdlib` commands for lists and files are gone: write `find`, `concatenate`, `write-file!`, `remove-dir!`, `remove-file!`, `dir-entries` and `path-absolute?` for `stdlib/find`, `stdlib/concat`, `stdlib/write-file!`, `stdlib/delete-dir!`, `stdlib/delete-file!`, `stdlib/list-entries` and `stdlib/path-absolute?`.
-- `resolve-plugin-path` is gone: a plugin finds its own files with `(plugin-dir)`.
-- `platform-os` and `platform-arch` replace `current-os!` and `target-arch!`, and return symbols: write `(eq? (platform-os) 'windows)`.
+
+A configuration or plugin written for Steel needs the changes below. [Scripting Language](user-manual/docs/scripting.md) describes the language: R7RS-small, with SRFIs 1, 111, 113, 128, 132, 146 and 152.
+
+**Commands and plugin files**
+- Run a built-in command through `call!`: `(delete-selection pane)` becomes `(call! "delete-selection" pane)`.
+- Drop the `load-plugin!` line for `core:steel-server`, which is removed.
+- Replace `require` and `provide` with `include`: a plugin's entry file brings in the files beside it with `(include "lib/file.scm")`, and all of a plugin's files share its definitions.
+- Find a plugin's own files with `(plugin-dir)` instead of `resolve-plugin-path`.
+
+**Data types**
+- Declare a record type with `define-record-type` instead of `struct`.
+- Hash maps are [SRFI 146](https://srfi.schemers.org/srfi-146/srfi-146.html) hashmaps, and so is every map HUME hands a script or takes from one, a plugin's `#:config` included. `(hash 'key value)` still builds one; the table below renames the procedures that read and change it.
+- Hash sets are [SRFI 113](https://srfi.schemers.org/srfi-113/srfi-113.html) sets: build one with `(set (make-default-comparator) x)`, and use `set-adjoin` and `set-contains?`.
 - A JSON `null`, such as a language server's empty answer, is the symbol `null`: test it with `(eq? result 'null)` instead of `void?`.
+
+**Output, errors and exit**
+- Replace `to-string` by passing the value to `log!` or `error` after the message, as in `(log! 'info "count:" n)`, or convert it with `number->string`.
+- Replace `print!` with `display` and `write`, which reach the terminal inside an `#:inline-output` command.
+- Replace `with-handler` with `guard`.
 - `(exit)` ends the script that called it, never HUME, and any status but success reports an error.
-- `core:steel-server` is removed: drop its `load-plugin!` line.
+
+**Processes and timers**
+- Run a program with `run-capture!` or `spawn-async!` instead of `command`, `spawn-process` and `wait`.
+- Run code later with `after!` instead of `time/sleep-ms`.
+
+**Renamed procedures**
+
+| Was | Now |
+|---|---|
+| `hash-ref` | `hashmap-ref` |
+| `hash-insert` | `hashmap-set` |
+| `hash-contains?` | `hashmap-contains?` |
+| `hash-remove` | `hashmap-delete` |
+| `displayln` | `display`, then `newline` |
+| `starts-with?`, `ends-with?` | `string-prefix?`, `string-suffix?` |
+| `split-many` | `string-split` |
+| `path-exists?` | `file-exists?` |
+| `delete-file!` | `delete-file` or `remove-file!` |
+| `create-directory!` | `make-dir!` |
+| `read-dir` | `dir-entries` |
+| `change-current-directory!` | `set-cwd!` |
+| `maybe-get-env-var` | `get-environment-variable` |
+| `current-milliseconds` | `current-jiffy`, which counts `(jiffies-per-second)` per second |
+| `current-os!`, `target-arch!` | `platform-os`, `platform-arch`, which return symbols: `(eq? (platform-os) 'windows)` |
+| `stdlib/find` | `find` |
+| `stdlib/concat` | `concatenate` |
+| `stdlib/write-file!` | `write-file!` |
+| `stdlib/delete-dir!` | `remove-dir!` |
+| `stdlib/delete-file!` | `remove-file!` |
+| `stdlib/list-entries` | `dir-entries` |
+| `stdlib/path-absolute?` | `path-absolute?` |
 
 ### Plugins & scripting
-- Scripts can call the SRFI 1 list, SRFI 132 sorting and SRFI 152 string procedures, SRFI 111 boxes, SRFI 113 sets and bags, and SRFI 146 maps, and file procedures such as `read-file`, `write-file!`, `make-dir!`, `dir-entries` and `rename-file!`.
+- New libraries: SRFI 1 lists, SRFI 132 sorting, SRFI 152 strings, SRFI 111 boxes, SRFI 113 sets and bags, SRFI 146 maps, and file procedures such as `read-file`, `write-file!`, `make-dir!`, `dir-entries` and `rename-file!`.
 - `define` and `lambda` take keyword and optional arguments, as in `(define (pad s #:width (width 8)) ...)`.
 - `[` and `]` can stand in for parentheses, as in `(let ([x 1]) x)`.
+- Outside an `#:inline-output` command, what a script writes with `display` or `write` goes to `:messages` as trace messages instead of drawing over the editor. Set `messages-min-severity` to `trace` to see them.
 - `log!` shows the values passed after its message, as an error shows its irritants.
-- What a script writes with `display` or `write` goes to `:messages` as trace messages, shown with `messages-min-severity` set to `trace`, instead of drawing over the editor.
 - `error-text` gives an error's message followed by its irritants, and any other raised value as `display` shows it.
 - `remove-dir!` treats a missing directory as already removed.
 - `core:colorizer` paints a full screen of longer lines: `'max-render-chars` defaults to 12,000 characters, up from 7,100.
