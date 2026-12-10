@@ -140,38 +140,131 @@ When in doubt, use `equal?`.
 
 ## Lists
 
-A list is built from pairs: `cons` puts a value in front of a list, `car` takes its first element and `cdr` the rest.
+A list is a chain of *pairs*. A pair holds two values: `cons` makes one, `car` reads the first value and `cdr` the second. In a list, each pair's `car` is an element and its `cdr` is the rest of the list. The last pair's `cdr` is the empty list `'()`:
 
 ```scheme
+(cons 1 (cons 2 (cons 3 '())))  ; → (1 2 3), the same list as '(1 2 3)
 (cons 1 '(2 3))                 ; → (1 2 3)
 (car '(1 2 3))                  ; → 1
 (cdr '(1 2 3))                  ; → (2 3)
 (null? '())                     ; → #t
-(length '(1 2 3))               ; → 3
-(append '(1 2) '(3 4))          ; → (1 2 3 4)
 ```
 
-Most list work goes through procedures that take a procedure:
+`cons` adds an element at the front. `car` and `cdr` combine into one name: `cadr` is the `car` of the `cdr`, the second element, and `caddr` is the third. Other procedures reach further in or join lists:
 
 ```scheme
-(map (lambda (n) (* n n)) '(1 2 3))       ; → (1 4 9)
-(filter odd? '(1 2 3 4 5))                ; → (1 3 5)
-(fold + 0 '(1 2 3 4))                     ; → 10
-(find (lambda (s) (string-prefix? "b" s)) '("apple" "banana" "cherry"))   ; → "banana"
-(apply max '(3 9 4))                      ; → 9
+(cadr '(1 2 3))                 ; → 2
+(caddr '(1 2 3))                ; → 3
+(list-ref '(a b c) 2)           ; → c, counting from 0
+(last '(1 2 3))                 ; → 3
+(length '(1 2 3))               ; → 3
+(append '(1 2) '(3 4))          ; → (1 2 3 4)
+(reverse '(1 2 3))              ; → (3 2 1)
 ```
 
-- `for-each` is `map` for side effects: it calls the procedure on each element and returns nothing useful.
-- `fold` calls its procedure with each element and the result so far, starting from the value you give it: `(fold cons '() '(1 2 3))` is `(3 2 1)`.
-- `apply` calls a procedure with the elements of a list as its arguments.
+A procedure that goes through a list looks at the `car`, then calls itself on the `cdr`, and stops at the empty list. This one counts the words longer than three characters:
 
-A pair whose `cdr` is not a list is written with a dot, `("KEY" . "VALUE")`. A list of such pairs, called an association list, is the simplest table. `assoc` finds an entry by key with `equal?`, and `assq` with `eq?`:
+```scheme
+(define (count-long words)
+  (cond ((null? words) 0)
+        ((> (string-length (car words)) 3) (+ 1 (count-long (cdr words))))
+        (else (count-long (cdr words)))))
+
+(count-long '("a" "tree" "of" "words"))   ; → 2
+```
+
+Since `cons` adds at the front, a list built one element at a time comes out backwards. [Loops](#loops) shows how to put it in order.
+
+`iota` makes a list of numbers. It takes how many, then the first number (0 when left out), then the step between them (1 when left out):
+
+```scheme
+(iota 5)                        ; → (0 1 2 3 4)
+(iota 5 1)                      ; → (1 2 3 4 5)
+(iota 3 0 10)                   ; → (0 10 20)
+```
+
+## Pairs and association lists
+
+A pair whose `cdr` is not a list is written with a dot: `(cons "a" 1)` is `("a" . 1)`. So `(a . b)` is one pair holding two values, while `(a b)` is a list of two pairs: `a`, then the list `(b)`. That changes how you reach the second value:
+
+```scheme
+(cdr '(a . b))                  ; → b
+(cdr '(a b))                    ; → (b)
+(cadr '(a b))                   ; → b
+```
+
+Use a dotted pair for two values that always go together, such as a key and its value: `car` gives one and `cdr` the other. Use a list when the number of values can vary.
+
+A list of such pairs is an *association list*, or *alist*: the simplest table, handy for a few entries written by hand. A hashmap (see [Hashmaps and mappings](#hashmaps-and-mappings)) suits a table with many entries, and is what HUME's editor functions take.
+
+`assq`, `assv` and `assoc` find an entry by its key. Each returns the whole pair, or `#f` when no key matches. They differ only in the equality test they compare keys with (see [Equality](#equality)):
+
+| Keys are | Use | Compares with |
+|----------|-----|---------------|
+| symbols | `assq` | `eq?` |
+| numbers or characters | `assv` | `eqv?` |
+| strings, lists, or anything else | `assoc` | `equal?` |
+
+`eq?` only tells whether two values are the very same one. Every `'warning` is the same symbol, so `assq` finds symbol keys. Two strings with the same text can be two separate strings, though, so `assq` may miss a string key that `assoc` finds. `assoc` works for every key, so use it when unsure.
 
 ```scheme
 (define colors '((error . "red") (warning . "yellow")))
 (assq 'warning colors)          ; → (warning . "yellow")
 (cdr (assq 'warning colors))    ; → "yellow"
 (assq 'hint colors)             ; → #f
+
+(assv 2 '((1 . "one") (2 . "two")))   ; → (2 . "two")
+
+(define sizes '(("small" . 10) ("large" . 100)))
+(assoc "large" sizes)           ; → ("large" . 100)
+```
+
+`(cdr (assq 'hint colors))` is an error, since `cdr` can't take `#f`. When a key may be missing, check the entry first:
+
+```scheme
+(define (color-of level)
+  (let ((entry (assq level colors)))
+    (and entry (cdr entry))))
+
+(color-of 'error)               ; → "red"
+(color-of 'hint)                ; → #f
+```
+
+## Working through a list
+
+Most list work goes through procedures that take a procedure and call it on each element:
+
+```scheme
+(map (lambda (n) (* n n)) '(1 2 3))       ; → (1 4 9)
+(map + '(1 2 3) '(10 20 30))              ; → (11 22 33)
+(filter odd? '(1 2 3 4 5))                ; → (1 3 5)
+(remove odd? '(1 2 3 4 5))                ; → (2 4)
+(find (lambda (s) (string-prefix? "b" s)) '("apple" "banana" "cherry"))   ; → "banana"
+(any odd? '(2 4 5))                       ; → #t
+(every odd? '(1 3 4))                     ; → #f
+(delete-duplicates '(a b a c b))          ; → (a b c)
+(fold + 0 '(1 2 3 4))                     ; → 10
+```
+
+- `map` returns the list of results. Given several lists, it takes one element from each per call.
+- `filter` keeps the elements the test accepts, and `remove` drops them.
+- `find` returns the first element the test accepts, or `#f`. `any` tells whether the test accepts some element, and `every` whether it accepts all of them.
+- `fold` calls its procedure with each element and the result so far, starting from the value you give it. `(fold + 0 '(1 2 3 4))` computes `(+ 4 (+ 3 (+ 2 (+ 1 0))))`, and `(fold cons '() '(1 2 3))` is `(3 2 1)`.
+
+`for-each` is `map` for side effects: it calls the procedure on each element and returns nothing useful.
+
+```scheme
+(for-each (lambda (name) (log! 'info "opened" name))
+          '("main.rs" "lib.rs"))
+```
+
+`max` takes its numbers as separate arguments: `(max 3 9 4)` is 9. Given one list instead, `(max '(3 9 4))` is an error, because a list is not a number. `apply` calls a procedure with the elements of a list as its arguments, so `(apply max '(3 9 4))` is the call `(max 3 9 4)`. Use it when the values are already in a list, such as the result of `map`:
+
+```scheme
+(max 3 9 4)                                         ; → 9
+(apply max '(3 9 4))                                ; → 9
+(apply max (map string-length '("a" "tree" "of"))) ; → 4
+(apply string-append '("a" "b" "c"))                ; → "abc"
 ```
 
 ## Loops
@@ -187,7 +280,16 @@ Scheme has no `for` or `while`. A loop is a procedure that calls itself, and a *
 
 A call that is the last thing a procedure does replaces the call that made it instead of growing the stack, so a loop like this one can run for any number of rounds.
 
-Many loops are a list procedure in disguise: `(fold + 0 (iota 10 1))` sums the ten numbers `iota` lists from 1, and gives 55 too.
+A loop that builds a list adds each element at the front with `cons`, so it reverses the list once at the end:
+
+```scheme
+(let loop ((i 1) (squares '()))
+  (if (> i 4)
+      (reverse squares)
+      (loop (+ i 1) (cons (* i i) squares))))   ; → (1 4 9 16)
+```
+
+Many loops are a list procedure in disguise. `(map (lambda (i) (* i i)) (iota 4 1))` gives the same squares, and `(fold + 0 (iota 10 1))` sums the numbers from 1 to 10, 55 like the first loop.
 
 ## Strings and characters
 
@@ -235,24 +337,9 @@ A procedure can keep state of its own the same way, in a variable of a `let` aro
 
 A box holds one value you can change, and can be passed around like any value: `(box 0)` makes one, `unbox` reads it and `set-box!` changes it.
 
-## Comparators
-
-A set or a map has to decide when two keys are the same key. `equal?` answers that, but a hashmap also needs a number to file each key under (a hash), and a sorted map needs to know which key comes first. A *comparator* bundles those answers for a kind of value, and every set and map takes one when you make it.
-
-`(make-default-comparator)` works for every value: numbers, strings, symbols, characters, lists, vectors. Two strings with the same text are the same key, and two lists with the same elements are too. It is almost always the right choice.
-
-You need another comparator only when "the same" means something else. This one makes keys that differ only in letter case the same key:
-
-```scheme
-(define ci (make-comparator string? string-ci=? string-ci<? string-ci-hash))
-(hashmap-ref (hashmap ci "README" 1) "readme")  ; → 1
-```
-
-`make-comparator` takes a test for the values it accepts, an equality, an ordering and a hash.
-
 ## Hashmaps and mappings
 
-A hashmap maps keys to values. `hashmap` takes a comparator and then keys and values in turn. HUME hands records over as hashmaps with symbol keys, and many editor functions take one. `hash` builds one with the default comparator, so `(hash 'line 12)` is `(hashmap (make-default-comparator) 'line 12)`:
+A hashmap maps keys to values. `hash` makes one from keys and values in turn. HUME hands its data over as hashmaps with symbol keys, and many editor functions take one.
 
 ```scheme
 (define h (hash 'name "notes.md" 'line 12))
@@ -263,7 +350,10 @@ A hashmap maps keys to values. `hashmap` takes a comparator and then keys and va
 (hashmap-size h)                          ; → 2
 ```
 
-`hashmap-ref` raises an error for a key the hashmap doesn't have. Use `hashmap-ref/default` when a key may be missing.
+There are two ways to read a key:
+
+- `hashmap-ref` raises an error when the hashmap doesn't have the key. Use it for a key that must be there, so that a missing key stops the script with an error instead of going on with a wrong value.
+- `hashmap-ref/default` returns the value you give it when the key is missing. Use it for a key that may be absent.
 
 A hashmap never changes. `hashmap-set`, `hashmap-delete` and `hashmap-update/default` return a new hashmap and leave the old one as it was, so always use their result:
 
@@ -271,11 +361,27 @@ A hashmap never changes. `hashmap-set`, `hashmap-delete` and `hashmap-update/def
 (define h2 (hashmap-set h 'line 13))
 (hashmap-ref h2 'line)                    ; → 13
 (hashmap-ref h 'line)                     ; → 12
-
-(define counts (hash))
-(define counts2 (hashmap-update/default counts "rust" (lambda (n) (+ n 1)) 0))
-(hashmap-ref counts2 "rust")              ; → 1
 ```
+
+There are two ways to change a key's value too:
+
+- `hashmap-set` stores a value you already have, replacing the key's old value if it had one.
+- `hashmap-update/default` works out the new value from the old one. It calls your procedure with the key's value, or with the default you give when the key is missing, and stores what the procedure returns. Counting and collecting work this way.
+
+```scheme
+(define counts (hash "rust" 1))
+(hashmap-ref (hashmap-set counts "rust" 5) "rust")                                  ; → 5
+(hashmap-ref (hashmap-update/default counts "rust" (lambda (n) (+ n 1)) 0) "rust")  ; → 2
+(hashmap-ref (hashmap-update/default counts "go" (lambda (n) (+ n 1)) 0) "go")      ; → 1
+```
+
+| To | Use |
+|----|-----|
+| read a key that must be there | `hashmap-ref` |
+| read a key that may be missing | `hashmap-ref/default` |
+| store a value | `hashmap-set` |
+| change a value based on the one before | `hashmap-update/default` |
+| remove a key | `hashmap-delete` |
 
 [What a script can call](../scripting.md#what-a-script-can-call) has the rule for the versions whose names end in `!`.
 
@@ -297,14 +403,14 @@ To go through every entry, use `hashmap-for-each`, which calls a procedure with 
               (hash 'a 1 'b 2 'c 3))  ; → 6
 ```
 
-`hashmap-keys`, `hashmap-values` and `hashmap->alist` return the keys, the values, or `(key . value)` pairs as lists. A hashmap's entries come in no particular order. When you want the keys in order, use a *mapping*, which works the same way with `mapping` in place of `hashmap` in each name, and keeps its keys sorted:
+`hashmap-keys`, `hashmap-values` and `hashmap->alist` return the keys, the values, or `(key . value)` pairs as lists. A hashmap's entries come in no particular order. When you want the keys in order, use a *mapping*, which works the same way with `mapping` in place of `hashmap` in each name, and keeps its keys sorted. `mapping` takes a comparator before the keys and values, and `(make-default-comparator)` is the usual one (see [Comparators](#comparators)):
 
 ```scheme
 (mapping->alist (mapping (make-default-comparator) "pear" 3 "apple" 5))
                                           ; → (("apple" . 5) ("pear" . 3))
 ```
 
-A set holds values without duplicates, and never changes either:
+A set holds values without duplicates, takes a comparator the same way, and never changes either:
 
 ```scheme
 (define langs (set (make-default-comparator) "rust" "go"))
@@ -312,21 +418,59 @@ A set holds values without duplicates, and never changes either:
 (set-size (set-adjoin langs "go" "zig"))            ; → 3
 ```
 
-## Records
+## Comparators
 
-`define-record-type` makes a type with named fields, along with the procedures that make one, test for one, and read and change its fields:
+A set or a map has to decide when two keys are the same key. `equal?` answers that, but a hashmap also needs a number to file each key under (a hash), and a mapping needs to know which key comes first. A *comparator* bundles those answers for a kind of value. `hashmap`, `mapping` and `set` take one first, before their keys or values.
+
+`(make-default-comparator)`, which `hash` uses, works for every value: numbers, strings, symbols, characters, lists, vectors. Two strings with the same text are the same key, and two lists with the same elements are too. It is almost always the right choice.
+
+You need another comparator only when "the same" means something else. This one makes keys that differ only in letter case the same key:
 
 ```scheme
-(define-record-type location
-  (make-location path line)
-  location?
-  (path location-path)
-  (line location-line set-location-line!))
+(define ci (make-comparator string? string-ci=? string-ci<? string-ci-hash))
+(hashmap-ref (hashmap ci "README" 1) "readme")  ; → 1
+```
 
+`make-comparator` takes a test for the values it accepts, an equality, an ordering and a hash.
+
+## Records
+
+A record is a value with a fixed set of named fields. `define-record-type` declares a kind of record, and names the procedures that work with it:
+
+```scheme
+(define-record-type location                 ; the record's type
+  (make-location path line)                  ; makes one, filling these fields
+  location?                                  ; tests for one
+  (path location-path)                       ; a field, and the procedure that reads it
+  (line location-line set-location-line!))   ; a field, its reader, and its writer
+```
+
+Each field lists a reader, and a writer if it should be changeable:
+
+```scheme
 (define here (make-location "src/main.rs" 10))
 (location-path here)            ; → "src/main.rs"
+(location-line here)            ; → 10
 (location? here)                ; → #t
+(location? "src/main.rs")       ; → #f
 ```
+
+Unlike a hashmap, a record changes in place. `set-location-line!` changes `here` itself, so every variable and list holding it sees the new line. A field without a writer, such as `path` here, can't be changed.
+
+```scheme
+(set-location-line! here 11)
+(location-line here)            ; → 11
+```
+
+Records go in lists like any value, and their readers are procedures, so they pass straight to `map` and the rest:
+
+```scheme
+(define hits (list (make-location "a.rs" 3) (make-location "b.rs" 8)))
+(map location-path hits)                                              ; → ("a.rs" "b.rs")
+(location-path (find (lambda (hit) (> (location-line hit) 5)) hits))  ; → "b.rs"
+```
+
+Use a record for values your own code makes and reads, when you know their fields in advance. Use a hashmap where HUME expects one, or when the keys vary from one value to the next.
 
 ## Sorting
 
@@ -341,6 +485,8 @@ A set holds values without duplicates, and never changes either:
 
 ## Where next
 
+- [A Scheme Primer](https://files.spritely.institute/papers/scheme-primer.html) is a friendly introduction to Scheme that assumes no programming experience. It uses Guile, another Scheme, so a few of its procedures have other names in HUME or are missing.
+- [docs.scheme.org](https://docs.scheme.org/) lists more tutorials and books.
 - The [R7RS report](https://standards.scheme.org/official/r7rs.pdf) defines the language and every standard procedure. Its chapter 6 lists them by type.
 - Each SRFI's text, linked from [Scripting Language](../scripting.md#what-a-script-can-call), lists the procedures that SRFI adds.
 - [Scripting Language](../scripting.md) covers HUME's keyword arguments, `[ ]` brackets, errors, and how code is split into files.

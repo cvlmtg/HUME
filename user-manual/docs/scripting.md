@@ -144,7 +144,12 @@ A script that runs longer than its time budget is stopped where it is, and none 
 
 ## Output
 
-The current output port doesn't reach the terminal, which the editor is drawing. What a script writes there with `display`, `write` or `newline` becomes one `'trace` message per line in `:messages`, which shows them once [`messages-min-severity`](settings.md) is `trace`, and what it writes to the current error port one `'error` message per line. Inside a command defined with `#:inline-output #t`, both go to the terminal instead, in order with the output of the programs the command runs. Writing never raises.
+A script can't write to the terminal, because the editor is drawing on it. Each line a script writes with `display`, `write` or `newline` becomes a message in `:messages` instead:
+
+- A line written to the current output port is a `'trace` message. `:messages` shows it once [`messages-min-severity`](settings.md) is `trace`.
+- A line written to the current error port is an `'error` message.
+
+Inside a command defined with `#:inline-output #t`, both go to the terminal instead, in order with the output of the programs the command runs. Writing never raises.
 
 There is nothing to read: reading from the current input port raises.
 
