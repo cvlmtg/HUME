@@ -143,7 +143,7 @@ fn exit_failure(status: ExitStatus) -> Option<String> {
 
 /// What a run's interpreter result comes to.
 struct Ended {
-    outcome: Result<Rooted, Halted>,
+    outcome: Result<hume_scheme::Rooted, Halted>,
     /// Why the plugin activations the run left open fail, when it halted.
     reason: Option<String>,
     /// Whether a call of `exit` with a success status ended the run.
@@ -155,7 +155,7 @@ impl Ended {
         let fresh = match result {
             Ok(fresh) => {
                 return Self {
-                    outcome: Ok(keep(fresh.heap(), *fresh.get())),
+                    outcome: Ok(fresh.heap().root(*fresh.get())),
                     reason: None,
                     exited: false,
                 };
@@ -175,7 +175,7 @@ impl Ended {
                 Some(message) => (Halted::Error(message.clone()), message),
                 None => {
                     return Self {
-                        outcome: Ok(keep(fresh.heap(), Value::Unspecified)),
+                        outcome: Ok(fresh.heap().root(Value::Unspecified)),
                         reason: None,
                         exited: true,
                     };
@@ -805,7 +805,7 @@ impl SchemeHost {
         let value =
             self.read_only_call(render.proc(), args, base, ReadOnlySession::Rendering, host)?;
         let heap = self.interpreter.heap();
-        let value = heap.rooted(value.scheme());
+        let value = heap.rooted(&value);
         let expected = || {
             format!(
                 "expected a list of {} rows, got {}",
@@ -861,7 +861,7 @@ impl SchemeHost {
         let heap = self.interpreter.heap();
         libraries::editor::decorations::text_format(
             heap,
-            heap.rooted(value.scheme()),
+            heap.rooted(&value),
             text.content_line_count(),
         )
         .map_err(|e| report::error_line(heap, &e))
@@ -893,7 +893,7 @@ impl SchemeHost {
         );
         let config = read_only_value(&effects, outcome)?;
         let heap = self.interpreter.heap();
-        libraries::editor::syntax::bundled_language_fields(heap, heap.rooted(config.scheme()))
+        libraries::editor::syntax::bundled_language_fields(heap, heap.rooted(&config))
             .map_err(|e| report::error_line(heap, &e))
     }
 
@@ -910,7 +910,7 @@ impl SchemeHost {
         base: Provenance,
         why: ReadOnlySession,
         host: &mut dyn EditorHost,
-    ) -> Result<Rooted, String> {
+    ) -> Result<hume_scheme::Rooted, String> {
         let mut effects = Vec::new();
         let outcome = self.call_proc(proc, args, Some(why), base, host, &mut effects);
         read_only_value(&effects, outcome)
@@ -1000,7 +1000,7 @@ impl SchemeHost {
         base: Provenance,
         host: &mut dyn EditorHost,
         effects: &mut Vec<QueuedEffect>,
-    ) -> Result<Rooted, Halted> {
+    ) -> Result<hume_scheme::Rooted, Halted> {
         let budget_ms = host.settings().script_command_budget_ms();
         self.call_within(proc, args, budget_ms, read_only, base, host, effects)
     }
@@ -1019,7 +1019,7 @@ impl SchemeHost {
         base: Provenance,
         host: &mut dyn EditorHost,
         effects: &mut Vec<QueuedEffect>,
-    ) -> Result<Rooted, Halted> {
+    ) -> Result<hume_scheme::Rooted, Halted> {
         let roots: Vec<hume_scheme::Rooted> =
             args.into_iter().map(|arg| self.root_arg(arg)).collect();
         let arguments: Vec<&hume_scheme::Rooted> = roots.iter().collect();
@@ -1052,7 +1052,7 @@ impl SchemeHost {
         budget_ms: u64,
         host: &mut dyn EditorHost,
         effects: &mut Vec<QueuedEffect>,
-    ) -> Result<Rooted, Halted> {
+    ) -> Result<hume_scheme::Rooted, Halted> {
         self.run(
             budget_ms,
             session,
@@ -1091,7 +1091,7 @@ impl SchemeHost {
             &'i mut Interpreter<ScriptEmbedding>,
             &mut ScriptCtx<'_>,
         ) -> Result<Fresh<'i, Value>, Fresh<'i, Halt>>,
-    ) -> Result<Rooted, Halted> {
+    ) -> Result<hume_scheme::Rooted, Halted> {
         self.watchdog.arm(
             self.interpreter.interrupter(),
             Duration::from_millis(budget_ms),
@@ -1219,7 +1219,7 @@ impl SchemeHost {
         if !effects.is_empty() {
             return Err(format!("the source queued {} effects", effects.len()));
         }
-        Ok(value)
+        Ok(Rooted::from_scheme(value))
     }
 
     /// [`Self::call_script_cmd`] on the proc `host` holds for `name`, for
@@ -1302,8 +1302,8 @@ fn settle<T>(
 /// The value of a read-only run, which queued no effect.
 fn read_only_value(
     effects: &[QueuedEffect],
-    outcome: Result<Rooted, Halted>,
-) -> Result<Rooted, String> {
+    outcome: Result<hume_scheme::Rooted, Halted>,
+) -> Result<hume_scheme::Rooted, String> {
     debug_assert!(effects.is_empty(), "a read-only run queued an effect");
     outcome.map_err(Halted::into_message)
 }

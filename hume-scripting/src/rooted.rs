@@ -37,15 +37,6 @@ impl Rooted {
         Self(Repr::Root(root))
     }
 
-    /// The root held. Panics for a test's stand-in, which has none.
-    pub(crate) fn scheme(&self) -> &hume_scheme::Rooted {
-        match self.held() {
-            Held::Root(root) => root,
-            #[cfg(any(test, feature = "test-util"))]
-            Held::Data(_) => panic!("a test's stand-in value has no root"),
-        }
-    }
-
     /// What the host makes the value from.
     pub(crate) fn held(&self) -> Held<'_> {
         match &self.0 {

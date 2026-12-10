@@ -64,10 +64,13 @@ struct Ran<T> {
 
 impl SchemeHost {
     /// What `outcome`, of a run that queued `effects`, ended in.
-    fn ran(effects: Vec<QueuedEffect>, outcome: Result<Rooted, Halted>) -> Ran<Rooted> {
+    fn ran(
+        effects: Vec<QueuedEffect>,
+        outcome: Result<hume_scheme::Rooted, Halted>,
+    ) -> Ran<Rooted> {
         Ran {
             effects: take_effects(effects, outcome.is_err()),
-            outcome,
+            outcome: outcome.map(Rooted::from_scheme),
         }
     }
 
@@ -563,7 +566,10 @@ fn captured(host: &mut SchemeHost, arguments: usize, procedure: &str) -> Callbac
 /// What `read` makes of the value `rooted` holds.
 fn read_rooted<R>(host: &SchemeHost, rooted: &Rooted, read: impl FnOnce(&Heap, Value) -> R) -> R {
     let heap = host.interpreter.heap();
-    read(heap, heap.rooted(rooted.scheme()))
+    let Held::Root(root) = rooted.held() else {
+        panic!("a test's stand-in has no value in the heap");
+    };
+    read(heap, heap.rooted(root))
 }
 
 /// Calls the procedure `procedure`, which takes `args.len()` arguments, with
