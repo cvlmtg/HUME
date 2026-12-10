@@ -150,11 +150,14 @@ A list is a chain of *pairs*. A pair holds two values: `cons` makes one, `car` r
 (null? '())                     ; → #t
 ```
 
-`cons` adds an element at the front. `car` and `cdr` combine into one name: `cadr` is the `car` of the `cdr`, the second element, and `caddr` is the third. Other procedures reach further in or join lists:
+`cons` adds an element at the front. `first`, `second`, `third` and so on up to `tenth` name a list's elements. Other Scheme code often spells them `car`, `cadr` and `caddr`: `cadr` is the `car` of the `cdr`, and `caddr` the `car` of the `cdr` of the `cdr`. Both spellings give the same elements. Keep `car` and `cdr` for working with the pairs themselves: taking apart a dotted pair (see the next section), and going through a list one pair at a time, as below. `cdr` is the only way to get the rest of a list.
+
+Other procedures reach further in or join lists:
 
 ```scheme
-(cadr '(1 2 3))                 ; → 2
-(caddr '(1 2 3))                ; → 3
+(first '(1 2 3))                ; → 1
+(second '(1 2 3))               ; → 2
+(third '(1 2 3))                ; → 3
 (list-ref '(a b c) 2)           ; → c, counting from 0
 (last '(1 2 3))                 ; → 3
 (length '(1 2 3))               ; → 3
@@ -190,7 +193,7 @@ A pair whose `cdr` is not a list is written with a dot: `(cons "a" 1)` is `("a" 
 ```scheme
 (cdr '(a . b))                  ; → b
 (cdr '(a b))                    ; → (b)
-(cadr '(a b))                   ; → b
+(second '(a b))                 ; → b
 ```
 
 Use a dotted pair for two values that always go together, such as a key and its value: `car` gives one and `cdr` the other. Use a list when the number of values can vary.
