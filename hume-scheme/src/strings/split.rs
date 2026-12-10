@@ -35,11 +35,9 @@ fn segment(heap: &mut Heap, argument: Value, k: Value) -> Result<Value, Error> {
 fn limit(argument: Option<&Value>) -> Result<Option<usize>, Error> {
     match argument {
         None | Some(Value::Bool(false)) => Ok(None),
-        Some(&value) => match value {
-            Value::Fixnum(n) => usize::try_from(n)
-                .map(Some)
-                .map_err(|_| Error::invalid_limit(value)),
-            _ => Err(Error::invalid_limit(value)),
+        Some(&value) => match value.index() {
+            Some(limit) => Ok(Some(limit)),
+            None => Err(Error::invalid_limit(value)),
         },
     }
 }

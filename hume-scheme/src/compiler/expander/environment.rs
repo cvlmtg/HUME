@@ -60,7 +60,7 @@
 use std::mem;
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use super::core::{AUXILIARY, Core};
 use super::stx::Identifier;
@@ -348,7 +348,8 @@ impl Environment {
     /// The sealed environment that binds each name of `bindings` to its own
     /// binding.
     fn sealed(bindings: impl Iterator<Item = (Symbol, Binding)>) -> Self {
-        let mut entries = FxHashMap::default();
+        let mut entries =
+            FxHashMap::with_capacity_and_hasher(bindings.size_hint().0, FxBuildHasher);
         for (name, binding) in bindings {
             let previous = entries.insert(name, Entry::Own(binding));
             debug_assert!(previous.is_none(), "a sealed name has one binding");

@@ -422,8 +422,8 @@ fn finish(machine: &mut Machine<'_>, visit: Visit, tally: usize) -> Next {
         Visit::Every => machine.give(Value::Bool(true)),
         Visit::ForEach | Visit::ForEachUnique => machine.give(Value::Unspecified),
         Visit::ToList => {
-            let results = machine.held().to_vec();
-            let list = lists::from_slice(machine.heap, &results);
+            let (heap, results) = machine.heap_and_held();
+            let list = lists::from_slice(heap, results);
             machine.give(list)
         }
         Visit::Fold | Visit::FoldReverse | Visit::FoldUnique => {

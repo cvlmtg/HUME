@@ -10,49 +10,9 @@ use crate::value::Value;
 
 use super::operation::ListOperation;
 
-/// Element `k` of `list`.
-fn nth(heap: &Heap, list: Value, k: usize) -> Result<Value, Error> {
-    Ok(heap.car(element(heap, list, Value::count(k))?))
-}
-
-fn first(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 0)
-}
-
-fn second(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 1)
-}
-
-fn third(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 2)
-}
-
-fn fourth(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 3)
-}
-
-fn fifth(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 4)
-}
-
-fn sixth(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 5)
-}
-
-fn seventh(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 6)
-}
-
-fn eighth(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 7)
-}
-
-fn ninth(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 8)
-}
-
-fn tenth(heap: &mut Heap, list: Value) -> Result<Value, Error> {
-    nth(heap, list, 9)
+/// `first` ... `tenth`: element `K` of `list`.
+fn nth<const K: usize>(heap: &mut Heap, list: Value) -> Result<Value, Error> {
+    Ok(heap.car(element(heap, list, Value::count(K))?))
 }
 
 /// The first `k` elements of `list` as a new list, and what is left after
@@ -161,16 +121,16 @@ fn last(heap: &mut Heap, list: Value) -> Result<Value, Error> {
 
 /// The procedures of `(srfi 1)` that select a part of a list.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::unary("first", first),
-    Builtin::unary("second", second),
-    Builtin::unary("third", third),
-    Builtin::unary("fourth", fourth),
-    Builtin::unary("fifth", fifth),
-    Builtin::unary("sixth", sixth),
-    Builtin::unary("seventh", seventh),
-    Builtin::unary("eighth", eighth),
-    Builtin::unary("ninth", ninth),
-    Builtin::unary("tenth", tenth),
+    Builtin::unary("first", nth::<0>),
+    Builtin::unary("second", nth::<1>),
+    Builtin::unary("third", nth::<2>),
+    Builtin::unary("fourth", nth::<3>),
+    Builtin::unary("fifth", nth::<4>),
+    Builtin::unary("sixth", nth::<5>),
+    Builtin::unary("seventh", nth::<6>),
+    Builtin::unary("eighth", nth::<7>),
+    Builtin::unary("ninth", nth::<8>),
+    Builtin::unary("tenth", nth::<9>),
     Builtin::operation(Operation::List(ListOperation::CarCdr)),
     Builtin::binary("take", take),
     Builtin::binary("take!", take),

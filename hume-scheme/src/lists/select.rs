@@ -16,31 +16,17 @@ use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that filter and partition.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::List(ListOperation::Select(
-        Select::Filter,
-        Twin::Pure,
-    ))),
-    Builtin::operation(Operation::List(ListOperation::Select(
-        Select::Filter,
-        Twin::Linear,
-    ))),
-    Builtin::operation(Operation::List(ListOperation::Select(
-        Select::Remove,
-        Twin::Pure,
-    ))),
-    Builtin::operation(Operation::List(ListOperation::Select(
-        Select::Remove,
-        Twin::Linear,
-    ))),
-    Builtin::operation(Operation::List(ListOperation::Select(
-        Select::Partition,
-        Twin::Pure,
-    ))),
-    Builtin::operation(Operation::List(ListOperation::Select(
-        Select::Partition,
-        Twin::Linear,
-    ))),
+    select(Select::Filter, Twin::Pure),
+    select(Select::Filter, Twin::Linear),
+    select(Select::Remove, Twin::Pure),
+    select(Select::Remove, Twin::Linear),
+    select(Select::Partition, Twin::Pure),
+    select(Select::Partition, Twin::Linear),
 ];
+
+const fn select(select: Select, twin: Twin) -> Builtin {
+    Builtin::operation(Operation::List(ListOperation::Select(select, twin)))
+}
 
 /// How a predicate's answer splits a list.
 #[derive(Clone, Copy)]

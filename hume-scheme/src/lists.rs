@@ -744,8 +744,8 @@ pub(crate) fn assoc(heap: &mut Heap, obj: Value, alist: Value) -> Result<Value, 
     }
 }
 
-/// A new list of the pairs of `obj`, ended by its tail; `obj` itself when it
-/// is no pair.
+/// A new list of the pairs of `list`, ended by its tail; `list` itself when
+/// it is no pair.
 fn list_copy(heap: &mut Heap, list: Value) -> Result<Value, Error> {
     let mut walk = Walk::new(list);
     let mut copy = Builder::default();

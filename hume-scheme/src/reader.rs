@@ -927,10 +927,7 @@ impl<'src> Reader<'src> {
                     return Ok(None);
                 }
                 Frame::Bytevector { bytes, .. } => {
-                    let byte = match datum.item.stored_value() {
-                        Value::Fixnum(number) => u8::try_from(number).ok(),
-                        _ => None,
-                    };
+                    let byte = datum.item.stored_value().byte();
                     bytes.push(byte.ok_or(ReadErrorKind::NotAByte.at(datum.span.start))?);
                     return Ok(None);
                 }

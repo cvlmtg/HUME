@@ -189,12 +189,12 @@ impl Vm {
                     contribute(heap, result, value, Direction::Left)?
                 }
                 &mut LoopState::VectorMap(result) => {
-                    let [round] = self.values(layout.kept());
+                    let round = self.stacks[layout.kept()];
                     heap.store_element(result, round.as_count() - 1, value);
                 }
                 LoopState::Member | LoopState::Assoc => {
                     if value.is_true() {
-                        let [found] = self.values(layout.kept());
+                        let found = self.stacks[layout.kept()];
                         self.stacks.end_with(found);
                         return Ok(());
                     }
@@ -242,12 +242,12 @@ impl Vm {
             let item = match kind {
                 ListLoop::Map | ListLoop::ForEach => heap.car(pair),
                 ListLoop::Member => {
-                    self.store(layout.kept(), [Value::Pair(pair)]);
+                    self.stacks[layout.kept()] = Value::Pair(pair);
                     heap.car(pair)
                 }
                 ListLoop::Assoc => {
                     let entry = lists::entry(heap, list, pair)?;
-                    self.store(layout.kept(), [Value::Pair(entry)]);
+                    self.stacks[layout.kept()] = Value::Pair(entry);
                     heap.car(entry)
                 }
             };
@@ -261,7 +261,7 @@ impl Vm {
     /// round `k` after its procedure, as the sequence is when the round
     /// starts. Returns false, with none pushed, when one has no element `k`.
     fn push_indexed<S: Indexed>(&mut self, heap: &Heap, layout: &Layout) -> bool {
-        let [round] = self.values(layout.kept());
+        let round = self.stacks[layout.kept()];
         let k = round.as_count();
         let arguments = self.stacks.height();
         for index in 0..layout.sequences() {
@@ -271,7 +271,7 @@ impl Vm {
             };
             self.stacks.push(element);
         }
-        self.store(layout.kept(), [Value::count(k + 1)]);
+        self.stacks[layout.kept()] = Value::count(k + 1);
         true
     }
 
@@ -308,20 +308,10 @@ impl Vm {
             .expect("an indexed loop's frame narrowed its strings or vectors")
     }
 
-    /// The `N` values of the stack from index `at`.
-    pub(super) fn values<const N: usize>(&self, at: usize) -> [Value; N] {
-        std::array::from_fn(|offset| self.stacks[at + offset])
-    }
-
     /// The `N` values of the stack from index `at`, to step where they lie.
     fn window<const N: usize>(&mut self, at: usize) -> &mut [Value; N] {
         (&mut self.stacks.values_mut()[at..at + N])
             .try_into()
             .expect("a slice of N values")
-    }
-
-    /// Replaces the `N` values of the stack from index `at` with `values`.
-    fn store<const N: usize>(&mut self, at: usize, values: [Value; N]) {
-        self.stacks.values_mut()[at..at + N].copy_from_slice(&values);
     }
 }

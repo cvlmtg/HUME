@@ -80,10 +80,11 @@ pub(crate) fn times_power_of_two(x: f64, exponent: i64) -> f64 {
     unrounded(x, lowest) * normal_power(rest)
 }
 
+/// 2^53: every integer up to it is a flonum.
+pub(crate) const EXACT_FLONUM_LIMIT: u64 = 1 << 53;
+
 /// `n / d` rounded to the nearest flonum, ties to even. `d` is not zero.
 pub(crate) fn nearest_quotient(n: u64, d: u64) -> f64 {
-    // Every integer up to 2^53 is a flonum.
-    const EXACT_FLONUM_LIMIT: u64 = 1 << 53;
     if n <= EXACT_FLONUM_LIMIT && d <= EXACT_FLONUM_LIMIT {
         // Both operands are flonums without rounding, and IEEE division rounds
         // once.

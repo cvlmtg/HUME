@@ -164,7 +164,7 @@ fn let_of(tag: Option<Identifier>, bindings: Vec<(Identifier, Stx)>, body: Prope
 fn let_star(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Result<Stx, Error> {
     let heap = &*expander.heap;
     let parts = head_and_body(heap, &operands).and_then(|(list, body)| {
-        let bindings = list.proper_list_of(heap, |stx| binding(heap, &stx))?;
+        let bindings = list.proper_list_of(heap, |stx| stx.binding(heap))?;
         Some((bindings, body))
     });
     let Some((bindings, body)) = parts else {
@@ -314,12 +314,12 @@ fn parameterize(
     let Some((bindings, body)) = paired_bindings_and_body(expander.heap, &operands) else {
         return Err(expander.malformed(site));
     };
-    let (_, procedure) = control::PARAMETERIZE.alloc(expander.heap);
+    let procedure = embedded(expander, &control::PARAMETERIZE);
     let operands = bindings
         .into_iter()
         .flat_map(|(parameter, value)| [parameter, value]);
     Ok(Stx::proper(
-        [Stx::of(Value::Native(procedure)), thunk(body)]
+        [procedure, thunk(body)]
             .into_iter()
             .chain(operands)
             .collect(),
@@ -360,12 +360,8 @@ fn guard(expander: &mut Expander<'_>, site: &Site, operands: ProperRest) -> Resu
             clauses,
         ),
     ]);
-    let (_, procedure) = control::GUARD.alloc(expander.heap);
-    Ok(Stx::proper(vec![
-        Stx::of(Value::Native(procedure)),
-        selector,
-        thunk(body),
-    ]))
+    let procedure = embedded(expander, &control::GUARD);
+    Ok(Stx::proper(vec![procedure, selector, thunk(body)]))
 }
 
 /// The body of a `guard`'s selector, `(C ⟨cond clause⟩ ...)` as [`guard`]
@@ -465,10 +461,10 @@ fn comparator_if(
     let Ok([first, second, less, equal, greater]) = <[Stx; 5]>::try_from(items) else {
         unreachable!("five operands follow the comparator");
     };
-    let mut embed = |builtin: Builtin| Stx::of(Value::Native(builtin.alloc(expander.heap).1));
-    let check = embed(Builtin::operation(Operation::Invoke(Invoker::CheckType)));
-    let precedes = embed(Builtin::operation(Operation::Compare(Relation::Less)));
-    let equals = embed(Builtin::operation(Operation::Compare(Relation::Equal)));
+    let mut embed = |operation: Operation| embedded(expander, &Builtin::operation(operation));
+    let check = embed(Operation::Invoke(Invoker::CheckType));
+    let precedes = embed(Operation::Compare(Relation::Less));
+    let equals = embed(Operation::Compare(Relation::Equal));
     let variables = [(); 3].map(|()| fresh(expander, Identifier::Symbol(Symbol::COMPARATOR_IF)));
     let [c, a, b] = variables.clone().map(Stx::Identifier);
     let ask = |procedure: Stx| Stx::proper(vec![procedure, c.clone(), a.clone(), b.clone()]);
@@ -511,6 +507,13 @@ fn delay_force(
     promise_of_thunk(expander, site, operands, &control::DELAY_FORCE)
 }
 
+/// A new native procedure that is `builtin`, as the constant a rewrite
+/// embeds.
+fn embedded(expander: &mut Expander<'_>, builtin: &Builtin) -> Stx {
+    let (_, native) = builtin.alloc(expander.heap);
+    Stx::of(Value::Native(native))
+}
+
 /// The rewrite of a form of one expression to a call of `maker` on a thunk
 /// of that expression.
 fn promise_of_thunk(
@@ -522,11 +525,8 @@ fn promise_of_thunk(
     if operands.len() != 1 {
         return Err(expander.malformed(site));
     }
-    let (_, maker) = maker.alloc(expander.heap);
-    Ok(Stx::proper(vec![
-        Stx::of(Value::Native(maker)),
-        thunk(operands),
-    ]))
+    let maker = embedded(expander, maker);
+    Ok(Stx::proper(vec![maker, thunk(operands)]))
 }
 
 /// `(lambda () (cond (else ⟨expression⟩ ...)))`, the thunk of a `guard`
@@ -1173,12 +1173,7 @@ impl Rebuild<'_, '_> {
                     return None;
                 }
                 let tail = keyword.holder.map_or_else(
-                    || {
-                        Stx::list(
-                            vec![keyword.stx.clone(), argument.stx.clone()],
-                            Stx::of(Value::EmptyList),
-                        )
-                    },
+                    || Stx::proper(vec![keyword.stx.clone(), argument.stx.clone()]),
                     |pair| Stx::of(Value::Pair(pair)),
                 );
                 let step = Step::Keyword {
@@ -1685,7 +1680,7 @@ fn extended_formals(
         let (variable, default) = match entry.identifier() {
             Some(variable) => (variable.clone(), None),
             None => {
-                let (variable, default) = binding(heap, &entry)?;
+                let (variable, default) = entry.binding(heap)?;
                 (variable, Some(default))
             }
         };
@@ -1769,13 +1764,6 @@ fn paired_bindings_and_body(
     Some((bindings, body))
 }
 
-/// The variable and the init of `binding`, `None` unless it is
-/// `(⟨variable⟩ ⟨init⟩)`.
-fn binding(heap: &Heap, binding: &Stx) -> Option<(Identifier, Stx)> {
-    let (variable, init) = binding.two_elements(heap)?;
-    Some((variable.stx.identifier()?.clone(), init.stx))
-}
-
 /// The variable and the init of each binding of `bindings`, which the form
 /// at `site` binds, or the keyword and the transformer spec of each. It has
 /// the form "((⟨variable1⟩ ⟨init1⟩) ...)" (R7RS §4.2.2), and binds each
@@ -1787,7 +1775,7 @@ pub(super) fn distinct_bindings(
     bindings: &Stx,
 ) -> Result<Vec<(Identifier, Stx)>, Error> {
     let heap = &*expander.heap;
-    let Some(bindings) = bindings.proper_list_of(heap, |stx| binding(heap, &stx)) else {
+    let Some(bindings) = bindings.proper_list_of(heap, |stx| stx.binding(heap)) else {
         return Err(expander.malformed(site));
     };
     distinct(

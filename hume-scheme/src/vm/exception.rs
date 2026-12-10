@@ -215,8 +215,7 @@ impl Vm {
                 };
                 self.environment.handlers = Some(self.stacks.frame_count() - 1);
                 let thunk = self.stacks[base + THUNK];
-                self.stacks.push(thunk);
-                self.call(heap, natives, 0, Place::Above)
+                self.call_above(heap, natives, thunk, [])
             }
             Handling::Return => {
                 let count = self.stacks.height() - (base + HANDLER_SLOTS);
@@ -268,8 +267,7 @@ impl Vm {
                 self.environment.handlers = outer.handlers;
                 self.running_raise(control).stage = RaiseStage::Handled;
                 let handler = self.stacks[self.stacks.frame(installer).base + HANDLER];
-                self.stacks.extend([handler, object]);
-                Ok(self.call(heap, natives, 1, Place::Above)?)
+                Ok(self.call_above(heap, natives, handler, [object])?)
             }
             RaiseStage::Handled if raise.is_continuable() => {
                 let count = self.stacks.height() - (base + RAISE_SLOTS);
@@ -352,8 +350,7 @@ impl Vm {
         self.environment = outer;
         self.running_raise(control).advance(RaiseStage::Select);
         let selector = self.stacks[self.stacks.frame(guard).base + HANDLER];
-        self.stacks.extend([selector, object]);
-        self.call(heap, natives, 1, Place::Above)
+        self.call_above(heap, natives, selector, [object])
     }
 
     /// Enters again the outermost wind the running frame, the raise whose

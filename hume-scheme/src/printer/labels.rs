@@ -1,5 +1,5 @@
-//! The label pass: which pairs, vectors, boxes, mappings and hashmaps print
-//! with a datum label.
+//! The label pass: which pairs, vectors, boxes, mappings, hashmaps, sets and
+//! bags print with a datum label.
 //!
 //! R7RS §6.13.3 sets what `write` labels only by bounds: "at least the
 //! objects that form part of the cycle must be represented using datum
@@ -13,7 +13,7 @@
 //! For `write-shared` the report names the set: "shared structure must be
 //! represented using datum labels for all pairs and vectors that appear more
 //! than once in the output". [`Rule::Shared`] labels every pair, vector,
-//! box, mapping and hashmap the walk reaches a second time.
+//! box, mapping, hashmap, set and bag the walk reaches a second time.
 //!
 //! Both rules skip a labelled object wherever the walk meets it again, which
 //! is where the print pass writes its `#n#`. Under `Cycles`, an object is
@@ -75,8 +75,7 @@ pub(super) struct Labelling {
     /// Under `Cycles` the entered objects not yet left; under `Shared`
     /// every object entered.
     reached: FxHashSet<HeapRef>,
-    /// The walk, `None` once it has ended.
-    walk: Option<Walk>,
+    walk: Walk,
 }
 
 impl Labelling {
@@ -88,19 +87,15 @@ impl Labelling {
             rule,
             labelled: FxHashMap::default(),
             reached: FxHashSet::default(),
-            walk: Some(Walk::new(root)),
+            walk: Walk::new(root),
         })
     }
 
     /// Walks at most `steps` steps of the pass, and returns whether it has
-    /// ended.
+    /// ended. A pass that has ended is not walked again.
     pub(super) fn walk(&mut self, heap: &Heap, steps: usize) -> bool {
-        let Some(walk) = &mut self.walk else {
-            return true;
-        };
         for _ in 0..steps {
-            let Some(step) = walk.next(heap) else {
-                self.walk = None;
+            let Some(step) = self.walk.next(heap) else {
                 return true;
             };
             match step {

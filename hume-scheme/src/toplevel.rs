@@ -92,16 +92,13 @@ impl TopLevel {
             .map(HeapRef::from)
     }
 
-    /// The library `name` names, a standard one instantiated on its first
-    /// use from the standard environment, or the source of one to load, as
-    /// [`Libraries::find`] finds it.
+    /// The library `name` names, as [`Libraries::find`] finds it.
     pub(crate) fn find_library(
         &mut self,
         heap: &mut Heap,
         name: &LibraryName,
     ) -> Result<Found<'_>, Error> {
-        let standard = heap.standard();
-        self.libraries.find(heap, standard, name)
+        self.libraries.find(heap, name)
     }
 
     pub(crate) fn interaction(&self) -> EnvironmentHandle {

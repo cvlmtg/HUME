@@ -234,6 +234,14 @@ impl Stx {
         })
     }
 
+    /// The identifier and the form of `(⟨identifier⟩ ⟨form⟩)`, `None` for
+    /// any other form: a variable and its init, or a keyword and its
+    /// transformer spec.
+    pub(super) fn binding(&self, heap: &Heap) -> Option<(Identifier, Stx)> {
+        let (name, bound) = self.two_elements(heap)?;
+        Some((name.stx.identifier()?.clone(), bound.stx))
+    }
+
     /// The form as a [`ProperRest`] of all its elements, `None` when it is
     /// no proper list.
     pub(super) fn proper_rest(&self, heap: &Heap) -> Option<ProperRest> {

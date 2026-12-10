@@ -214,7 +214,7 @@ fn a_tail_call_raises_with_its_callers_slots() {
         };
         assert!(matches!(stop, Stop::Raise(_)), "{call}");
         let base = vm.stacks.top().expect("f's frame is running").base;
-        let slots: [Value; 2] = vm.values(base);
+        let slots = [vm.stacks[base], vm.stacks[base + 1]];
         assert!(
             matches!(slots, [Value::Fixnum(7), Value::Fixnum(8)]),
             "{call}: f's slots are {slots:?}"

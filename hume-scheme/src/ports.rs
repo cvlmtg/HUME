@@ -942,8 +942,8 @@ fn narrow(heap: &Heap, value: Value, wanted: Wanted) -> Result<PortHandle, Error
 }
 
 /// Raises `not a port` unless `value` is a port, open or closed.
-pub(crate) fn check_port(heap: &Heap, value: Value) -> Result<(), Error> {
-    narrow(heap, value, Wanted::Port).map(|_| ())
+pub(crate) fn check_port(value: Value) -> Result<(), Error> {
+    handle_of(value).map(|_| ())
 }
 
 /// The textual input port `port` is, when it is one that can be read.
@@ -1010,17 +1010,14 @@ fn reason(heap: &mut Heap, error: &io::Error) -> Value {
     Value::String(heap.alloc_string(error.to_string()))
 }
 
-/// The error for the failure `error` of the stream behind `port`.
-fn stream_failed(heap: &mut Heap, port: PortHandle, error: &io::Error) -> Error {
-    let reason = reason(heap, error);
-    Error::stream_failed(Value::Port(port), reason)
-}
-
 /// The error `fault` raises for `port`.
 fn raise(heap: &mut Heap, port: PortHandle, fault: Fault) -> Error {
     match fault {
         Fault::NoHost(capability) => Error::no_host(capability),
-        Fault::Stream(error) => stream_failed(heap, port, &error),
+        Fault::Stream(error) => {
+            let reason = reason(heap, &error);
+            Error::stream_failed(Value::Port(port), reason)
+        }
         Fault::InvalidUtf8 => Error::invalid_utf8(Value::Port(port)),
     }
 }
@@ -1088,7 +1085,7 @@ fn tells(heap: &Heap, value: Value, wanted: Wanted) -> Result<Value, Error> {
 /// `input-port-open?` and `output-port-open?`: whether the port is open and
 /// flows `direction`.
 fn is_open(heap: &Heap, argument: Value, direction: Direction) -> Result<Value, Error> {
-    let port = heap.port(narrow(heap, argument, Wanted::Port)?);
+    let port = heap.port(handle_of(argument)?);
     Ok(Value::Bool(port.is_open() && port.direction() == direction))
 }
 

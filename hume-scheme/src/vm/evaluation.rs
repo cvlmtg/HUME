@@ -599,10 +599,7 @@ impl Vm {
                 self.import_frame(environment, sets, start);
                 Ok(())
             }
-            TopLevelForm::Run(form) => {
-                self.stacks.push(Value::Closure(form));
-                self.call(heap, natives, 0, Place::Above)
-            }
+            TopLevelForm::Run(form) => self.call_above(heap, natives, Value::Closure(form), []),
         }
     }
 

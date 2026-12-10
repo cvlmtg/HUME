@@ -19,27 +19,19 @@ use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that delete.
 pub(crate) const PROCEDURES: &[Builtin] = &[
-    Builtin::operation(Operation::List(ListOperation::Delete(
-        Delete::Element,
-        Twin::Pure,
-    ))),
-    Builtin::operation(Operation::List(ListOperation::Delete(
-        Delete::Element,
-        Twin::Linear,
-    ))),
-    Builtin::operation(Operation::List(ListOperation::Delete(
-        Delete::Key,
-        Twin::Pure,
-    ))),
-    Builtin::operation(Operation::List(ListOperation::Delete(
-        Delete::Key,
-        Twin::Linear,
-    ))),
+    delete(Delete::Element, Twin::Pure),
+    delete(Delete::Element, Twin::Linear),
+    delete(Delete::Key, Twin::Pure),
+    delete(Delete::Key, Twin::Linear),
     Builtin::operation(Operation::List(ListOperation::DeleteDuplicates(Twin::Pure))),
     Builtin::operation(Operation::List(ListOperation::DeleteDuplicates(
         Twin::Linear,
     ))),
 ];
+
+const fn delete(delete: Delete, twin: Twin) -> Builtin {
+    Builtin::operation(Operation::List(ListOperation::Delete(delete, twin)))
+}
 
 /// What `delete` compares its first argument with.
 #[derive(Clone, Copy)]

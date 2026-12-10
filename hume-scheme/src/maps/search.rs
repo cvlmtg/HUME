@@ -278,10 +278,7 @@ pub(crate) fn invoke(machine: &mut Machine<'_>, continuation: Continuation) -> R
 /// Resumes the `update` continuation with `answer`, the collection its new
 /// key was stored in, which is the first value above the slots.
 pub(crate) fn continued(machine: &mut Machine<'_>, answer: Answer) -> Result<Next, Error> {
-    let Answer::Values(1) = answer else {
-        unreachable!("the store of a new key answers with the collection");
-    };
-    let result = machine.pop();
+    let result = machine.delivered(answer);
     let record = record_of(machine.slot(0));
     let writable = machine.heap.writable(record)?;
     let obj = *machine

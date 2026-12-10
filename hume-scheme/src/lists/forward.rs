@@ -79,8 +79,8 @@ fn step_walk(
 
 /// The next pair of the list in slot `slot`, whose saved walk lies `at`
 /// above the slots: `None` after its last pair, and an error when the list
-/// is no list or circular. A procedure that steps one list uses this
-/// where [`push_tuple`] serves several.
+/// is no list or circular. It pushes nothing, where [`push_tuple`] pushes
+/// the procedure and the items of a call.
 #[inline(always)]
 pub(super) fn next_pair(
     machine: &mut Machine<'_>,

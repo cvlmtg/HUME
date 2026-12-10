@@ -49,38 +49,14 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     sort_row(Sequence::Vector, Stability::Stable, Twin::Pure),
     sort_row(Sequence::Vector, Stability::Unspecified, Twin::Linear),
     sort_row(Sequence::Vector, Stability::Stable, Twin::Linear),
-    Builtin::operation(Operation::Sort(SortOperation::Merge(
-        Sequence::List,
-        Twin::Pure,
-    ))),
-    Builtin::operation(Operation::Sort(SortOperation::Merge(
-        Sequence::List,
-        Twin::Linear,
-    ))),
-    Builtin::operation(Operation::Sort(SortOperation::Merge(
-        Sequence::Vector,
-        Twin::Pure,
-    ))),
-    Builtin::operation(Operation::Sort(SortOperation::Merge(
-        Sequence::Vector,
-        Twin::Linear,
-    ))),
-    Builtin::operation(Operation::Sort(SortOperation::Neighbors(
-        Sequence::List,
-        Twin::Pure,
-    ))),
-    Builtin::operation(Operation::Sort(SortOperation::Neighbors(
-        Sequence::List,
-        Twin::Linear,
-    ))),
-    Builtin::operation(Operation::Sort(SortOperation::Neighbors(
-        Sequence::Vector,
-        Twin::Pure,
-    ))),
-    Builtin::operation(Operation::Sort(SortOperation::Neighbors(
-        Sequence::Vector,
-        Twin::Linear,
-    ))),
+    merge_row(Sequence::List, Twin::Pure),
+    merge_row(Sequence::List, Twin::Linear),
+    merge_row(Sequence::Vector, Twin::Pure),
+    merge_row(Sequence::Vector, Twin::Linear),
+    neighbors_row(Sequence::List, Twin::Pure),
+    neighbors_row(Sequence::List, Twin::Linear),
+    neighbors_row(Sequence::Vector, Twin::Pure),
+    neighbors_row(Sequence::Vector, Twin::Linear),
     Builtin::operation(Operation::Sort(SortOperation::Select(Selection::Element))),
     Builtin::operation(Operation::Sort(SortOperation::Select(
         Selection::Separation,
@@ -88,6 +64,14 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::operation(Operation::Sort(SortOperation::Median(Twin::Pure))),
     Builtin::operation(Operation::Sort(SortOperation::Median(Twin::Linear))),
 ];
+
+const fn merge_row(sequence: Sequence, twin: Twin) -> Builtin {
+    Builtin::operation(Operation::Sort(SortOperation::Merge(sequence, twin)))
+}
+
+const fn neighbors_row(sequence: Sequence, twin: Twin) -> Builtin {
+    Builtin::operation(Operation::Sort(SortOperation::Neighbors(sequence, twin)))
+}
 
 const fn sort_row(sequence: Sequence, stability: Stability, twin: Twin) -> Builtin {
     Builtin::operation(Operation::Sort(SortOperation::Sort(

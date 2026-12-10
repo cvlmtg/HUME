@@ -241,6 +241,18 @@ impl Error {
         &self.0.irritants
     }
 
+    /// The kind, the message and the irritants, for the error object that
+    /// takes the error's place.
+    pub(crate) fn into_parts(self) -> (ErrorKind, String, Vec<Value>) {
+        let Details {
+            kind,
+            message,
+            irritants,
+            ..
+        } = *self.0;
+        (kind, message, irritants)
+    }
+
     /// One entry per frame that was active when the raise of the error
     /// found no handler and that has a location, innermost first. A frame
     /// of a procedure written in Scheme is at its expression in progress. A
@@ -420,6 +432,12 @@ impl Error {
     /// and the data `irritants`.
     pub(crate) fn syntax_error(message: &str, irritants: Vec<Value>, location: Location) -> Self {
         Self::new(message, irritants).at(location)
+    }
+
+    /// An interaction environment was asked of a heap no interpreter
+    /// built, which holds no standard environment to import.
+    pub(crate) fn heap_without_interpreter() -> Self {
+        Self::new("the heap belongs to no interpreter", [])
     }
 
     /// No clause of the `cond-expand` `form` holds.

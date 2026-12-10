@@ -680,8 +680,7 @@ impl Vm {
                 self.stacks.controlling(control).control =
                     Control::CallWithValues(CallWithValues::Consume);
                 let producer = self.stacks[base + PRODUCER];
-                self.stacks.push(producer);
-                Ok(self.call(heap, natives, 0, Place::Above)?)
+                Ok(self.call_above(heap, natives, producer, [])?)
             }
             Control::CallWithValues(CallWithValues::Consume) => {
                 let count = self.stacks.height() - (base + CALL_WITH_VALUES_SLOTS);
@@ -786,7 +785,7 @@ impl Vm {
         let direction = match call {
             PortCall::Given => {
                 let port = self.stacks[base + PORT];
-                return ports::check_port(heap, port);
+                return ports::check_port(port);
             }
             PortCall::Opened(direction) | PortCall::Bound(direction) => direction,
         };
@@ -825,8 +824,7 @@ impl Vm {
             let start = self.admit(Place::Above)?;
             return self.control_frame(heap, ControlCall::Parameterize, 3, None, start);
         }
-        self.stacks.extend([called, port]);
-        self.call(heap, natives, 1, Place::Above)
+        self.call_above(heap, natives, called, [port])
     }
 
     /// Runs one round of the running frame, an exit frame of `exit` whose
@@ -883,8 +881,7 @@ impl Vm {
             PromiseState::DelayForce(thunk) => (thunk, true),
         };
         self.stacks.controlling(control).control = Control::Force(Forcing::Update { chains });
-        self.stacks.push(thunk);
-        self.call(heap, natives, 0, Place::Above)
+        self.call_above(heap, natives, thunk, [])
     }
 
     /// Runs one round of the running frame, a continuation frame at `stage`
@@ -1049,8 +1046,7 @@ impl Vm {
         self.set_floor(control, wind);
         self.environment = self.saved_environment(wind);
         let thunk = self.stacks[self.stacks.frame(wind).base + slot];
-        self.stacks.push(thunk);
-        self.call(heap, natives, 0, Place::Above)
+        self.call_above(heap, natives, thunk, [])
     }
 
     /// The environment of the call of the wind, handler or parameterize
@@ -1092,8 +1088,7 @@ impl Vm {
         };
         self.stacks.controlling(control).control = Control::Wind { stage: next, outer };
         let procedure = self.stacks[base + called];
-        self.stacks.push(procedure);
-        self.call(heap, natives, 0, Place::Above)
+        self.call_above(heap, natives, procedure, [])
     }
 
     /// Raises `not a parameter` about the first of the `bindings` parameters
@@ -1165,8 +1160,7 @@ impl Vm {
                 self.stacks.controlling(control).control =
                     Control::MakeParameter(MakingParameter::Make);
                 let (converter, init) = (self.stacks[base + CONVERTER], self.stacks[base + INIT]);
-                self.stacks.extend([converter, init]);
-                self.call(heap, natives, 1, Place::Above)
+                self.call_above(heap, natives, converter, [init])
             }
             MakingParameter::Make => {
                 let value = self.stacks.pop();
@@ -1221,8 +1215,7 @@ impl Vm {
                 outer,
             };
             let value = self.stacks[at + 1];
-            self.stacks.extend([converter, value]);
-            return self.call(heap, natives, 1, Place::Above);
+            return self.call_above(heap, natives, converter, [value]);
         }
         self.stacks.controlling(control).control = Control::Parameterize {
             stage: Parameterizing::Return,
@@ -1231,7 +1224,6 @@ impl Vm {
         };
         self.environment.parameters = Some(self.stacks.frame_count() - 1);
         let thunk = self.stacks[base + BODY];
-        self.stacks.push(thunk);
-        self.call(heap, natives, 0, Place::Above)
+        self.call_above(heap, natives, thunk, [])
     }
 }

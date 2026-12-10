@@ -21,26 +21,20 @@ use crate::value::{Value, procedure};
 
 /// The procedures of `(srfi 1)` that search one list.
 pub(crate) const SCANS: &[Builtin] = &[
-    Builtin::operation(Operation::List(ListOperation::Scan(Scan::Find))),
-    Builtin::operation(Operation::List(ListOperation::Scan(Scan::FindTail))),
-    Builtin::operation(Operation::List(ListOperation::Scan(Scan::TakeWhile(
-        Twin::Pure,
-    )))),
-    Builtin::operation(Operation::List(ListOperation::Scan(Scan::TakeWhile(
-        Twin::Linear,
-    )))),
-    Builtin::operation(Operation::List(ListOperation::Scan(Scan::DropWhile))),
-    Builtin::operation(Operation::List(ListOperation::Scan(Scan::Span(Twin::Pure)))),
-    Builtin::operation(Operation::List(ListOperation::Scan(Scan::Span(
-        Twin::Linear,
-    )))),
-    Builtin::operation(Operation::List(ListOperation::Scan(Scan::Break(
-        Twin::Pure,
-    )))),
-    Builtin::operation(Operation::List(ListOperation::Scan(Scan::Break(
-        Twin::Linear,
-    )))),
+    scan(Scan::Find),
+    scan(Scan::FindTail),
+    scan(Scan::TakeWhile(Twin::Pure)),
+    scan(Scan::TakeWhile(Twin::Linear)),
+    scan(Scan::DropWhile),
+    scan(Scan::Span(Twin::Pure)),
+    scan(Scan::Span(Twin::Linear)),
+    scan(Scan::Break(Twin::Pure)),
+    scan(Scan::Break(Twin::Linear)),
 ];
+
+const fn scan(scan: Scan) -> Builtin {
+    Builtin::operation(Operation::List(ListOperation::Scan(scan)))
+}
 
 /// The procedures of `(srfi 1)` that search lists for a tuple.
 pub(crate) const PROBES: &[Builtin] = &[

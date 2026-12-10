@@ -100,6 +100,23 @@ impl Value {
         usize::try_from(count).expect("a saved count is not negative")
     }
 
+    /// The count or index `self` is: an exact integer that is not negative
+    /// and fits a `usize`.
+    pub(crate) fn index(self) -> Option<usize> {
+        match self {
+            Value::Fixnum(k) => usize::try_from(k).ok(),
+            _ => None,
+        }
+    }
+
+    /// The byte `self` is: an exact integer in 0..=255.
+    pub(crate) fn byte(self) -> Option<u8> {
+        match self {
+            Value::Fixnum(k) => u8::try_from(k).ok(),
+            _ => None,
+        }
+    }
+
     /// The procedure `self` is, or `None` when it is no procedure.
     pub(crate) fn procedure(self) -> Option<Procedure> {
         match self {

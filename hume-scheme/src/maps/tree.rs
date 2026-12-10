@@ -14,6 +14,7 @@
 //! is at most [`DELTA`] times the count under the other, unless the two
 //! total at most one.
 
+use std::iter;
 use std::ops::Range;
 
 use super::End;
@@ -285,11 +286,13 @@ fn balanced(heap: &mut Heap, key: Value, value: Value, left: Root, right: Root) 
 }
 
 /// The entries of the tree under `root`, in key order.
-pub(crate) fn entries(heap: &Heap, root: Root) -> Entries<'_> {
-    Entries {
-        heap,
-        cursor: Cursor::new(heap, root, Direction::Forward),
-    }
+pub(crate) fn entries(heap: &Heap, root: Root) -> impl Iterator<Item = (Value, Value)> + '_ {
+    let mut cursor = Cursor::new(heap, root, Direction::Forward);
+    iter::from_fn(move || {
+        let entry = cursor.entry(heap)?;
+        cursor.step(heap);
+        Some(entry)
+    })
 }
 
 /// Which way a cursor walks the keys.
@@ -368,22 +371,6 @@ impl Cursor {
 /// `5 / 2 * log2(count) + 1`. A count's bit length bounds its `log2`.
 fn height_bound(count: usize) -> usize {
     (usize::BITS - count.leading_zeros()) as usize * 5 / 2 + 1
-}
-
-/// A cursor read with the heap it walks: the borrowing traversal.
-pub(crate) struct Entries<'h> {
-    heap: &'h Heap,
-    cursor: Cursor,
-}
-
-impl Iterator for Entries<'_> {
-    type Item = (Value, Value);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let entry = self.cursor.entry(self.heap)?;
-        self.cursor.step(self.heap);
-        Some(entry)
-    }
 }
 
 #[cfg(test)]

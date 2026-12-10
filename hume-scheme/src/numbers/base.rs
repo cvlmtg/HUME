@@ -11,7 +11,7 @@ use super::{
 use crate::builtin::index;
 use crate::code::Arithmetic;
 use crate::error::Error;
-use crate::flonum::{fraction, power_of_two};
+use crate::flonum::{EXACT_FLONUM_LIMIT, fraction, power_of_two};
 use crate::heap::Heap;
 use crate::value::Value;
 
@@ -354,15 +354,6 @@ enum Rounding {
     Truncate,
 }
 
-/// The integer division's operands: two integers, the second not zero.
-fn division_operands(n1: Value, n2: Value) -> Result<(Number, Number), Error> {
-    let (dividend, divisor) = (integer(n1)?, integer(n2)?);
-    if divisor.is_zero() {
-        return Err(Error::division_by_zero(n1, n2));
-    }
-    Ok((dividend, divisor))
-}
-
 /// Whether the floored quotient of a division is one below the truncated
 /// one, given the truncated remainder and the divisor: when the remainder
 /// is nonzero and of the other sign.
@@ -370,9 +361,8 @@ fn floor_differs(remainder: i64, divisor: i64) -> bool {
     remainder != 0 && (remainder < 0) != (divisor < 0)
 }
 
-/// The integer division of two operands that [`division_operands`]
-/// checked, `x` by `y`, with its remainder. An inexact quotient is computed
-/// only when asked for.
+/// The integer division of two integers, `x` by `y`, which is not zero,
+/// with its remainder. An inexact quotient is computed only when asked for.
 enum Division {
     /// `quotient` is `None` when it is past the fixnums.
     Exact {
@@ -392,7 +382,11 @@ impl Division {
     /// The division of `n1` by `n2` that takes its quotient as `rounding`
     /// says.
     fn new(n1: Value, n2: Value, rounding: Rounding) -> Result<Self, Error> {
-        Ok(match division_operands(n1, n2)? {
+        let (dividend, divisor) = (integer(n1)?, integer(n2)?);
+        if divisor.is_zero() {
+            return Err(Error::division_by_zero(n1, n2));
+        }
+        Ok(match (dividend, divisor) {
             (Number::Exact(x), Number::Exact(y)) => {
                 // `wrapping_rem` is 0 for `i64::MIN` by -1, where `%` panics.
                 let remainder = x.wrapping_rem(y);
@@ -598,12 +592,10 @@ fn inward_ends(x: f64, y: f64) -> (f64, f64) {
 /// fraction that rounds into the interval rounds to `end`, and it is the
 /// simplest.
 fn simplest_positive(start: f64, end: f64) -> Option<f64> {
-    // Every integer up to 2^53 is a flonum.
-    const LIMIT: u64 = 1 << 53;
-    if start >= LIMIT as f64 {
+    if start >= EXACT_FLONUM_LIMIT as f64 {
         return Some(start);
     }
-    if end <= 1.0 / LIMIT as f64 {
+    if end <= 1.0 / EXACT_FLONUM_LIMIT as f64 {
         return Some(end);
     }
     let value = |(p, q): (u64, u64)| p as f64 / q as f64;
@@ -631,7 +623,7 @@ fn simplest_positive(start: f64, end: f64) -> Option<f64> {
             let node = |steps: u64| {
                 let p = toward.0.checked_mul(steps)?.checked_add(from.0)?;
                 let q = toward.1.checked_mul(steps)?.checked_add(from.1)?;
-                (p <= LIMIT && q <= LIMIT).then_some((p, q))
+                (p <= EXACT_FLONUM_LIMIT && q <= EXACT_FLONUM_LIMIT).then_some((p, q))
             };
             // Whether the node `steps` away is no longer on `side`: inside
             // the interval, past it, or past the limit. False up to some

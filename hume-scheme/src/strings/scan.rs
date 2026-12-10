@@ -15,8 +15,6 @@
 use super::build::{builder, finished, push_builder};
 use super::fresh;
 use crate::builtin::Builtin;
-use crate::chars;
-use crate::code::CharClass;
 use crate::error::Error;
 use crate::heap::{Heap, StringHandle};
 use crate::operation::{Machine, Next, Operation, Pending};
@@ -30,55 +28,29 @@ use std::ops::Range;
 pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::operation(Operation::String(StringOperation::Check(Check::Every))),
     Builtin::operation(Operation::String(StringOperation::Check(Check::Any))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Locate(
-        Direction::Left,
-        Stop::OnTrue,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Locate(
-        Direction::Right,
-        Stop::OnTrue,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Locate(
-        Direction::Left,
-        Stop::OnFalse,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Locate(
-        Direction::Right,
-        Stop::OnFalse,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Cut(
-        Cut::TakeWhile,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Cut(
-        Cut::TakeWhileRight,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Cut(
-        Cut::DropWhile,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Cut(
-        Cut::DropWhileRight,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Cut(
-        Cut::Span,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Cut(
-        Cut::Break,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Cut(
-        Cut::Trim,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Cut(
-        Cut::TrimRight,
-    )))),
-    Builtin::operation(Operation::String(StringOperation::Seek(Seek::Cut(
-        Cut::TrimBoth,
-    )))),
+    seek(Seek::Locate(Direction::Left, Stop::OnTrue)),
+    seek(Seek::Locate(Direction::Right, Stop::OnTrue)),
+    seek(Seek::Locate(Direction::Left, Stop::OnFalse)),
+    seek(Seek::Locate(Direction::Right, Stop::OnFalse)),
+    seek(Seek::Cut(Cut::TakeWhile)),
+    seek(Seek::Cut(Cut::TakeWhileRight)),
+    seek(Seek::Cut(Cut::DropWhile)),
+    seek(Seek::Cut(Cut::DropWhileRight)),
+    seek(Seek::Cut(Cut::Span)),
+    seek(Seek::Cut(Cut::Break)),
+    seek(Seek::Cut(Cut::Trim)),
+    seek(Seek::Cut(Cut::TrimRight)),
+    seek(Seek::Cut(Cut::TrimBoth)),
     Builtin::operation(Operation::String(StringOperation::Count)),
     Builtin::operation(Operation::String(StringOperation::Fold(Direction::Left))),
     Builtin::operation(Operation::String(StringOperation::Fold(Direction::Right))),
     Builtin::operation(Operation::String(StringOperation::Filter(Filter::Keep))),
     Builtin::operation(Operation::String(StringOperation::Filter(Filter::Remove))),
 ];
+
+const fn seek(seek: Seek) -> Builtin {
+    Builtin::operation(Operation::String(StringOperation::Seek(seek)))
+}
 
 /// Which end of a string a walk, a search or a build starts from.
 #[derive(Clone, Copy)]
@@ -153,7 +125,7 @@ impl Walk {
 }
 
 /// Where the string, the procedure and the bounds sit among a call's
-/// arguments. Each operation has one layout, held by its `LAYOUT` constant.
+/// arguments. Each operation has one layout.
 #[derive(Clone, Copy)]
 enum Layout {
     StringFirst,
@@ -191,7 +163,7 @@ impl Layout {
 }
 
 /// The walk over the substring a call names, after its predicate is
-/// checked. The start and end follow the first two arguments.
+/// checked, with the start and end where `layout` has them.
 fn begin(machine: &Machine<'_>, layout: Layout) -> Result<Walk, Error> {
     if let Some(&predicate) = machine.slots().get(layout.procedure()) {
         procedure(predicate)?;
@@ -404,7 +376,7 @@ fn seek_from(machine: &mut Machine<'_>, seek: Seek, mut walk: Walk) -> Result<Ne
                 StringPending::Seeking(seek, walk),
             ));
         }
-        let verdict = chars::is(CharClass::Whitespace, Value::Char(character))?.is_true();
+        let verdict = character.is_whitespace();
         if seek.stop().ends(verdict) {
             return stopped(machine, seek, walk);
         }

@@ -93,16 +93,6 @@ impl Parts {
     fn least(&self, heap: &Heap) -> Option<Value> {
         tree::extreme(heap, heap.mapping(self.second).root, End::Min).map(|(key, _)| key)
     }
-
-    /// The entries of the first mapping, the new entry and the entries of
-    /// the second, in the order their keys must ascend in.
-    fn entries(&self, heap: &Heap) -> Vec<(Value, Value)> {
-        let entries = |mapping: MappingHandle| tree::entries(heap, heap.mapping(mapping).root);
-        entries(self.first)
-            .chain([(self.key, self.value)])
-            .chain(entries(self.second))
-            .collect()
-    }
 }
 
 /// Starts a catenation, whose slots are what `twin` takes.
@@ -127,17 +117,22 @@ pub(crate) fn start(machine: &mut Machine<'_>, twin: Twin) -> Result<Next, Error
         .unwrap_or_else(|| checked(machine, checking, Answer::Truth(true)))
 }
 
-/// Starts the ordered construction of the keys of the first mapping, the
-/// new key and the keys of the second under `comparator`, which is slot 0.
+/// Starts the ordered construction of the entries of the first mapping, the
+/// new entry and the entries of the second, in the order their keys must
+/// ascend in, under `comparator`, which is slot 0.
 fn append_all(
     machine: &mut Machine<'_>,
     comparator: ComparatorHandle,
     twin: Twin,
 ) -> Result<Next, Error> {
-    for (key, value) in Parts::of(machine, twin).entries(machine.heap) {
-        machine.push(key);
-        machine.push(value);
-    }
+    let parts = Parts::of(machine, twin);
+    machine.push_with(|heap, values| {
+        let entries = |mapping: MappingHandle| tree::entries(heap, heap.mapping(mapping).root);
+        let all = entries(parts.first)
+            .chain([(parts.key, parts.value)])
+            .chain(entries(parts.second));
+        values.extend(all.flat_map(|(key, value)| [key, value]));
+    });
     admit(machine, comparator, Ending::Build, 0)
 }
 

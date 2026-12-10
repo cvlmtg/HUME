@@ -756,7 +756,7 @@ impl<'e, 'a> Spec<'e, 'a> {
         })
     }
 
-    /// Whether `identifier` is the ellipsis where the spec is. R7RS §4.3.2:
+    /// Whether `stx` is the ellipsis where the spec is. R7RS §4.3.2:
     /// "A subpattern followed by ⟨ellipsis⟩ can match zero or more elements
     /// of the input, unless ⟨ellipsis⟩ appears in the ⟨literal⟩s, in which
     /// case it is matched as a literal."

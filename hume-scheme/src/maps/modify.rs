@@ -205,15 +205,12 @@ pub(crate) fn resumed(
     modifying: Modifying,
     answer: Answer,
 ) -> Result<Next, Error> {
-    let Answer::Values(1) = answer else {
-        unreachable!("an operation's call delivers one value");
-    };
     let Modifying {
         modify,
         place,
         awaiting,
     } = modifying;
-    let value = machine.pop();
+    let value = machine.delivered(answer);
     match awaiting {
         Awaiting::Argument => Ok(apply(machine, modify, place, value)),
         Awaiting::Stored => {

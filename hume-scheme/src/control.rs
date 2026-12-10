@@ -18,9 +18,10 @@ use crate::value::Value;
 
 /// A new error object of `error`'s kind whose message is a new string of
 /// its message and whose irritants are a new list of its irritants.
-pub(crate) fn error_object_of(heap: &mut Heap, error: &Error) -> Value {
-    let message = Value::String(heap.alloc_string(error.message().to_owned()));
-    new_error_object(heap, error.kind(), message, error.irritants())
+pub(crate) fn error_object_of(heap: &mut Heap, error: Error) -> Value {
+    let (kind, message, irritants) = error.into_parts();
+    let message = Value::String(heap.alloc_string(message));
+    new_error_object(heap, kind, message, &irritants)
 }
 
 /// The error object a call of `error` with `message` and `irritants`

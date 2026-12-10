@@ -2,7 +2,6 @@
 //! names the context each run lends them, and a [`Native`] is one of them,
 //! which a library of natives exports.
 
-use crate::builtin::admit_irritants;
 use crate::code::Arity;
 use crate::error::Error;
 use crate::heap::Heap;
@@ -145,5 +144,12 @@ impl<E: Embedding> Natives for Calls<'_, '_, E> {
                 Err(error)
             }
         }
+    }
+}
+
+#[cold]
+fn admit_irritants(heap: &Heap, error: &Error) {
+    for &irritant in error.irritants() {
+        heap.admit(irritant);
     }
 }

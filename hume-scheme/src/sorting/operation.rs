@@ -53,10 +53,7 @@ pub(crate) enum SortPending {
 impl SortPending {
     /// Resumes the operation with `answer` to what `self` awaits.
     pub(crate) fn resumed(self, machine: &mut Machine<'_>, answer: Answer) -> Result<Next, Error> {
-        let Answer::Values(1) = answer else {
-            unreachable!("an ordering's call answers with one value");
-        };
-        let precedes = machine.pop().is_true();
+        let precedes = machine.delivered(answer).is_true();
         match self {
             Self::Checking { next } => Ok(check::checked(machine, next, precedes)),
             Self::Sorting(sorting) => sorts::advance(machine, sorting, Some(precedes)),

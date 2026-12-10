@@ -19,16 +19,7 @@ use crate::value::Value;
 /// `value` as a byte, for an argument whose template is byte: an exact
 /// integer in 0..=255.
 pub(crate) fn byte(value: Value) -> Result<u8, Error> {
-    match value {
-        Value::Fixnum(k) => u8::try_from(k).ok(),
-        _ => None,
-    }
-    .ok_or_else(|| Error::not_a_byte(value))
-}
-
-/// A new bytevector of `bytes`.
-fn new_bytevector(heap: &mut Heap, bytes: Box<[u8]>) -> Value {
-    Value::Bytevector(heap.bytevector_of(bytes))
+    value.byte().ok_or_else(|| Error::not_a_byte(value))
 }
 
 impl Indexed for BytevectorHandle {
@@ -70,7 +61,7 @@ impl Indexed for BytevectorHandle {
         let bytes = heap
             .spare()
             .concatenated(parts.map(|part| part.map(|bytevector| heap.bytevector(bytevector))))?;
-        Ok(new_bytevector(heap, bytes))
+        Ok(BytevectorHandle::alloc(heap, bytes))
     }
 }
 
@@ -80,7 +71,7 @@ impl Sliced for BytevectorHandle {
     }
 
     fn alloc(heap: &mut Heap, elements: Box<[u8]>) -> Value {
-        new_bytevector(heap, elements)
+        Value::Bytevector(heap.bytevector_of(elements))
     }
 }
 
@@ -94,7 +85,7 @@ fn make_bytevector(heap: &mut Heap, count: Value, fill: Option<Value>) -> Result
         .spare()
         .repeated(fill, k)
         .map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
-    Ok(new_bytevector(heap, bytes))
+    Ok(BytevectorHandle::alloc(heap, bytes))
 }
 
 fn from_bytes(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
@@ -102,7 +93,7 @@ fn from_bytes(heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
         .iter()
         .map(|&argument| byte(argument))
         .collect::<Result<Box<[_]>, _>>()?;
-    Ok(new_bytevector(heap, bytes))
+    Ok(BytevectorHandle::alloc(heap, bytes))
 }
 
 /// `utf8->string`. "It is an error for bytevector to contain invalid UTF-8
@@ -119,7 +110,7 @@ fn from_string(heap: &mut Heap, string: Value, bounds: Bounds) -> Result<Value, 
     let (handle, range) = range_of::<StringHandle>(heap, string, bounds)?;
     let text = heap.string(handle).slice(range).to_str();
     let bytes = heap.spare().copied(text.as_bytes());
-    Ok(new_bytevector(heap, bytes))
+    Ok(BytevectorHandle::alloc(heap, bytes))
 }
 
 /// The bytevector procedures, each under its report name.

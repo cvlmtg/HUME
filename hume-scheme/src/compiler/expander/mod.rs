@@ -216,39 +216,50 @@ impl<B> Ast<B> {
     /// The nodes whose code the code of `node` contains, in the order it
     /// runs them. A lambda's are its clauses' bodies, which run when it is
     /// called.
-    pub(crate) fn children(&self, node: NodeId) -> Children<'_> {
+    pub(crate) fn children(&self, node: NodeId) -> impl DoubleEndedIterator<Item = NodeId> + '_ {
         #[cfg(test)]
         self.step(1);
-        match &self.node(node).kind {
-            NodeKind::Constant(_) | NodeKind::Variable(_) => Children::fixed(&[], &[], &[]),
+        // Up to three nodes, then the nodes of two lists, then the bodies of
+        // a lambda's clauses.
+        type Parts<'a> = (
+            [Option<NodeId>; 3],
+            &'a [NodeId],
+            &'a [NodeId],
+            &'a [ClauseAst],
+        );
+        let (singles, first, second, clauses): Parts<'_> = match &self.node(node).kind {
+            NodeKind::Constant(_) | NodeKind::Variable(_) => ([None; 3], &[], &[], &[]),
             &NodeKind::If {
                 test,
                 consequent,
-                alternate: Some(alternate),
-            } => Children::fixed(&[test, consequent, alternate], &[], &[]),
-            &NodeKind::If {
-                test,
-                consequent,
-                alternate: None,
-            } => Children::fixed(&[test, consequent], &[], &[]),
+                alternate,
+            } => ([Some(test), Some(consequent), alternate], &[], &[], &[]),
             NodeKind::Set { value, .. }
             | NodeKind::Define { value, .. }
-            | NodeKind::DefineValues { value, .. } => Children::fixed(&[*value], &[], &[]),
-            &NodeKind::Lambda(lambda) => Children::Clauses(
-                self.lambda(lambda)
-                    .clauses
-                    .as_slice()
-                    .iter()
-                    .flat_map(clause_body as fn(&ClauseAst) -> &[NodeId])
-                    .copied(),
-            ),
-            NodeKind::Begin(children) => Children::fixed(&[], children, &[]),
-            NodeKind::Call { operator, operands } => Children::fixed(&[*operator], operands, &[]),
-            NodeKind::Scope { inits, body, .. } | NodeKind::Loop { inits, body, .. } => {
-                Children::fixed(&[], inits, body)
+            | NodeKind::DefineValues { value, .. } => ([Some(*value), None, None], &[], &[], &[]),
+            &NodeKind::Lambda(lambda) => {
+                let clauses = self.lambda(lambda).clauses.as_slice();
+                ([None; 3], &[], &[], clauses)
             }
-            NodeKind::Jump { operands, .. } => Children::fixed(&[], operands, &[]),
-        }
+            NodeKind::Begin(children) => ([None; 3], children, &[], &[]),
+            NodeKind::Call { operator, operands } => {
+                ([Some(*operator), None, None], operands, &[], &[])
+            }
+            NodeKind::Scope { inits, body, .. } | NodeKind::Loop { inits, body, .. } => {
+                ([None; 3], inits, body, &[])
+            }
+            NodeKind::Jump { operands, .. } => ([None; 3], operands, &[], &[]),
+        };
+        singles
+            .into_iter()
+            .flatten()
+            .chain(first.iter().copied())
+            .chain(second.iter().copied())
+            .chain(
+                clauses
+                    .iter()
+                    .flat_map(|clause| clause.body.iter().copied()),
+            )
     }
 
     /// Counts `count` steps of an analysis.
@@ -318,102 +329,6 @@ impl Ast<Variable> {
             bindings,
             #[cfg(test)]
             stats: self.stats,
-        }
-    }
-}
-
-/// The body of `clause`.
-fn clause_body(clause: &ClauseAst) -> &[NodeId] {
-    &clause.body
-}
-
-/// The bodies of a lambda's clauses, in order.
-type ClauseBodies<'a> = iter::Copied<
-    iter::FlatMap<slice::Iter<'a, ClauseAst>, &'a [NodeId], fn(&ClauseAst) -> &[NodeId]>,
->;
-
-/// The children of a node, as [`Ast::children`] gives them.
-pub(crate) enum Children<'a> {
-    Fixed(FixedChildren<'a>),
-    Clauses(ClauseBodies<'a>),
-}
-
-/// Up to three nodes, then the nodes of two lists.
-pub(crate) struct FixedChildren<'a> {
-    singles: [NodeId; 3],
-    /// The range of `singles` still to give.
-    front: usize,
-    back: usize,
-    first: &'a [NodeId],
-    second: &'a [NodeId],
-}
-
-impl<'a> Children<'a> {
-    /// The nodes of `singles`, at most three, then those of `first` and
-    /// `second`.
-    fn fixed(singles: &[NodeId], first: &'a [NodeId], second: &'a [NodeId]) -> Self {
-        let mut held = [NodeId(0); 3];
-        held[..singles.len()].copy_from_slice(singles);
-        Self::Fixed(FixedChildren {
-            singles: held,
-            front: 0,
-            back: singles.len(),
-            first,
-            second,
-        })
-    }
-}
-
-impl Iterator for FixedChildren<'_> {
-    type Item = NodeId;
-
-    fn next(&mut self) -> Option<NodeId> {
-        if self.front < self.back {
-            self.front += 1;
-            return Some(self.singles[self.front - 1]);
-        }
-        for list in [&mut self.first, &mut self.second] {
-            if let Some((&node, rest)) = list.split_first() {
-                *list = rest;
-                return Some(node);
-            }
-        }
-        None
-    }
-}
-
-impl DoubleEndedIterator for FixedChildren<'_> {
-    fn next_back(&mut self) -> Option<NodeId> {
-        for list in [&mut self.second, &mut self.first] {
-            if let Some((&node, rest)) = list.split_last() {
-                *list = rest;
-                return Some(node);
-            }
-        }
-        if self.back > self.front {
-            self.back -= 1;
-            return Some(self.singles[self.back]);
-        }
-        None
-    }
-}
-
-impl Iterator for Children<'_> {
-    type Item = NodeId;
-
-    fn next(&mut self) -> Option<NodeId> {
-        match self {
-            Self::Fixed(children) => children.next(),
-            Self::Clauses(children) => children.next(),
-        }
-    }
-}
-
-impl DoubleEndedIterator for Children<'_> {
-    fn next_back(&mut self) -> Option<NodeId> {
-        match self {
-            Self::Fixed(children) => children.next_back(),
-            Self::Clauses(children) => children.next_back(),
         }
     }
 }
@@ -1262,7 +1177,8 @@ impl Expander<'_> {
             // §4.1.1: "An expression consisting of a variable (section 3.1)
             // is a variable reference."
             Stx::Identifier(name) => {
-                let target = self.resolve(&name, span.as_ref())?;
+                let denotation = self.denote_here(&name);
+                let target = self.variable(&name, denotation, span.as_ref())?;
                 let node = self.push(NodeKind::Variable(target), span);
                 self.note_forward(&name, target, node);
                 return Ok(());
@@ -1708,7 +1624,10 @@ impl Expander<'_> {
             Some((Some(length), entered)) if length >= 2 => self.tasks.push(Task::Leave(entered)),
             _ => return Err(self.malformed(&site)),
         }
-        self.clause(&site, lambda, &clause.stx)
+        let formals = clause.stx.car(self.heap).expect("a clause has formals");
+        let (shape, names) = self.formals(&site, &formals)?;
+        let body = clause.stx.cdr(self.heap).expect("a clause has a body");
+        self.parsed_clause(&site, lambda, shape, names, &body)
     }
 
     /// Adds the lambda at `site`, whose formals `formals` are extended and
@@ -1734,16 +1653,6 @@ impl Expander<'_> {
             }
             None => self.body(site, body),
         }
-    }
-
-    /// Adds a clause to `lambda`, the form at `site`, from `clause`, a list
-    /// of formals and then a body, and scans the body in a scope that binds
-    /// its parameters.
-    fn clause(&mut self, site: &Site, lambda: LambdaId, clause: &Stx) -> Result<(), Error> {
-        let formals = clause.car(self.heap).expect("a clause has formals");
-        let (shape, names) = self.formals(site, &formals)?;
-        let body = clause.cdr(self.heap).expect("a clause has a body");
-        self.parsed_clause(site, lambda, shape, names, &body)
     }
 
     /// Adds a clause to `lambda`, the form at `site`, whose formals have
@@ -2393,18 +2302,12 @@ impl Expander<'_> {
             .is_some_and(|identifier| self.denote_here(identifier) == *denotation)
     }
 
-    /// The variable `identifier` names here, in the form at `span`: the
-    /// variable of the innermost open scope that binds it, which becomes a
-    /// capture of every lambda between that scope's lambda and the
-    /// reference, or else the top-level variable, whose location an unbound
-    /// name gets here. A keyword names no variable.
-    fn resolve(&mut self, identifier: &Identifier, span: Option<&Span>) -> Result<VarRef, Error> {
-        let denotation = self.denote_here(identifier);
-        self.variable(identifier, denotation, span)
-    }
-
-    /// The variable `identifier` names here, as [`Expander::resolve`] finds
-    /// it, given `denotation`, what it denotes here.
+    /// The variable `identifier` names here, in the form at `span`, given
+    /// `denotation`, what it denotes here: the variable of the innermost
+    /// open scope that binds it, which becomes a capture of every lambda
+    /// between that scope's lambda and the reference, or else the top-level
+    /// variable, whose location an unbound name gets here. A keyword names
+    /// no variable.
     fn variable(
         &mut self,
         identifier: &Identifier,
@@ -2786,10 +2689,7 @@ impl Expander<'_> {
     /// The keyword the `define-syntax` at `site` binds and its transformer
     /// spec. R7RS §5.4: "(define-syntax ⟨keyword⟩ ⟨transformer spec⟩)".
     fn define_syntax_parts(&mut self, site: &Site) -> Result<(Identifier, Stx), Error> {
-        let parts = site
-            .operands(self.heap)
-            .two_elements(self.heap)
-            .and_then(|(keyword, spec)| Some((keyword.stx.identifier()?.clone(), spec.stx)));
+        let parts = site.operands(self.heap).binding(self.heap);
         parts.ok_or_else(|| self.malformed(site))
     }
 

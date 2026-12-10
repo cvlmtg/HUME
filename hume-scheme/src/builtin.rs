@@ -511,20 +511,11 @@ pub(crate) fn call_closed(
     }
 }
 
-#[cold]
-pub(crate) fn admit_irritants(heap: &Heap, error: &Error) {
-    for &irritant in error.irritants() {
-        heap.admit(irritant);
-    }
-}
-
 /// `value` as a count or an index, for an argument whose template is k.
 pub(crate) fn index(value: Value) -> Result<usize, Error> {
-    let k = match value {
-        Value::Fixnum(k) => usize::try_from(k).ok(),
-        _ => None,
-    };
-    k.ok_or_else(|| Error::not_an_exact_nonnegative_integer(value))
+    value
+        .index()
+        .ok_or_else(|| Error::not_an_exact_nonnegative_integer(value))
 }
 
 /// `value` as an exact integer, for an argument whose template is an

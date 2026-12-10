@@ -140,51 +140,34 @@ impl Buffer for String {
     }
 }
 
-impl Buffer for Vec<u16> {
-    const UNIT: usize = size_of::<u16>();
+/// A unit of a [`Buffer`] that is a `Vec`.
+pub(super) trait Unit: Sized {
+    fn pool(pools: &mut Pools) -> &mut Pool<Vec<Self>>;
+}
 
-    fn pool(pools: &mut Pools) -> &mut Pool<Self> {
+impl Unit for u16 {
+    fn pool(pools: &mut Pools) -> &mut Pool<Vec<Self>> {
         &mut pools.units
     }
-
-    fn capacity(&self) -> usize {
-        self.capacity()
-    }
-
-    fn clear(&mut self) {
-        self.clear();
-    }
-
-    fn try_reserve_exact(&mut self, units: usize) -> Result<(), TryReserveError> {
-        self.try_reserve_exact(units)
-    }
 }
 
-impl Buffer for Vec<char> {
-    const UNIT: usize = size_of::<char>();
-
-    fn pool(pools: &mut Pools) -> &mut Pool<Self> {
+impl Unit for char {
+    fn pool(pools: &mut Pools) -> &mut Pool<Vec<Self>> {
         &mut pools.chars
     }
+}
 
-    fn capacity(&self) -> usize {
-        self.capacity()
-    }
-
-    fn clear(&mut self) {
-        self.clear();
-    }
-
-    fn try_reserve_exact(&mut self, units: usize) -> Result<(), TryReserveError> {
-        self.try_reserve_exact(units)
+impl Unit for Location {
+    fn pool(pools: &mut Pools) -> &mut Pool<Vec<Self>> {
+        &mut pools.locations
     }
 }
 
-impl Buffer for Vec<Location> {
-    const UNIT: usize = size_of::<Location>();
+impl<T: Unit> Buffer for Vec<T> {
+    const UNIT: usize = size_of::<T>();
 
     fn pool(pools: &mut Pools) -> &mut Pool<Self> {
-        &mut pools.locations
+        T::pool(pools)
     }
 
     fn capacity(&self) -> usize {

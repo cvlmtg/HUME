@@ -1,9 +1,9 @@
 //! The order a print visits the parts of a value in: the value itself; then
 //! for an entered pair its car, then its cdr; for an entered vector its
 //! elements in index order; for an entered box its one value; for an
-//! entered mapping or hashmap its entries in the order it reads in, each as
-//! the pair of its key and value would be, so a value that is a list
-//! continues it. Both passes of a print follow this one walk.
+//! entered mapping, hashmap, set or bag its entries in the order it reads
+//! in, each as the pair of its key and value would be, so a value that is a
+//! list continues it. Both passes of a print follow this one walk.
 //!
 //! The walk keeps its open containers on a frame stack, so a value nested
 //! to any depth walks in constant Rust stack. It knows nothing about labels

@@ -25,6 +25,32 @@ fn same(a: char, b: char, #[cfg(test)] stats: &HeapStats) -> bool {
     a == b
 }
 
+/// How many characters of `needle` are matched once `c` follows `matched`
+/// of them, `resume` being where its matching resumes after a mismatch.
+#[inline]
+fn extended(
+    needle: &[char],
+    resume: &[usize],
+    mut matched: usize,
+    c: char,
+    #[cfg(test)] stats: &HeapStats,
+) -> usize {
+    loop {
+        if same(
+            c,
+            needle[matched],
+            #[cfg(test)]
+            stats,
+        ) {
+            return matched + 1;
+        }
+        if matched == 0 {
+            return 0;
+        }
+        matched = resume[matched - 1];
+    }
+}
+
 /// A needle with the table of where its matching resumes after a mismatch,
 /// so that a search reads each haystack character once and compares it
 /// fewer than twice on average.
@@ -49,21 +75,14 @@ impl Matcher {
         let mut resume = vec![0; needle.len()];
         let mut matched = 0;
         for k in 1..needle.len() {
-            loop {
-                if same(
-                    needle[k],
-                    needle[matched],
-                    #[cfg(test)]
-                    stats,
-                ) {
-                    matched += 1;
-                    break;
-                }
-                if matched == 0 {
-                    break;
-                }
-                matched = resume[matched - 1];
-            }
+            matched = extended(
+                &needle,
+                &resume,
+                matched,
+                needle[k],
+                #[cfg(test)]
+                stats,
+            );
             resume[k] = matched;
         }
         Self {
@@ -128,21 +147,14 @@ impl Matcher {
             }
             let (c, next) = self.read(haystack, cursor)?;
             cursor = next;
-            loop {
-                if same(
-                    c,
-                    self.needle[matched],
-                    #[cfg(test)]
-                    stats,
-                ) {
-                    matched += 1;
-                    break;
-                }
-                if matched == 0 {
-                    break;
-                }
-                matched = self.resume[matched - 1];
-            }
+            matched = extended(
+                &self.needle,
+                &self.resume,
+                matched,
+                c,
+                #[cfg(test)]
+                stats,
+            );
         }
         Some(match self.direction {
             Direction::Left => cursor - width..cursor,

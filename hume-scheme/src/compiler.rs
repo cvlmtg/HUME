@@ -841,57 +841,27 @@ impl<'a> Emitter<'a> {
     ) {
         let argc = index(operands.len());
         let base = free;
-        match dest {
-            Dest::Reg(dst) => {
-                if dst != base {
-                    self.tasks
-                        .push(Task::Instr(Instr::Move { dst, src: base }, None));
-                }
-                self.tasks.push(Task::Instr(
-                    Instr::Call {
-                        base,
-                        argc,
-                        takes: Takes::One,
-                    },
-                    span,
-                ));
-            }
-            Dest::Effect => self.tasks.push(Task::Instr(
-                Instr::Call {
-                    base,
-                    argc,
-                    takes: Takes::Any,
-                },
-                span,
-            )),
-            Dest::Tail => self
-                .tasks
-                .push(Task::Instr(Instr::TailCall { base, argc }, span)),
-            Dest::Values {
-                base: receive_base,
-                receive,
-            } => {
-                if receive_base != base {
-                    self.tasks.push(Task::Instr(
-                        Instr::Move {
-                            dst: receive_base,
-                            src: base,
-                        },
-                        None,
-                    ));
-                }
+        if !matches!(dest, Dest::Tail) {
+            self.deliver(base, dest);
+        }
+        let call = |takes| Task::Instr(Instr::Call { base, argc, takes }, span);
+        self.tasks.push(match dest {
+            Dest::Reg(_) => call(Takes::One),
+            Dest::Effect => call(Takes::Any),
+            Dest::Tail => Task::Instr(Instr::TailCall { base, argc }, span),
+            Dest::Values { receive, .. } => {
                 let instr = Instr::CallForValues {
                     base,
                     argc,
                     receive: 0,
                 };
-                self.tasks.push(Task::CallForValues {
+                Task::CallForValues {
                     instr,
                     span,
                     receive,
-                });
+                }
             }
-        }
+        });
         self.values_from(operands, base.plus(1));
         self.value_into(operator, base, base);
     }
@@ -1208,16 +1178,12 @@ impl<'a> Emitter<'a> {
                     TernaryOp::VectorSet => Instr::VectorSet { a, b, c },
                 };
                 self.tasks.push(Task::Instr(instr, span));
-                for (node, register) in queued.into_iter().rev() {
-                    self.value_into(node, register, register);
-                }
+                self.values_queued(queued);
                 return;
             }
         };
         self.produce(dest, free, move |dst| operation.instr(dst), span);
-        for (node, register) in queued.into_iter().rev() {
-            self.value_into(node, register, register);
-        }
+        self.values_queued(queued);
     }
 
     /// Queues the code of an `if` whose value goes where `dest` says. A
@@ -1467,9 +1433,7 @@ impl<'a> Emitter<'a> {
                     label: fails,
                 });
             }
-            for (node, register) in queued.into_iter().rev() {
-                self.value_into(node, register, register);
-            }
+            self.values_queued(queued);
         }
     }
 
@@ -1699,18 +1663,8 @@ impl<'a> Emitter<'a> {
 
     /// Queues the unspecified value where `dest` says, with `free` to use.
     fn unspecified(&mut self, dest: Dest, free: Reg) {
-        match dest {
-            Dest::Reg(dst) | Dest::Values { base: dst, .. } => {
-                self.tasks
-                    .push(Task::Instr(Instr::Unspecified { dst }, None));
-            }
-            Dest::Tail => {
-                self.tasks
-                    .push(Task::Instr(Instr::Return { src: free }, None));
-                self.tasks
-                    .push(Task::Instr(Instr::Unspecified { dst: free }, None));
-            }
-            Dest::Effect => {}
+        if !matches!(dest, Dest::Effect) {
+            self.produce(dest, free, |dst| Instr::Unspecified { dst }, None);
         }
     }
 
@@ -1730,6 +1684,15 @@ impl<'a> Emitter<'a> {
     fn values_from(&mut self, nodes: &[NodeId], first: Reg) {
         for (position, &node) in nodes.iter().enumerate().rev() {
             let register = first.plus(index(position));
+            self.value_into(node, register, register);
+        }
+    }
+
+    /// Queues the code of each node of `queued`, in order, that leaves its
+    /// value in the register queued with it, with the registers from that
+    /// one on to use.
+    fn values_queued(&mut self, queued: Vec<(NodeId, Reg)>) {
+        for (node, register) in queued.into_iter().rev() {
             self.value_into(node, register, register);
         }
     }

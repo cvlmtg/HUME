@@ -102,14 +102,7 @@ impl<E: Embedding> Interpreter<E> {
     ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
         let environment = self.top.interaction();
         let text = Text::forms(environment, source_name, source, Imports::Anywhere);
-        let mut natives = Calls::<E> {
-            functions: &self.natives,
-            context,
-        };
-        let outcome = self
-            .vm
-            .run_text(&mut self.heap, &mut self.top, &mut natives, text);
-        self.fresh(outcome)
+        self.run_text(context, text)
     }
 
     /// Evaluates `source` as a program, R7RS §5.1: one or more import
@@ -135,14 +128,7 @@ impl<E: Embedding> Interpreter<E> {
         let environment = self.heap.alloc_environment(Environment::open());
         let imports = Imports::Leading(Stage::Expecting);
         let text = Text::forms(environment, source_name, source, imports);
-        let mut natives = Calls::<E> {
-            functions: &self.natives,
-            context,
-        };
-        let outcome = self
-            .vm
-            .run_text(&mut self.heap, &mut self.top, &mut natives, text);
-        self.fresh(outcome)
+        self.run_text(context, text)
     }
 
     /// Calls the procedure `procedure` holds with the values `arguments`
@@ -174,18 +160,28 @@ impl<E: Embedding> Interpreter<E> {
         self.fresh(outcome)
     }
 
+    /// Evaluates the forms of `text` with the interpreter's natives.
+    fn run_text(
+        &mut self,
+        context: &mut E::Context<'_>,
+        text: Text,
+    ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
+        let mut natives = Calls::<E> {
+            functions: &self.natives,
+            context,
+        };
+        let outcome = self
+            .vm
+            .run_text(&mut self.heap, &mut self.top, &mut natives, text);
+        self.fresh(outcome)
+    }
+
     /// `outcome`'s value or halt, each with a borrow of the interpreter.
     fn fresh(&self, outcome: Result<Value, Halt>) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
-        match outcome {
-            Ok(value) => Ok(Fresh {
-                heap: &self.heap,
-                item: value,
-            }),
-            Err(halt) => Err(Fresh {
-                heap: &self.heap,
-                item: halt,
-            }),
-        }
+        let heap = &self.heap;
+        outcome
+            .map(|item| Fresh { heap, item })
+            .map_err(|item| Fresh { heap, item })
     }
 
     /// Defines the library of natives `name`, which exports each of

@@ -2673,8 +2673,15 @@ impl Heap {
             .change(forced.0, &mut self.live_bytes, |slot| slot.state = state);
     }
 
-    /// Allocates a comparator that holds `comparator`.
-    pub(crate) fn alloc_comparator(&mut self, comparator: ComparatorSlot) -> ComparatorHandle {
+    /// Allocates a comparator of `kind`, `ordered` and `hashable` as its
+    /// maker's procedures or its parts make it.
+    pub(crate) fn alloc_comparator(
+        &mut self,
+        kind: ComparatorKind,
+        ordered: bool,
+        hashable: bool,
+    ) -> ComparatorHandle {
+        let comparator = ComparatorSlot::new(self, kind, ordered, hashable);
         ComparatorHandle(self.comparators.alloc(&mut self.live_bytes, comparator))
     }
 
@@ -2685,7 +2692,7 @@ impl Heap {
             return comparator;
         }
         let kind = ComparatorKind::Equivalence(equivalence);
-        let comparator = self.alloc_comparator(ComparatorSlot::new(self, kind, false, true));
+        let comparator = self.alloc_comparator(kind, false, true);
         self.equivalences[index] = Some(comparator);
         comparator
     }
@@ -2695,8 +2702,7 @@ impl Heap {
         if let Some(comparator) = self.default_comparator {
             return comparator;
         }
-        let slot = ComparatorSlot::new(self, ComparatorKind::Default, true, true);
-        let comparator = self.alloc_comparator(slot);
+        let comparator = self.alloc_comparator(ComparatorKind::Default, true, true);
         self.default_comparator = Some(comparator);
         comparator
     }
@@ -2819,7 +2825,7 @@ impl Heap {
     /// none.
     pub fn alloc_interaction_environment(&mut self) -> Result<Value, Error> {
         if self.standard.is_none() {
-            return Err(Error::new("the heap belongs to no interpreter", []));
+            return Err(Error::heap_without_interpreter());
         }
         let environment = self.alloc_environment(Environment::open());
         let own = builtin::interaction_procedures(self, environment)
@@ -2866,7 +2872,8 @@ impl Heap {
     }
 
     /// As [`Heap::port_mut`], with the spare storage for a payload `change`
-    /// builds out of what the port holds. The one write to a port.
+    /// builds out of what the port holds. Every write to one port goes
+    /// through it.
     pub(crate) fn port_mut_with_spare<R>(
         &mut self,
         port: PortHandle,

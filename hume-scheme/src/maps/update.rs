@@ -668,7 +668,7 @@ pub(crate) fn start(machine: &mut Machine<'_>, update: &'static Update) -> Resul
     machine.push(start);
     match batch {
         Batch::Arguments => machine.push_slots(1),
-        Batch::Read(values) => values.into_iter().for_each(|value| machine.push(value)),
+        Batch::Read(values) => machine.push_with(|_, held| held.extend(values)),
     }
     if machine.held().len() == 1 {
         return Ok(finish(machine, update));

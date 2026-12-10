@@ -453,6 +453,14 @@ impl<'a> Machine<'a> {
             .expect("an answer's values lie above the slots")
     }
 
+    /// Takes off the one value of the call `answer` names.
+    pub(crate) fn delivered(&mut self, answer: Answer) -> Value {
+        let Answer::Values(1) = answer else {
+            unreachable!("an operation's call delivers one value");
+        };
+        self.pop()
+    }
+
     /// Answers with `value`, which it pushes.
     pub(crate) fn give(&mut self, value: Value) -> Next {
         self.push(value);

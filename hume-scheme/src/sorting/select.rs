@@ -181,8 +181,8 @@ impl Frame {
 /// partitions, each asking a number of questions linear in the range, and a
 /// selection asks a number linear in the items whatever the ordering does.
 ///
-/// The frames of the recursion are the engine's own: the one being worked on
-/// and the parents that wait for the median of medians, a number
+/// The frames of the recursion are the selection's own: the one being
+/// worked on and the parents that wait for the median of medians, a number
 /// logarithmic in the items.
 ///
 /// Any sequence of answers ends: each answer advances an index, a partition

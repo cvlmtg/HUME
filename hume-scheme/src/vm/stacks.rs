@@ -488,8 +488,8 @@ impl Stacks {
     }
 
     /// The call a frame that takes the place of `frame` is at: a closure
-    /// frame's instruction in progress, or the call a loop, control or
-    /// evaluation frame took the place of, if any.
+    /// frame's instruction in progress, or the call a loop, control,
+    /// operation or evaluation frame took the place of, if any.
     pub(super) fn site(&self, frame: Frame, heap: &Heap) -> Option<Site> {
         match self.view(frame) {
             View::Closure(running) => Some(Site {

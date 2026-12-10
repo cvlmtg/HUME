@@ -94,6 +94,33 @@ fn room_for_held<S: Buffer>(spare: &Spare, count: usize) -> S {
         .expect("storage for characters held in memory")
 }
 
+/// The `count` characters of `chars`, stored at `width`, which holds each
+/// of them, or `OutOfMemory` when that storage cannot be had.
+fn filled(
+    spare: &Spare,
+    width: Width,
+    count: usize,
+    chars: impl Iterator<Item = char>,
+) -> Result<Storage, OutOfMemory> {
+    Ok(match width {
+        Width::Ascii => {
+            let mut text: String = spare.room(count)?;
+            text.extend(chars);
+            Storage::Ascii(text)
+        }
+        Width::Bmp => {
+            let mut units: Vec<u16> = spare.room(count)?;
+            units.extend(chars.map(bmp_unit));
+            Storage::Bmp(units)
+        }
+        Width::Wide => {
+            let mut wide: Vec<char> = spare.room(count)?;
+            wide.extend(chars);
+            Storage::Wide(wide)
+        }
+    })
+}
+
 /// The characters of a string, owned by its heap slot.
 pub(crate) struct Text(Storage);
 
@@ -181,23 +208,8 @@ impl Text {
     /// The text of `count` copies of `c`, at the width `c` needs, or
     /// `OutOfMemory` when its storage cannot be had.
     pub(crate) fn repeat(spare: &Spare, c: char, count: usize) -> Result<Self, OutOfMemory> {
-        Ok(Self(match Width::of(c) {
-            Width::Ascii => {
-                let mut text: String = spare.room(count)?;
-                text.extend(iter::repeat_n(c, count));
-                Storage::Ascii(text)
-            }
-            Width::Bmp => {
-                let mut units: Vec<u16> = spare.room(count)?;
-                units.resize(count, bmp_unit(c));
-                Storage::Bmp(units)
-            }
-            Width::Wide => {
-                let mut wide: Vec<char> = spare.room(count)?;
-                wide.resize(count, c);
-                Storage::Wide(wide)
-            }
-        }))
+        let chars = iter::repeat_n(c, count);
+        Ok(Self(filled(spare, Width::of(c), count, chars)?))
     }
 
     /// The characters of `part` between `before` and `after` copies of
@@ -214,11 +226,6 @@ impl Text {
             .checked_add(part.char_count())
             .and_then(|count| count.checked_add(after))
             .ok_or(OutOfMemory)?;
-        let chars = || {
-            iter::repeat_n(c, before)
-                .chain(part.chars())
-                .chain(iter::repeat_n(c, after))
-        };
         Ok(Self(match part.width_held().max(Width::of(c)) {
             Width::Ascii => {
                 let mut text: String = spare.room(count)?;
@@ -227,15 +234,11 @@ impl Text {
                 text.extend(iter::repeat_n(c, after));
                 Storage::Ascii(text)
             }
-            Width::Bmp => {
-                let mut units: Vec<u16> = spare.room(count)?;
-                units.extend(chars().map(bmp_unit));
-                Storage::Bmp(units)
-            }
-            Width::Wide => {
-                let mut wide: Vec<char> = spare.room(count)?;
-                wide.extend(chars());
-                Storage::Wide(wide)
+            width => {
+                let chars = iter::repeat_n(c, before)
+                    .chain(part.chars())
+                    .chain(iter::repeat_n(c, after));
+                filled(spare, width, count, chars)?
             }
         }))
     }
@@ -251,23 +254,7 @@ impl Text {
         count: usize,
     ) -> Result<Self, OutOfMemory> {
         let chars = unit.chars().cycle().skip(offset).take(count);
-        Ok(Self(match unit.width_held() {
-            Width::Ascii => {
-                let mut text: String = spare.room(count)?;
-                text.extend(chars);
-                Storage::Ascii(text)
-            }
-            Width::Bmp => {
-                let mut units: Vec<u16> = spare.room(count)?;
-                units.extend(chars.map(bmp_unit));
-                Storage::Bmp(units)
-            }
-            Width::Wide => {
-                let mut wide: Vec<char> = spare.room(count)?;
-                wide.extend(chars);
-                Storage::Wide(wide)
-            }
-        }))
+        Ok(Self(filled(spare, unit.width_held(), count, chars)?))
     }
 
     /// The characters of `part` at the narrowest width that holds them, or

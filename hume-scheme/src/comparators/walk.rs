@@ -17,7 +17,7 @@ use super::{
 use crate::equivalence::equal;
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, Heap};
-use crate::lists;
+use crate::lists::{self, Trail};
 use crate::maps::{self, Kind};
 use crate::operation::{Answer, Machine, Next, Pending};
 use crate::value::{EqvKey, Value, eqv};
@@ -127,10 +127,7 @@ fn answer_equivalence(heap: &Heap, equivalence: Equivalence, question: Question)
 
 /// The two halves of `object`, which must be a pair.
 fn halves(machine: &Machine<'_>, object: Value) -> Result<(Value, Value), Error> {
-    Ok((
-        lists::car(machine.heap, object)?,
-        lists::cdr(machine.heap, object)?,
-    ))
+    Ok(machine.heap.pair(lists::pair(&object)?))
 }
 
 /// A pair comparator's walk: compares the cars, then the cdrs.
@@ -241,19 +238,13 @@ pub(crate) fn pair(
 type Identity = (EqvKey, Option<EqvKey>);
 
 /// What a sequence walk keeps to check that it never meets the same objects
-/// twice: the identity at a checkpoint that moves out, doubling its
-/// distance each time, so the walk meets a checkpoint again within a few
-/// laps of a cycle. It holds no heap allocation.
-#[derive(Default)]
+/// twice: the [`Trail`] of the identities it is at, so the walk meets its
+/// tortoise again within a few laps of a cycle. It holds no heap allocation.
 struct Visited {
     /// How many sets of objects the walk has met, up to [`Visited::FREE`].
     steps: u32,
-    /// The identities the walk was at when it last moved the checkpoint.
-    checkpoint: Option<Identity>,
-    /// How many steps the walk takes before it moves the checkpoint.
-    left: usize,
-    /// How many steps the checkpoint stays for, which doubles.
-    span: usize,
+    /// The identities the walk met after those.
+    trail: Trail<Identity>,
 }
 
 impl Visited {
@@ -262,7 +253,7 @@ impl Visited {
     const FREE: u32 = 256;
 
     /// Records that the walk is at `first` and `second`, and raises when it
-    /// is where the checkpoint is. The procedures that step a walk are
+    /// meets its tortoise. The procedures that step a walk are
     /// pure, so a walk that meets the same objects again never ends.
     fn visit(&mut self, first: Value, second: Option<Value>) -> Result<(), Error> {
         if self.steps < Self::FREE {
@@ -271,16 +262,12 @@ impl Visited {
         }
         #[cfg(test)]
         probes::count();
-        let here: Identity = (EqvKey::of(first), second.map(EqvKey::of));
-        if self.checkpoint == Some(here) {
+        if self
+            .trail
+            .meets((EqvKey::of(first), second.map(EqvKey::of)))
+        {
             return Err(Error::circular_structure(first));
         }
-        if self.left == 0 {
-            self.checkpoint = Some(here);
-            self.span = self.span.saturating_mul(2).max(1);
-            self.left = self.span;
-        }
-        self.left -= 1;
         Ok(())
     }
 }
@@ -353,7 +340,10 @@ impl Walk {
             length: 0,
             index: 0,
             hash: HASH_SEED,
-            visited: Visited::default(),
+            visited: Visited {
+                steps: 0,
+                trail: Trail::Start,
+            },
         }
     }
 
@@ -551,10 +541,9 @@ fn consult(machine: &mut Machine<'_>, mut walk: Walk, sequence: Sequence) -> Res
 
 /// The length `value`, a sequence comparator's `length` procedure returned.
 fn length(value: Value) -> Result<usize, Error> {
-    match value {
-        Value::Fixnum(n) => usize::try_from(n).map_err(|_| Error::comparator_bad_length(value)),
-        _ => Err(Error::comparator_bad_length(value)),
-    }
+    value
+        .index()
+        .ok_or_else(|| Error::comparator_bad_length(value))
 }
 
 /// Resumes a list or vector comparator's walk with `answer`.

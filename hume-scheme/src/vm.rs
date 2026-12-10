@@ -19,7 +19,7 @@
 //! itself.
 //!
 //! A loop frame runs a call of a [`Loop`] builtin, which calls a procedure
-//! for each element of its lists or strings. It starts above its operator
+//! for each element of its lists, strings or vectors. It starts above its operator
 //! too, and its slots are the call's arguments, then the state of the loop.
 //! In place of an instruction it runs a round, which takes the value of the
 //! call the last round made, then makes the next call as an ordinary call,
@@ -700,7 +700,7 @@ impl Vm {
             error.backtrace().is_empty(),
             "a located error is returned only by an evaluation round, which keeps its locations"
         );
-        let object = crate::control::error_object_of(heap, &error);
+        let object = crate::control::error_object_of(heap, error);
         let raise = ControlCall::Raise(Raise::NonContinuable);
         let Ok(start) = self.admit_driver(Place::Above, raise) else {
             return self.fail(heap, object);
@@ -804,6 +804,13 @@ impl Vm {
             let at = |register: Reg| base + register.index();
             let cell_at = |cell: u32| cells + cell as usize;
             let mut pc = pc;
+            // Runs a test: when it jumps, on to its target.
+            macro_rules! jump {
+                ($instr:expr) => {
+                    self.jumps(heap, &unit.directs, base, $instr)
+                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize))
+                };
+            }
             // Runs a back test as its test: when it jumps, back to the
             // loop's body, it gives way to an interrupt first.
             macro_rules! jump_back {
@@ -1061,12 +1068,8 @@ impl Vm {
                         b,
                     } => chars::holds(relation, self.stacks[at(a)], self.stacks[at(b)])
                         .map(|holds| self.stacks[at(dst)] = Value::Bool(holds)),
-                    Instr::JumpUnlessChars { .. } => self
-                        .jumps(heap, &unit.directs, base, instr)
-                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
-                    Instr::JumpUnlessCharsI { .. } => self
-                        .jumps(heap, &unit.directs, base, instr)
-                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
+                    Instr::JumpUnlessChars { .. } => jump!(instr),
+                    Instr::JumpUnlessCharsI { .. } => jump!(instr),
                     Instr::VectorSet { a, b, c } => sequence::set::<VectorHandle>(
                         heap,
                         self.stacks[at(a)],
@@ -1090,24 +1093,12 @@ impl Vm {
                         }
                         Ok(())
                     }
-                    Instr::JumpIfFalse { .. } => self
-                        .jumps(heap, &unit.directs, base, instr)
-                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
-                    Instr::JumpUnless { .. } => self
-                        .jumps(heap, &unit.directs, base, instr)
-                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
-                    Instr::JumpUnlessI { .. } => self
-                        .jumps(heap, &unit.directs, base, instr)
-                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
-                    Instr::JumpUnlessNull { .. } => self
-                        .jumps(heap, &unit.directs, base, instr)
-                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
-                    Instr::JumpUnlessPair { .. } => self
-                        .jumps(heap, &unit.directs, base, instr)
-                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
-                    Instr::JumpUnlessEq { .. } => self
-                        .jumps(heap, &unit.directs, base, instr)
-                        .map(|jumped| pc = jumped.map_or(pc, |target| target as usize)),
+                    Instr::JumpIfFalse { .. } => jump!(instr),
+                    Instr::JumpUnless { .. } => jump!(instr),
+                    Instr::JumpUnlessI { .. } => jump!(instr),
+                    Instr::JumpUnlessNull { .. } => jump!(instr),
+                    Instr::JumpUnlessPair { .. } => jump!(instr),
+                    Instr::JumpUnlessEq { .. } => jump!(instr),
                     Instr::JumpIfFalseBack { .. } => jump_back!(instr),
                     Instr::JumpUnlessBack { .. } => jump_back!(instr),
                     Instr::JumpUnlessIBack { .. } => jump_back!(instr),
@@ -1143,9 +1134,7 @@ impl Vm {
                         ran
                     }
                     Instr::JumpUnlessDirect { .. } => {
-                        let ran = self
-                            .jumps(heap, &unit.directs, base, instr)
-                            .map(|jumped| pc = jumped.map_or(pc, |target| target as usize));
+                        let ran = jump!(instr);
                         if ran.is_ok() && heap.needs_collection() {
                             self.save_pc(pc);
                             return Ok(());
@@ -1484,6 +1473,21 @@ impl Vm {
             return self.call_closure(heap, closure, argc, place);
         }
         self.call_native(heap, natives, argc, place)
+    }
+
+    /// Calls `procedure` with `arguments` above the running frame, as
+    /// [`Vm::call`] does.
+    #[inline(always)]
+    fn call_above<const N: usize>(
+        &mut self,
+        heap: &mut Heap,
+        natives: &mut dyn Natives,
+        procedure: Value,
+        arguments: [Value; N],
+    ) -> Result<(), Error> {
+        self.stacks.push(procedure);
+        self.stacks.extend(arguments);
+        self.call(heap, natives, N, Place::Above)
     }
 
     /// Calls `closure`, the operator below the top `argc` values of the
@@ -2145,12 +2149,12 @@ impl Vm {
     }
 
     /// The entries of `frames`, a range of frame indices, innermost first: a
-    /// closure frame at its instruction in progress, a loop or control frame
-    /// at the call it took the place of, an evaluation frame at its work in
-    /// progress, after the locations of the error its round returned. A loop
-    /// or control frame that took no frame's place has none: the instruction
-    /// that made its call, if one did, is the calling frame's instruction in
-    /// progress.
+    /// closure frame at its instruction in progress, a loop, control or
+    /// operation frame at the call it took the place of, an evaluation frame
+    /// at its work in progress, after the locations of the error its round
+    /// returned. A loop, control or operation frame that took no frame's
+    /// place has none: the instruction that made its call, if one did, is
+    /// the calling frame's instruction in progress.
     fn backtrace<'a>(
         &'a self,
         heap: &'a Heap,

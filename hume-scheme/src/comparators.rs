@@ -327,8 +327,9 @@ fn make_comparator(
         ordering,
         hash,
     });
-    let slot = ComparatorSlot::new(heap, kind, ordered, hashable);
-    Ok(Value::Comparator(heap.alloc_comparator(slot)))
+    Ok(Value::Comparator(
+        heap.alloc_comparator(kind, ordered, hashable),
+    ))
 }
 
 /// The comparator `make-eq-comparator`, `make-eqv-comparator` and
@@ -356,13 +357,14 @@ fn register_default(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 fn make_pair_comparator(heap: &mut Heap, car: Value, cdr: Value) -> Result<Value, Error> {
     let (car, cdr) = (comparator(car)?, comparator(cdr)?);
     let (first, second) = (heap.comparator(car), heap.comparator(cdr));
-    let slot = ComparatorSlot::new(
-        heap,
-        ComparatorKind::Pair { car, cdr },
+    let (ordered, hashable) = (
         first.ordered && second.ordered,
         first.hashable && second.hashable,
     );
-    Ok(Value::Comparator(heap.alloc_comparator(slot)))
+    let kind = ComparatorKind::Pair { car, cdr };
+    Ok(Value::Comparator(
+        heap.alloc_comparator(kind, ordered, hashable),
+    ))
 }
 
 /// SRFI 128's `make-list-comparator`.
@@ -413,8 +415,10 @@ fn make_sequence_comparator(
         type_test,
         shape,
     });
-    let slot = ComparatorSlot::new(heap, kind, part.ordered, part.hashable);
-    Ok(Value::Comparator(heap.alloc_comparator(slot)))
+    let (ordered, hashable) = (part.ordered, part.hashable);
+    Ok(Value::Comparator(
+        heap.alloc_comparator(kind, ordered, hashable),
+    ))
 }
 
 /// What an accessor of `comparator` returns: for a made comparator, its
@@ -584,20 +588,14 @@ fn call_truth(machine: &mut Machine<'_>, procedure: Value, arguments: &[Value]) 
 /// The truth value the one value a comparator's procedure returned, which
 /// `answer` names, gives: true unless it is `#f`.
 pub(crate) fn truth(machine: &mut Machine<'_>, answer: Answer) -> Answer {
-    let Answer::Values(1) = answer else {
-        unreachable!("an operation's call delivers one value");
-    };
-    Answer::Truth(machine.pop().is_true())
+    Answer::Truth(machine.delivered(answer).is_true())
 }
 
 /// The hash the one value a comparator's hash function returned, which
 /// `answer` names, gives: SRFI 128 requires "an exact non-negative
 /// integer", which a hashed collection keeps modulo 2^32.
 pub(crate) fn hashed(machine: &mut Machine<'_>, answer: Answer) -> Result<Answer, Error> {
-    let Answer::Values(1) = answer else {
-        unreachable!("an operation's call delivers one value");
-    };
-    match machine.pop() {
+    match machine.delivered(answer) {
         Value::Fixnum(n) if n >= 0 => Ok(Answer::Hash(n as u32)),
         other => Err(Error::comparator_bad_hash(other)),
     }

@@ -135,21 +135,11 @@ fn exports_of<'a>(
     })
 }
 
-/// What the standard library `table` describes exports: what its names
-/// mean in the environment `standard`.
-fn standard_exports<'a>(
-    table: &'a StandardLibrary,
-    heap: &'a mut Heap,
-    standard: EnvironmentHandle,
-) -> impl Iterator<Item = (Symbol, Export)> + 'a {
-    exports_of(table.exports.iter().copied(), heap, standard)
-}
-
 impl Library {
     /// The standard library `table` describes, read from the environment
     /// `standard`.
     fn standard(table: &StandardLibrary, heap: &mut Heap, standard: EnvironmentHandle) -> Self {
-        let exports = standard_exports(table, heap, standard).collect();
+        let exports = exports_of(table.exports.iter().copied(), heap, standard).collect();
         Self::new(exports, standard)
     }
 
@@ -341,17 +331,13 @@ impl Libraries {
     }
 
     /// The library `name` names, a standard one instantiated on its first
-    /// use from the bindings of the environment `standard`, a provided one
+    /// use from the bindings of the standard environment, a provided one
     /// from the environment the crate builds for them, or the source of one
     /// to load. A name that names no library is `unknown library`, with
     /// the resolver's reason when it gave one, and a library being loaded
     /// imports itself.
-    pub(crate) fn find(
-        &mut self,
-        heap: &mut Heap,
-        standard: EnvironmentHandle,
-        name: &LibraryName,
-    ) -> Result<Found<'_>, Error> {
+    pub(crate) fn find(&mut self, heap: &mut Heap, name: &LibraryName) -> Result<Found<'_>, Error> {
+        let standard = heap.standard();
         match self.classify(name) {
             Class::Loaded => Ok(Found::Library(&self.loaded[&name.parts])),
             Class::Standard(table) => {
@@ -418,14 +404,13 @@ impl Libraries {
             !self.loaded.contains_key(name),
             "a library of natives is named as a library already defined"
         );
-        let mut names = Vec::new();
+        let mut names = FxHashSet::default();
         let mut variables = Vec::new();
         for (spelled, signature, index) in natives {
             assert!(
-                !names.contains(&spelled),
+                names.insert(spelled),
                 "a library of natives exports {spelled} twice"
             );
-            names.push(spelled);
             let symbol = heap.intern(spelled);
             let native = heap.alloc_library_native(symbol, signature, index);
             variables.push(located(heap, symbol, Value::Native(native)));

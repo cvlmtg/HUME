@@ -16,11 +16,6 @@ use crate::sequence::{Bounds, Fillable, Indexed, Sliced, append, copy, copy_into
 use crate::value::Value;
 use crate::{lists, strings};
 
-/// A new vector of `elements`.
-fn new_vector(heap: &mut Heap, elements: Box<[Value]>) -> Value {
-    Value::Vector(heap.vector_of(elements))
-}
-
 impl Indexed for VectorHandle {
     type Element = Value;
 
@@ -58,7 +53,7 @@ impl Indexed for VectorHandle {
         let elements = heap
             .spare()
             .concatenated(parts.map(|part| part.map(|vector| heap.vector(vector))))?;
-        Ok(new_vector(heap, elements))
+        Ok(VectorHandle::alloc(heap, elements))
     }
 }
 
@@ -74,7 +69,7 @@ impl Sliced for VectorHandle {
     }
 
     fn alloc(heap: &mut Heap, elements: Box<[Value]>) -> Value {
-        new_vector(heap, elements)
+        Value::Vector(heap.vector_of(elements))
     }
 }
 
@@ -88,7 +83,7 @@ fn make_vector(heap: &mut Heap, count: Value, fill: Option<Value>) -> Result<Val
         .spare()
         .repeated(fill, k)
         .map_err(|OutOfMemory| Error::out_of_memory(Some(count)))?;
-    Ok(new_vector(heap, elements))
+    Ok(VectorHandle::alloc(heap, elements))
 }
 
 /// `vector->list`.
@@ -99,7 +94,7 @@ fn to_list(heap: &mut Heap, a: Value, bounds: Bounds) -> Result<Value, Error> {
 
 fn from_list(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let elements = lists::elements(heap, a)?;
-    Ok(new_vector(heap, elements.into_boxed_slice()))
+    Ok(VectorHandle::alloc(heap, elements.into_boxed_slice()))
 }
 
 /// `vector->string`. "It is an error if any element of vector between
@@ -114,7 +109,7 @@ fn from_string(heap: &mut Heap, string: Value, bounds: Bounds) -> Result<Value, 
     let (handle, range) = range_of::<StringHandle>(heap, string, bounds)?;
     let characters = heap.string(handle).slice(range).chars().map(Value::Char);
     let elements = heap.spare().collected(characters);
-    Ok(new_vector(heap, elements))
+    Ok(VectorHandle::alloc(heap, elements))
 }
 
 /// The vector procedures, each under its report name.
@@ -125,7 +120,7 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
     Builtin::unary_optional("make-vector", make_vector),
     Builtin::rest("vector", |heap, arguments| {
         let elements = heap.spare().copied(arguments);
-        Ok(new_vector(heap, elements))
+        Ok(VectorHandle::alloc(heap, elements))
     }),
     Builtin::op("vector-length", InlineOp::Unary(UnaryOp::VectorLength)),
     Builtin::op("vector-ref", InlineOp::Binary(BinaryOp::VectorRef)),

@@ -668,8 +668,7 @@ fn comparator(heap: &mut Heap, ordered: bool) -> ComparatorHandle {
         ordering,
         hash,
     });
-    let slot = ComparatorSlot::new(heap, kind, ordered, false);
-    heap.alloc_comparator(slot)
+    heap.alloc_comparator(kind, ordered, false)
 }
 
 #[test]

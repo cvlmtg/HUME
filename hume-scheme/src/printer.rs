@@ -161,11 +161,7 @@ pub fn print(
         }
         let ended = printing.advance(heap, out, PRINT_STEPS);
         if out.len() - start > limit {
-            let mut end = start + limit;
-            while !out.is_char_boundary(end) {
-                end -= 1;
-            }
-            out.truncate(end);
+            out.truncate(out.floor_char_boundary(start + limit));
             return Printed::Cut;
         }
         if ended {

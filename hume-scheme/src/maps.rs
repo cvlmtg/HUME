@@ -1173,9 +1173,8 @@ pub(crate) fn ordered(machine: &mut Machine<'_>, source: Source) -> Result<Next,
             machine.push_slots(1);
         }
         Source::Alist => {
-            for value in alist_entries(machine.heap, machine.slot(1))? {
-                machine.push(value);
-            }
+            let entries = alist_entries(machine.heap, machine.slot(1))?;
+            machine.push_with(|_, values| values.extend(entries));
         }
     }
     admit(machine, comparator, Ending::Build, 0)
