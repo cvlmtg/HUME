@@ -7,7 +7,7 @@ use hume_core::{
 
 use super::label::key_label;
 use crate::run_state::RunState;
-use crate::types::{Effect, QueuedEffect};
+use crate::types::Effect;
 
 /// The keys of the statusline's sections hashmap, each a list of element names.
 pub(crate) const SECTION_KEYS: &[&str; 3] = &["left", "center", "right"];
@@ -111,21 +111,8 @@ pub(crate) fn get_buffer_option(
 }
 
 /// `buffer`'s language as a script sees it: the buffer's stored language with
-/// every `"language"` write queued so far this eval ranked onto it as the
-/// editor will apply them, `None` for none.
+/// every `"language"` write queued so far this eval applied, `None` for none.
 fn effective_language(run: &mut RunState<'_>, buffer: BufferId) -> Option<String> {
-    let mut language = run.editor().buffers().buffer_stored_language(buffer);
-    for QueuedEffect { effect, .. } in run.queued_effects() {
-        if let Effect::SetBufferLanguage {
-            buffer: written_to,
-            language: written,
-            origin,
-        } = effect
-            && *written_to == buffer
-            && language.by.claim(*origin).is_applied()
-        {
-            language.name.clone_from(written);
-        }
-    }
-    language.name
+    let stored = run.editor().buffers().buffer_stored_language(buffer);
+    run.pending().buffer_language(buffer, stored)
 }

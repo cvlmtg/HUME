@@ -444,6 +444,57 @@ fn the_servers_of_a_language_read_through_the_queued_lists_and_registrations() {
     );
 }
 
+/// The servers of a language follow every queued registration change after
+/// the list was written, and an explicit list outranks a default one.
+#[test]
+fn the_servers_of_a_language_follow_later_registrations_and_the_explicit_list() {
+    let (mut host, mut editor) = host_with_server();
+    let names = |source: &str| {
+        format!(
+            "(begin {source} (map (lambda (server) (hashmap-ref server 'name)) \
+             (lsp-language-servers \"rust\")))"
+        )
+    };
+    holds_on(
+        &mut host,
+        &mut editor,
+        &format!(
+            r#"(equal? {} '())"#,
+            names(
+                r#"(register-lsp-server! "ra" #:command "x")
+                   (set-language-servers! "rust" (list "ra"))
+                   (unregister-lsp-server! "ra")"#
+            )
+        ),
+    );
+    holds_on(
+        &mut host,
+        &mut editor,
+        &format!(
+            r#"(equal? {} '("ra"))"#,
+            names(
+                r#"(register-lsp-server! "ra" #:command "x")
+                   (set-language-servers! "rust" (list "ra"))
+                   (unregister-lsp-server! "ra")
+                   (register-lsp-server! "ra" #:command "x")"#
+            )
+        ),
+    );
+    holds_on(
+        &mut host,
+        &mut editor,
+        &format!(
+            r#"(equal? {} '("ra"))"#,
+            names(
+                r#"(register-lsp-server! "ra" #:command "x")
+                   (register-lsp-server! "lint" #:command "y")
+                   (set-default-language-servers! "rust" (list "lint"))
+                   (set-language-servers! "rust" (list "ra"))"#
+            )
+        ),
+    );
+}
+
 #[test]
 fn a_request_queues_with_the_defaults_of_each_keyword_it_leaves_out() {
     let (mut host, mut editor) = host_with_server();

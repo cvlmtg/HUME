@@ -8,8 +8,6 @@ use crate::run_state::RunState;
 use crate::types::{Effect, LspServerTarget, PendingLspServerOp};
 use crate::{PendingLspServerReg, ScriptValue};
 
-use super::lsp_server_registered;
-
 /// The keys of a server list entry that is a hashmap.
 pub(crate) const SERVER_ENTRY_KEYS: &[&str; 3] = &["name", "only-features", "except-features"];
 
@@ -135,28 +133,10 @@ pub(crate) fn lsp_language_servers(
     run: &mut RunState<'_>,
     language: &str,
 ) -> Result<ScriptValue, String> {
-    let mut lists = run
-        .host
-        .require_text(|h| h.lsp())?
-        .lsp_language_lists(language);
-    for queued in run.queued_effects() {
-        if let Effect::LspServerOp(PendingLspServerOp::SetLanguageServers {
-            language: queued_language,
-            tier,
-            origin,
-            entries,
-        }) = &queued.effect
-            && queued_language == language
-        {
-            lists.set(*tier, *origin, entries.clone());
-        }
-    }
-    let mut entries: Vec<&ListEntry> = Vec::new();
-    for entry in lists.plan(|_| true) {
-        if lsp_server_registered(run, &entry.name)? {
-            entries.push(entry);
-        }
-    }
+    let (pending, host) = run.pending_and_host();
+    let lsp = host.require_text(|h| h.lsp())?;
+    let lists = lsp.lsp_language_lists(language);
+    let entries = pending.language_servers(language, lists, |name| lsp.lsp_server_claim(name));
     let features = |set: LspFeatureSet| {
         ScriptValue::List(
             set.iter()

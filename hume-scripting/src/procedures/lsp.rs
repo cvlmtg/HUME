@@ -15,7 +15,7 @@ use crate::procedures::hooks;
 use crate::run_state::RunState;
 use crate::types::{
     CapabilityQuery, Effect, LspErrKind, LspRoute, Params, PendingLspNotify, PendingLspRequest,
-    PendingLspServerOp, RequestMode, RequestParams, RouteSpec, WhenUnavailable,
+    RequestMode, RequestParams, RouteSpec, WhenUnavailable,
 };
 use crate::{Callback, Rooted, ScriptValue, ServerRef};
 
@@ -334,27 +334,8 @@ pub(crate) fn lsp_server_registered(
     run: &mut RunState<'_>,
     name: &ServerName,
 ) -> Result<bool, String> {
-    let mut held = run.host.require_text(|h| h.lsp())?.lsp_server_claim(name);
-    for queued in run.queued_effects() {
-        let Effect::LspServerOp(op) = &queued.effect else {
-            continue;
-        };
-        match op {
-            PendingLspServerOp::Register(reg) if reg.name == *name => {
-                let _ = held.claim(reg.origin);
-            }
-            PendingLspServerOp::Unregister { name: n, origin } if n == name => {
-                let _ = held.clear(*origin);
-            }
-            PendingLspServerOp::Register(_)
-            | PendingLspServerOp::Unregister { .. }
-            | PendingLspServerOp::SetLanguageServers { .. }
-            | PendingLspServerOp::Stop { .. }
-            | PendingLspServerOp::Restart { .. }
-            | PendingLspServerOp::ShowStatus { .. } => {}
-        }
-    }
-    Ok(held.by().is_some())
+    let held = run.host.require_text(|h| h.lsp())?.lsp_server_claim(name);
+    Ok(run.pending().server_registered(name, held))
 }
 
 /// Registers `proc` as an `on-lsp-notification` handler that fires only for

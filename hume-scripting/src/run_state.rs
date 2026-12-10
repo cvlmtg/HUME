@@ -1,3 +1,5 @@
+mod pending;
+
 use std::rc::Rc;
 
 use super::attribution::{EntryId, Opened, Owner, PluginId, Provenance};
@@ -9,6 +11,7 @@ use super::rooted::Callback;
 use super::types::{Effect, QueuedEffect};
 use super::{HostBundle, ScriptingRegistries};
 use hume_core::Severity;
+use pending::Pending;
 
 /// Where a run's messages go and what releases the terminal to a program the
 /// run starts.
@@ -286,8 +289,19 @@ impl<'a> RunState<'a> {
     }
 
     /// The effects queued so far, in the order they were pushed.
+    #[cfg(test)]
     pub(crate) fn queued_effects(&self) -> &[QueuedEffect] {
         self.effects
+    }
+
+    /// The effects queued so far, read as the editor will apply them.
+    pub(crate) fn pending(&self) -> Pending<'_> {
+        Pending::new(self.effects)
+    }
+
+    /// [`Self::pending`] beside the host, for a query that reads both.
+    pub(crate) fn pending_and_host(&mut self) -> (Pending<'_>, &mut SessionHost<'a>) {
+        (Pending::new(self.effects), &mut self.host)
     }
 
     /// Enters `id`'s body, whose effects are settled when it is left.
