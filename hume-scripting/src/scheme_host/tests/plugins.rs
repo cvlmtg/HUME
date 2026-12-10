@@ -15,12 +15,23 @@ mod unix_entries;
 const CONFIG_HINT: &str =
     "declare-plugin!: takes no #:config; pass it with (load-plugin! name #:config ...)";
 
+/// The path of `relative`, `/`-separated, under `dir`'s `plugins/`, joined
+/// a segment at a time so it carries the platform's separator as the
+/// host's own paths do.
+fn under_plugins(dir: &tempfile::TempDir, relative: &str) -> std::path::PathBuf {
+    relative
+        .split('/')
+        .fold(dir.path().join("plugins"), |path, segment| {
+            path.join(segment)
+        })
+}
+
 /// A host whose data directory holds `files`, each a path under `plugins/`
 /// and its text, and whose interaction environment imports `(hume editor)`.
 pub(super) fn plugin_host(files: &[(&str, &str)]) -> (SchemeHost, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("a temp dir");
     for (path, text) in files {
-        let file = dir.path().join("plugins").join(path);
+        let file = under_plugins(&dir, path);
         std::fs::create_dir_all(file.parent().expect("a plugin file has a directory"))
             .expect("the plugin directory is made");
         std::fs::write(file, text).expect("the plugin file is written");
@@ -210,7 +221,7 @@ pub(super) fn load_failure(
     place: (usize, usize),
     line_text: &str,
 ) -> String {
-    let path = display_form(&dir.path().join("plugins").join(file));
+    let path = display_form(&under_plugins(dir, file));
     let (line, column) = place;
     format!("plugin '{plugin}' failed to load: {error}\n{path}:{line}:{column}\n{line_text}")
 }
@@ -442,7 +453,7 @@ fn a_command_runs_as_its_plugin_and_the_caller_is_outside_a_plugin_before_and_af
     holds_on(&mut host, &mut store, "(procedure? call!)");
     let outside = "called outside a plugin's code";
     assert_eq!(refusal_on(&mut host, &mut store, "(plugin-dir)"), outside);
-    let expected = dir.path().join("plugins/acme/dirs");
+    let expected = under_plugins(&dir, "acme/dirs");
     assert_eq!(
         text_on(&mut host, &mut store, r#"(call! "dir-run")"#),
         Some(expected.to_string_lossy().into_owned())
