@@ -24,6 +24,8 @@ use std::{iter, slice, str};
 use super::OutOfMemory;
 use super::spare::{Buffer, Pools, Spare};
 
+mod search;
+
 /// The unit size a character needs. Wider widths order after narrower ones.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Width {
@@ -548,29 +550,6 @@ impl<'a> StringText<'a> {
             Units::Bmp(units) => Units::Bmp(&units[range]),
             Units::Wide(chars) => Units::Wide(&chars[range]),
         })
-    }
-
-    /// The index of the first character `c` from index `from` on, or
-    /// `None`. Panics when `from` is past the character count.
-    pub(crate) fn find_char(self, c: char, from: usize) -> Option<usize> {
-        let found = match self.0 {
-            Units::Ascii(text) => u8::try_from(c)
-                .ok()
-                .and_then(|byte| position_of_byte(&text.as_bytes()[from..], byte)),
-            Units::Bmp(units) => units[from..].iter().position(|&unit| bmp_char(unit) == c),
-            Units::Wide(chars) => chars[from..].iter().position(|&wide| wide == c),
-        };
-        found.map(|k| from + k)
-    }
-
-    /// The index of the last character `c` before index `until`, or
-    /// `None`. Panics when `until` is past the character count.
-    pub(crate) fn rfind_char(self, c: char, until: usize) -> Option<usize> {
-        match self.0 {
-            Units::Ascii(text) => text[..until].rfind(c),
-            Units::Bmp(units) => units[..until].iter().rposition(|&unit| bmp_char(unit) == c),
-            Units::Wide(chars) => chars[..until].iter().rposition(|&wide| wide == c),
-        }
     }
 
     pub fn chars(self) -> StringChars<'a> {

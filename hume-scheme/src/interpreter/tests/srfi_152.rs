@@ -346,12 +346,58 @@ fn contains_finds_the_leftmost_and_the_rightmost_match() {
 }
 
 #[test]
+fn a_search_finds_text_stored_wider_than_its_characters_need() {
+    let mut interpreter = strings();
+    eval(
+        &mut interpreter,
+        "(define (stored-wider text wide)
+           (let ((copy (string-copy text)))
+             (string-set! copy 0 wide)
+             (string-set! copy 0 (string-ref text 0))
+             copy))
+         (define bmp-ascii (stored-wider \"ab\" #\\λ))
+         (define wide-bmp (stored-wider \"λb\" #\\😀))
+         (define bmp-haystack (stored-wider \"xxabxxab\" #\\λ))",
+    );
+    for (name, width) in [
+        ("bmp-ascii", "bmp"),
+        ("wide-bmp", "wide"),
+        ("bmp-haystack", "bmp"),
+    ] {
+        let Value::String(handle) = eval(&mut interpreter, name) else {
+            panic!("{name} is no string");
+        };
+        let stored = interpreter.heap().string(handle).storage_width();
+        assert_eq!(stored, width, "{name}");
+    }
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(string-contains \"xxabxxab\" bmp-ascii)", "2"),
+            ("(string-contains-right \"xxabxxab\" bmp-ascii)", "6"),
+            (
+                "(string-split \"1ab2ab3\" bmp-ascii)",
+                "(\"1\" \"2\" \"3\")",
+            ),
+            ("(string-contains \"xλbλb\" wide-bmp)", "1"),
+            ("(string-contains-right \"xλbλb\" wide-bmp)", "3"),
+            ("(string-split \"1λb2\" wide-bmp)", "(\"1\" \"2\")"),
+            ("(string-contains bmp-haystack \"ab\")", "2"),
+            ("(string-contains-right bmp-haystack \"ab\")", "6"),
+            ("(string-split bmp-haystack \"ab\")", "(\"xx\" \"xx\" \"\")"),
+            ("(string-contains \"aλ😀b\" \"b\")", "3"),
+            ("(string-contains \"aλ😀b\" bmp-ascii)", "#f"),
+        ],
+    );
+}
+
+#[test]
 fn a_search_makes_a_number_of_comparisons_linear_in_its_inputs() {
     let mut interpreter = strings();
     eval(
         &mut interpreter,
-        "(define haystack (make-string 100000 #\\a))
-         (define needle (string-append (make-string 1000 #\\a) \"b\"))",
+        "(define haystack (make-string 100000 #\\λ))
+         (define needle (string-append (make-string 1000 #\\λ) \"b\"))",
     );
     for call in ["string-contains", "string-contains-right"] {
         let before = probes::taken(Probe::Match);
@@ -361,7 +407,7 @@ fn a_search_makes_a_number_of_comparisons_linear_in_its_inputs() {
         );
         let steps = probes::taken(Probe::Match) - before;
         assert!(
-            steps <= 4 * (100_000 + 1001),
+            0 < steps && steps <= 4 * (100_000 + 1001),
             "{call} made {steps} comparisons"
         );
     }
@@ -374,7 +420,10 @@ fn a_search_makes_a_number_of_comparisons_linear_in_its_inputs() {
         )],
     );
     let steps = probes::taken(Probe::Match) - before;
-    assert!(steps <= 4 * (200_001 + 1001), "split made {steps}");
+    assert!(
+        0 < steps && steps <= 4 * (200_001 + 1001),
+        "split made {steps}"
+    );
 }
 
 #[test]

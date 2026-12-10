@@ -4,7 +4,6 @@
 use std::ops::Range;
 
 use super::scan::Direction;
-use super::search::Matcher;
 use super::{Grammar, fresh_list, string};
 use crate::builtin::{Builtin, index};
 use crate::error::Error;
@@ -61,9 +60,9 @@ fn pieces(
             start += 1;
         }
     } else {
-        let matcher = Matcher::new(delimiter, Direction::Left);
+        let searcher = text.searcher(delimiter, Direction::Left);
         while limit.is_none_or(|limit| ranges.len() < limit) {
-            let Some(found) = matcher.find(text, start) else {
+            let Some(found) = searcher.find(start) else {
                 break;
             };
             ranges.push(offset + start..offset + found.start);
