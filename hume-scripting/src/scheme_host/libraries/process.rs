@@ -3,12 +3,11 @@
 
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
-use super::{keyword, named_or, raise, text_or_absent};
+use super::{Arguments, Keyed, keyword, or_false, raise, text_or_absent};
 use crate::host::{JobHandle, process_value};
 use crate::procedures::process;
 use crate::procedures::shapes::ENV_PAIR_SHAPE;
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
 use crate::scheme_host::{ScriptCtx, convert, decode};
 
 pub(super) const NAME: &[&str] = &["hume", "process"];
@@ -17,15 +16,26 @@ const CWD: NamedParameter = keyword("cwd");
 
 const ENV: NamedParameter = keyword("env");
 
+const RUN_CAPTURE: Keyed<2, 1> = Keyed {
+    named: &[CWD],
+    function: run_capture,
+};
+
+const SPAWN_ASYNC: Keyed<3, 1> = Keyed {
+    named: &[CWD],
+    function: cmd!(spawn_async),
+};
+
+const RUN_INLINE_OUTPUT: Keyed<2, 2> = Keyed {
+    named: &[CWD, ENV],
+    function: run_inline_output,
+};
+
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::with_parameters("run-capture!", keywords(2, &[CWD]), run_capture),
-    HostNative::with_parameters("spawn-async!", keywords(3, &[CWD]), cmd!(spawn_async)),
+    HostNative::with_parameters("run-capture!", &RUN_CAPTURE),
+    HostNative::with_parameters("spawn-async!", &SPAWN_ASYNC),
     HostNative::new("cancel-async!", Arity::Exactly(1), cmd!(cancel_async)),
-    HostNative::with_parameters(
-        "run-inline-output!",
-        keywords(2, &[CWD, ENV]),
-        run_inline_output,
-    ),
+    HostNative::with_parameters("run-inline-output!", &RUN_INLINE_OUTPUT),
     HostNative::new("find-program", Arity::Exactly(1), find_program),
     HostNative::new("path-programs", Arity::Exactly(3), cmd!(path_programs)),
 ];
@@ -35,11 +45,15 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
 fn run_capture(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [cmd, args],
+        named: [cwd],
+        ..
+    }: Arguments<2, 0, 1>,
 ) -> Result<Value, Error> {
-    let cmd = decode::string(heap, arguments[0], "cmd")?;
-    let args = decode::strings(heap, arguments[1], "args")?;
-    let cwd = ctx.optional_path_arg(heap, arguments[2], "#:cwd")?;
+    let cmd = decode::string(heap, cmd, "cmd")?;
+    let args = decode::strings(heap, args, "args")?;
+    let cwd = ctx.optional_path_arg(heap, or_false(cwd), "#:cwd")?;
     let result = process::run_capture(ctx, &cmd, &args, cwd);
     Ok(convert::script_value(heap, process_value(result)))
 }
@@ -49,12 +63,16 @@ fn run_capture(
 fn spawn_async(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [cmd, args, callback],
+        named: [cwd],
+        ..
+    }: Arguments<3, 0, 1>,
 ) -> Result<Value, Error> {
-    let cmd = decode::string(heap, arguments[0], "cmd")?;
-    let args = decode::strings(heap, arguments[1], "args")?;
-    let callback = decode::callback(heap, arguments[2], "callback", 1, ctx)?;
-    let cwd = ctx.optional_path_arg(heap, arguments[3], "#:cwd")?;
+    let cmd = decode::string(heap, cmd, "cmd")?;
+    let args = decode::strings(heap, args, "args")?;
+    let callback = decode::callback(heap, callback, "callback", 1, ctx)?;
+    let cwd = ctx.optional_path_arg(heap, or_false(cwd), "#:cwd")?;
     let job = process::spawn_async(ctx, &cmd, args, cwd, callback).map_err(raise)?;
     Ok(heap.alloc_opaque(job))
 }
@@ -76,12 +94,16 @@ fn cancel_async(
 fn run_inline_output(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [cmd, args],
+        named: [cwd, env],
+        ..
+    }: Arguments<2, 0, 2>,
 ) -> Result<Value, Error> {
-    let cmd = decode::string(heap, arguments[0], "cmd")?;
-    let args = decode::strings(heap, arguments[1], "args")?;
-    let cwd = ctx.optional_path_arg(heap, arguments[2], "#:cwd")?;
-    let env = named_or(arguments, 4, Vec::new(), |env| {
+    let cmd = decode::string(heap, cmd, "cmd")?;
+    let args = decode::strings(heap, args, "args")?;
+    let cwd = ctx.optional_path_arg(heap, or_false(cwd), "#:cwd")?;
+    let env = env.map_or(Ok(Vec::new()), |env| {
         decode::string_pairs(heap, env, "#:env", ENV_PAIR_SHAPE)
     })?;
     process::run_inline_output(ctx, &cmd, &args, cwd, &env).map_err(raise)?;

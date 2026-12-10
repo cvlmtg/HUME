@@ -6,7 +6,7 @@
 use std::fmt;
 
 use crate::compiler::{Environment, Imports, Stage};
-use crate::embedding::{Calls, Embedding, Native, NativeFn};
+use crate::embedding::{BoundNative, Calls, Embedding, Native, NativeFn, NativeKind, Signature};
 use crate::error::Halt;
 use crate::heap::{Heap, Rooted};
 use crate::host::Host;
@@ -28,9 +28,12 @@ pub struct Interpreter<E: Embedding = ()> {
     heap: Heap,
     top: TopLevel,
     vm: Vm,
-    /// The function of each native of the libraries of natives, by the
-    /// index its heap native names.
+    /// The function of each native of the libraries of natives that takes
+    /// its arguments as they are, by the index its heap native names.
     natives: Vec<NativeFn<E>>,
+    /// Each native of the libraries of natives that takes parameters, by
+    /// the index its heap native names.
+    bound_natives: Vec<&'static dyn BoundNative<E>>,
 }
 
 impl Interpreter {
@@ -67,6 +70,7 @@ impl<E: Embedding> Interpreter<E> {
             top,
             vm: Vm::default(),
             natives: Vec::new(),
+            bound_natives: Vec::new(),
         }
     }
 
@@ -148,6 +152,7 @@ impl<E: Embedding> Interpreter<E> {
     ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
         let mut natives = Calls::<E> {
             functions: &self.natives,
+            bound: &self.bound_natives,
             context,
         };
         let outcome = self.vm.run(
@@ -168,6 +173,7 @@ impl<E: Embedding> Interpreter<E> {
     ) -> Result<Fresh<'_, Value>, Fresh<'_, Halt>> {
         let mut natives = Calls::<E> {
             functions: &self.natives,
+            bound: &self.bound_natives,
             context,
         };
         let outcome = self
@@ -202,16 +208,24 @@ impl<E: Embedding> Interpreter<E> {
     /// natives that share a name, and for a native whose parameters name one
     /// twice.
     pub fn define_library(&mut self, name: &[LibraryNamePart], natives: &[Native<E>]) {
-        let first = self.natives.len();
-        let rows = natives
-            .iter()
-            .enumerate()
-            .map(|(offset, native)| (native.name, native.signature, first + offset));
+        let mut rows = Vec::with_capacity(natives.len());
+        for native in natives {
+            let row = match native.kind {
+                NativeKind::Counts(arity, function) => {
+                    self.natives.push(function);
+                    (Signature::Counts(arity), self.natives.len() - 1)
+                }
+                NativeKind::Parameters(bound) => {
+                    self.bound_natives.push(bound);
+                    let parameters = Signature::Parameters(bound.parameters());
+                    (parameters, self.bound_natives.len() - 1)
+                }
+            };
+            rows.push((native.name, row.0, row.1));
+        }
         self.top
             .libraries
             .define_natives(&mut self.heap, name, rows);
-        self.natives
-            .extend(natives.iter().map(|native| native.function));
     }
 
     /// Collects the garbage that a later evaluation would otherwise stop

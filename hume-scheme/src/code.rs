@@ -10,6 +10,7 @@ use crate::builtin::{
     BinaryFn, BinaryTwoValuesFn, LeadingFn, NullaryFn, QuaternaryFn, QuinaryFn, Ranged1Fn,
     Ranged2Fn, Ranged3Fn, TernaryFn, UnaryFn, UnaryOptionalFn, UnaryTwoValuesFn, VariadicFn,
 };
+use crate::embedding::Bound;
 use crate::error::{Error, Source, Span};
 use crate::globals::GlobalSlot;
 use crate::heap::{EnvironmentHandle, Heap};
@@ -1281,6 +1282,22 @@ impl ExtendedFormals {
         FormalsShape {
             required: self.slots(),
             rest: false,
+        }
+    }
+
+    /// The arguments of a native's call, from `slots`: the slots a call
+    /// bound, then its rest arguments. A native's named section follows
+    /// its positional one.
+    pub(crate) fn bound<'a>(&self, slots: &'a [Value]) -> Bound<'a> {
+        debug_assert!(!self.named_first, "a native's named section comes last");
+        let (required, slots) = slots.split_at(self.required);
+        let (optional, slots) = slots.split_at(2 * self.optional);
+        let (named, rest) = slots.split_at(self.named_slots_count());
+        Bound {
+            required,
+            optional: optional.as_chunks().0,
+            named: named.as_chunks().0,
+            rest,
         }
     }
 

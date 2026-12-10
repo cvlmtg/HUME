@@ -6,22 +6,20 @@ use hume_core::{
     BlockCommentTokens, GrammarSource, LanguageField, LanguageFields, LineCommentTokens,
     OptionalQuery, QueryFiles,
 };
-use hume_scheme::{Arity, Error, Heap, NamedParameter, Parameters, Value};
+use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use crate::host::Captures;
 use crate::ids::ParsedText;
 use crate::procedures::shapes::{END_LINE, START_LINE};
 use crate::procedures::syntax;
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
-use crate::scheme_host::libraries::{
-    keyword, named_or, raise, raise_fs, string_list, text_or_absent,
-};
+use crate::scheme_host::libraries::{Arguments, Keyed, Spec, or_false};
+use crate::scheme_host::libraries::{keyword, raise, raise_fs, string_list, text_or_absent};
 use crate::scheme_host::{ScriptCtx, convert, decode};
 
 /// The keywords that name a grammar's optional query files, in the order of
 /// [`OptionalQuery::ALL`].
-const QUERIES: [NamedParameter; 6] = [
+const QUERIES: [NamedParameter; OptionalQuery::ALL.len()] = [
     keyword("injections"),
     keyword("textobjects"),
     keyword("indents"),
@@ -31,7 +29,39 @@ const QUERIES: [NamedParameter; 6] = [
 ];
 
 /// The arguments `register-grammar!` and `%check-grammar!` take.
-const GRAMMAR: Parameters = keywords(4, &QUERIES);
+type GrammarArguments = Arguments<4, 0, { OptionalQuery::ALL.len() }>;
+
+const REGISTER_GRAMMAR: Keyed<4, { OptionalQuery::ALL.len() }> = Keyed {
+    named: &QUERIES,
+    function: register_grammar,
+};
+
+const CHECK_GRAMMAR: Keyed<4, { OptionalQuery::ALL.len() }> = Keyed {
+    named: &QUERIES,
+    function: check_grammar,
+};
+
+const DEFINE_LANGUAGE: Spec<1, 3, 0> = Spec {
+    named: &[],
+    function: config!(define_language),
+};
+
+/// The keywords of `configure-language!`, in the order of
+/// [`LanguageField::ALL`].
+const CONFIGURE_LANGUAGE: Keyed<1, { LanguageField::ALL.len() }> = Keyed {
+    named: &[
+        keyword("roots"),
+        keyword("language-id"),
+        keyword("comment-tokens"),
+        keyword("block-comment-tokens"),
+    ],
+    function: config!(configure_language),
+};
+
+const SYNTAX_CAPTURES: Keyed<3, 1> = Keyed {
+    named: &[keyword("ranges")],
+    function: cmd!(syntax_captures),
+};
 
 pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[HostNative::new(
     "%languages-dir",
@@ -40,31 +70,10 @@ pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[HostNative::new(
 )];
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::with_parameters(
-        "define-language!",
-        Parameters {
-            required: 1,
-            optional: 3,
-            named: &[],
-            rest: false,
-        },
-        config!(define_language),
-    ),
-    HostNative::with_parameters(
-        "configure-language!",
-        keywords(
-            1,
-            &[
-                keyword("roots"),
-                keyword("language-id"),
-                keyword("comment-tokens"),
-                keyword("block-comment-tokens"),
-            ],
-        ),
-        config!(configure_language),
-    ),
-    HostNative::with_parameters("register-grammar!", GRAMMAR, register_grammar),
-    HostNative::with_parameters("%check-grammar!", GRAMMAR, check_grammar),
+    HostNative::with_parameters("define-language!", &DEFINE_LANGUAGE),
+    HostNative::with_parameters("configure-language!", &CONFIGURE_LANGUAGE),
+    HostNative::with_parameters("register-grammar!", &REGISTER_GRAMMAR),
+    HostNative::with_parameters("%check-grammar!", &CHECK_GRAMMAR),
     HostNative::new(
         "%grammar-optional-queries",
         Arity::Exactly(0),
@@ -75,11 +84,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(1),
         language_has_grammar,
     ),
-    HostNative::with_parameters(
-        "syntax-captures",
-        keywords(3, &[keyword("ranges")]),
-        cmd!(syntax_captures),
-    ),
+    HostNative::with_parameters("syntax-captures", &SYNTAX_CAPTURES),
     HostNative::new(
         "parsed-text-captures",
         Arity::Exactly(3),
@@ -94,17 +99,21 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
 fn define_language(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [name],
+        optional: [extensions, globs, shebangs],
+        ..
+    }: Arguments<1, 3, 0>,
 ) -> Result<Value, Error> {
-    let name = decode::string(heap, arguments[0], "name")?.into_owned();
-    let list = |at: usize, parameter: &str| {
-        named_or(arguments, at, Vec::new(), |list| {
+    let name = decode::string(heap, name, "name")?.into_owned();
+    let list = |slot: Option<Value>, parameter: &str| {
+        slot.map_or(Ok(Vec::new()), |list| {
             decode::strings(heap, list, parameter)
         })
     };
-    let extensions = list(1, "extensions")?;
-    let globs = list(3, "globs")?;
-    let shebangs = list(5, "shebangs")?;
+    let extensions = list(extensions, "extensions")?;
+    let globs = list(globs, "globs")?;
+    let shebangs = list(shebangs, "shebangs")?;
     syntax::define_language(ctx, name, extensions, globs, shebangs).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -115,13 +124,17 @@ fn define_language(
 fn configure_language(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [name],
+        named: slots,
+        ..
+    }: Arguments<1, 0, { LanguageField::ALL.len() }>,
 ) -> Result<Value, Error> {
-    let name = decode::string(heap, arguments[0], "name")?.into_owned();
+    let name = decode::string(heap, name, "name")?.into_owned();
     let mut fields = LanguageFields::default();
-    for (at, &field) in LanguageField::ALL.iter().enumerate() {
+    for (field, slot) in LanguageField::ALL.into_iter().zip(slots) {
         let label = format!("#:{}", field.name());
-        decode::optional(arguments[1 + 2 * at], |value| {
+        decode::optional(or_false(slot), |value| {
             set_language_field(heap, &mut fields, field, value, &label, |refusal| refusal)
         })?;
     }
@@ -222,23 +235,25 @@ pub(in crate::scheme_host) fn bundled_language_fields(
     })
 }
 
-/// The name and the grammar source the arguments of [`GRAMMAR`] give, each
-/// file made absolute against the editor's working directory.
+/// The name and the grammar source the arguments of `register-grammar!`
+/// give, each file made absolute against the editor's working directory.
 fn grammar(
     ctx: &mut ScriptCtx<'_>,
     heap: &Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [name, path, symbol, highlights],
+        named: slots,
+        ..
+    }: GrammarArguments,
 ) -> Result<(String, GrammarSource), Error> {
-    let name = decode::string(heap, arguments[0], "name")?.into_owned();
-    let path = ctx
-        .path_arg(heap, arguments[1], "grammar-path")?
-        .to_path_buf();
-    let symbol = decode::string(heap, arguments[2], "symbol")?.into_owned();
-    let highlights = ctx.path_arg(heap, arguments[3], "highlights-path")?;
+    let name = decode::string(heap, name, "name")?.into_owned();
+    let path = ctx.path_arg(heap, path, "grammar-path")?.to_path_buf();
+    let symbol = decode::string(heap, symbol, "symbol")?.into_owned();
+    let highlights = ctx.path_arg(heap, highlights, "highlights-path")?;
     let mut queries = QueryFiles::new(highlights.to_path_buf());
-    for (index, kind) in OptionalQuery::ALL.into_iter().enumerate() {
+    for (kind, slot) in OptionalQuery::ALL.into_iter().zip(slots) {
         let label = format!("#:{}", kind.name());
-        if let Some(file) = ctx.optional_path_arg(heap, arguments[4 + 2 * index], &label)? {
+        if let Some(file) = ctx.optional_path_arg(heap, or_false(slot), &label)? {
             queries = queries.with(kind, file.to_path_buf());
         }
     }
@@ -256,7 +271,7 @@ fn grammar(
 fn register_grammar(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    arguments: GrammarArguments,
 ) -> Result<Value, Error> {
     let (name, source) = grammar(ctx, heap, arguments)?;
     syntax::register_grammar(ctx, name, source).map_err(raise)?;
@@ -268,7 +283,7 @@ fn register_grammar(
 fn check_grammar(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    arguments: GrammarArguments,
 ) -> Result<Value, Error> {
     let (name, source) = grammar(ctx, heap, arguments)?;
     syntax::check_grammar(ctx, &name, source).map_err(raise)?;
@@ -338,13 +353,17 @@ fn captures_value(heap: &mut Heap, captures: &Captures) -> Value {
 fn syntax_captures(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, language, query],
+        named: [ranges],
+        ..
+    }: Arguments<3, 0, 1>,
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let language = decode::string(heap, arguments[1], "language")?.into_owned();
-    let query = decode::string(heap, arguments[2], "query")?.into_owned();
+    let pane = decode::pane(heap, pane, "pane")?;
+    let language = decode::string(heap, language, "language")?.into_owned();
+    let query = decode::string(heap, query, "query")?.into_owned();
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let ranges = decode::optional(arguments[3], |ranges| {
+    let ranges = decode::optional(or_false(ranges), |ranges| {
         decode::entries(heap, ranges, "#:ranges", &[START_LINE, END_LINE], |entry| {
             Ok((
                 entry.non_negative(START_LINE)?,

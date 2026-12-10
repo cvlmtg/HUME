@@ -1,5 +1,5 @@
 use super::*;
-use crate::embedding::{NamedParameter, Parameters};
+use crate::embedding::{Bound, BoundNative, NamedParameter, Parameters};
 use crate::testing::import_natives;
 
 /// `a (b) #:k k #:r (r) . rest`: every kind of parameter.
@@ -38,10 +38,38 @@ const OPTIONAL: Parameters = Parameters {
     rest: false,
 };
 
-/// A vector of the arguments as the native receives them.
-fn received(_: &mut (), heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Vector(heap.alloc_vector(arguments.to_vec())))
+/// A native of `parameters` whose value is its arguments as it receives
+/// them: the list of its required arguments, of its optional ones, of its
+/// named ones and of its rest arguments, the symbol `absent` standing for
+/// a parameter the call left out.
+struct Received(Parameters);
+
+impl BoundNative<()> for Received {
+    fn parameters(&self) -> Parameters {
+        self.0
+    }
+
+    fn call(&self, _: &mut (), heap: &mut Heap, arguments: Bound<'_>) -> Result<Value, Error> {
+        let absent = Value::Symbol(heap.intern("absent"));
+        let optional: Vec<Value> = (0..self.0.optional)
+            .map(|index| arguments.optional(index).unwrap_or(absent))
+            .collect();
+        let named: Vec<Value> = (0..self.0.named.len())
+            .map(|index| arguments.named(index).unwrap_or(absent))
+            .collect();
+        let lists = [
+            heap.alloc_list(arguments.required()),
+            heap.alloc_list(&optional),
+            heap.alloc_list(&named),
+            heap.alloc_list(arguments.rest()),
+        ];
+        Ok(heap.alloc_list(&lists))
+    }
 }
+
+const KEYED_NATIVE: Received = Received(KEYED);
+const STRICT_NATIVE: Received = Received(STRICT);
+const OPTIONAL_NATIVE: Received = Received(OPTIONAL);
 
 /// An interpreter that imports the natives `keyed`, `strict` and `optional`,
 /// of the parameters above, and binds closures of the same formals to
@@ -52,9 +80,9 @@ fn parameters_interpreter() -> Interpreter {
         &mut interpreter,
         &mut (),
         &[
-            Native::<()>::with_parameters("keyed", KEYED, received),
-            Native::<()>::with_parameters("strict", STRICT, received),
-            Native::<()>::with_parameters("optional", OPTIONAL, received),
+            Native::<()>::with_parameters("keyed", &KEYED_NATIVE),
+            Native::<()>::with_parameters("strict", &STRICT_NATIVE),
+            Native::<()>::with_parameters("optional", &OPTIONAL_NATIVE),
         ],
     );
     eval(
@@ -78,13 +106,14 @@ fn a_native_receives_each_parameter_and_whether_the_call_supplied_it() {
     assert_values(
         &mut interpreter,
         &[
-            ("(keyed 1 2 #:k 3)", "#(1 2 #t 3 #t #f #f)"),
-            ("(keyed 1 2 #:r 4 #:k 3)", "#(1 2 #t 3 #t 4 #t)"),
-            ("(keyed 1 2 #:k 3 5 6)", "#(1 2 #t 3 #t #f #f 5 6)"),
-            ("(strict 1)", "#(1 #f #f)"),
-            ("(strict 1 #:k 2)", "#(1 2 #t)"),
-            ("(optional 1)", "#(1 #f #f)"),
-            ("(optional 1 2)", "#(1 2 #t)"),
+            ("(keyed 1 2 #:k 3)", "((1) (2) (3 absent) ())"),
+            ("(keyed 1 2 #:r 4 #:k 3)", "((1) (2) (3 4) ())"),
+            ("(keyed 1 2 #:k 3 5 6)", "((1) (2) (3 absent) (5 6))"),
+            ("(strict 1)", "((1) () (absent) ())"),
+            ("(strict 1 #:k 2)", "((1) () (2) ())"),
+            ("(strict 1 #:k #f)", "((1) () (#f) ())"),
+            ("(optional 1)", "((1) (absent) () ())"),
+            ("(optional 1 2)", "((1) (2) () ())"),
         ],
     );
 }
@@ -92,7 +121,10 @@ fn a_native_receives_each_parameter_and_whether_the_call_supplied_it() {
 #[test]
 fn without_named_parameters_a_keyword_object_is_an_ordinary_argument() {
     let mut interpreter = parameters_interpreter();
-    assert_values(&mut interpreter, &[("(optional 1 #:x)", "#(1 #:x #t)")]);
+    assert_values(
+        &mut interpreter,
+        &[("(optional 1 #:x)", "((1) (#:x) () ())")],
+    );
 }
 
 #[test]
@@ -101,12 +133,15 @@ fn a_native_with_parameters_binds_on_every_call_path() {
     assert_values(
         &mut interpreter,
         &[
-            ("((lambda () (strict 1 #:k 2)))", "#(1 2 #t)"),
-            ("(apply strict 1 '(#:k 2))", "#(1 2 #t)"),
-            ("(map optional '(1 2))", "(#(1 #f #f) #(2 #f #f))"),
+            ("((lambda () (strict 1 #:k 2)))", "((1) () (2) ())"),
+            ("(apply strict 1 '(#:k 2))", "((1) () (2) ())"),
+            (
+                "(map optional '(1 2))",
+                "(((1) (absent) () ()) ((2) (absent) () ()))",
+            ),
             (
                 "(call-with-values (lambda () (values 1 #:k 2)) strict)",
-                "#(1 2 #t)",
+                "((1) () (2) ())",
             ),
         ],
     );
@@ -192,7 +227,7 @@ fn a_native_that_names_a_parameter_twice_panics() {
     let message = panic_message(|| {
         Interpreter::new().define_library(
             &[LibraryNamePart::Identifier("test".into())],
-            &[Native::<()>::with_parameters("twice", TWICE, received)],
+            &[Native::<()>::with_parameters("twice", &Received(TWICE))],
         );
     });
     assert_eq!(message, "the native twice names the parameter k twice");

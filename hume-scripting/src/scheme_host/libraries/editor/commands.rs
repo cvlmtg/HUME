@@ -8,7 +8,7 @@ use crate::command_name::check_quotable;
 use crate::ids::ScriptPane;
 use crate::procedures::commands::{self, Called, FirstArg, NativeArg};
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::libraries::{keyword, raise, string_list};
 use crate::scheme_host::{ScriptCtx, convert, decode, keep, report};
 
@@ -18,17 +18,19 @@ const INLINE_OUTPUT: NamedParameter = keyword("inline-output");
 
 const COMPLETE: NamedParameter = keyword("complete");
 
+const DEFINE_COMMAND: Keyed<3, 2> = Keyed {
+    named: &[REPEATABLE, INLINE_OUTPUT],
+    function: config!(define_command),
+};
+
+const DEFINE_TYPED_COMMAND: Keyed<3, 2> = Keyed {
+    named: &[INLINE_OUTPUT, COMPLETE],
+    function: config!(define_typed_command),
+};
+
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::with_parameters(
-        "define-command!",
-        keywords(3, &[REPEATABLE, INLINE_OUTPUT]),
-        config!(define_command),
-    ),
-    HostNative::with_parameters(
-        "define-typed-command!",
-        keywords(3, &[INLINE_OUTPUT, COMPLETE]),
-        config!(define_typed_command),
-    ),
+    HostNative::with_parameters("define-command!", &DEFINE_COMMAND),
+    HostNative::with_parameters("define-typed-command!", &DEFINE_TYPED_COMMAND),
     HostNative::new("command-plugin", Arity::Exactly(1), command_plugin),
 ];
 
@@ -53,19 +55,22 @@ fn command_name(heap: &Heap, value: Value) -> Result<String, Error> {
 }
 
 /// `(define-command! name doc proc #:repeatable #f #:inline-output #f)`: see
-/// [`commands::define_command`]. The unsupplied value of a keyword is `#f`,
-/// which is its default.
+/// [`commands::define_command`]. A keyword left out is `#f`, its default.
 fn define_command(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [name, doc, proc],
+        named: [repeatable, inline_output],
+        ..
+    }: Arguments<3, 0, 2>,
 ) -> Result<Value, Error> {
-    let name = command_name(heap, arguments[0])?;
-    let doc = decode::string(heap, arguments[1], "doc")?.into_owned();
-    let shape = decode::command_shape(heap, arguments[2], "proc")?;
-    let repeatable = decode::boolean(arguments[3], "#:repeatable")?;
-    let inline_output = decode::boolean(arguments[5], "#:inline-output")?;
-    let proc = keep(heap, arguments[2]);
+    let name = command_name(heap, name)?;
+    let doc = decode::string(heap, doc, "doc")?.into_owned();
+    let shape = decode::command_shape(heap, proc, "proc")?;
+    let repeatable = decode::boolean(or_false(repeatable), "#:repeatable")?;
+    let inline_output = decode::boolean(or_false(inline_output), "#:inline-output")?;
+    let proc = keep(heap, proc);
     commands::define_command(ctx, name, doc, proc, shape, repeatable, inline_output)
         .map_err(raise)?;
     Ok(Value::Unspecified)
@@ -77,14 +82,18 @@ fn define_command(
 fn define_typed_command(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [name, doc, proc],
+        named: [inline_output, complete],
+        ..
+    }: Arguments<3, 0, 2>,
 ) -> Result<Value, Error> {
-    let name = command_name(heap, arguments[0])?;
-    let doc = decode::string(heap, arguments[1], "doc")?.into_owned();
-    let shape = decode::command_shape(heap, arguments[2], "proc")?;
-    let inline_output = decode::boolean(arguments[3], "#:inline-output")?;
-    let completer = decode::optional_string(heap, arguments[5], "#:complete")?;
-    let proc = keep(heap, arguments[2]);
+    let name = command_name(heap, name)?;
+    let doc = decode::string(heap, doc, "doc")?.into_owned();
+    let shape = decode::command_shape(heap, proc, "proc")?;
+    let inline_output = decode::boolean(or_false(inline_output), "#:inline-output")?;
+    let completer = decode::optional_string(heap, or_false(complete), "#:complete")?;
+    let proc = keep(heap, proc);
     commands::define_typed_command(ctx, name, doc, proc, shape, inline_output, completer)
         .map_err(raise)?;
     Ok(Value::Unspecified)

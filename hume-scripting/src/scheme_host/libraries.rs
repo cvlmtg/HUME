@@ -3,50 +3,41 @@
 use std::path::Path;
 
 use hume_scheme::{
-    Error, Heap, Interpreter, LibraryNamePart, NamedParameter, Parameters, Value,
-    provided_libraries,
+    Bound, BoundNative, Error, Heap, Interpreter, LibraryNamePart, NamedParameter, Parameters,
+    Value, provided_libraries,
 };
 
 use super::HostNative;
 use super::convert::string_list;
-use super::{RuntimeFile, ScriptEmbedding, convert};
+use super::{RuntimeFile, ScriptCtx, ScriptEmbedding, convert};
 use crate::procedures::fs::FsError;
 
 /// A native function that refuses, with the text of
 /// [`RunState::require_cmd`](crate::run_state::RunState::require_cmd), where
 /// the session's mode does not admit a `cmd` call, and otherwise runs
-/// `function`. The gate runs before `function` decodes an argument.
+/// `function`. The gate runs before `function` decodes an argument. It is a
+/// [`NativeFn`](hume_scheme::NativeFn) or a [`SpecFn`] as `function` is.
 macro_rules! cmd {
-    ($function:path) => {{
-        fn gated(
-            ctx: &mut $crate::scheme_host::ScriptCtx<'_>,
-            heap: &mut ::hume_scheme::Heap,
-            arguments: &[::hume_scheme::Value],
-        ) -> ::std::result::Result<::hume_scheme::Value, ::hume_scheme::Error> {
-            ctx.require_cmd()
+    ($function:path) => {
+        |ctx, heap, arguments| {
+            $crate::run_state::RunState::require_cmd(ctx)
                 .map_err($crate::scheme_host::libraries::raise)?;
             $function(ctx, heap, arguments)
         }
-        gated
-    }};
+    };
 }
 
 /// [`cmd!`] for a `config` call: it refuses, with the text of
 /// [`RunState::require_config`](crate::run_state::RunState::require_config),
 /// where the session is a command body.
 macro_rules! config {
-    ($function:path) => {{
-        fn gated(
-            ctx: &mut $crate::scheme_host::ScriptCtx<'_>,
-            heap: &mut ::hume_scheme::Heap,
-            arguments: &[::hume_scheme::Value],
-        ) -> ::std::result::Result<::hume_scheme::Value, ::hume_scheme::Error> {
-            ctx.require_config()
+    ($function:path) => {
+        |ctx, heap, arguments| {
+            $crate::run_state::RunState::require_config(ctx)
                 .map_err($crate::scheme_host::libraries::raise)?;
             $function(ctx, heap, arguments)
         }
-        gated
-    }};
+    };
 }
 
 pub(super) mod editor;
@@ -455,38 +446,66 @@ pub(super) fn raise(message: String) -> Error {
     Error::new(message, Vec::new())
 }
 
-/// Whether the call supplied the parameter whose flag is `arguments[flag]`,
-/// the boolean after the value of each optional and named parameter.
-fn supplied(arguments: &[Value], flag: usize) -> bool {
-    matches!(arguments[flag], Value::Bool(true))
+/// A call's arguments as a native that takes parameters reads them: each
+/// required one, then each optional and each named one in declaration
+/// order, `None` when the call left it out. The counts are those of the
+/// native's [`Spec`], so a native destructures them whole.
+pub(super) struct Arguments<const R: usize, const O: usize, const N: usize> {
+    // scheme-value-transient: a native's arguments, dropped before it returns.
+    pub(super) required: [Value; R],
+    // scheme-value-transient: a native's arguments, dropped before it returns.
+    pub(super) optional: [Option<Value>; O],
+    // scheme-value-transient: a native's arguments, dropped before it returns.
+    pub(super) named: [Option<Value>; N],
 }
 
-/// The value of the optional or named parameter whose value is
-/// `arguments[at]`, when the call supplied it.
-fn named(arguments: &[Value], at: usize) -> Option<Value> {
-    supplied(arguments, at + 1).then_some(arguments[at])
+/// The function of a native that takes parameters.
+pub(super) type SpecFn<const R: usize, const O: usize, const N: usize> =
+    for<'c> fn(&mut ScriptCtx<'c>, &mut Heap, Arguments<R, O, N>) -> Result<Value, Error>; // scheme-value-transient: a function type holds no value.
+
+/// A native that takes `R` required arguments, `O` optional ones and the
+/// named ones `named` declares, and its function, which reads them as one
+/// [`Arguments`] of the same counts.
+pub(super) struct Spec<const R: usize, const O: usize, const N: usize> {
+    pub(super) named: &'static [NamedParameter; N],
+    pub(super) function: SpecFn<R, O, N>,
 }
 
-/// [`named`] read by `decode`, or `default` for a parameter the call left
-/// out.
-fn named_or<T>(
-    arguments: &[Value],
-    at: usize,
-    default: T,
-    decode: impl FnOnce(Value) -> Result<T, Error>,
-) -> Result<T, Error> {
-    named(arguments, at).map_or(Ok(default), decode)
-}
+/// A [`Spec`] of required and named parameters only.
+pub(super) type Keyed<const R: usize, const N: usize> = Spec<R, 0, N>;
 
-/// The parameters of a native that takes `required` positional arguments
-/// and the keywords `named`.
-const fn keywords(required: usize, named: &'static [NamedParameter]) -> Parameters {
-    Parameters {
-        required,
-        optional: 0,
-        named,
-        rest: false,
+impl<const R: usize, const O: usize, const N: usize> BoundNative<ScriptEmbedding>
+    for Spec<R, O, N>
+{
+    fn parameters(&self) -> Parameters {
+        Parameters {
+            required: R,
+            optional: O,
+            named: self.named,
+            rest: false,
+        }
     }
+
+    fn call(
+        &self,
+        context: &mut ScriptCtx<'_>,
+        heap: &mut Heap,
+        arguments: Bound<'_>,
+    ) -> Result<Value, Error> {
+        let required = arguments.required();
+        let arguments = Arguments {
+            required: std::array::from_fn(|index| required[index]),
+            optional: std::array::from_fn(|index| arguments.optional(index)),
+            named: std::array::from_fn(|index| arguments.named(index)),
+        };
+        (self.function)(context, heap, arguments)
+    }
+}
+
+/// The value of a parameter, `#f` when the call left it out: for one whose
+/// `#f` means the same as its absence.
+fn or_false(slot: Option<Value>) -> Value {
+    slot.unwrap_or(convert::ABSENT)
 }
 
 /// A keyword a call may leave out.

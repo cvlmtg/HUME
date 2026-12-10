@@ -12,8 +12,8 @@ use crate::procedures::hooks;
 use crate::procedures::lsp::{self, RequestSpec};
 use crate::procedures::shapes::ENV_PAIR_SHAPE;
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
-use crate::scheme_host::libraries::{keyword, named_or, raise};
+use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
+use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, convert, decode};
 use crate::types::{RouteSpec, WhenUnavailable};
 use crate::{Callback, ScriptValue, ServerRef};
@@ -23,21 +23,59 @@ const COMMAND: NamedParameter = NamedParameter {
     required: true,
 };
 
+const LSP_REQUEST: Keyed<4, 7> = Keyed {
+    named: &[
+        keyword("feature"),
+        keyword("to"),
+        keyword("unavailable"),
+        keyword("allow-stale"),
+        keyword("supersede"),
+        keyword("require-focus"),
+        keyword("tracked"),
+    ],
+    function: cmd!(lsp_request),
+};
+
+const LSP_REQUEST_ALL: Keyed<4, 6> = Keyed {
+    named: &[
+        keyword("feature"),
+        keyword("unavailable"),
+        keyword("allow-stale"),
+        keyword("supersede"),
+        keyword("require-focus"),
+        keyword("tracked"),
+    ],
+    function: cmd!(lsp_request_all),
+};
+
+const REGISTER_LSP_SERVER: Keyed<1, 5> = Keyed {
+    named: &[
+        COMMAND,
+        keyword("args"),
+        keyword("init-options"),
+        keyword("settings"),
+        keyword("env"),
+    ],
+    function: register_lsp_server,
+};
+
+const LSP_NOTIFY: Keyed<3, 2> = Keyed {
+    named: &[keyword("feature"), keyword("to")],
+    function: cmd!(lsp_notify),
+};
+
+const LSP_CAPABILITY: Keyed<1, 2> = Keyed {
+    named: &[keyword("feature"), keyword("method")],
+    function: cmd!(lsp_capability),
+};
+
+const LSP_ROUTE: Keyed<1, 2> = Keyed {
+    named: &[keyword("feature"), keyword("method")],
+    function: cmd!(lsp_route),
+};
+
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::with_parameters(
-        "register-lsp-server!",
-        keywords(
-            1,
-            &[
-                COMMAND,
-                keyword("args"),
-                keyword("init-options"),
-                keyword("settings"),
-                keyword("env"),
-            ],
-        ),
-        register_lsp_server,
-    ),
+    HostNative::with_parameters("register-lsp-server!", &REGISTER_LSP_SERVER),
     HostNative::new(
         "unregister-lsp-server!",
         Arity::Exactly(1),
@@ -61,42 +99,9 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("lsp-stop!", Arity::Exactly(1), cmd!(lsp_stop)),
     HostNative::new("lsp-restart!", Arity::Exactly(1), cmd!(lsp_restart)),
     HostNative::new("lsp-show-status!", Arity::Exactly(1), cmd!(lsp_show_status)),
-    HostNative::with_parameters(
-        "lsp-request!",
-        keywords(
-            4,
-            &[
-                keyword("feature"),
-                keyword("to"),
-                keyword("unavailable"),
-                keyword("allow-stale"),
-                keyword("supersede"),
-                keyword("require-focus"),
-                keyword("tracked"),
-            ],
-        ),
-        cmd!(lsp_request),
-    ),
-    HostNative::with_parameters(
-        "lsp-request-all!",
-        keywords(
-            4,
-            &[
-                keyword("feature"),
-                keyword("unavailable"),
-                keyword("allow-stale"),
-                keyword("supersede"),
-                keyword("require-focus"),
-                keyword("tracked"),
-            ],
-        ),
-        cmd!(lsp_request_all),
-    ),
-    HostNative::with_parameters(
-        "lsp-notify!",
-        keywords(3, &[keyword("feature"), keyword("to")]),
-        cmd!(lsp_notify),
-    ),
+    HostNative::with_parameters("lsp-request!", &LSP_REQUEST),
+    HostNative::with_parameters("lsp-request-all!", &LSP_REQUEST_ALL),
+    HostNative::with_parameters("lsp-notify!", &LSP_NOTIFY),
     HostNative::new(
         "register-lsp-notification-hook!",
         Arity::Exactly(2),
@@ -107,17 +112,9 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(1),
         cmd!(lsp_capabilities),
     ),
-    HostNative::with_parameters(
-        "lsp-capability",
-        keywords(1, &[keyword("feature"), keyword("method")]),
-        cmd!(lsp_capability),
-    ),
+    HostNative::with_parameters("lsp-capability", &LSP_CAPABILITY),
     HostNative::new("lsp-servers", Arity::Exactly(1), cmd!(lsp_servers)),
-    HostNative::with_parameters(
-        "lsp-route",
-        keywords(1, &[keyword("feature"), keyword("method")]),
-        cmd!(lsp_route),
-    ),
+    HostNative::with_parameters("lsp-route", &LSP_ROUTE),
     HostNative::new("lsp-server-name", Arity::Exactly(1), lsp_server_name),
     HostNative::new(
         "lsp-server-status",
@@ -201,20 +198,22 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
 fn register_lsp_server(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [name],
+        named: [command, args, init_options, settings, env],
+        ..
+    }: Arguments<1, 0, 5>,
 ) -> Result<Value, Error> {
-    let name = decode::server_name(heap, arguments[0], "name")?;
-    let command = decode::string(heap, arguments[1], "#:command")?.into_owned();
-    let args = named_or(arguments, 3, Vec::new(), |args| {
-        decode::strings(heap, args, "#:args")
-    })?;
-    let init_options = decode::optional(arguments[5], |options| {
+    let name = decode::server_name(heap, name, "name")?;
+    let command = decode::string(heap, or_false(command), "#:command")?.into_owned();
+    let args = args.map_or(Ok(Vec::new()), |args| decode::strings(heap, args, "#:args"))?;
+    let init_options = decode::optional(or_false(init_options), |options| {
         decode::json(heap, options, "#:init-options")
     })?;
-    let settings = decode::optional(arguments[7], |settings| {
+    let settings = decode::optional(or_false(settings), |settings| {
         decode::json(heap, settings, "#:settings")
     })?;
-    let env = named_or(arguments, 9, Vec::new(), |env| {
+    let env = env.map_or(Ok(Vec::new()), |env| {
         decode::string_pairs(heap, env, "#:env", ENV_PAIR_SHAPE)
     })?;
     let config = LspServerConfig {
@@ -326,30 +325,29 @@ fn route_spec(heap: &Heap, feature: Value, to: Option<Value>) -> Result<RouteSpe
     })
 }
 
-/// The options both requests share. `options` holds the value and supplied
-/// flag of `#:unavailable`, `#:allow-stale`, `#:supersede`,
-/// `#:require-focus` and `#:tracked`, in that order.
+/// The options both requests share: `#:unavailable`, `#:allow-stale`,
+/// `#:supersede`, `#:require-focus` and `#:tracked`, in that order.
 fn request_spec(
     heap: &Heap,
     method: Value,
     callback: Callback,
     route: RouteSpec,
-    options: &[Value],
+    [unavailable, allow_stale, supersede, require_focus, tracked]: [Option<Value>; 5],
 ) -> Result<RequestSpec, Error> {
     Ok(RequestSpec {
         method: decode::string(heap, method, "method")?.into_owned(),
         route,
         callback,
-        when_unavailable: decode::optional(options[0], |unavailable| {
+        when_unavailable: decode::optional(or_false(unavailable), |unavailable| {
             decode::symbol_of(heap, unavailable, "#:unavailable", &WhenUnavailable::NAMED)
         })?
         .unwrap_or_default(),
-        allow_stale: decode::boolean(options[2], "#:allow-stale")?,
-        supersede: decode::optional(options[4], |key| {
+        allow_stale: decode::boolean(or_false(allow_stale), "#:allow-stale")?,
+        supersede: decode::optional(or_false(supersede), |key| {
             decode::opaque::<SupersedeKey>(heap, key, "#:supersede")
         })?,
-        require_focus: decode::boolean(options[6], "#:require-focus")?,
-        tracked: decode::optional(options[8], |token| decode::token(token, "#:tracked"))?,
+        require_focus: decode::boolean(or_false(require_focus), "#:require-focus")?,
+        tracked: decode::optional(or_false(tracked), |token| decode::token(token, "#:tracked"))?,
     })
 }
 
@@ -359,14 +357,18 @@ fn request_spec(
 fn lsp_request(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, method, params, callback],
+        named: [feature, to, options @ ..],
+        ..
+    }: Arguments<4, 0, 7>,
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let callback = decode::callback(heap, arguments[3], "callback", 2, ctx)?;
+    let pane = decode::pane(heap, pane, "pane")?;
+    let callback = decode::callback(heap, callback, "callback", 2, ctx)?;
     let pane = decode::requester_pane(ctx, pane, "pane")?;
-    let route = route_spec(heap, arguments[4], Some(arguments[6]))?;
-    let params = decode::params(heap, arguments[2], "params")?;
-    let spec = request_spec(heap, arguments[1], callback, route, &arguments[8..])?;
+    let route = route_spec(heap, or_false(feature), Some(or_false(to)))?;
+    let params = decode::params(heap, params, "params")?;
+    let spec = request_spec(heap, method, callback, route, options)?;
     lsp::lsp_request(ctx, pane, params, spec).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -378,14 +380,18 @@ fn lsp_request(
 fn lsp_request_all(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, method, params, callback],
+        named: [feature, options @ ..],
+        ..
+    }: Arguments<4, 0, 6>,
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let callback = decode::callback(heap, arguments[3], "callback", 2, ctx)?;
+    let pane = decode::pane(heap, pane, "pane")?;
+    let callback = decode::callback(heap, callback, "callback", 2, ctx)?;
     let pane = decode::requester_pane(ctx, pane, "pane")?;
-    let route = route_spec(heap, arguments[4], None)?;
-    let params = decode::request_params(heap, arguments[2], "params")?;
-    let spec = request_spec(heap, arguments[1], callback, route, &arguments[6..])?;
+    let route = route_spec(heap, or_false(feature), None)?;
+    let params = decode::request_params(heap, params, "params")?;
+    let spec = request_spec(heap, method, callback, route, options)?;
     lsp::lsp_request_all(ctx, pane, params, spec).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -395,12 +401,16 @@ fn lsp_request_all(
 fn lsp_notify(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, method, params],
+        named: [feature, to],
+        ..
+    }: Arguments<3, 0, 2>,
 ) -> Result<Value, Error> {
-    let bid = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let method = decode::string(heap, arguments[1], "method")?.into_owned();
-    let params = decode::params(heap, arguments[2], "params")?;
-    let route = route_spec(heap, arguments[3], Some(arguments[5]))?;
+    let bid = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
+    let method = decode::string(heap, method, "method")?.into_owned();
+    let params = decode::params(heap, params, "params")?;
+    let route = route_spec(heap, or_false(feature), Some(or_false(to)))?;
     lsp::lsp_notify(ctx, bid, method, params, route).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -424,11 +434,15 @@ fn lsp_servers(
 fn lsp_route(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane],
+        named: [feature, method],
+        ..
+    }: Arguments<1, 0, 2>,
 ) -> Result<Value, Error> {
-    let bid = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let feature = decode::feature(heap, arguments[1], "#:feature")?;
-    let method = decode::optional_string(heap, arguments[3], "#:method")?;
+    let bid = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
+    let feature = decode::feature(heap, or_false(feature), "#:feature")?;
+    let method = decode::optional_string(heap, or_false(method), "#:method")?;
     let route = lsp::lsp_route(ctx, bid, feature, method).map_err(raise)?;
     Ok(convert::script_value(heap, route))
 }
@@ -475,11 +489,15 @@ fn lsp_capabilities(
 fn lsp_capability(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [server],
+        named: [feature, method],
+        ..
+    }: Arguments<1, 0, 2>,
 ) -> Result<Value, Error> {
-    let server = decode::opaque::<ServerRef>(heap, arguments[0], "server")?;
-    let feature = decode::feature(heap, arguments[1], "#:feature")?;
-    let method = decode::optional_string(heap, arguments[3], "#:method")?;
+    let server = decode::opaque::<ServerRef>(heap, server, "server")?;
+    let feature = decode::feature(heap, or_false(feature), "#:feature")?;
+    let method = decode::optional_string(heap, or_false(method), "#:method")?;
     let capability = lsp::lsp_capability(ctx, &server, feature, method).map_err(raise)?;
     Ok(convert::script_value(heap, capability))
 }

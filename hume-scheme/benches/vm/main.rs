@@ -29,8 +29,8 @@ use std::process::{Command, exit};
 use std::time::{Duration, Instant};
 
 use hume_scheme::{
-    Arity, Embedding, Fresh, Heap, Interpreter, LibraryNamePart, NamedParameter, Native,
-    Parameters, PrintMode, Rooted, Value, print,
+    Arity, Bound, BoundNative, Embedding, Fresh, Heap, Interpreter, LibraryNamePart,
+    NamedParameter, Native, Parameters, PrintMode, Rooted, Value, print,
 };
 use steel::SteelVal;
 use steel::steel_vm::engine::Engine;
@@ -393,31 +393,34 @@ const fn optional_named(name: &'static str) -> NamedParameter {
     }
 }
 
-/// The sum of the positional arguments and of the named ones the call
-/// supplied.
-fn native_request(
-    calls: &mut u64,
-    _: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, hume_scheme::Error> {
-    let (positional, named) = arguments.split_at(REQUEST.required);
-    let supplied = named
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .filter_map(|slots| match slots {
-            [value, Value::Bool(true)] => Some(value),
-            _ => None,
-        });
-    let sum = positional
-        .iter()
-        .chain(supplied)
-        .map(|value| match value {
-            Value::Fixnum(n) => *n,
-            _ => 0,
-        })
-        .sum();
-    count_call(calls, Value::Fixnum(sum))
+/// `native-request`: the sum of the positional arguments and of the named
+/// ones the call supplied.
+struct NativeRequest;
+
+impl BoundNative<Bench> for NativeRequest {
+    fn parameters(&self) -> Parameters {
+        REQUEST
+    }
+
+    fn call(
+        &self,
+        calls: &mut u64,
+        _: &mut Heap,
+        arguments: Bound<'_>,
+    ) -> Result<Value, hume_scheme::Error> {
+        let supplied = (0..REQUEST.named.len()).filter_map(|index| arguments.named(index));
+        let sum = arguments
+            .required()
+            .iter()
+            .copied()
+            .chain(supplied)
+            .map(|value| match value {
+                Value::Fixnum(n) => n,
+                _ => 0,
+            })
+            .sum();
+        count_call(calls, Value::Fixnum(sum))
+    }
 }
 
 /// The interpreter each hume-scheme engine runs on, which defines the
@@ -432,7 +435,7 @@ fn hume() -> Interpreter<Bench> {
             Native::<Bench>::new("noop0", Arity::Exactly(0), noop0),
             Native::<Bench>::new("noop1", Arity::Exactly(1), noop1),
             Native::<Bench>::new("noop3", Arity::Exactly(3), noop1),
-            Native::<Bench>::with_parameters("native-request", REQUEST, native_request),
+            Native::<Bench>::with_parameters("native-request", &NativeRequest),
         ],
     );
     interpreter

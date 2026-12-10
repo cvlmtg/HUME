@@ -11,43 +11,39 @@ use crate::ServerRef;
 use crate::host::{CompletionSourceTarget, EmittedWord};
 use crate::procedures::completion::{self, CompletionSourceSpec, MATCH_KINDS};
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
-use crate::scheme_host::libraries::{keyword, named_or, raise};
+use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
+use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, convert, decode};
 use crate::types::TriggerScope;
 
+const REGISTER_COMPLETION_SOURCE: Keyed<2, 6> = Keyed {
+    named: &[
+        NamedParameter {
+            name: "target",
+            required: true,
+        },
+        keyword("match"),
+        keyword("priority"),
+        keyword("resolve"),
+        keyword("token-chars"),
+        keyword("cancel"),
+    ],
+    function: config!(register_completion_source),
+};
+
+const COMPLETION_EMIT: Keyed<2, 4> = Keyed {
+    named: &[
+        keyword("incomplete"),
+        keyword("more"),
+        keyword("span"),
+        keyword("prefix"),
+    ],
+    function: cmd!(completion_emit),
+};
+
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::with_parameters(
-        "register-completion-source!",
-        keywords(
-            2,
-            &[
-                NamedParameter {
-                    name: "target",
-                    required: true,
-                },
-                keyword("match"),
-                keyword("priority"),
-                keyword("resolve"),
-                keyword("token-chars"),
-                keyword("cancel"),
-            ],
-        ),
-        config!(register_completion_source),
-    ),
-    HostNative::with_parameters(
-        "completion-emit!",
-        keywords(
-            2,
-            &[
-                keyword("incomplete"),
-                keyword("more"),
-                keyword("span"),
-                keyword("prefix"),
-            ],
-        ),
-        cmd!(completion_emit),
-    ),
+    HostNative::with_parameters("register-completion-source!", &REGISTER_COMPLETION_SOURCE),
+    HostNative::with_parameters("completion-emit!", &COMPLETION_EMIT),
     HostNative::new("completion-top", Arity::Exactly(1), cmd!(completion_top)),
     HostNative::new(
         "completion-accept!",
@@ -84,27 +80,29 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
 fn register_completion_source(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [name, proc],
+        named: [target, match_kind, priority, resolve, token_chars, cancel],
+        ..
+    }: Arguments<2, 0, 6>,
 ) -> Result<Value, Error> {
-    let name = decode::source_name(heap, arguments[0], "name")?;
-    let proc = decode::callback(heap, arguments[1], "proc", 3, ctx)?;
+    let name = decode::source_name(heap, name, "name")?;
+    let proc = decode::callback(heap, proc, "proc", 3, ctx)?;
     let target = decode::symbol_of(
         heap,
-        arguments[2],
+        or_false(target),
         "#:target",
         &CompletionSourceTarget::NAMED,
     )?;
-    let match_kind = named_or(arguments, 4, MatchKind::Fuzzy, |kind| {
+    let match_kind = match_kind.map_or(Ok(MatchKind::Fuzzy), |kind| {
         decode::symbol_of(heap, kind, "#:match", &MATCH_KINDS)
     })?;
-    let priority = named_or(arguments, 6, 0, |priority| {
-        decode::integer(priority, "#:priority")
-    })?;
-    let resolve = decode::boolean(arguments[8], "#:resolve")?;
-    let token_chars = named_or(arguments, 10, String::new(), |chars| {
+    let priority = priority.map_or(Ok(0), |priority| decode::integer(priority, "#:priority"))?;
+    let resolve = decode::boolean(or_false(resolve), "#:resolve")?;
+    let token_chars = token_chars.map_or(Ok(String::new()), |chars| {
         decode::string(heap, chars, "#:token-chars").map(std::borrow::Cow::into_owned)
     })?;
-    let cancel = decode::optional(arguments[12], |cancel| {
+    let cancel = decode::optional(or_false(cancel), |cancel| {
         decode::callback(heap, cancel, "#:cancel", 1, ctx)
     })?;
     completion::register_completion_source(
@@ -131,23 +129,27 @@ fn register_completion_source(
 fn completion_emit(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [id, items],
+        named: [incomplete, more, span, prefix],
+        ..
+    }: Arguments<2, 0, 4>,
 ) -> Result<Value, Error> {
-    let id = decode::token_or_none(arguments[0], "id")?;
-    let incomplete = decode::boolean(arguments[2], "#:incomplete")?;
-    let end = if decode::boolean(arguments[4], "#:more")? {
+    let id = decode::token_or_none(id, "id")?;
+    let incomplete = decode::boolean(or_false(incomplete), "#:incomplete")?;
+    let end = if decode::boolean(or_false(more), "#:more")? {
         AnswerEnd::More
     } else {
         AnswerEnd::Final
     };
-    let span = decode::optional(arguments[6], |span| {
+    let span = decode::optional(or_false(span), |span| {
         decode::char_range(heap, span, "#:span")
     })?
     .map(|(start, end)| start..end);
-    let prefix = named_or(arguments, 8, FirstTab::Common, |prefix| {
+    let prefix = prefix.map_or(Ok(FirstTab::Common), |prefix| {
         decode::first_tab(heap, prefix, "#:prefix")
     })?;
-    let parts = decode::list(heap, arguments[1], "items")?
+    let parts = decode::list(heap, items, "items")?
         .into_iter()
         .map(|item| decode::json_handle(heap, item, "items"))
         .collect::<Result<Vec<_>, _>>()?;

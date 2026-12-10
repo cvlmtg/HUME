@@ -12,76 +12,78 @@ use crate::host::{
 };
 use crate::procedures::ui;
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
-use crate::scheme_host::libraries::{keyword, named, named_or, raise};
+use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
+use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, convert, decode};
 
+const PROMPT: Keyed<3, 1> = Keyed {
+    named: &[keyword("prefill")],
+    function: cmd!(prompt),
+};
+
+const SHOW_POPUP: Keyed<2, 3> = Keyed {
+    named: &[keyword("anchor"), keyword("kind"), keyword("lang")],
+    function: cmd!(show_popup),
+};
+
+const SHOW_DRAWER_LIST: Keyed<3, 3> = Keyed {
+    named: &[keyword("selected"), keyword("truncate"), keyword("render")],
+    function: cmd!(show_drawer_list),
+};
+
+const UPDATE_DRAWER_LIST: Keyed<4, 1> = Keyed {
+    named: &[keyword("render")],
+    function: cmd!(update_drawer_list),
+};
+
+const PICKER: Keyed<3, 6> = Keyed {
+    named: &[
+        keyword("prompt"),
+        keyword("pending"),
+        keyword("query"),
+        keyword("truncate"),
+        keyword("render"),
+        keyword("on-close"),
+    ],
+    function: cmd!(picker),
+};
+
+const PICKER_SOURCE_SPAWN: Keyed<3, 3> = Keyed {
+    named: &[keyword("cwd"), keyword("nul"), keyword("ok-exit-codes")],
+    function: cmd!(picker_source_spawn),
+};
+
+const PICKER_MOVE: Keyed<2, 1> = Keyed {
+    named: &[keyword("by")],
+    function: cmd!(picker_move),
+};
+
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::with_parameters("prompt!", keywords(3, &[keyword("prefill")]), cmd!(prompt)),
+    HostNative::with_parameters("prompt!", &PROMPT),
     HostNative::new("on-next-char!", Arity::Exactly(1), cmd!(on_next_char)),
-    HostNative::with_parameters(
-        "show-popup!",
-        keywords(2, &[keyword("anchor"), keyword("kind"), keyword("lang")]),
-        cmd!(show_popup),
-    ),
+    HostNative::with_parameters("show-popup!", &SHOW_POPUP),
     HostNative::new("close-popup!", Arity::Exactly(1), cmd!(close_popup)),
     HostNative::new("show-menu!", Arity::Exactly(3), cmd!(show_menu)),
     HostNative::new("close-menu!", Arity::Exactly(1), cmd!(close_menu)),
-    HostNative::with_parameters(
-        "show-drawer-list!",
-        keywords(
-            3,
-            &[keyword("selected"), keyword("truncate"), keyword("render")],
-        ),
-        cmd!(show_drawer_list),
-    ),
+    HostNative::with_parameters("show-drawer-list!", &SHOW_DRAWER_LIST),
     HostNative::new("close-drawer!", Arity::Exactly(1), cmd!(close_drawer)),
-    HostNative::with_parameters(
-        "update-drawer-list!",
-        keywords(4, &[keyword("render")]),
-        cmd!(update_drawer_list),
-    ),
+    HostNative::with_parameters("update-drawer-list!", &UPDATE_DRAWER_LIST),
     HostNative::new(
         "drawer-selection",
         Arity::Exactly(1),
         cmd!(drawer_selection),
     ),
-    HostNative::with_parameters(
-        "picker!",
-        keywords(
-            3,
-            &[
-                keyword("prompt"),
-                keyword("pending"),
-                keyword("query"),
-                keyword("truncate"),
-                keyword("render"),
-                keyword("on-close"),
-            ],
-        ),
-        cmd!(picker),
-    ),
+    HostNative::with_parameters("picker!", &PICKER),
     HostNative::new("picker-push!", Arity::Exactly(2), cmd!(picker_push)),
     HostNative::new("picker-replace!", Arity::Exactly(2), cmd!(picker_replace)),
-    HostNative::with_parameters(
-        "picker-source-spawn!",
-        keywords(
-            3,
-            &[keyword("cwd"), keyword("nul"), keyword("ok-exit-codes")],
-        ),
-        cmd!(picker_source_spawn),
-    ),
+    HostNative::with_parameters("picker-source-spawn!", &PICKER_SOURCE_SPAWN),
     HostNative::new(
         "picker-source-stop!",
         Arity::Exactly(1),
         cmd!(picker_source_stop),
     ),
     HostNative::new("picker-close!", Arity::Exactly(1), cmd!(picker_close)),
-    HostNative::with_parameters(
-        "picker-move!",
-        keywords(2, &[keyword("by")]),
-        cmd!(picker_move),
-    ),
+    HostNative::with_parameters("picker-move!", &PICKER_MOVE),
 ];
 
 pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
@@ -96,12 +98,20 @@ fn token_or_absent(heap: &mut Heap, token: Option<HostToken>) -> Value {
 }
 
 /// `(prompt! pane label on-confirm #:prefill "")`: see [`ui::prompt`].
-fn prompt(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let on_confirm = decode::callback(heap, arguments[2], "on-confirm", 1, ctx)?;
+fn prompt(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    Arguments {
+        required: [pane, label, on_confirm],
+        named: [prefill],
+        ..
+    }: Arguments<3, 0, 1>,
+) -> Result<Value, Error> {
+    let pane = decode::pane(heap, pane, "pane")?;
+    let on_confirm = decode::callback(heap, on_confirm, "on-confirm", 1, ctx)?;
     let pane = decode::focused_handle(ctx, pane, "pane")?;
-    let label = decode::string(heap, arguments[1], "label")?.into_owned();
-    let prefill = named_or(arguments, 3, String::new(), |value| {
+    let label = decode::string(heap, label, "label")?.into_owned();
+    let prefill = prefill.map_or(Ok(String::new()), |value| {
         decode::string(heap, value, "#:prefill").map(std::borrow::Cow::into_owned)
     })?;
     ui::prompt(ctx, pane, label, prefill, on_confirm).map_err(raise)?;
@@ -124,17 +134,21 @@ fn on_next_char(
 fn show_popup(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, text],
+        named: [anchor, kind, lang],
+        ..
+    }: Arguments<2, 0, 3>,
 ) -> Result<Value, Error> {
-    let pane = decode::focused_pane(heap, ctx, arguments[0], "pane")?;
-    let text = decode::string(heap, arguments[1], "text")?.into_owned();
-    let layout = named_or(arguments, 2, PopupLayout::Cursor, |value| {
+    let pane = decode::focused_pane(heap, ctx, pane, "pane")?;
+    let text = decode::string(heap, text, "text")?.into_owned();
+    let layout = anchor.map_or(Ok(PopupLayout::Cursor), |value| {
         decode::symbol_of(heap, value, "#:anchor", &PopupLayout::NAMED)
     })?;
-    let kind = named_or(arguments, 4, PopupKind::Sticky, |value| {
+    let kind = kind.map_or(Ok(PopupKind::Sticky), |value| {
         decode::symbol_of(heap, value, "#:kind", &PopupKind::NAMED)
     })?;
-    let lang = decode::optional_string(heap, arguments[6], "#:lang")?;
+    let lang = decode::optional_string(heap, or_false(lang), "#:lang")?;
     let token = ui::show_popup(ctx, pane, text, kind, layout, lang).map_err(raise)?;
     Ok(token_or_absent(heap, token))
 }
@@ -175,19 +189,21 @@ fn close_menu(ctx: &mut ScriptCtx<'_>, _: &mut Heap, arguments: &[Value]) -> Res
 fn show_drawer_list(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, items, on_select],
+        named: [selected, truncate, render],
+        ..
+    }: Arguments<3, 0, 3>,
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let on_select = decode::callback(heap, arguments[2], "on-select", 2, ctx)?;
+    let pane = decode::pane(heap, pane, "pane")?;
+    let on_select = decode::callback(heap, on_select, "on-select", 2, ctx)?;
     let pane = decode::focused_handle(ctx, pane, "pane")?;
-    let render = decode::optional(arguments[7], |render| {
+    let render = decode::optional(or_false(render), |render| {
         decode::callback(heap, render, "#:render", 2, ctx)
     })?;
-    let items = decode::drawer_rows(heap, arguments[1], render)?;
-    let selected = named_or(arguments, 3, 0, |value| {
-        decode::non_negative(value, "#:selected")
-    })?;
-    let truncate = named_or(arguments, 5, TruncateEnd::Tail, |value| {
+    let items = decode::drawer_rows(heap, items, render)?;
+    let selected = selected.map_or(Ok(0), |value| decode::non_negative(value, "#:selected"))?;
+    let truncate = truncate.map_or(Ok(TruncateEnd::Tail), |value| {
         decode::symbol_of(heap, value, "#:truncate", &TruncateEnd::NAMED)
     })?;
     let token =
@@ -211,15 +227,19 @@ fn close_drawer(
 fn update_drawer_list(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [token, items, on_select, selected],
+        named: [render],
+        ..
+    }: Arguments<4, 0, 1>,
 ) -> Result<Value, Error> {
-    let token = decode::token_or_none(arguments[0], "token")?;
-    let on_select = decode::callback(heap, arguments[2], "on-select", 2, ctx)?;
-    let selected = decode::non_negative(arguments[3], "selected")?;
-    let render = decode::optional(arguments[4], |render| {
+    let token = decode::token_or_none(token, "token")?;
+    let on_select = decode::callback(heap, on_select, "on-select", 2, ctx)?;
+    let selected = decode::non_negative(selected, "selected")?;
+    let render = decode::optional(or_false(render), |render| {
         decode::callback(heap, render, "#:render", 2, ctx)
     })?;
-    let items = decode::drawer_rows(heap, arguments[1], render)?;
+    let items = decode::drawer_rows(heap, items, render)?;
     let applied = ui::update_drawer_list(ctx, token, items, on_select, selected).map_err(raise)?;
     Ok(Value::Bool(applied))
 }
@@ -273,21 +293,25 @@ fn common_opts(
 /// `(picker! pane items keymap #:prompt "" #:pending #f #:query ""
 /// #:truncate 'head #:render #f #:on-close #f)`: the token of the picker, or
 /// `#f` under `.` replay. See [`ui::picker`].
-fn picker(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let pane = decode::focused_pane(heap, ctx, arguments[0], "pane")?;
-    let items = decode::picker_items(heap, arguments[1])?;
-    let keymap = decode::picker_keymap(heap, arguments[2], "keymap", ctx)?;
-    let pending = decode::boolean(arguments[5], "#:pending")?;
+fn picker(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    Arguments {
+        required: [pane, items, keymap],
+        named: [prompt, pending, query, truncate, render, on_close],
+        ..
+    }: Arguments<3, 0, 6>,
+) -> Result<Value, Error> {
+    let pane = decode::focused_pane(heap, ctx, pane, "pane")?;
+    let items = decode::picker_items(heap, items)?;
+    let keymap = decode::picker_keymap(heap, keymap, "keymap", ctx)?;
+    let pending = decode::boolean(or_false(pending), "#:pending")?;
     let common = common_opts(
         ctx,
         heap,
-        [
-            named(arguments, 3),
-            named(arguments, 7),
-            named(arguments, 9),
-        ],
-        arguments[11],
-        arguments[13],
+        [prompt, query, truncate],
+        or_false(render),
+        or_false(on_close),
     )?;
     let opts = PickerOpts { common, pending };
     let token = ui::picker(ctx, pane, items, keymap, opts).map_err(raise)?;
@@ -360,14 +384,18 @@ fn feed(
 fn picker_source_spawn(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [token, cmd, args],
+        named: [cwd, nul, ok_exit_codes],
+        ..
+    }: Arguments<3, 0, 3>,
 ) -> Result<Value, Error> {
-    let token = decode::token_or_none(arguments[0], "token")?;
-    let cmd = decode::string(heap, arguments[1], "cmd")?.into_owned();
-    let args = decode::strings(heap, arguments[2], "args")?;
-    let cwd = ctx.optional_path_arg(heap, arguments[3], "#:cwd")?;
-    let nul = decode::boolean(arguments[5], "#:nul")?;
-    let ok_exit_codes = named_or(arguments, 7, vec![0], |codes| {
+    let token = decode::token_or_none(token, "token")?;
+    let cmd = decode::string(heap, cmd, "cmd")?.into_owned();
+    let args = decode::strings(heap, args, "args")?;
+    let cwd = ctx.optional_path_arg(heap, or_false(cwd), "#:cwd")?;
+    let nul = decode::boolean(or_false(nul), "#:nul")?;
+    let ok_exit_codes = ok_exit_codes.map_or(Ok(vec![0]), |codes| {
         decode::i32s(heap, codes, "#:ok-exit-codes")
     })?;
     let applied =
@@ -403,11 +431,15 @@ fn picker_close(
 fn picker_move(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [token, count],
+        named: [by],
+        ..
+    }: Arguments<2, 0, 1>,
 ) -> Result<Value, Error> {
-    let token = decode::token_or_none(arguments[0], "token")?;
-    let count = decode::signed(arguments[1], "count")?;
-    let step = named_or(arguments, 2, PickerStep::Row, |value| {
+    let token = decode::token_or_none(token, "token")?;
+    let count = decode::signed(count, "count")?;
+    let step = by.map_or(Ok(PickerStep::Row), |value| {
         decode::symbol_of(heap, value, "#:by", &PickerStep::NAMED)
     })?;
     ui::picker_move(ctx, token, count, step).map_err(raise)?;

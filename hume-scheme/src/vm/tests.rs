@@ -21,6 +21,7 @@ fn run_with(
 ) -> Result<Value, Halt> {
     let mut natives = Calls::<()> {
         functions,
+        bound: &[],
         context: &mut (),
     };
     vm.run(heap, top, &mut natives, procedure, arguments)
@@ -202,6 +203,7 @@ fn a_tail_call_raises_with_its_callers_slots() {
         vm.stacks.push(Value::Closure(form));
         let mut natives = Calls::<()> {
             functions: &[],
+            bound: &[],
             context: &mut (),
         };
         vm.call(&mut heap, &mut natives, 0, Place::Above)

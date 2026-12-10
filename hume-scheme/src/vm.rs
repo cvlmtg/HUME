@@ -1724,8 +1724,8 @@ impl Vm {
 
     /// Calls the operator below the top `argc` values of the stack, a native
     /// that takes parameters, as [`Vm::start_native`] does: binds the
-    /// arguments, then gives the native the slots of its formals and the
-    /// rest arguments, from [`Vm::bound`]. Out of line, and reached from no
+    /// arguments into [`Vm::bound`], then gives the native the view of them
+    /// its formals lay out. Out of line, and reached from no
     /// path a native that takes its arguments as they are runs on: an arm
     /// for it in [`Vm::run_function`] costs every such call instructions.
     #[inline(never)]
@@ -1752,7 +1752,8 @@ impl Vm {
         }
         #[cfg(test)]
         self.count_library();
-        let value = natives.call(index, heap, &self.bound)?;
+        let arguments = formals.bound(&self.bound);
+        let value = natives.call_bound(index, heap, arguments)?;
         self.finish_native(operator_at, value, place);
         Ok(())
     }

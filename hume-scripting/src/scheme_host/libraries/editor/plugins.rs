@@ -8,9 +8,9 @@ use hume_scheme::{Arity, Error, Heap, NamedParameter, Reader, Value};
 use crate::attribution::PluginId;
 use crate::procedures::plugins::{self, LoadStep, declare_arg_label};
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::libraries::{
-    Layers, keyword, named_or, raise, string_list, string_or_absent, supplied, text_or_absent,
+    Layers, keyword, raise, string_list, string_or_absent, text_or_absent,
 };
 use crate::scheme_host::{EnvironmentOwner, ScriptCtx, convert, decode, keep};
 
@@ -26,15 +26,13 @@ const LANGUAGES: NamedParameter = keyword("languages");
 
 const CONFIG: NamedParameter = keyword("config");
 
+const DECLARE_PLUGIN: Keyed<1, 6> = Keyed {
+    named: &[ENTRY, COMMANDS, TYPED_COMMANDS, EVENTS, LANGUAGES, CONFIG],
+    function: declare_plugin,
+};
+
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::with_parameters(
-        "declare-plugin!",
-        keywords(
-            1,
-            &[ENTRY, COMMANDS, TYPED_COMMANDS, EVENTS, LANGUAGES, CONFIG],
-        ),
-        declare_plugin,
-    ),
+    HostNative::with_parameters("declare-plugin!", &DECLARE_PLUGIN),
     HostNative::new("loaded-plugins", Arity::Exactly(0), loaded_plugins),
     HostNative::new("declared-plugins", Arity::Exactly(0), declared_plugins),
     HostNative::new(
@@ -78,11 +76,10 @@ const DECLARE_CONFIG_HINT: &str =
 fn declared_list(
     ctx: &ScriptCtx<'_>,
     heap: &Heap,
-    arguments: &[Value],
-    at: usize,
+    slot: Option<Value>,
     keyword: &str,
 ) -> Result<Vec<String>, Error> {
-    named_or(arguments, at, Vec::new(), |list| {
+    slot.map_or(Ok(Vec::new()), |list| {
         decode::strings(heap, list, &declare_arg_label(ctx, keyword))
     })
 }
@@ -93,23 +90,27 @@ fn declared_list(
 fn declare_plugin(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [name],
+        named: [entry, commands, typed_commands, events, languages, config],
+        ..
+    }: Arguments<1, 0, 6>,
 ) -> Result<Value, Error> {
-    if supplied(arguments, 12) {
+    if config.is_some() {
         return Err(raise(DECLARE_CONFIG_HINT.to_owned()));
     }
-    let name = decode::string(heap, arguments[0], "name")?.into_owned();
-    let entry = decode::optional_string(heap, arguments[1], "#:entry")?;
-    let commands = declared_list(ctx, heap, arguments, 3, "#:commands")?;
-    let typed_commands = declared_list(ctx, heap, arguments, 5, "#:typed-commands")?;
+    let name = decode::string(heap, name, "name")?.into_owned();
+    let entry = decode::optional_string(heap, or_false(entry), "#:entry")?;
+    let commands = declared_list(ctx, heap, commands, "#:commands")?;
+    let typed_commands = declared_list(ctx, heap, typed_commands, "#:typed-commands")?;
     let events_label = declare_arg_label(ctx, "#:events");
-    let events = named_or(arguments, 7, Vec::new(), |events| {
+    let events = events.map_or(Ok(Vec::new()), |events| {
         decode::list(heap, events, &events_label)?
             .into_iter()
             .map(|event| decode::symbol(heap, event, &events_label).map(str::to_owned))
             .collect()
     })?;
-    let languages = declared_list(ctx, heap, arguments, 9, "#:languages")?;
+    let languages = declared_list(ctx, heap, languages, "#:languages")?;
     plugins::declare_plugin(
         ctx,
         &name,

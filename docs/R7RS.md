@@ -295,20 +295,21 @@ and the next import of that name loads from the source it gave.
 
 **Libraries of natives.** An embedder gives Scheme natives one way, as a library of
 natives: `Interpreter::define_library` names the library and lists its natives,
-each a name, the calls it takes and a function. A native takes the argument counts
-of an arity, or declares parameters: required and optional positional ones, named
-ones, and rest arguments. The VM binds a call to them in the closure-call binder, so
-such a native takes and refuses the calls a closure of the same formals does, and it
-is given the slots a closure's body would read: a value for each required parameter,
-a value and a supplied flag for each optional and each named one, then the rest
-arguments. A program, a library and
+each a name and the calls it takes. A native takes the argument counts of an arity,
+and is a function of them, or is an object that declares parameters: required and
+optional positional ones, named ones, and rest arguments. The VM binds a call to them
+in the closure-call binder, so such a native takes and refuses the calls a closure of
+the same formals does, and it is given what the call bound as a view: each required
+argument, each optional and named one the call supplied, in declaration order, and the
+rest arguments. Since the object both declares the parameters and reads the view, its
+declaration and its reading cannot disagree. A program, a library and
 the interaction environment import one as they import a standard library, the
 resolver is never asked for it, and a `(library ⟨name⟩)` feature requirement finds
 it. Its name is not empty, starts with neither `scheme` nor `srfi` and is no library's
 already defined. `Interpreter<E>` is generic over an `Embedding`, which names the context
 each run of `eval`, `run_program` and `call` lends the natives, so the context can
-borrow the embedder's state for that run alone. A native is a plain function of the
-context, the heap and its arguments. Every path that makes a
+borrow the embedder's state for that run alone. A native is a plain function, or a
+method of its object, of the context, the heap and its arguments. Every path that makes a
 call holds the context of the run, so a native runs where it is called, as a builtin
 does: on the registers for a call instruction, and in place of the call for `map`'s,
 `apply`'s or an operation's, which needs no frame for it. The call of a native that

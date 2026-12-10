@@ -19,10 +19,30 @@ use crate::procedures::shapes::{
     CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL,
 };
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
-use crate::scheme_host::libraries::{keyword, named_or, raise};
+use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
+use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, convert, decode};
 use crate::types::{ConcealOverlaps, ScopedSpans, TextFormatSpec};
+
+const SET_EOL_TEXT: Keyed<3, 1> = Keyed {
+    named: &[keyword("hide-on-insert-line")],
+    function: cmd!(set_eol_text),
+};
+
+const SET_CONCEALS: Keyed<3, 1> = Keyed {
+    named: &[keyword("overlaps")],
+    function: cmd!(set_conceals),
+};
+
+const DIAGNOSTICS_FOR_BUFFER: Keyed<1, 2> = Keyed {
+    named: &[keyword("severity"), keyword("range")],
+    function: cmd!(diagnostics_for_buffer),
+};
+
+const DIAGNOSTIC_COUNTS: Keyed<1, 1> = Keyed {
+    named: &[keyword("severity")],
+    function: cmd!(diagnostic_counts),
+};
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("set-inlay-hints!", Arity::Exactly(3), cmd!(set_inlay_hints)),
@@ -42,21 +62,13 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(3),
         cmd!(set_virtual_lines),
     ),
-    HostNative::with_parameters(
-        "set-eol-text!",
-        keywords(3, &[keyword("hide-on-insert-line")]),
-        cmd!(set_eol_text),
-    ),
+    HostNative::with_parameters("set-eol-text!", &SET_EOL_TEXT),
     HostNative::new(
         "set-extra-highlights!",
         Arity::Exactly(3),
         cmd!(set_extra_highlights),
     ),
-    HostNative::with_parameters(
-        "set-conceals!",
-        keywords(3, &[keyword("overlaps")]),
-        cmd!(set_conceals),
-    ),
+    HostNative::with_parameters("set-conceals!", &SET_CONCEALS),
     HostNative::new(
         "set-line-backgrounds!",
         Arity::Exactly(3),
@@ -67,16 +79,8 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(3),
         cmd!(set_statusline_text),
     ),
-    HostNative::with_parameters(
-        "diagnostics-for-buffer",
-        keywords(1, &[keyword("severity"), keyword("range")]),
-        cmd!(diagnostics_for_buffer),
-    ),
-    HostNative::with_parameters(
-        "diagnostic-counts",
-        keywords(1, &[keyword("severity")]),
-        cmd!(diagnostic_counts),
-    ),
+    HostNative::with_parameters("diagnostics-for-buffer", &DIAGNOSTICS_FOR_BUFFER),
+    HostNative::with_parameters("diagnostic-counts", &DIAGNOSTIC_COUNTS),
     HostNative::new("diagnostic-glyph", Arity::Exactly(1), diagnostic_glyph),
 ];
 
@@ -227,19 +231,24 @@ fn set_virtual_lines(
 fn set_eol_text(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, source, lines],
+        named: [hide_on_insert_line],
+        ..
+    }: Arguments<3, 0, 1>,
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let source = decode::source_name(heap, arguments[1], "source")?;
+    let pane = decode::pane(heap, pane, "pane")?;
+    let source = decode::source_name(heap, source, "source")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let lines = decode::entries(heap, arguments[2], EOL_LINES, EOL_KEYS, |entry| {
+    let lines = decode::entries(heap, lines, EOL_LINES, EOL_KEYS, |entry| {
         Ok((
             entry.non_negative("line")?,
             entry.string(heap, "text")?,
             entry.string(heap, "scope")?,
         ))
     })?;
-    let hide_on_insert_line = decode::boolean(arguments[3], "#:hide-on-insert-line")?;
+    let hide_on_insert_line =
+        decode::boolean(or_false(hide_on_insert_line), "#:hide-on-insert-line")?;
     decorations::set_eol_text(ctx, buffer, source, lines, hide_on_insert_line).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -371,15 +380,19 @@ fn set_extra_highlights(
 fn set_conceals(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, source, entries],
+        named: [overlaps],
+        ..
+    }: Arguments<3, 0, 1>,
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let source = decode::source_name(heap, arguments[1], "source")?;
+    let pane = decode::pane(heap, pane, "pane")?;
+    let source = decode::source_name(heap, source, "source")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let overlaps = named_or(arguments, 3, ConcealOverlaps::Refuse, |overlaps| {
+    let overlaps = overlaps.map_or(Ok(ConcealOverlaps::Refuse), |overlaps| {
         decode::symbol_of(heap, overlaps, "#:overlaps", &ConcealOverlaps::NAMED)
     })?;
-    let entries = conceal_entries(heap, arguments[2], CONCEALS)?;
+    let entries = conceal_entries(heap, entries, CONCEALS)?;
     decorations::set_conceals(ctx, buffer, source, entries, overlaps).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -428,14 +441,20 @@ fn severity_floor(heap: &Heap, value: Value) -> Result<Option<DiagSeverity>, Err
 fn diagnostics_for_buffer(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane],
+        named: [severity, range],
+        ..
+    }: Arguments<1, 0, 2>,
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let floor = severity_floor(heap, arguments[1])?;
-    let range = decode::optional(arguments[3], |range| match heap.opaque::<DocRange>(range) {
-        Some(&request) => Ok(DiagnosticRange::Request(request)),
-        None => decode::char_range(heap, range, "#:range")
-            .map(|(start, end)| DiagnosticRange::Chars { start, end }),
+    let pane = decode::pane(heap, pane, "pane")?;
+    let floor = severity_floor(heap, or_false(severity))?;
+    let range = decode::optional(or_false(range), |range| {
+        match heap.opaque::<DocRange>(range) {
+            Some(&request) => Ok(DiagnosticRange::Request(request)),
+            None => decode::char_range(heap, range, "#:range")
+                .map(|(start, end)| DiagnosticRange::Chars { start, end }),
+        }
     })?;
     let diagnostics =
         decorations::diagnostics_for_buffer(ctx, pane.buffer(), floor, range).map_err(raise)?;
@@ -447,10 +466,14 @@ fn diagnostics_for_buffer(
 fn diagnostic_counts(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane],
+        named: [severity],
+        ..
+    }: Arguments<1, 0, 1>,
 ) -> Result<Value, Error> {
-    let pane = decode::pane(heap, arguments[0], "pane")?;
-    let floor = severity_floor(heap, arguments[1])?;
+    let pane = decode::pane(heap, pane, "pane")?;
+    let floor = severity_floor(heap, or_false(severity))?;
     let counts = decorations::diagnostic_counts(ctx, pane.buffer(), floor).map_err(raise)?;
     Ok(convert::script_value(heap, counts))
 }

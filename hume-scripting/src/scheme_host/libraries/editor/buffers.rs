@@ -11,7 +11,7 @@ use crate::ids::{BufferGeneration, ScriptBufferKey, ScriptPane};
 use crate::procedures::text::ScriptRegex;
 use crate::procedures::{buffers, diff};
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::libraries::{keyword, raise, string_list, string_or_absent};
 use crate::scheme_host::{ScriptCtx, convert, decode};
 
@@ -22,6 +22,31 @@ const RELATIVE: NamedParameter = keyword("relative");
 const RANGE: NamedParameter = keyword("range");
 
 const DISCARD_UNSAVED: NamedParameter = keyword("discard-unsaved");
+
+const FOCUSED_PANE: Keyed<0, 1> = Keyed {
+    named: &[IN_SCOPE],
+    function: cmd!(focused_pane),
+};
+
+const BUFFER_DISPLAY_PATH: Keyed<1, 1> = Keyed {
+    named: &[RELATIVE],
+    function: cmd!(buffer_display_path),
+};
+
+const BUFFER_TEXT: Keyed<1, 1> = Keyed {
+    named: &[RANGE],
+    function: cmd!(buffer_text),
+};
+
+const BUFFER_LINES: Keyed<1, 1> = Keyed {
+    named: &[RANGE],
+    function: cmd!(buffer_lines),
+};
+
+const CLOSE_BUFFER: Keyed<1, 1> = Keyed {
+    named: &[DISCARD_UNSAVED],
+    function: cmd!(close_buffer),
+};
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("pane?", Arity::Exactly(1), is_pane),
@@ -49,17 +74,13 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(1),
         cmd!(selections_charwise),
     ),
-    HostNative::with_parameters("focused-pane", keywords(0, &[IN_SCOPE]), cmd!(focused_pane)),
+    HostNative::with_parameters("focused-pane", &FOCUSED_PANE),
     HostNative::new("buffers", Arity::Exactly(0), cmd!(open_buffers)),
     HostNative::new("panes", Arity::Exactly(0), cmd!(open_panes)),
     HostNative::new("buffer-panes", Arity::Exactly(1), cmd!(buffer_panes)),
     HostNative::new("buffer-key", Arity::Exactly(1), buffer_key),
     HostNative::new("buffer-path", Arity::Exactly(1), cmd!(buffer_path)),
-    HostNative::with_parameters(
-        "buffer-display-path",
-        keywords(1, &[RELATIVE]),
-        cmd!(buffer_display_path),
-    ),
+    HostNative::with_parameters("buffer-display-path", &BUFFER_DISPLAY_PATH),
     HostNative::new("buffer-name", Arity::Exactly(1), cmd!(buffer_name)),
     HostNative::new("buffer-dirty?", Arity::Exactly(1), cmd!(buffer_dirty)),
     HostNative::new(
@@ -69,7 +90,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     ),
     HostNative::new("buffer-live?", Arity::Exactly(1), cmd!(buffer_live)),
     HostNative::new("pane-live?", Arity::Exactly(1), cmd!(pane_live)),
-    HostNative::with_parameters("buffer-text", keywords(1, &[RANGE]), cmd!(buffer_text)),
+    HostNative::with_parameters("buffer-text", &BUFFER_TEXT),
     HostNative::new(
         "buffer-line-count",
         Arity::Exactly(1),
@@ -80,7 +101,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(1),
         cmd!(buffer_char_count),
     ),
-    HostNative::with_parameters("buffer-lines", keywords(1, &[RANGE]), cmd!(buffer_lines)),
+    HostNative::with_parameters("buffer-lines", &BUFFER_LINES),
     HostNative::new(
         "buffer-cursor-line",
         Arity::Exactly(1),
@@ -124,11 +145,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         cmd!(buffer_undo_tree),
     ),
     HostNative::new("open-buffer!", Arity::Exactly(1), cmd!(open_buffer)),
-    HostNative::with_parameters(
-        "close-buffer!",
-        keywords(1, &[DISCARD_UNSAVED]),
-        cmd!(close_buffer),
-    ),
+    HostNative::with_parameters("close-buffer!", &CLOSE_BUFFER),
     HostNative::new(
         "switch-to-buffer!",
         Arity::Exactly(2),
@@ -275,9 +292,11 @@ fn selections_charwise(
 fn focused_pane(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        named: [in_scope], ..
+    }: Arguments<0, 0, 1>,
 ) -> Result<Value, Error> {
-    let in_scope = decode::boolean(arguments[0], "#:in-scope")?;
+    let in_scope = decode::boolean(or_false(in_scope), "#:in-scope")?;
     Ok(match buffers::focused_pane(ctx, in_scope) {
         Some(pane) => heap.alloc_opaque(ScriptPane(pane)),
         None => convert::ABSENT,
@@ -331,10 +350,14 @@ fn buffer_path(
 fn buffer_display_path(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane],
+        named: [relative],
+        ..
+    }: Arguments<1, 0, 1>,
 ) -> Result<Value, Error> {
-    let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let relative = ctx.optional_path_arg(heap, arguments[1], "#:relative")?;
+    let buffer = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
+    let relative = ctx.optional_path_arg(heap, or_false(relative), "#:relative")?;
     let shown = ctx
         .editor()
         .buffers()
@@ -405,10 +428,14 @@ fn pane_live(
 fn buffer_text(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane],
+        named: [range],
+        ..
+    }: Arguments<1, 0, 1>,
 ) -> Result<Value, Error> {
-    let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let range = decode::optional(arguments[1], |range| {
+    let buffer = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
+    let range = decode::optional(or_false(range), |range| {
         decode::char_range(heap, range, "#:range")
     })?;
     let text = buffers::buffer_text(ctx.editor(), buffer, range).map_err(raise)?;
@@ -441,10 +468,14 @@ fn buffer_char_count(
 fn buffer_lines(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane],
+        named: [range],
+        ..
+    }: Arguments<1, 0, 1>,
 ) -> Result<Value, Error> {
-    let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let range = decode::optional(arguments[1], |range| {
+    let buffer = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
+    let range = decode::optional(or_false(range), |range| {
         decode::line_range(heap, range, "#:range")
     })?;
     let lines = buffers::buffer_lines(ctx.editor(), buffer, range).map_err(raise)?;
@@ -585,10 +616,14 @@ fn open_buffer(
 fn close_buffer(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane],
+        named: [discard_unsaved],
+        ..
+    }: Arguments<1, 0, 1>,
 ) -> Result<Value, Error> {
-    let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let discard_unsaved = decode::boolean(arguments[1], "#:discard-unsaved")?;
+    let buffer = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
+    let discard_unsaved = decode::boolean(or_false(discard_unsaved), "#:discard-unsaved")?;
     buffers::close_buffer(ctx.editor(), buffer, discard_unsaved).map_err(raise)?;
     Ok(Value::Unspecified)
 }

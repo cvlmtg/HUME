@@ -15,28 +15,31 @@ use crate::procedures::edits::{
 };
 use crate::procedures::shapes::{CHAR_OFFSET, END_CHAR, START_CHAR};
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, convert, decode, report};
 
 const EXPECT_GENERATION: NamedParameter = keyword("expect-generation");
 
+const APPLY_TEXT_EDITS: Keyed<2, 1> = Keyed {
+    named: &[EXPECT_GENERATION],
+    function: cmd!(apply_text_edits),
+};
+
+const APPLY_WORKSPACE_EDIT: Keyed<2, 1> = Keyed {
+    named: &[EXPECT_GENERATION],
+    function: cmd!(apply_workspace_edit),
+};
+
+const EDIT_TEXT: Keyed<2, 1> = Keyed {
+    named: &[EXPECT_GENERATION],
+    function: cmd!(edit_text),
+};
+
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::with_parameters(
-        "apply-text-edits!",
-        keywords(2, &[EXPECT_GENERATION]),
-        cmd!(apply_text_edits),
-    ),
-    HostNative::with_parameters(
-        "apply-workspace-edit!",
-        keywords(2, &[EXPECT_GENERATION]),
-        cmd!(apply_workspace_edit),
-    ),
-    HostNative::with_parameters(
-        "edit-text!",
-        keywords(2, &[EXPECT_GENERATION]),
-        cmd!(edit_text),
-    ),
+    HostNative::with_parameters("apply-text-edits!", &APPLY_TEXT_EDITS),
+    HostNative::with_parameters("apply-workspace-edit!", &APPLY_WORKSPACE_EDIT),
+    HostNative::with_parameters("edit-text!", &EDIT_TEXT),
     HostNative::new("goto-location!", Arity::Exactly(2), cmd!(goto_location)),
     HostNative::new("goto-revision!", Arity::Exactly(2), cmd!(goto_revision)),
     HostNative::new("insert-key!", Arity::Exactly(2), cmd!(insert_key)),
@@ -81,17 +84,21 @@ fn expect_generation(heap: &Heap, value: Value) -> Result<Option<BufferGeneratio
 fn apply_text_edits(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, edits],
+        named: [expected],
+        ..
+    }: Arguments<2, 0, 1>,
 ) -> Result<Value, Error> {
-    let pane = decode::requester(heap, ctx, arguments[0], "pane")?;
-    let parsed = decode::list(heap, arguments[1], EDITS)?
+    let pane = decode::requester(heap, ctx, pane, "pane")?;
+    let parsed = decode::list(heap, edits, EDITS)?
         .into_iter()
         .map(|edit| {
             let (handle, encoding) = decode::tagged_json(heap, edit, EDITS)?;
             edits::wire_text_edit(handle.value(), encoding).map_err(raise)
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    let expect = expect_generation(heap, arguments[2])?;
+    let expect = expect_generation(heap, or_false(expected))?;
     edits::apply_text_edits(ctx, pane, parsed, expect).map_err(raise)?;
     Ok(Value::Unspecified)
 }
@@ -101,11 +108,15 @@ fn apply_text_edits(
 fn apply_workspace_edit(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, wsedit],
+        named: [expected],
+        ..
+    }: Arguments<2, 0, 1>,
 ) -> Result<Value, Error> {
-    let pane = decode::requester(heap, ctx, arguments[0], "pane")?;
-    let (handle, encoding) = decode::tagged_json(heap, arguments[1], "wsedit")?;
-    let expect = expect_generation(heap, arguments[2])?;
+    let pane = decode::requester(heap, ctx, pane, "pane")?;
+    let (handle, encoding) = decode::tagged_json(heap, wsedit, "wsedit")?;
+    let expect = expect_generation(heap, or_false(expected))?;
     let count =
         edits::apply_workspace_edit(ctx, pane, handle.value(), encoding, expect).map_err(raise)?;
     Ok(convert::integer(count))
@@ -117,17 +128,21 @@ fn apply_workspace_edit(
 fn edit_text(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [pane, edits],
+        named: [expected],
+        ..
+    }: Arguments<2, 0, 1>,
 ) -> Result<Value, Error> {
-    let pane = decode::requester(heap, ctx, arguments[0], "pane")?;
-    let parsed = decode::entries(heap, arguments[1], EDITS, EDIT_TEXT_KEYS, |entry| {
+    let pane = decode::requester(heap, ctx, pane, "pane")?;
+    let parsed = decode::entries(heap, edits, EDITS, EDIT_TEXT_KEYS, |entry| {
         Ok(CharTextEdit {
             start: entry.non_negative(START_CHAR)?,
             end: entry.non_negative(END_CHAR)?,
             text: entry.string(heap, "text")?,
         })
     })?;
-    let expect = expect_generation(heap, arguments[2])?;
+    let expect = expect_generation(heap, or_false(expected))?;
     edits::edit_text(ctx, pane, parsed, expect).map_err(raise)?;
     Ok(Value::Unspecified)
 }

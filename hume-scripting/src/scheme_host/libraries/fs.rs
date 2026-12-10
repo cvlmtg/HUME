@@ -18,7 +18,7 @@ use crate::procedures::fs::{
     path_to_display, remove_dir_tree_if_present, replace_dir, stems_with_suffix,
 };
 use crate::scheme_host::HostNative;
-use crate::scheme_host::libraries::keywords;
+use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::{ScriptCtx, convert, decode};
 
 /// The name of the source library `(hume fs)`.
@@ -29,6 +29,11 @@ pub(super) const NAME: &[&str] = &["hume", "%fs"];
 
 const RELATIVE: NamedParameter = keyword("relative");
 
+const TO_DISPLAY: Keyed<1, 1> = Keyed {
+    named: &[RELATIVE],
+    function: to_display,
+};
+
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("data-dir", Arity::Exactly(0), data_dir),
     HostNative::new("runtime-dir", Arity::Exactly(0), runtime_dir),
@@ -36,7 +41,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("cwd", Arity::Exactly(0), cwd),
     HostNative::new("set-cwd!", Arity::Exactly(1), set_cwd),
     HostNative::new("path-join", Arity::AtLeast(1), join),
-    HostNative::with_parameters("path->display", keywords(1, &[RELATIVE]), to_display),
+    HostNative::with_parameters("path->display", &TO_DISPLAY),
     HostNative::new("safe-path-segment?", Arity::Exactly(1), safe_path_segment),
     HostNative::new("replace-dir!", Arity::Exactly(2), replace_dir_native),
     HostNative::new(
@@ -115,10 +120,14 @@ fn join(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<V
 fn to_display(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
-    arguments: &[Value],
+    Arguments {
+        required: [path],
+        named: [base],
+        ..
+    }: Arguments<1, 0, 1>,
 ) -> Result<Value, Error> {
-    let path = ctx.path_arg(heap, arguments[0], "path")?;
-    let base = ctx.optional_path_arg(heap, arguments[1], "#:relative")?;
+    let path = ctx.path_arg(heap, path, "path")?;
+    let base = ctx.optional_path_arg(heap, or_false(base), "#:relative")?;
     let shown = path_to_display(&path, base.as_ref());
     Ok(convert::string(heap, shown))
 }
