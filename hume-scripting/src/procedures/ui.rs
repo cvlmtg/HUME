@@ -11,7 +11,7 @@ use hume_platform::path::AbsolutePath;
 
 use crate::host::{
     DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerFeedMode, PickerOpts,
-    PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiHost,
+    PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiWrites,
 };
 use crate::procedures::label::spanned_text;
 use crate::procedures::process::program_cwd;
@@ -78,7 +78,7 @@ fn non_empty<T>(items: Vec<T>) -> Result<NonEmpty<T>, String> {
 }
 
 /// The UI capability's writes, or why the run cannot make them.
-fn ui<'s>(run: &'s mut RunState<'_>) -> Result<&'s mut dyn UiHost, String> {
+fn ui<'s>(run: &'s mut RunState<'_>) -> Result<&'s mut dyn UiWrites, String> {
     run.host.live_write()?.ui()
 }
 
@@ -230,7 +230,7 @@ pub(crate) fn picker_source_spawn(
     if cmd.trim().is_empty() {
         return Err("cmd must not be empty".to_owned());
     }
-    let cwd: PathBuf = program_cwd(run.host.read().buffers(), cwd).to_path_buf();
+    let cwd: PathBuf = program_cwd(run.host.read().workspace(), cwd).to_path_buf();
     let opts = PickerSourceOpts {
         cwd,
         nul,

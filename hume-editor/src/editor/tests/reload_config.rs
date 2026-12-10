@@ -449,7 +449,7 @@ fn reset_cancels_pending_script_timers() {
 #[test]
 fn reset_reload_drawer_view_self_heals_on_the_next_frame() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
+    use hume_scripting::host::UiWrites;
 
     let mut ed = editor_from("-[a]>b\n");
     let pane = focused_pane(&ed);

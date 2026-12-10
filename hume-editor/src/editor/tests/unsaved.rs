@@ -4,7 +4,7 @@
 use super::*;
 use crate::statusline::{StatusElement, render_element};
 use hume_editing::text::LineEnding;
-use hume_scripting::host::BufferHost;
+use hume_scripting::host::BufferReads;
 
 fn file_editor() -> (tempfile::TempDir, Editor) {
     let dir = tempfile::tempdir().unwrap();

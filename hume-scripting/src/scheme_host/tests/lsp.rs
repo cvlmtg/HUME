@@ -552,10 +552,13 @@ fn a_request_queues_with_each_keyword_it_is_given() {
     assert_eq!(request.require_focus, editor.pane().pane());
     assert_eq!(
         *editor.reads.borrow(),
-        [
-            Call::LspMethodFeature("x/custom".to_owned()),
-            Call::HoldTrackedPosition(hume_core::HostToken::from_script(5)),
-        ]
+        [Call::LspMethodFeature("x/custom".to_owned())]
+    );
+    assert_eq!(
+        editor.calls,
+        [Call::HoldTrackedPosition(
+            hume_core::HostToken::from_script(5)
+        )]
     );
 }
 
@@ -682,10 +685,13 @@ fn a_request_to_every_server_takes_shared_params_or_one_pair_per_server() {
     assert_eq!(per_server.require_focus, editor.pane().pane());
     assert_eq!(
         *editor.reads.borrow(),
-        [
-            Call::LspMethodFeature("m".to_owned()),
-            Call::HoldTrackedPosition(hume_core::HostToken::from_script(2)),
-        ]
+        [Call::LspMethodFeature("m".to_owned())]
+    );
+    assert_eq!(
+        editor.calls,
+        [Call::HoldTrackedPosition(
+            hume_core::HostToken::from_script(2)
+        )]
     );
 
     for (params, expected) in [

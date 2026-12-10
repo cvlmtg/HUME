@@ -5,9 +5,9 @@ use hume_core::Severity;
 
 use super::EditorHostImpl;
 use hume_ops::register::Piece;
-use hume_scripting::host::RegisterHost;
+use hume_scripting::host::{RegisterReads, RegisterWrites};
 
-impl<'a> RegisterHost for EditorHostImpl<'a> {
+impl<'a> RegisterReads for EditorHostImpl<'a> {
     fn read_register(&mut self, name: char) -> Option<Vec<String>> {
         match name {
             hume_ops::register::KILL_RING_REGISTER => self
@@ -34,7 +34,9 @@ impl<'a> RegisterHost for EditorHostImpl<'a> {
             }
         }
     }
+}
 
+impl<'a> RegisterWrites for EditorHostImpl<'a> {
     fn write_register(&mut self, name: char, values: Vec<String>) {
         match name {
             hume_ops::register::KILL_RING_REGISTER => self.state.capture_to_ring(pieces(values)),

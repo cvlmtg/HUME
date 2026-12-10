@@ -131,7 +131,7 @@ fn pane_scoped_event_is_skipped_once_its_pane_has_closed() {
     use crate::testing::MockHost;
     use hume_core::PaneHandle;
     use hume_engine::pipeline::Direction;
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandDispatch;
 
     let mut ed = editor_from("-[a]>bbbbbbbbbb\n");
     let bid = ed.focused_buffer_id();

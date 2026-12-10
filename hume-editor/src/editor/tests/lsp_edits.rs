@@ -682,7 +682,7 @@ fn apply_workspace_edit_conflicting_session_on_another_pane_leaves_earlier_files
     use hume_core::PaneHandle;
     use hume_editing::text::BufferText;
     use hume_engine::pipeline::Direction;
-    use hume_scripting::host::EditHost;
+    use hume_scripting::host::EditWrites;
 
     let tmp = tempfile::tempdir().unwrap();
     let ok_path = tmp.path().join("ok.txt");
@@ -761,7 +761,7 @@ fn apply_workspace_edit_conflicting_session_on_another_pane_leaves_earlier_files
 #[test]
 fn apply_workspace_edit_skips_a_file_with_no_edits() {
     use hume_core::PaneHandle;
-    use hume_scripting::host::EditHost;
+    use hume_scripting::host::EditWrites;
 
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("untouched.txt");
@@ -792,7 +792,7 @@ fn apply_workspace_edit_skips_a_file_with_no_edits() {
 #[test]
 fn apply_workspace_edit_busy_file_leaves_earlier_files_untouched() {
     use hume_core::PaneHandle;
-    use hume_scripting::host::EditHost;
+    use hume_scripting::host::EditWrites;
 
     let tmp = tempfile::tempdir().unwrap();
     let ok_path = tmp.path().join("ok.txt");

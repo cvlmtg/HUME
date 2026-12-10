@@ -1,12 +1,11 @@
 use super::*;
-use hume_scripting::host::NativeCall;
+use hume_scripting::host::{CommandDispatch, NativeCall};
 use pretty_assertions::assert_eq;
 
 // ── BufferStore + buffer choke-points ─────────────────────────────────────────
 
 use crate::editor::doc_ops;
 use hume_editing::text::BufferText;
-use hume_scripting::host::CommandHost;
 
 /// `open_buffer` allocates a new BufferId and tracks MRU, but seeds no
 /// pane's `pane_state` yet. No pane shows the buffer until something

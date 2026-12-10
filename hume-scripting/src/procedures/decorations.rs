@@ -8,7 +8,7 @@ use hume_rope::line::ContentLineCount;
 use rustc_hash::FxHashMap;
 
 use crate::ScriptValue;
-use crate::host::{DecorationHost, DiagnosticEntry, DiagnosticRange, MarkedLines, each_entry};
+use crate::host::{DecorationWrites, DiagnosticEntry, DiagnosticRange, MarkedLines, each_entry};
 use crate::json::WireOrigin;
 use crate::procedures::buffers::{
     content_line_arg, content_line_bound, line_range_bounds, live_text,
@@ -133,7 +133,7 @@ impl ScopedSpansBuilder {
 }
 
 /// The decoration capability's writes, or why the run cannot make them.
-fn decorations<'a>(run: &'a mut RunState<'_>) -> Result<&'a mut dyn DecorationHost, String> {
+fn decorations<'a>(run: &'a mut RunState<'_>) -> Result<&'a mut dyn DecorationWrites, String> {
     run.host.live_write()?.decorations()
 }
 

@@ -52,16 +52,19 @@ pub struct PasteQuestion {
     pub requests: Vec<(String, Option<String>)>,
 }
 
-/// LSP-driven text edits, workspace edits and go-to-location, accessed
-/// through [`EditorHost::edits`](super::EditorHost::edits).
-///
-/// A method acts through `pane`'s pane, not the focused one, so a response
-/// that lands after the user switched panes still reaches the pane the
-/// request came from. [`Self::apply_text_edits`],
-/// [`Self::apply_workspace_edit`] and [`Self::edit_text`] take any `pane`
-/// and edit through it while it shows the edited buffer, through no pane
-/// otherwise.
-pub trait EditHost {
+/// The paste waiting for its `on-paste` handlers.
+pub trait PasteReads {
+    /// Who handles the paste a `%finish-paste!` is finishing, if any.
+    fn paste_audience(&mut self) -> Option<PasteAudience>;
+
+    /// What the paste a `%finish-paste!` is finishing asks its handlers, if
+    /// any. Copies every request's text: asked once per paste.
+    fn paste_question(&mut self) -> Option<PasteQuestion>;
+}
+
+/// Edits of a buffer's text, jumps to a location or a revision, and keys
+/// and pastes sent to the focused pane.
+pub trait EditWrites {
     /// `(apply-text-edits! pane edits #:expect-generation gen)` applies wire
     /// range edits as one undo step. Editing through no pane carries every
     /// pane's selections and is refused while any session is open on the
@@ -77,7 +80,7 @@ pub trait EditHost {
     /// an LSP `WorkspaceEdit` wire JSON value, borrowed from the builtin's
     /// argument. Every position in it is counted in `encoding`, the
     /// argument's tagged producing-server encoding. Each file is edited as
-    /// [`Self::apply_text_edits`] edits its buffer. Reports and returns the
+    /// [`EditWrites::apply_text_edits`] edits its buffer. Reports and returns the
     /// number of buffers modified.
     ///
     /// `expect_gen` is the requesting pane's buffer generation when the
@@ -160,13 +163,6 @@ pub trait EditHost {
     /// while one is already finishing.
     fn start_paste_finish(&mut self) -> bool;
 
-    /// Who handles the paste a `%finish-paste!` is finishing, if any.
-    fn paste_audience(&mut self) -> Option<PasteAudience>;
-
-    /// What the paste a `%finish-paste!` is finishing asks its handlers, if
-    /// any. Copies every request's text: asked once per paste.
-    fn paste_question(&mut self) -> Option<PasteQuestion>;
-
     /// `%apply-paste!`: land the paste a `%finish-paste!` is finishing with
     /// `answers`, the handlers' text for each selection in order (`None`:
     /// its own); `None` when none is finishing. `Err` when the answers
@@ -188,3 +184,16 @@ pub trait EditHost {
         expect_gen: Option<u64>,
     ) -> Result<(), String>;
 }
+
+/// LSP-driven text edits, workspace edits and go-to-location, accessed
+/// through [`EditorHost::edits`](super::EditorHost::edits).
+///
+/// A method acts through `pane`'s pane, not the focused one, so a response
+/// that lands after the user switched panes still reaches the pane the
+/// request came from. [`EditWrites::apply_text_edits`],
+/// [`EditWrites::apply_workspace_edit`] and [`EditWrites::edit_text`] take any `pane`
+/// and edit through it while it shows the edited buffer, through no pane
+/// otherwise.
+pub trait EditHost: PasteReads + EditWrites {}
+
+impl<T: PasteReads + EditWrites + ?Sized> EditHost for T {}

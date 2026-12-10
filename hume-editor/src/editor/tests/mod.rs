@@ -4,7 +4,7 @@
 use hume_platform::dirs::Dirs;
 use hume_platform::path::AbsolutePath;
 use hume_platform::wake::no_op_wake;
-use hume_scripting::host::NativeCall;
+use hume_scripting::host::{CommandDispatch, NativeCall, UiWrites};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -809,7 +809,6 @@ pub(in crate::editor) fn plain_drawer(
 /// any of this helper's callers.
 fn open_drawer_via_host(ed: &mut Editor, items: &[&str]) -> hume_core::HostToken {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
 
     let pane = focused_pane(ed);
     EditorHostImpl::new(&mut ed.state, &mut ed.view)
@@ -1393,8 +1392,6 @@ pub(in crate::editor) use live_host;
 /// Splits the focused pane with `pane-vsplit` and returns the new pane,
 /// which the split focuses. Both panes show the same buffer.
 fn vsplit_focused(ed: &mut Editor) -> PaneId {
-    use hume_scripting::host::CommandHost;
-
     let pane = focused_pane(ed);
     live_host!(ed)
         .run_command_sync(
@@ -1420,7 +1417,6 @@ fn vsplit_focused(ed: &mut Editor) -> PaneId {
 /// different setup.
 pub(super) fn close_pane_leaving_slot_vacant(ed: &mut Editor) -> (PaneId, BufferId) {
     use hume_core::PaneHandle;
-    use hume_scripting::host::CommandHost;
 
     let pid_a = ed.view.focused_pane();
     let bid = ed.focused_buffer_id();

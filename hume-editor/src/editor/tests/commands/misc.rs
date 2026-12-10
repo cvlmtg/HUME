@@ -92,7 +92,7 @@ fn toggle_extend_closes_a_sticky_popup_shown_from_normal() {
     use crate::editor::commands::cmd_toggle_extend;
     use crate::editor::host_impl::EditorHostImpl;
     use hume_ops::MotionMode;
-    use hume_scripting::host::UiHost;
+    use hume_scripting::host::UiWrites;
 
     let mut ed = editor_from("-[h]>ello\n");
     let pane = focused_pane(&ed);

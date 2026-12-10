@@ -7,13 +7,36 @@ use crate::editor::registry::{
 
 use super::EditorHostImpl;
 use hume_scripting::CommandProc;
-use hume_scripting::host::{CallTarget, CommandHolder, CommandHost, check_lazy_claim};
+use hume_scripting::host::{
+    CallTarget, CommandDispatch, CommandHolder, CommandReads, CommandWrites, DispatchGroup,
+    check_lazy_claim,
+};
 
-impl<'a> CommandHost for EditorHostImpl<'a> {
+impl<'a> CommandReads for EditorHostImpl<'a> {
     fn command_holder(&self, name: &str) -> Option<CommandHolder> {
         self.state.config.registry.holder(name)
     }
 
+    fn defined_command(&self, name: &str) -> Option<hume_scripting::CommandProc> {
+        self.state.config.registry.script_proc(name)
+    }
+
+    /// The plugin owning `name`'s `Lazy` stub, mappable or typed alike.
+    /// See [`crate::editor::registry::CommandRegistry::lazy_owner`].
+    fn lazy_command_owner(&self, name: &str) -> Option<hume_scripting::attribution::EntryId> {
+        self.state.config.registry.lazy_owner(name).cloned()
+    }
+
+    fn call_target(&self, name: &str) -> Result<CallTarget, String> {
+        Ok(match self.state.config.registry.callable_by_script(name)? {
+            MappableCommand::Native(_) => CallTarget::Native,
+            MappableCommand::ScriptBacked(cmd) => CallTarget::Script(cmd.body.proc.clone()),
+            MappableCommand::Lazy { plugin, .. } => CallTarget::Lazy(plugin.clone()),
+        })
+    }
+}
+
+impl<'a> CommandWrites for EditorHostImpl<'a> {
     fn register_command(&mut self, def: hume_scripting::ScriptCmdDef) -> Result<(), String> {
         CommandProc::Mappable(def.body.proc.clone())
             .check_define(&def.name, self.state.config.registry.holder(&def.name))?;
@@ -46,10 +69,6 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
                 arg_expansion: ArgExpansion::Paths,
             })
             .map_err(|reason| reason.to_string())
-    }
-
-    fn defined_command(&self, name: &str) -> Option<hume_scripting::CommandProc> {
-        self.state.config.registry.script_proc(name)
     }
 
     fn unregister_commands_registered_in(
@@ -102,33 +121,12 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
         Ok(())
     }
 
-    /// The plugin owning `name`'s `Lazy` stub, mappable or typed alike.
-    /// See [`crate::editor::registry::CommandRegistry::lazy_owner`].
-    fn lazy_command_owner(&self, name: &str) -> Option<hume_scripting::attribution::EntryId> {
-        self.state.config.registry.lazy_owner(name).cloned()
-    }
-
     fn unregister_lazy_stubs_of(&mut self, plugin: &hume_scripting::attribution::EntryId) {
         self.state.config.registry.unregister_lazy_stubs_of(plugin);
     }
+}
 
-    fn call_target(&self, name: &str) -> Result<CallTarget, String> {
-        Ok(match self.state.config.registry.callable_by_script(name)? {
-            MappableCommand::Native(_) => CallTarget::Native,
-            MappableCommand::ScriptBacked(cmd) => CallTarget::Script(cmd.body.proc.clone()),
-            MappableCommand::Lazy { plugin, .. } => CallTarget::Lazy(plugin.clone()),
-        })
-    }
-
-    fn open_dispatch_group(&mut self) {
-        let previous = self.state.selection_group.replace(Vec::new());
-        assert!(previous.is_none(), "script sessions never nest");
-    }
-
-    fn close_dispatch_group(&mut self) {
-        self.state.close_selection_group();
-    }
-
+impl<'a> CommandDispatch for EditorHostImpl<'a> {
     fn run_command_sync(
         &mut self,
         name: &str,
@@ -191,5 +189,16 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
         // Finished by the `%finish-paste!` after the script's `call!`.
         self.state.park_paste(paste);
         Ok(true)
+    }
+}
+
+impl<'a> DispatchGroup for EditorHostImpl<'a> {
+    fn open_dispatch_group(&mut self) {
+        let previous = self.state.selection_group.replace(Vec::new());
+        assert!(previous.is_none(), "script sessions never nest");
+    }
+
+    fn close_dispatch_group(&mut self) {
+        self.state.close_selection_group();
     }
 }

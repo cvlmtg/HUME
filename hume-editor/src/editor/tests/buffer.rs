@@ -145,7 +145,7 @@ fn scratch_numbers_are_never_reused() {
 
 #[test]
 fn buffer_new_opens_the_next_scratch_buffer_and_records_a_jump() {
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandDispatch;
 
     let mut ed = editor_from("-[h]>ello\n");
     let first = ed.focused_buffer_id();

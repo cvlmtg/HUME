@@ -12,9 +12,9 @@ use crate::editor::buffer::lifecycle::CloseBufferRefused;
 use crate::editor::buffer::{TextRefusal, ViewLabel};
 use crate::editor::commands::{CommandPane, FocusedPane, effective_word_chars, word_search_input};
 use crate::editor::jump_list::{JumpRule, with_jump};
-use hume_scripting::host::{BufferHost, ShownHandle, StoredLanguage, ViewportLines};
+use hume_scripting::host::{BufferReads, BufferWrites, ShownHandle, StoredLanguage, ViewportLines};
 
-impl<'a> BufferHost for EditorHostImpl<'a> {
+impl<'a> BufferReads for EditorHostImpl<'a> {
     // ── Enumeration ──────────────────────────────────────────────────────────
     fn buffer_ids(&self) -> Vec<BufferId> {
         self.state.buffers.iter().map(|(id, _)| id).collect()
@@ -92,87 +92,6 @@ impl<'a> BufferHost for EditorHostImpl<'a> {
         self.state.buffer_visible_to(id, visibility)
     }
 
-    // ── Working directory ────────────────────────────────────────────────────
-    fn cwd(&self) -> AbsolutePath {
-        self.state.cwd.clone()
-    }
-    fn search_path(&self) -> Option<std::ffi::OsString> {
-        self.state.dirs.search_path.clone()
-    }
-    fn set_cwd(&mut self, path: &AbsolutePath) -> Result<AbsolutePath, String> {
-        self.state
-            .set_cwd(path)
-            .map_err(|e| format!("{}: {e}", path.display()))
-    }
-
-    // ── Buffer lifecycle ─────────────────────────────────────────────────────
-    fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String> {
-        // A missing path is openable here as `:e` opens one; see
-        // `NewBuffer::file_or_new`. The funnel queues language detection
-        // and the open hook rather than running them inside this eval; see
-        // `lifecycle::finish_open`.
-        let (bid, _is_new) = crate::editor::buffer::lifecycle::open_or_dedup_and_notify(
-            self.view,
-            self.state,
-            path.clone(),
-        )
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(bid)
-    }
-    fn close_buffer(&mut self, id: BufferId, on_unsaved: OnUnsaved) -> Result<(), String> {
-        if self.state.buffers.try_get(id).is_none() {
-            return Err(format!("buffer {id:?} does not exist"));
-        }
-        crate::editor::buffer::lifecycle::close_buffer_and_notify(
-            self.view, self.state, id, on_unsaved,
-        )
-        .map_err(|refused| match refused {
-            CloseBufferRefused::Unsaved(unsaved) => {
-                unsaved.message(self.state, "#:discard-unsaved #t")
-            }
-            CloseBufferRefused::PipeRunning(_) => format!(
-                r#"{}. Stop it first with (call! "cancel-pipe" pane)"#,
-                TextRefusal::Busy.message(self.state.buffers.get(id))
-            ),
-        })
-    }
-    fn switch_to_buffer(
-        &mut self,
-        pane: ShownHandle,
-        target: BufferId,
-    ) -> Result<PaneHandle, String> {
-        let t = self.shown(pane)?;
-        with_jump(
-            self.state,
-            self.view,
-            t,
-            JumpRule::Selections,
-            |state, view| {
-                crate::editor::buffer::lifecycle::enter_buffer(state, view, t.pid(), target);
-            },
-        );
-        Ok(PaneHandle::with_pane(target, t.pid()))
-    }
-    fn show_read_only_buffer(
-        &mut self,
-        pane: ShownHandle,
-        name: &str,
-        text: &str,
-    ) -> Result<PaneHandle, String> {
-        let t = self.shown(pane)?;
-        let pid = t.pid();
-        let label = ViewLabel::named(name).map_err(|e| e.to_string())?;
-        let view = crate::editor::buffer::lifecycle::show_read_only_view(
-            self.state,
-            self.view,
-            t,
-            &label,
-            text,
-            Some(ContentLine::new(0)),
-        );
-        Ok(PaneHandle::with_pane(view, pid))
-    }
-
     fn buffer_undo_tree(&self, id: BufferId) -> Option<Vec<hume_scripting::host::UndoNode>> {
         let buf = self.buffer(id)?;
         let (current, saved) = (buf.revision_id(), buf.saved_revision());
@@ -241,5 +160,75 @@ impl<'a> BufferHost for EditorHostImpl<'a> {
         .map(InclusiveRange::to_exclusive)
         .collect();
         ViewportLines { ranges, headers }
+    }
+}
+
+impl<'a> BufferWrites for EditorHostImpl<'a> {
+    // ── Buffer lifecycle ─────────────────────────────────────────────────────
+    fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String> {
+        // A missing path is openable here as `:e` opens one; see
+        // `NewBuffer::file_or_new`. The funnel queues language detection
+        // and the open hook rather than running them inside this eval; see
+        // `lifecycle::finish_open`.
+        let (bid, _is_new) = crate::editor::buffer::lifecycle::open_or_dedup_and_notify(
+            self.view,
+            self.state,
+            path.clone(),
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(bid)
+    }
+    fn close_buffer(&mut self, id: BufferId, on_unsaved: OnUnsaved) -> Result<(), String> {
+        if self.state.buffers.try_get(id).is_none() {
+            return Err(format!("buffer {id:?} does not exist"));
+        }
+        crate::editor::buffer::lifecycle::close_buffer_and_notify(
+            self.view, self.state, id, on_unsaved,
+        )
+        .map_err(|refused| match refused {
+            CloseBufferRefused::Unsaved(unsaved) => {
+                unsaved.message(self.state, "#:discard-unsaved #t")
+            }
+            CloseBufferRefused::PipeRunning(_) => format!(
+                r#"{}. Stop it first with (call! "cancel-pipe" pane)"#,
+                TextRefusal::Busy.message(self.state.buffers.get(id))
+            ),
+        })
+    }
+    fn switch_to_buffer(
+        &mut self,
+        pane: ShownHandle,
+        target: BufferId,
+    ) -> Result<PaneHandle, String> {
+        let t = self.shown(pane)?;
+        with_jump(
+            self.state,
+            self.view,
+            t,
+            JumpRule::Selections,
+            |state, view| {
+                crate::editor::buffer::lifecycle::enter_buffer(state, view, t.pid(), target);
+            },
+        );
+        Ok(PaneHandle::with_pane(target, t.pid()))
+    }
+    fn show_read_only_buffer(
+        &mut self,
+        pane: ShownHandle,
+        name: &str,
+        text: &str,
+    ) -> Result<PaneHandle, String> {
+        let t = self.shown(pane)?;
+        let pid = t.pid();
+        let label = ViewLabel::named(name).map_err(|e| e.to_string())?;
+        let view = crate::editor::buffer::lifecycle::show_read_only_view(
+            self.state,
+            self.view,
+            t,
+            &label,
+            text,
+            Some(ContentLine::new(0)),
+        );
+        Ok(PaneHandle::with_pane(view, pid))
     }
 }

@@ -68,9 +68,16 @@ pub struct EmittedWord {
     pub prefix: FirstTab,
 }
 
-/// Completion session orchestration, accessed through
-/// [`EditorHost::completions`](super::EditorHost::completions).
-pub trait CompletionHost {
+/// The ranked items of the open completion session.
+pub trait CompletionReads {
+    /// `(completion-top n)`: up to `n` ranked items as hashmaps, `[]` with
+    /// no open session.
+    fn completion_top(&self, n: usize) -> Vec<serde_json::Value>;
+}
+
+/// The answers emitted into the completion session, and its acceptance or
+/// dismissal.
+pub trait CompletionWrites {
     /// `(completion-emit! id items #:incomplete f #:more m)`: a source's answer to
     /// invocation `id`. `parts` is `items`, each element decoded as JSON, so
     /// a response handle crosses as-is and a hashmap or string becomes a
@@ -102,10 +109,6 @@ pub trait CompletionHost {
         word: EmittedWord,
     ) -> Result<bool, String>;
 
-    /// `(completion-top n)`: up to `n` ranked items as hashmaps, `[]` with
-    /// no open session.
-    fn completion_top(&self, n: usize) -> Vec<serde_json::Value>;
-
     /// `(completion-accept! idx)`: applies `idx`'s item (an index into the
     /// ranked/filtered list, not the raw response order) and ends the
     /// session, success or failure.
@@ -118,3 +121,9 @@ pub trait CompletionHost {
     /// other `close-*!` builtin has.
     fn completion_dismiss(&mut self) -> Result<(), String>;
 }
+
+/// Completion session orchestration, accessed through
+/// [`EditorHost::completions`](super::EditorHost::completions).
+pub trait CompletionHost: CompletionReads + CompletionWrites {}
+
+impl<T: CompletionReads + CompletionWrites + ?Sized> CompletionHost for T {}

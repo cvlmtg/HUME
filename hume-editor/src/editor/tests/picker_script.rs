@@ -743,7 +743,7 @@ fn picker_accept_switching_buffers_mid_frame_scrolls_new_buffer_into_view() {
 #[test]
 fn direct_host_impl_open_push_and_close_with_no_lsp_borrow() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::{PickerCommonOpts, PickerFeedMode, PickerOpts, UiHost};
+    use hume_scripting::host::{PickerCommonOpts, PickerFeedMode, PickerOpts, UiWrites};
 
     let mut ed = editor_from("-[a]>bc\n");
 
@@ -802,7 +802,7 @@ fn direct_host_impl_open_push_and_close_with_no_lsp_borrow() {
 #[test]
 fn direct_host_impl_picker_close_with_a_stale_token_is_a_no_op() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::{PickerOpts, UiHost};
+    use hume_scripting::host::PickerOpts;
 
     let mut ed = editor_from("-[a]>bc\n");
 

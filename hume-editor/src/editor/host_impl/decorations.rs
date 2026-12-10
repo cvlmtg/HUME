@@ -21,10 +21,32 @@ use crate::editor::buffer::offsets::checked_cluster_range;
 use crate::statusline::StatusElement;
 
 use super::EditorHostImpl;
-use hume_scripting::host::{DecorationHost, DiagnosticCounts, MarkedLines, SetError, each_entry};
+use hume_scripting::host::{
+    DecorationReads, DecorationWrites, DiagnosticCounts, MarkedLines, SetError, each_entry,
+};
 use hume_scripting::{ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, ScopedSpans};
 
-impl<'a> DecorationHost for EditorHostImpl<'a> {
+impl<'a> DecorationReads for EditorHostImpl<'a> {
+    fn diagnostics_for_buffer(
+        &mut self,
+        bid: BufferId,
+        severity_floor: Option<DiagSeverity>,
+        range: Option<hume_scripting::host::DiagnosticRange>,
+    ) -> Result<Vec<hume_scripting::host::DiagnosticEntry>, String> {
+        crate::editor::lsp::diagnostics::diagnostics_for_buffer(
+            self.state,
+            bid,
+            severity_floor,
+            range,
+        )
+    }
+
+    fn diagnostic_counts(&self, bid: BufferId, floor: Option<DiagSeverity>) -> DiagnosticCounts {
+        crate::editor::lsp::introspect::diagnostic_counts(self.state, bid, floor)
+    }
+}
+
+impl<'a> DecorationWrites for EditorHostImpl<'a> {
     fn set_inlay_hints(
         &mut self,
         source: String,
@@ -221,29 +243,11 @@ impl<'a> DecorationHost for EditorHostImpl<'a> {
             .insert(source.into_boxed_str(), text.into_boxed_str());
         Ok(())
     }
-
-    fn diagnostics_for_buffer(
-        &mut self,
-        bid: BufferId,
-        severity_floor: Option<DiagSeverity>,
-        range: Option<hume_scripting::host::DiagnosticRange>,
-    ) -> Result<Vec<hume_scripting::host::DiagnosticEntry>, String> {
-        crate::editor::lsp::diagnostics::diagnostics_for_buffer(
-            self.state,
-            bid,
-            severity_floor,
-            range,
-        )
-    }
-
-    fn diagnostic_counts(&self, bid: BufferId, floor: Option<DiagSeverity>) -> DiagnosticCounts {
-        crate::editor::lsp::introspect::diagnostic_counts(self.state, bid, floor)
-    }
 }
 
 impl EditorHostImpl<'_> {
     /// Adds `spans` to `source`'s extra highlights for `bid`, their ranges
-    /// checked as [`DecorationHost::set_extra_highlights`] checks them. Their
+    /// checked as [`DecorationWrites::set_extra_highlights`] checks them. Their
     /// scopes are HUME's own names, which the registry never refuses.
     pub(in crate::editor) fn add_extra_highlights(
         &mut self,

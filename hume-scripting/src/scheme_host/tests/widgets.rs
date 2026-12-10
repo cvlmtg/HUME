@@ -5,7 +5,7 @@ use hume_rope::spanned::SpannedText;
 
 use super::editor::editor_host;
 use super::*;
-use crate::host::{BufferHost, PickerStep, PopupKind, RowDisplay, RowSpanScopes};
+use crate::host::{PickerStep, PopupKind, RowDisplay, RowSpanScopes, WorkspaceReads};
 use crate::testing::recording_host::{Call, DrawerShown, PickerShown, RecordingHost};
 
 /// A keymap of one binding for the key `esc`, as a script writes it.

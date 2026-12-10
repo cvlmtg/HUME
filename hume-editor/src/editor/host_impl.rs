@@ -17,7 +17,7 @@ use crate::editor::timer_bridge::Timers;
 use hume_scripting::host::{
     AsyncProcessHost, BufferHost, CommandHost, CompletionHost, CursorHost, DecorationHost,
     DiffHost, EditHost, EditorHost, EventHost, FocusedHandle, LanguageHost, LspHost, OutputHost,
-    RegisterHost, SettingsHost, ShownHandle, SyntaxHost, TimerHost, UiHost,
+    RegisterHost, SettingsHost, ShownHandle, SyntaxHost, TimerHost, UiHost, WorkspaceHost,
 };
 
 use super::EditorState;
@@ -45,6 +45,7 @@ mod settings;
 mod syntax;
 mod timers;
 mod ui;
+mod workspace;
 
 pub(in crate::editor) struct EditorHostImpl<'a> {
     state: &'a mut EditorState,
@@ -60,15 +61,17 @@ pub(in crate::editor) struct EditorHostImpl<'a> {
     /// expected to drive the frame stack's state machine correctly). `Some`
     /// is a clone of `Editor::tui`, not a borrow; see [`Tui`]'s own doc for
     /// why. Read by `arm_inline_output`, to decide what a *new* frame
-    /// captures. [`OutputHost::claim_terminal`] never reads
-    /// this field; it reads the already-armed frame's own captured
+    /// captures.
+    /// [`TerminalWrites::claim_terminal`](hume_scripting::host::TerminalWrites::claim_terminal)
+    /// never reads this field; it reads the already-armed frame's own captured
     /// [`super::tui::ActiveTui`] instead (see that type's doc), so it works
     /// correctly even on a host built after the frame it's completing was
     /// pushed by a different one.
     tui: Option<Tui>,
     /// Whether the kitty keyboard protocol is active, read by
     /// `arm_inline_output`, alongside `tui`, to decide what a *new* frame
-    /// captures. Like `tui`, [`OutputHost::claim_terminal`]
+    /// captures. Like `tui`,
+    /// [`TerminalWrites::claim_terminal`](hume_scripting::host::TerminalWrites::claim_terminal)
     /// never reads this field directly; it reads the already-armed frame's
     /// own captured kitty state instead, for the same cross-host reason.
     kitty_enabled: bool,
@@ -240,6 +243,9 @@ impl<'a> EditorHost for EditorHostImpl<'a> {
         self
     }
     fn buffers(&mut self) -> &mut dyn BufferHost {
+        self
+    }
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost {
         self
     }
     fn events(&mut self) -> &mut dyn EventHost {

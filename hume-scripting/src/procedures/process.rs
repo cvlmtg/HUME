@@ -9,7 +9,7 @@ use hume_platform::process::job::JobResult;
 use hume_platform::process::{Launch, decode_lossy};
 
 use crate::Callback;
-use crate::host::{BufferHost, ClaimRefused, JobHandle, OutputHost};
+use crate::host::{ClaimRefused, JobHandle, TerminalWrites, WorkspaceReads};
 use crate::run_state::RunState;
 
 /// Where a script's program starts: its working directory, and the `PATH` it
@@ -22,7 +22,7 @@ pub(crate) struct ProgramSite {
 impl ProgramSite {
     /// The site of a program a script runs in `cwd`, as [`program_cwd`] takes
     /// it, on the editor's search path.
-    pub(crate) fn new(host: &mut dyn BufferHost, cwd: Option<AbsolutePath>) -> Self {
+    pub(crate) fn new(host: &mut dyn WorkspaceReads, cwd: Option<AbsolutePath>) -> Self {
         Self {
             cwd: program_cwd(host, cwd),
             search_path: host.search_path(),
@@ -41,7 +41,10 @@ impl ProgramSite {
 
 /// The working directory of a program a script runs in `cwd`: the editor's
 /// own for `None`.
-pub(crate) fn program_cwd(host: &mut dyn BufferHost, cwd: Option<AbsolutePath>) -> AbsolutePath {
+pub(crate) fn program_cwd(
+    host: &mut dyn WorkspaceReads,
+    cwd: Option<AbsolutePath>,
+) -> AbsolutePath {
     cwd.unwrap_or_else(|| host.cwd())
 }
 
@@ -50,7 +53,7 @@ pub(crate) fn program_cwd(host: &mut dyn BufferHost, cwd: Option<AbsolutePath>) 
 /// up, so a call cannot work at startup and then raise on `:reload-config`.
 /// A host with no terminal state, `output` `None`, refuses as one with no
 /// frame open does.
-pub(crate) fn claim_terminal(output: Option<&mut dyn OutputHost>) -> Result<(), ClaimRefused> {
+pub(crate) fn claim_terminal(output: Option<&mut dyn TerminalWrites>) -> Result<(), ClaimRefused> {
     output.map_or(Err(ClaimRefused::NoFrame), |output| output.claim_terminal())
 }
 
@@ -71,7 +74,7 @@ pub(crate) fn run_capture(
     args: &[String],
     cwd: Option<AbsolutePath>,
 ) -> JobResult {
-    let site = ProgramSite::new(ctx.host.read().buffers(), cwd);
+    let site = ProgramSite::new(ctx.host.read().workspace(), cwd);
     ctx.log(
         Severity::Trace,
         format!("run-capture!: running {cmd} {args:?}"),
@@ -105,7 +108,7 @@ pub(crate) fn run_inline_output(
     cwd: Option<AbsolutePath>,
     env: &[(String, String)],
 ) -> Result<(), String> {
-    let site = ProgramSite::new(ctx.host.read().buffers(), cwd);
+    let site = ProgramSite::new(ctx.host.read().workspace(), cwd);
     ctx.claim_terminal()?;
     let status = ctx
         .while_waiting(|| hume_platform::process::run_inline_output(cmd, args, site.launch(), env))
@@ -133,7 +136,7 @@ pub(crate) fn spawn_async(
     cwd: Option<AbsolutePath>,
     callback: Callback,
 ) -> Result<JobHandle, String> {
-    let cwd = program_cwd(ctx.host.read().buffers(), cwd);
+    let cwd = program_cwd(ctx.host.read().workspace(), cwd);
     Ok(ctx
         .host
         .background()?
@@ -145,7 +148,7 @@ pub(crate) fn spawn_async(
 /// path (the `PATH` HUME started with, which every program HUME starts gets),
 /// a relative entry taken from the editor's cwd. `None` when there is none,
 /// or no search path.
-pub(crate) fn find_program(host: &mut dyn BufferHost, name: &str) -> Option<PathBuf> {
+pub(crate) fn find_program(host: &mut dyn WorkspaceReads, name: &str) -> Option<PathBuf> {
     let site = ProgramSite::new(host, None);
     site.search_path
         .and_then(|path| which::which_in(name, Some(path), &site.cwd).ok())

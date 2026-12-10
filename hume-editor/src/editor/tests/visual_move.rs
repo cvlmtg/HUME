@@ -7,7 +7,7 @@ use hume_platform::dirs::Dirs;
 use hume_rope::column::{BufferLineCol, DisplayLineCol};
 use hume_rope::line::ContentLine;
 use hume_rope::offset::CharOffset;
-use hume_scripting::host::NativeCall;
+use hume_scripting::host::{CommandDispatch, NativeCall};
 use pretty_assertions::assert_eq;
 
 /// A `DisplayLine`-tagged latch: what `j`/`k` write while wrapping, which
@@ -1298,8 +1298,6 @@ fn select_word_nearest_respects_word_selects_whitespace_off() {
 /// movement instead; see `script_call_move_down_zero_count_moves_visual_display_line`.
 #[test]
 fn run_command_sync_typed_count_moves_buffer_line() {
-    use hume_scripting::host::CommandHost;
-
     let mut ed = visual_test_editor(0);
     let pane = focused_pane(&ed);
     {

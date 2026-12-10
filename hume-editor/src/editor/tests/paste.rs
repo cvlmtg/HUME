@@ -1,5 +1,5 @@
 use super::*;
-use hume_scripting::host::NativeCall;
+use hume_scripting::host::{CommandDispatch, NativeCall};
 use pretty_assertions::assert_eq;
 
 // ── Explicit-register paste reads (`"N`/`"k`p) ──────────────────────────────
@@ -1390,8 +1390,6 @@ fn plain_paste_black_hole_is_noop() {
 /// running it sees the step fail.
 #[test]
 fn plain_paste_with_an_empty_kill_ring_is_refused() {
-    use hume_scripting::host::CommandHost;
-
     let mut ed = editor_from("-[x]>\n");
     let (pid, bid) = (ed.view.focused_pane(), ed.focused_buffer_id());
 
@@ -1473,8 +1471,6 @@ fn plain_paste_refuses_read_only_buffer() {
 /// typed so far from undo.
 #[test]
 fn paste_during_an_open_insert_session_is_refused_and_leaves_the_session_intact() {
-    use hume_scripting::host::CommandHost;
-
     let mut ed = editor_from("-[a]>bc\n");
     let bid = ed.focused_buffer_id();
     ed.feed_key(key('y'));
@@ -1511,8 +1507,6 @@ fn paste_during_an_open_insert_session_is_refused_and_leaves_the_session_intact(
 /// not let a paste open a session over it.
 #[test]
 fn paste_during_an_empty_open_insert_session_is_refused_and_leaves_the_session_intact() {
-    use hume_scripting::host::CommandHost;
-
     let mut ed = editor_from("-[a]>bc\n");
     let bid = ed.focused_buffer_id();
     ed.feed_key(key('y'));

@@ -139,7 +139,7 @@ impl From<SplitTooSmall> for CommandError {
 /// and move focus to it. Refused when the split does not fit, before
 /// `buffer` runs (see `open_pane_in_layout`). `commands::run`
 /// returns that refusal as `false`, which is how the Scheme
-/// `call!` boolean (see `hume_scripting::host::CommandHost::run_command_sync`)
+/// `call!` boolean (see `hume_scripting::host::CommandDispatch::run_command_sync`)
 /// reports the refusal back to a caller like `stdlib/with-pane-command`.
 ///
 /// Shared core for the typed `:split`/`:vsplit [path]` commands (whose

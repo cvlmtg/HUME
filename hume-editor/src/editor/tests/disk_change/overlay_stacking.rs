@@ -59,7 +59,7 @@ fn confirm_does_not_open_over_a_live_picker_but_defers_to_next_buffer_enter() {
 #[test]
 fn stale_confirm_retirement_does_not_take_a_prompt_above_it_with_it() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
+    use hume_scripting::host::UiWrites;
 
     let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
     let bid_a = ed.focused_buffer_id();

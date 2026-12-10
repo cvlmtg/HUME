@@ -3,7 +3,8 @@
 //! Every host method is a read or a write, and init-safe or live: a live one
 //! touches buffers, panes or other state a config's top level has none of.
 //! A builtin reaches the editor only through the gate of its method's kind
-//! ([`gates`]), which refuses where the session may not make such a call.
+//! ([`gates`]), which refuses where the session may not make such a call
+//! and hands out the methods of that kind alone.
 //!
 //! A session may be read-only from its start (a drawer's row renderer, run
 //! between `settle` and the frame it renders into) or from a frame up (an

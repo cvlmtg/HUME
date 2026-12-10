@@ -1,6 +1,6 @@
 use super::*;
 use crate::editor::doc_ops;
-use hume_scripting::host::CommandHost;
+use hume_scripting::host::CommandDispatch;
 use pretty_assertions::assert_eq;
 
 // ── Read-only view buffer properties ─────────────────────────────────────────

@@ -432,7 +432,7 @@ fn multiline_search_match_splits_into_per_line_highlight_spans() {
 /// command path a hook or timer would use. Returns the surviving pane.
 fn close_pane_under_open_session(ed: &mut Editor, keys: &str) -> PaneId {
     use hume_core::PaneHandle;
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandDispatch;
 
     let bid = ed.focused_buffer_id();
     let pid_a = ed.view.focused_pane();

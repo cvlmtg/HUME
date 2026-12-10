@@ -11,7 +11,7 @@ use crate::editor::input_stack::PickerSession;
 use crate::editor::input_stack::picker;
 use hume_engine::pipeline::RenderContext;
 use hume_grid::Rect;
-use hume_scripting::host::{PickerBinding, PickerCommonOpts, PickerOpts, PickerStep};
+use hume_scripting::host::{PickerBinding, PickerCommonOpts, PickerOpts, PickerStep, UiWrites};
 use hume_scripting::{Rooted, ScriptValue};
 use hume_ui::picker_panel::panel_geometry;
 
@@ -581,7 +581,7 @@ fn session_for_token_is_none_with_no_picker_open() {
 #[test]
 fn picker_feed_rejects_a_stale_token_and_leaves_items_and_pending_untouched() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::{PickerFeedMode, PickerOpts, UiHost};
+    use hume_scripting::host::{PickerFeedMode, PickerOpts};
 
     let mut ed = editor_from("-[a]>bc\n");
     let pane = focused_pane(&ed);
@@ -619,7 +619,7 @@ fn picker_feed_rejects_a_stale_token_and_leaves_items_and_pending_untouched() {
 #[test]
 fn picker_feed_replace_mode_rejects_a_stale_token_and_leaves_items_untouched() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::{PickerFeedMode, PickerOpts, UiHost};
+    use hume_scripting::host::{PickerFeedMode, PickerOpts};
 
     let mut ed = editor_from("-[a]>bc\n");
     let pane = focused_pane(&ed);

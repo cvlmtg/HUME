@@ -24,41 +24,50 @@ mod syntax;
 mod timers;
 mod tracked;
 mod ui;
+mod workspace;
 
 pub use crate::procedures::panes::{FocusedHandle, ShownHandle};
 pub(crate) use async_process::process_value;
 pub use async_process::{AsyncProcessHost, JobHandle, async_callback_args, names_callback_args};
-pub use buffers::{BufferHost, StoredLanguage, UndoNode, ViewportLines};
+pub use buffers::{BufferHost, BufferReads, BufferWrites, StoredLanguage, UndoNode, ViewportLines};
 pub(crate) use commands::check_name_free;
 pub use commands::{
-    CallTarget, CommandHolder, CommandHost, CommandKind, NativeCall, check_lazy_claim,
+    CallTarget, CommandDispatch, CommandHolder, CommandHost, CommandKind, CommandReads,
+    CommandWrites, DispatchGroup, NativeCall, check_lazy_claim,
 };
 pub use completion::{
-    CompletionHost, CompletionSourceTarget, EmittedWord, PendingCompletionSource, PendingTarget,
+    CompletionHost, CompletionReads, CompletionSourceTarget, CompletionWrites, EmittedWord,
+    PendingCompletionSource, PendingTarget,
 };
 pub use cursor::{CursorHost, SelectionInfo};
 pub use decorations::{
-    DecorationHost, DiagnosticCounts, DiagnosticEntry, DiagnosticRange, MarkedLines, SetError,
-    each_entry,
+    DecorationHost, DecorationReads, DecorationWrites, DiagnosticCounts, DiagnosticEntry,
+    DiagnosticRange, MarkedLines, SetError, each_entry,
 };
 pub use diff::DiffHost;
-pub use edits::{CharTextEdit, EditHost, PasteAudience, PasteQuestion, WireTextEdit};
-pub use events::{EventHost, EventShape, EventSubject};
-pub use language::LanguageHost;
-pub use lsp::{
-    LocationPlace, LspHost, Place, PlaceCol, PositionParams, RangeParams, RangesParams,
-    SupersedeKey, SupersedeKeys,
+pub use edits::{
+    CharTextEdit, EditHost, EditWrites, PasteAudience, PasteQuestion, PasteReads, WireTextEdit,
 };
-pub use output::{ClaimRefused, OutputHost};
-pub use registers::RegisterHost;
-pub use settings::SettingsHost;
+pub use events::{EventHost, EventReads, EventShape, EventSubject, EventWrites};
+pub use language::{LanguageHost, LanguageReads, LanguageWrites, ParsedTextReads};
+pub use lsp::{
+    LocationPlace, LspHost, LspReads, LspRegistryReads, LspWrites, Place, PlaceCol, PositionParams,
+    RangeParams, RangesParams, SupersedeKey, SupersedeKeys,
+};
+pub use output::{ClaimRefused, InlineOutput, OutputHost, TerminalWrites};
+pub use registers::{RegisterHost, RegisterReads, RegisterWrites};
+pub use settings::{
+    BufferOptionReads, BufferOptionWrites, SettingsHost, SettingsReads, SettingsWrites,
+};
 pub use syntax::{CaptureEntry, Captures, SyntaxHost};
 pub use timers::{TimerHandle, TimerHost};
 pub use tracked::{TrackedFate, TrackedHold};
 pub use ui::{
     DrawerItems, LivePickerOpts, PickerBinding, PickerCommonOpts, PickerFeedMode, PickerOpts,
-    PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiHost, display_item,
+    PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiHost, UiReads, UiWrites,
+    display_item,
 };
+pub use workspace::{WorkspaceHost, WorkspaceReads, WorkspaceWrites};
 
 /// Which keymap a bind or unbind changes: the global one, or the keymap a
 /// `#:keymap` name names.
@@ -79,11 +88,12 @@ pub enum KeymapTarget {
 /// Focused buffer/pane ids are passed to `call_script_cmd`/`fire_hook`, so a
 /// builtin sees the pre-command snapshot even after `switch-to-buffer!`.
 ///
-/// Six accessors are required (`buffers`, `settings`, `language`, `commands`,
-/// `cursor`, `events`); the rest return `None` when the host lacks the
-/// capability. A builtin maps `None` to an error (`SessionHost`'s gates)
-/// rather than reporting a read or write that never happened; only the
-/// internal ones a host without the capability has nothing to do for
+/// Seven accessors are required (`buffers`, `workspace`, `settings`,
+/// `language`, `commands`, `cursor`, `events`); the rest return `None` when
+/// the host lacks the capability. A builtin maps `None` to an error
+/// (`SessionHost`'s gates) rather than reporting a read or write that never
+/// happened; only the internal ones a host without the capability has
+/// nothing to do for
 /// (`%arm-inline-output!`, `%restore-inline-output!`, `%start-paste-finish!`)
 /// return without one.
 /// Command-mode-only and init-only builtins are gated per registration by
@@ -166,6 +176,9 @@ pub trait EditorHost {
     /// Buffer/pane enumeration, reads, lifecycle, and viewport geometry.
     /// Required: every host has some notion (even if empty) of open buffers.
     fn buffers(&mut self) -> &mut dyn BufferHost;
+    /// The working directory and search path. Required: every host runs
+    /// its programs somewhere.
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost;
     /// Event-name introspection. Required: every host has some notion (even
     /// if empty) of which event names it can raise.
     fn events(&mut self) -> &mut dyn EventHost;

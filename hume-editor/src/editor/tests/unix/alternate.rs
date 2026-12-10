@@ -1,5 +1,5 @@
 use super::*;
-use hume_scripting::host::CommandHost;
+use hume_scripting::host::CommandDispatch;
 use hume_scripting::host::NativeCall;
 
 #[test]

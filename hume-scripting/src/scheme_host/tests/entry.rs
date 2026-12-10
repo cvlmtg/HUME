@@ -5,7 +5,9 @@ use hume_core::{BlockCommentTokens, HostToken, LanguageFields, LineCommentTokens
 use super::plugins::{load_failure, plugin_host};
 use super::*;
 use crate::host::{
-    BufferHost, CommandHost, CursorHost, EventHost, EventShape, LanguageHost, SettingsHost,
+    BufferHost, BufferOptionReads, BufferOptionWrites, CommandHost, CommandReads, CursorHost,
+    EventHost, EventReads, EventShape, EventWrites, LanguageHost, SettingsHost, SettingsReads,
+    SettingsWrites, WorkspaceHost,
 };
 use crate::lazy::PluginStatus;
 use crate::scheme_host::{RuntimeFile, runtime_files};
@@ -630,18 +632,24 @@ impl EditorHost for HoldingHost {
     fn buffers(&mut self) -> &mut dyn BufferHost {
         &mut self.null
     }
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost {
+        &mut self.null
+    }
     fn events(&mut self) -> &mut dyn EventHost {
         self
     }
 }
 
-impl EventHost for HoldingHost {
+impl EventReads for HoldingHost {
     fn known_event_names(&self) -> &'static [&'static str] {
         self.null.known_event_names()
     }
     fn event_shape(&self, name: &str) -> Option<EventShape> {
         self.null.event_shape(name)
     }
+}
+
+impl EventWrites for HoldingHost {
     fn finish_hold(&mut self, hold: HostToken) {
         self.finished.push(hold);
     }
@@ -843,12 +851,24 @@ impl EditorHost for HurriedHost {
     fn buffers(&mut self) -> &mut dyn BufferHost {
         &mut self.null
     }
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost {
+        &mut self.null
+    }
     fn events(&mut self) -> &mut dyn EventHost {
         &mut self.null
     }
 }
 
-impl SettingsHost for HurriedHost {
+impl SettingsReads for HurriedHost {
+    fn get_global_option(&self, key: &str) -> Result<hume_core::OptionValue, String> {
+        self.null.get_global_option(key)
+    }
+    fn script_command_budget_ms(&self) -> u64 {
+        100
+    }
+}
+
+impl SettingsWrites for HurriedHost {
     fn set_global_option(
         &mut self,
         key: &str,
@@ -857,6 +877,26 @@ impl SettingsHost for HurriedHost {
     ) -> Result<(), String> {
         self.null.set_global_option(key, value, origin)
     }
+    fn set_scope_styles(
+        &mut self,
+        styles: Vec<hume_core::ScopeStyleInput>,
+        origin: hume_core::ConfigOrigin,
+    ) -> Result<(), String> {
+        self.null.set_scope_styles(styles, origin)
+    }
+}
+
+impl BufferOptionReads for HurriedHost {
+    fn get_buffer_option(
+        &self,
+        key: &str,
+        bid: BufferId,
+    ) -> Result<hume_core::OptionValue, String> {
+        self.null.get_buffer_option(key, bid)
+    }
+}
+
+impl BufferOptionWrites for HurriedHost {
     fn set_buffer_option(
         &mut self,
         key: &str,
@@ -865,26 +905,6 @@ impl SettingsHost for HurriedHost {
         origin: hume_core::ConfigOrigin,
     ) -> Result<hume_core::BufferOptionWrite, String> {
         self.null.set_buffer_option(key, value, bid, origin)
-    }
-    fn set_scope_styles(
-        &mut self,
-        styles: Vec<hume_core::ScopeStyleInput>,
-        origin: hume_core::ConfigOrigin,
-    ) -> Result<(), String> {
-        self.null.set_scope_styles(styles, origin)
-    }
-    fn get_global_option(&self, key: &str) -> Result<hume_core::OptionValue, String> {
-        self.null.get_global_option(key)
-    }
-    fn get_buffer_option(
-        &self,
-        key: &str,
-        bid: BufferId,
-    ) -> Result<hume_core::OptionValue, String> {
-        self.null.get_buffer_option(key, bid)
-    }
-    fn script_command_budget_ms(&self) -> u64 {
-        100
     }
 }
 

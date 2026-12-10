@@ -2,14 +2,20 @@
 //!
 //! A gate hands out a wrapper over the wrapped host, holding it borrowed so
 //! the session's scope cannot change while the wrapper lives. Each accessor
-//! consumes its wrapper, so the capability it returns borrows the session
-//! as long as the wrapper did.
+//! consumes its wrapper and returns only the half of its capability the
+//! gate admits, upcast from the whole capability the host hands out: a call
+//! of a method through the wrong gate does not compile. The capability
+//! borrows the session as long as the wrapper did.
 
 use super::ReadOnly;
 use crate::host::{
-    AsyncProcessHost, BufferHost, CommandHost, CompletionHost, CursorHost, DecorationHost,
-    DiffHost, EditHost, EditorHost, EventHost, LanguageHost, LspHost, OutputHost, RegisterHost,
-    SettingsHost, SyntaxHost, TimerHost, UiHost,
+    AsyncProcessHost, BufferOptionReads, BufferOptionWrites, BufferReads, BufferWrites,
+    CommandDispatch, CommandReads, CommandWrites, CompletionReads, CompletionWrites, CursorHost,
+    DecorationReads, DecorationWrites, DiffHost, DispatchGroup, EditWrites, EditorHost, EventReads,
+    EventWrites, InlineOutput, LanguageReads, LanguageWrites, LspReads, LspRegistryReads,
+    LspWrites, ParsedTextReads, PasteReads, RegisterReads, RegisterWrites, SettingsReads,
+    SettingsWrites, SyntaxHost, TerminalWrites, TimerHost, UiReads, UiWrites, WorkspaceReads,
+    WorkspaceWrites,
 };
 use crate::procedures::NOT_SUPPORTED;
 
@@ -39,32 +45,32 @@ impl<'s> Reads<'s> {
         Self { host, read_only }
     }
 
-    pub(crate) fn buffers(self) -> &'s mut dyn BufferHost {
-        self.host.buffers()
+    pub(crate) fn workspace(self) -> &'s mut dyn WorkspaceReads {
+        self.host.workspace()
     }
 
-    pub(crate) fn commands(self) -> &'s mut dyn CommandHost {
+    pub(crate) fn commands(self) -> &'s mut dyn CommandReads {
         self.host.commands()
     }
 
-    pub(crate) fn language(self) -> &'s mut dyn LanguageHost {
+    pub(crate) fn language(self) -> &'s mut dyn LanguageReads {
         self.host.language()
     }
 
-    pub(crate) fn settings(self) -> &'s mut dyn SettingsHost {
+    pub(crate) fn settings(self) -> &'s mut dyn SettingsReads {
         self.host.settings()
     }
 
-    pub(crate) fn events(self) -> &'s mut dyn EventHost {
+    pub(crate) fn events(self) -> &'s mut dyn EventReads {
         self.host.events()
     }
 
-    pub(crate) fn registers(self) -> Result<&'s mut dyn RegisterHost, String> {
-        optional(self.host.registers(), self.read_only)
+    pub(crate) fn registers(self) -> Result<&'s mut dyn RegisterReads, String> {
+        optional(self.host.registers(), self.read_only).map(|cap| cap as _)
     }
 
-    pub(crate) fn lsp(self) -> Result<&'s mut dyn LspHost, String> {
-        optional(self.host.lsp(), self.read_only)
+    pub(crate) fn lsp(self) -> Result<&'s mut dyn LspRegistryReads, String> {
+        optional(self.host.lsp(), self.read_only).map(|cap| cap as _)
     }
 }
 
@@ -79,34 +85,34 @@ impl<'s> Writes<'s> {
         Self { host }
     }
 
-    pub(crate) fn buffers(self) -> &'s mut dyn BufferHost {
-        self.host.buffers()
+    pub(crate) fn workspace(self) -> &'s mut dyn WorkspaceWrites {
+        self.host.workspace()
     }
 
-    pub(crate) fn commands(self) -> &'s mut dyn CommandHost {
+    pub(crate) fn commands(self) -> &'s mut dyn CommandWrites {
         self.host.commands()
     }
 
-    pub(crate) fn language(self) -> &'s mut dyn LanguageHost {
+    pub(crate) fn language(self) -> &'s mut dyn LanguageWrites {
         self.host.language()
     }
 
-    pub(crate) fn settings(self) -> &'s mut dyn SettingsHost {
+    pub(crate) fn settings(self) -> &'s mut dyn SettingsWrites {
         self.host.settings()
     }
 
-    pub(crate) fn events(self) -> &'s mut dyn EventHost {
+    pub(crate) fn events(self) -> &'s mut dyn EventWrites {
         self.host.events()
     }
 
-    pub(crate) fn registers(self) -> Result<&'s mut dyn RegisterHost, String> {
-        optional(self.host.registers(), None)
+    pub(crate) fn registers(self) -> Result<&'s mut dyn RegisterWrites, String> {
+        optional(self.host.registers(), None).map(|cap| cap as _)
     }
 
     /// The terminal, `None` for a host with no terminal state, which no
     /// `#:inline-output` command's frame can be open on.
-    pub(crate) fn terminal(self) -> Option<&'s mut dyn OutputHost> {
-        self.host.output()
+    pub(crate) fn terminal(self) -> Option<&'s mut dyn TerminalWrites> {
+        self.host.output().map(|output| output as _)
     }
 }
 
@@ -121,7 +127,7 @@ impl<'s> Live<'s> {
         Self { host, read_only }
     }
 
-    pub(crate) fn buffers(self) -> &'s mut dyn BufferHost {
+    pub(crate) fn buffers(self) -> &'s mut dyn BufferReads {
         self.host.buffers()
     }
 
@@ -129,32 +135,32 @@ impl<'s> Live<'s> {
         self.host.cursor()
     }
 
-    pub(crate) fn language(self) -> &'s mut dyn LanguageHost {
+    pub(crate) fn language(self) -> &'s mut dyn ParsedTextReads {
         self.host.language()
     }
 
-    pub(crate) fn settings(self) -> &'s mut dyn SettingsHost {
+    pub(crate) fn settings(self) -> &'s mut dyn BufferOptionReads {
         self.host.settings()
     }
 
-    pub(crate) fn lsp(self) -> Result<&'s mut dyn LspHost, String> {
-        optional(self.host.lsp(), self.read_only)
+    pub(crate) fn lsp(self) -> Result<&'s mut dyn LspReads, String> {
+        optional(self.host.lsp(), self.read_only).map(|cap| cap as _)
     }
 
-    pub(crate) fn ui(self) -> Result<&'s mut dyn UiHost, String> {
-        optional(self.host.ui(), self.read_only)
+    pub(crate) fn ui(self) -> Result<&'s mut dyn UiReads, String> {
+        optional(self.host.ui(), self.read_only).map(|cap| cap as _)
     }
 
-    pub(crate) fn edits(self) -> Result<&'s mut dyn EditHost, String> {
-        optional(self.host.edits(), self.read_only)
+    pub(crate) fn edits(self) -> Result<&'s mut dyn PasteReads, String> {
+        optional(self.host.edits(), self.read_only).map(|cap| cap as _)
     }
 
-    pub(crate) fn completions(self) -> Result<&'s mut dyn CompletionHost, String> {
-        optional(self.host.completions(), self.read_only)
+    pub(crate) fn completions(self) -> Result<&'s mut dyn CompletionReads, String> {
+        optional(self.host.completions(), self.read_only).map(|cap| cap as _)
     }
 
-    pub(crate) fn decorations(self) -> Result<&'s mut dyn DecorationHost, String> {
-        optional(self.host.decorations(), self.read_only)
+    pub(crate) fn decorations(self) -> Result<&'s mut dyn DecorationReads, String> {
+        optional(self.host.decorations(), self.read_only).map(|cap| cap as _)
     }
 
     pub(crate) fn diff(self) -> Result<&'s mut dyn DiffHost, String> {
@@ -177,36 +183,36 @@ impl<'s> LiveWrites<'s> {
         Self { host }
     }
 
-    pub(crate) fn buffers(self) -> &'s mut dyn BufferHost {
+    pub(crate) fn buffers(self) -> &'s mut dyn BufferWrites {
         self.host.buffers()
     }
 
-    pub(crate) fn commands(self) -> &'s mut dyn CommandHost {
+    pub(crate) fn commands(self) -> &'s mut dyn CommandDispatch {
         self.host.commands()
     }
 
-    pub(crate) fn settings(self) -> &'s mut dyn SettingsHost {
+    pub(crate) fn settings(self) -> &'s mut dyn BufferOptionWrites {
         self.host.settings()
     }
 
-    pub(crate) fn lsp(self) -> Result<&'s mut dyn LspHost, String> {
-        optional(self.host.lsp(), None)
+    pub(crate) fn lsp(self) -> Result<&'s mut dyn LspWrites, String> {
+        optional(self.host.lsp(), None).map(|cap| cap as _)
     }
 
-    pub(crate) fn ui(self) -> Result<&'s mut dyn UiHost, String> {
-        optional(self.host.ui(), None)
+    pub(crate) fn ui(self) -> Result<&'s mut dyn UiWrites, String> {
+        optional(self.host.ui(), None).map(|cap| cap as _)
     }
 
-    pub(crate) fn edits(self) -> Result<&'s mut dyn EditHost, String> {
-        optional(self.host.edits(), None)
+    pub(crate) fn edits(self) -> Result<&'s mut dyn EditWrites, String> {
+        optional(self.host.edits(), None).map(|cap| cap as _)
     }
 
-    pub(crate) fn completions(self) -> Result<&'s mut dyn CompletionHost, String> {
-        optional(self.host.completions(), None)
+    pub(crate) fn completions(self) -> Result<&'s mut dyn CompletionWrites, String> {
+        optional(self.host.completions(), None).map(|cap| cap as _)
     }
 
-    pub(crate) fn decorations(self) -> Result<&'s mut dyn DecorationHost, String> {
-        optional(self.host.decorations(), None)
+    pub(crate) fn decorations(self) -> Result<&'s mut dyn DecorationWrites, String> {
+        optional(self.host.decorations(), None).map(|cap| cap as _)
     }
 }
 
@@ -242,12 +248,12 @@ impl<'s> Brackets<'s> {
     }
 
     /// The group the session's native commands run in.
-    pub(crate) fn dispatch_group(self) -> &'s mut dyn CommandHost {
+    pub(crate) fn dispatch_group(self) -> &'s mut dyn DispatchGroup {
         self.host.commands()
     }
 
     /// The inline-output bracket, `None` for a host with no terminal state.
-    pub(crate) fn inline_output(self) -> Option<&'s mut dyn OutputHost> {
-        self.host.output()
+    pub(crate) fn inline_output(self) -> Option<&'s mut dyn InlineOutput> {
+        self.host.output().map(|output| output as _)
     }
 }

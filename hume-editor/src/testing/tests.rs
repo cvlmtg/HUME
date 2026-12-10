@@ -4,7 +4,7 @@ mod mock_host {
     use super::super::mock_host::MockHost;
     use hume_platform::path::AbsolutePath;
     use hume_scripting::GrammarReg;
-    use hume_scripting::host::{CommandHost, LanguageHost};
+    use hume_scripting::host::{CommandReads, CommandWrites, LanguageReads, LanguageWrites};
 
     fn cmd_def(name: &str) -> hume_scripting::ScriptCmdDef {
         hume_scripting::ScriptCmdDef {

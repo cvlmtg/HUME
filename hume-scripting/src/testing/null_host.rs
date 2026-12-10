@@ -26,10 +26,14 @@ use crate::attribution::EntryId;
 use crate::command_name::fold;
 use crate::command_procs::CommandProc;
 use crate::host::{
-    BufferHost, CallTarget, Captures, ClaimRefused, CommandHolder, CommandHost, CommandKind,
-    CursorHost, EditorHost, EventHost, EventShape, EventSubject, LanguageHost, LocationPlace,
-    LspHost, OutputHost, PositionParams, RangeParams, RangesParams, SelectionInfo, SettingsHost,
-    ShownHandle, StoredLanguage, TrackedHold, check_lazy_claim,
+    BufferHost, BufferOptionReads, BufferOptionWrites, BufferReads, BufferWrites, CallTarget,
+    Captures, ClaimRefused, CommandDispatch, CommandHolder, CommandHost, CommandKind, CommandReads,
+    CommandWrites, CursorHost, DispatchGroup, EditorHost, EventHost, EventReads, EventShape,
+    EventSubject, EventWrites, InlineOutput, LanguageHost, LanguageReads, LanguageWrites,
+    LocationPlace, LspHost, LspReads, LspRegistryReads, LspWrites, OutputHost, ParsedTextReads,
+    PositionParams, RangeParams, RangesParams, SelectionInfo, SettingsHost, SettingsReads,
+    SettingsWrites, ShownHandle, StoredLanguage, TerminalWrites, TrackedHold, WorkspaceHost,
+    WorkspaceReads, WorkspaceWrites, check_lazy_claim,
 };
 use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
 use crate::types::{GrammarReg, ScriptCmdDef, ScriptTypedCmdDef};
@@ -78,12 +82,15 @@ impl EditorHost for NullHost {
     fn buffers(&mut self) -> &mut dyn BufferHost {
         self
     }
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost {
+        self
+    }
     fn events(&mut self) -> &mut dyn EventHost {
         self
     }
 }
 
-impl EventHost for NullHost {
+impl EventReads for NullHost {
     fn known_event_names(&self) -> &'static [&'static str] {
         NULL_HOST_EVENT_NAMES
     }
@@ -104,10 +111,28 @@ impl EventHost for NullHost {
             subject,
         })
     }
+}
+
+impl EventWrites for NullHost {
     fn finish_hold(&mut self, _hold: HostToken) {}
 }
 
-impl BufferHost for NullHost {
+impl WorkspaceReads for NullHost {
+    fn cwd(&self) -> AbsolutePath {
+        AbsolutePath::current_dir().expect("the test process has a working directory")
+    }
+    fn search_path(&self) -> Option<std::ffi::OsString> {
+        None
+    }
+}
+
+impl WorkspaceWrites for NullHost {
+    fn set_cwd(&mut self, _path: &AbsolutePath) -> Result<AbsolutePath, String> {
+        Err("NullHost: set_cwd not available".into())
+    }
+}
+
+impl BufferReads for NullHost {
     fn buffer_ids(&self) -> Vec<BufferId> {
         vec![]
     }
@@ -151,15 +176,27 @@ impl BufferHost for NullHost {
     fn buffer_visible_to(&self, _id: BufferId, _visibility: &crate::BufferVisibility) -> bool {
         false
     }
-    fn cwd(&self) -> AbsolutePath {
-        AbsolutePath::current_dir().expect("the test process has a working directory")
-    }
-    fn search_path(&self) -> Option<std::ffi::OsString> {
+    fn live_text(&self, _id: BufferId) -> Option<BufferText> {
         None
     }
-    fn set_cwd(&mut self, _path: &AbsolutePath) -> Result<AbsolutePath, String> {
-        Err("NullHost: set_cwd not available".into())
+    fn word_search_pattern(&self, _id: BufferId, _word: &str) -> Option<String> {
+        None
     }
+    fn buffer_undo_tree(&self, _id: BufferId) -> Option<Vec<crate::host::UndoNode>> {
+        None
+    }
+    fn viewport_range(
+        &mut self,
+        _pane: ShownHandle,
+    ) -> Result<hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine>, String> {
+        Err("NullHost: viewport_range not available".into())
+    }
+    fn buffer_viewport_ranges(&mut self, _id: BufferId) -> crate::host::ViewportLines {
+        crate::host::ViewportLines::default()
+    }
+}
+
+impl BufferWrites for NullHost {
     fn open_buffer(&mut self, _path: &AbsolutePath) -> Result<BufferId, String> {
         Err("NullHost: open_buffer not available".into())
     }
@@ -181,27 +218,18 @@ impl BufferHost for NullHost {
     ) -> Result<PaneHandle, String> {
         Err("NullHost: show_read_only_buffer not available".into())
     }
-    fn live_text(&self, _id: BufferId) -> Option<BufferText> {
-        None
+}
+
+impl SettingsReads for NullHost {
+    fn get_global_option(&self, _key: &str) -> Result<OptionValue, String> {
+        Err("NullHost: get_global_option not available".into())
     }
-    fn word_search_pattern(&self, _id: BufferId, _word: &str) -> Option<String> {
-        None
-    }
-    fn buffer_undo_tree(&self, _id: BufferId) -> Option<Vec<crate::host::UndoNode>> {
-        None
-    }
-    fn viewport_range(
-        &mut self,
-        _pane: ShownHandle,
-    ) -> Result<hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine>, String> {
-        Err("NullHost: viewport_range not available".into())
-    }
-    fn buffer_viewport_ranges(&mut self, _id: BufferId) -> crate::host::ViewportLines {
-        crate::host::ViewportLines::default()
+    fn script_command_budget_ms(&self) -> u64 {
+        10_000
     }
 }
 
-impl SettingsHost for NullHost {
+impl SettingsWrites for NullHost {
     fn set_global_option(
         &mut self,
         _key: &str,
@@ -210,6 +238,22 @@ impl SettingsHost for NullHost {
     ) -> Result<(), String> {
         Err("NullHost: set_global_option not available".into())
     }
+    fn set_scope_styles(
+        &mut self,
+        _styles: Vec<hume_core::ScopeStyleInput>,
+        _origin: ConfigOrigin,
+    ) -> Result<(), String> {
+        Err("NullHost: set_scope_styles not available".into())
+    }
+}
+
+impl BufferOptionReads for NullHost {
+    fn get_buffer_option(&self, _key: &str, _bid: BufferId) -> Result<OptionValue, String> {
+        Err("NullHost: get_buffer_option not available".into())
+    }
+}
+
+impl BufferOptionWrites for NullHost {
     fn set_buffer_option(
         &mut self,
         _key: &str,
@@ -219,34 +263,28 @@ impl SettingsHost for NullHost {
     ) -> Result<BufferOptionWrite, String> {
         Err("NullHost: set_buffer_option not available".into())
     }
-    fn set_scope_styles(
-        &mut self,
-        _styles: Vec<hume_core::ScopeStyleInput>,
-        _origin: ConfigOrigin,
-    ) -> Result<(), String> {
-        Err("NullHost: set_scope_styles not available".into())
-    }
-    fn get_global_option(&self, _key: &str) -> Result<OptionValue, String> {
-        Err("NullHost: get_global_option not available".into())
-    }
-    fn get_buffer_option(&self, _key: &str, _bid: BufferId) -> Result<OptionValue, String> {
-        Err("NullHost: get_buffer_option not available".into())
-    }
-    fn script_command_budget_ms(&self) -> u64 {
-        10_000
-    }
 }
 
-impl LanguageHost for NullHost {
-    fn attach_grammar(&mut self, _reg: &GrammarReg) -> Result<bool, String> {
-        Err("NullHost: attach_grammar not available".into())
-    }
-    fn check_grammar(&self, _name: &str, _source: &hume_core::GrammarSource) -> Result<(), String> {
-        Err("NullHost: check_grammar not available".into())
-    }
+impl LanguageReads for NullHost {
     fn has_grammar(&self, _language: &str) -> bool {
         false
     }
+}
+
+impl LanguageWrites for NullHost {
+    fn attach_grammar(&mut self, _reg: &GrammarReg) -> Result<bool, String> {
+        Err("NullHost: attach_grammar not available".into())
+    }
+    fn check_grammar(
+        &mut self,
+        _name: &str,
+        _source: &hume_core::GrammarSource,
+    ) -> Result<(), String> {
+        Err("NullHost: check_grammar not available".into())
+    }
+}
+
+impl ParsedTextReads for NullHost {
     fn parsed_text_captures(
         &mut self,
         _parsed: HostToken,
@@ -257,20 +295,22 @@ impl LanguageHost for NullHost {
     }
 }
 
-impl CommandHost for NullHost {
+impl CommandReads for NullHost {
     fn call_target(&self, name: &str) -> Result<CallTarget, String> {
         Err(format!("unknown command '{name}'"))
     }
-    fn run_command_sync(
-        &mut self,
-        _name: &str,
-        _pane: PaneHandle,
-        _call: crate::host::NativeCall,
-    ) -> Result<bool, String> {
-        Err("stub host has no native command registry".into())
+    fn defined_command(&self, _name: &str) -> Option<CommandProc> {
+        None
     }
-    fn open_dispatch_group(&mut self) {}
-    fn close_dispatch_group(&mut self) {}
+    fn command_holder(&self, _name: &str) -> Option<CommandHolder> {
+        None
+    }
+    fn lazy_command_owner(&self, _name: &str) -> Option<EntryId> {
+        None
+    }
+}
+
+impl CommandWrites for NullHost {
     fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String> {
         Err(format!(
             "NullHost: '{}' rejected, no command registry",
@@ -283,13 +323,7 @@ impl CommandHost for NullHost {
             def.name
         ))
     }
-    fn defined_command(&self, _name: &str) -> Option<CommandProc> {
-        None
-    }
     fn unregister_commands_registered_in(&mut self, _activation: &EntryId) {}
-    fn command_holder(&self, _name: &str) -> Option<CommandHolder> {
-        None
-    }
     fn register_lazy_commands(
         &mut self,
         _plugin: &EntryId,
@@ -298,10 +332,23 @@ impl CommandHost for NullHost {
     ) -> Result<(), String> {
         Ok(())
     }
-    fn lazy_command_owner(&self, _name: &str) -> Option<EntryId> {
-        None
-    }
     fn unregister_lazy_stubs_of(&mut self, _plugin: &EntryId) {}
+}
+
+impl CommandDispatch for NullHost {
+    fn run_command_sync(
+        &mut self,
+        _name: &str,
+        _pane: PaneHandle,
+        _call: crate::host::NativeCall,
+    ) -> Result<bool, String> {
+        Err("stub host has no native command registry".into())
+    }
+}
+
+impl DispatchGroup for NullHost {
+    fn open_dispatch_group(&mut self) {}
+    fn close_dispatch_group(&mut self) {}
 }
 
 impl CursorHost for NullHost {
@@ -368,6 +415,9 @@ impl EditorHost for RecordingInlineOutputHost {
     fn buffers(&mut self) -> &mut dyn BufferHost {
         &mut self.inner
     }
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost {
+        &mut self.inner
+    }
     fn events(&mut self) -> &mut dyn EventHost {
         &mut self.inner
     }
@@ -376,7 +426,7 @@ impl EditorHost for RecordingInlineOutputHost {
     }
 }
 
-impl OutputHost for RecordingInlineOutputHost {
+impl TerminalWrites for RecordingInlineOutputHost {
     fn claim_terminal(&mut self) -> Result<(), ClaimRefused> {
         if !self.frame_open {
             return Err(ClaimRefused::NoFrame);
@@ -384,6 +434,9 @@ impl OutputHost for RecordingInlineOutputHost {
         self.claims += 1;
         Ok(())
     }
+}
+
+impl InlineOutput for RecordingInlineOutputHost {
     // This host has no command registry to consult (unlike
     // `claim_terminal` above, which is a fixed stance for frame tests, not a
     // per-command decision). The `call!`-nesting behavior
@@ -448,6 +501,9 @@ impl EditorHost for CommandStoreHost {
     fn buffers(&mut self) -> &mut dyn BufferHost {
         &mut self.inner
     }
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost {
+        &mut self.inner
+    }
     fn events(&mut self) -> &mut dyn EventHost {
         &mut self.inner
     }
@@ -456,7 +512,7 @@ impl EditorHost for CommandStoreHost {
     }
 }
 
-impl OutputHost for CommandStoreHost {
+impl TerminalWrites for CommandStoreHost {
     fn claim_terminal(&mut self) -> Result<(), ClaimRefused> {
         if self.refuse_claims {
             return Err(ClaimRefused::Enter(CLAIM_REFUSAL.to_owned()));
@@ -464,6 +520,9 @@ impl OutputHost for CommandStoreHost {
         self.claims += 1;
         Ok(())
     }
+}
+
+impl InlineOutput for CommandStoreHost {
     /// Arms a mappable command registered with `#:inline-output`: the
     /// frame it opens is the depth the truncate restores.
     fn arm_inline_output(&mut self, name: &str) -> Option<usize> {
@@ -518,7 +577,7 @@ impl CommandStoreHost {
     }
 }
 
-impl CommandHost for CommandStoreHost {
+impl CommandReads for CommandStoreHost {
     fn call_target(&self, name: &str) -> Result<CallTarget, String> {
         match self.command_holder(name) {
             Some(CommandHolder::Native) => Ok(CallTarget::Native),
@@ -533,37 +592,8 @@ impl CommandHost for CommandStoreHost {
             None => Err(format!("unknown command '{name}'")),
         }
     }
-    fn run_command_sync(
-        &mut self,
-        name: &str,
-        pane: PaneHandle,
-        call: crate::host::NativeCall,
-    ) -> Result<bool, String> {
-        self.native_calls.push((name.to_owned(), pane, call));
-        Ok(true)
-    }
-    fn open_dispatch_group(&mut self) {
-        self.inner.open_dispatch_group();
-    }
-    fn close_dispatch_group(&mut self) {
-        self.inner.close_dispatch_group();
-    }
-    fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String> {
-        self.register_defined(&def.name, CommandProc::Mappable(def.body.proc.clone()))?;
-        self.registered.push(def);
-        Ok(())
-    }
-    fn register_typed_command(&mut self, def: ScriptTypedCmdDef) -> Result<(), String> {
-        self.register_defined(&def.name, CommandProc::Typed(def.body.proc.clone()))?;
-        self.registered_typed.push(def);
-        Ok(())
-    }
     fn defined_command(&self, name: &str) -> Option<CommandProc> {
         self.defined.get(fold(name).as_ref()).cloned()
-    }
-    fn unregister_commands_registered_in(&mut self, activation: &EntryId) {
-        self.defined
-            .retain(|_, proc| !proc.registered_in(activation));
     }
     fn command_holder(&self, name: &str) -> Option<CommandHolder> {
         let key = fold(name);
@@ -579,6 +609,28 @@ impl CommandHost for CommandStoreHost {
                 entry: entry.clone(),
                 kind: *kind,
             })
+    }
+    fn lazy_command_owner(&self, name: &str) -> Option<EntryId> {
+        self.lazy
+            .get(fold(name).as_ref())
+            .map(|(entry, _)| entry.clone())
+    }
+}
+
+impl CommandWrites for CommandStoreHost {
+    fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String> {
+        self.register_defined(&def.name, CommandProc::Mappable(def.body.proc.clone()))?;
+        self.registered.push(def);
+        Ok(())
+    }
+    fn register_typed_command(&mut self, def: ScriptTypedCmdDef) -> Result<(), String> {
+        self.register_defined(&def.name, CommandProc::Typed(def.body.proc.clone()))?;
+        self.registered_typed.push(def);
+        Ok(())
+    }
+    fn unregister_commands_registered_in(&mut self, activation: &EntryId) {
+        self.defined
+            .retain(|_, proc| !proc.registered_in(activation));
     }
     fn register_lazy_commands(
         &mut self,
@@ -599,13 +651,29 @@ impl CommandHost for CommandStoreHost {
         }
         Ok(())
     }
-    fn lazy_command_owner(&self, name: &str) -> Option<EntryId> {
-        self.lazy
-            .get(fold(name).as_ref())
-            .map(|(entry, _)| entry.clone())
-    }
     fn unregister_lazy_stubs_of(&mut self, plugin: &EntryId) {
         self.lazy.retain(|_, (p, _)| p != plugin);
+    }
+}
+
+impl CommandDispatch for CommandStoreHost {
+    fn run_command_sync(
+        &mut self,
+        name: &str,
+        pane: PaneHandle,
+        call: crate::host::NativeCall,
+    ) -> Result<bool, String> {
+        self.native_calls.push((name.to_owned(), pane, call));
+        Ok(true)
+    }
+}
+
+impl DispatchGroup for CommandStoreHost {
+    fn open_dispatch_group(&mut self) {
+        self.inner.open_dispatch_group();
+    }
+    fn close_dispatch_group(&mut self) {
+        self.inner.close_dispatch_group();
     }
 }
 
@@ -636,6 +704,9 @@ impl EditorHost for EmptyLspHost {
     fn buffers(&mut self) -> &mut dyn BufferHost {
         &mut self.inner
     }
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost {
+        &mut self.inner
+    }
     fn events(&mut self) -> &mut dyn EventHost {
         &mut self.inner
     }
@@ -644,7 +715,25 @@ impl EditorHost for EmptyLspHost {
     }
 }
 
-impl LspHost for EmptyLspHost {
+impl LspRegistryReads for EmptyLspHost {
+    fn lsp_method_feature(&self, _method: &str) -> Option<hume_core::LspFeature> {
+        None
+    }
+    fn lsp_server_claim(
+        &self,
+        _name: &hume_core::ServerName,
+    ) -> hume_core::Claim<hume_core::ServerRegistrationTie> {
+        hume_core::Claim::default()
+    }
+    fn new_supersede_key(&mut self) -> crate::host::SupersedeKey {
+        self.supersede_keys.mint()
+    }
+    fn lsp_language_lists(&self, _language: &str) -> hume_core::LanguageLists {
+        hume_core::LanguageLists::default()
+    }
+}
+
+impl LspReads for EmptyLspHost {
     fn lsp_capabilities(
         &self,
         _server: hume_lsp::backend::ServerId,
@@ -656,9 +745,6 @@ impl LspHost for EmptyLspHost {
         _server: hume_lsp::backend::ServerId,
         _query: crate::types::CapabilityQuery<'_>,
     ) -> Option<std::sync::Arc<serde_json::Value>> {
-        None
-    }
-    fn lsp_method_feature(&self, _method: &str) -> Option<hume_core::LspFeature> {
         None
     }
     fn lsp_servers(&self, _bid: BufferId) -> Result<Vec<crate::ServerRef>, String> {
@@ -677,30 +763,10 @@ impl LspHost for EmptyLspHost {
     fn lsp_server_status(&self) -> Vec<crate::types::LspServerStatusEntry> {
         Vec::new()
     }
-    fn lsp_server_claim(
-        &self,
-        _name: &hume_core::ServerName,
-    ) -> hume_core::Claim<hume_core::ServerRegistrationTie> {
-        hume_core::Claim::default()
-    }
-    fn new_supersede_key(&mut self) -> crate::host::SupersedeKey {
-        self.supersede_keys.mint()
-    }
-    fn lsp_language_lists(&self, _language: &str) -> hume_core::LanguageLists {
-        hume_core::LanguageLists::default()
-    }
     fn lsp_position_params(&self, _pane: ShownHandle) -> Result<PositionParams, String> {
         Err("EmptyLspHost: lsp_position_params not available".into())
     }
-    fn track_position(&mut self, _pane: ShownHandle) -> Result<HostToken, String> {
-        Err("EmptyLspHost: track_position not available".into())
-    }
     fn tracked_position_params(&self, _token: HostToken) -> Option<PositionParams> {
-        None
-    }
-    fn untrack_position(&mut self, _token: HostToken) {}
-    fn keep_tracked_position(&mut self, _token: HostToken) {}
-    fn hold_tracked_position(&self, _token: HostToken) -> Option<TrackedHold> {
         None
     }
     fn lsp_primary_range_params(&self, _pane: ShownHandle) -> Result<RangeParams, String> {
@@ -717,5 +783,16 @@ impl LspHost for EmptyLspHost {
         )],
     ) -> Result<Vec<LocationPlace>, String> {
         Err("EmptyLspHost: lsp_location_places not available".into())
+    }
+}
+
+impl LspWrites for EmptyLspHost {
+    fn track_position(&mut self, _pane: ShownHandle) -> Result<HostToken, String> {
+        Err("EmptyLspHost: track_position not available".into())
+    }
+    fn untrack_position(&mut self, _token: HostToken) {}
+    fn keep_tracked_position(&mut self, _token: HostToken) {}
+    fn hold_tracked_position(&mut self, _token: HostToken) -> Option<TrackedHold> {
+        None
     }
 }

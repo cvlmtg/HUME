@@ -4,7 +4,7 @@
 use super::*;
 use crate::editor::host_impl::EditorHostImpl;
 use hume_core::PaneHandle;
-use hume_scripting::host::EditHost;
+use hume_scripting::host::EditWrites;
 use pretty_assertions::assert_eq;
 
 const PROBE: &str = "paste-text-probe";

@@ -8,7 +8,7 @@ use hume_core::{CommandArg, Count, PaneHandle};
 use crate::Rooted;
 use crate::attribution::{EntryId, Owner};
 use crate::command_procs::{CommandProc, MappableProc, TypedProc};
-use crate::host::{CallTarget, CommandHost, NativeCall};
+use crate::host::{CallTarget, CommandReads, NativeCall};
 use crate::procedures::plugins::{self, Failures};
 use crate::run_state::RunState;
 use crate::types::{ScriptCmdBody, ScriptCmdDef, ScriptTypedCmdBody, ScriptTypedCmdDef};
@@ -243,11 +243,11 @@ pub(crate) enum Called {
     Native,
 }
 
-/// What `call!` reaches by `name`, as [`CommandHost::call_target`] answers,
+/// What `call!` reaches by `name`, as [`CommandReads::call_target`] answers,
 /// entering a script command's frame as [`enter_command`] does. `Err` is the
 /// message `call!` raises for a name it cannot reach.
 ///
-/// [`CommandHost::call_target`]: crate::host::CommandHost::call_target
+/// [`CommandReads::call_target`]: crate::host::CommandReads::call_target
 pub(crate) fn enter_call_target(run: &mut RunState<'_>, name: &str) -> Result<Called, String> {
     Ok(match run.host.read().commands().call_target(name)? {
         CallTarget::Script(proc) => {
@@ -309,7 +309,7 @@ pub(crate) fn command_plugin(run: &mut RunState<'_>, name: &str) -> String {
 /// Whether `(call! name …)` can reach `name`: it is in the command table
 /// (native, defined by a script, or a lazy plugin's stub). Read-only: a lazy
 /// stub is reported, not activated.
-pub(crate) fn command_callable(commands: &mut dyn CommandHost, name: &str) -> bool {
+pub(crate) fn command_callable(commands: &mut dyn CommandReads, name: &str) -> bool {
     commands.call_target(name).is_ok()
 }
 

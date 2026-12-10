@@ -94,7 +94,7 @@ fn lazy_load_stays_declared_body_not_evaluated() {
 /// the host's `Lazy` stub for "my-cmd" maps to the plugin, body not evaluated.
 #[test]
 fn on_command_trigger_populates_registry_body_not_evaluated() {
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandReads;
 
     let (dir, init_path) = plugin_fixture(
         r#"(declare-plugin! "user/tp" #:commands '("my-cmd"))"#,
@@ -221,7 +221,7 @@ fn eager_plugin_body_error_is_contained() {
 /// activation entry is registered.
 #[test]
 fn declare_collision_with_builtin_raises_and_claims_nothing() {
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandReads;
 
     let (dir, init_path) = plugin_fixture(
         r#"(declare-plugin! "user/tp" #:commands '("my-cmd" "move-right"))"#,
@@ -338,7 +338,7 @@ fn command_plugin_forgets_undefined_stub_after_activation() {
 /// evaluated successfully.
 #[test]
 fn activate_plugin_drops_command_trigger_on_loaded() {
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandReads;
 
     let (dir, init_path) = plugin_fixture(
         r#"(declare-plugin! "user/tp" #:commands '("my-cmd"))"#,
@@ -443,7 +443,7 @@ fn activate_plugin_drops_language_activation_on_loaded() {
 /// config, so no activation runs and nothing is logged.
 #[test]
 fn declare_then_load_keeps_the_plugin_lazy() {
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandReads;
 
     let (dir, init_path) = plugin_fixture(
         "(declare-plugin! \"user/tp\" #:commands '(\"my-cmd\"))\n(load-plugin! \"user/tp\")",
@@ -486,7 +486,7 @@ fn declare_then_load_keeps_the_plugin_lazy() {
 /// plugin `Loaded` with no stub for its commands.
 #[test]
 fn load_then_declare_raises() {
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandReads;
 
     let (dir, init_path) = plugin_fixture(
         "(load-plugin! \"user/tp\")\n(declare-plugin! \"user/tp\" #:commands '(\"my-cmd\"))",
@@ -525,7 +525,7 @@ fn load_then_declare_raises() {
 /// declare raises.
 #[test]
 fn load_then_declare_on_lazy_plugin_raises() {
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandReads;
 
     let (dir, init_path) = plugin_fixture(
         "(load-plugin! \"user/tp\")\n(declare-plugin! \"user/tp\" #:commands '(\"my-cmd\"))",

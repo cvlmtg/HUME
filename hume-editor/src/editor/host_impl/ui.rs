@@ -10,10 +10,17 @@ use crate::editor::syntax::GrammarLoads;
 use hume_core::{HostToken, NonEmpty, Severity, TruncateEnd};
 use hume_scripting::host::{
     DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerFeedMode, PickerOpts,
-    PickerSourceOpts, PickerStep, PopupKind, RowDisplay, SetError, UiHost,
+    PickerSourceOpts, PickerStep, PopupKind, RowDisplay, SetError, UiReads, UiWrites,
 };
 
-impl<'a> UiHost for EditorHostImpl<'a> {
+impl<'a> UiReads for EditorHostImpl<'a> {
+    fn drawer_selection(&self, token: HostToken) -> Option<(hume_scripting::Rooted, usize)> {
+        let drawer = self.state.input.drawer_with_token(token)?;
+        Some((drawer.selected_payload()?.clone(), drawer.selected))
+    }
+}
+
+impl<'a> UiWrites for EditorHostImpl<'a> {
     // ── Minibuffer prompt ────────────────────────────────────────────────
     fn on_next_char(&mut self, callback: hume_scripting::Callback) -> Result<(), String> {
         crate::editor::input_stack::read_script_char(self.state, self.view, callback)
@@ -202,11 +209,6 @@ impl<'a> UiHost for EditorHostImpl<'a> {
     ) -> Result<bool, SetError> {
         let rows = DrawerRows::script(items, callback, &mut self.view.registry)?;
         Ok(self.state.set_drawer_items(token, rows, selected))
-    }
-
-    fn drawer_selection(&self, token: HostToken) -> Option<(hume_scripting::Rooted, usize)> {
-        let drawer = self.state.input.drawer_with_token(token)?;
-        Some((drawer.selected_payload()?.clone(), drawer.selected))
     }
 
     // ── Fuzzy picker ──────────────────────────────────────────────────────

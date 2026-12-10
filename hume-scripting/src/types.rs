@@ -17,7 +17,7 @@ pub use lsp::{
 
 /// A script command definition built by `define-command!` during init or
 /// plugin load, passed straight to
-/// [`crate::host::CommandHost::register_command`].
+/// [`crate::host::CommandWrites::register_command`].
 #[derive(Debug)]
 pub struct ScriptCmdDef {
     pub name: String,
@@ -47,7 +47,7 @@ pub struct ScriptCmdBody {
 
 /// A script typed-command definition built by `define-typed-command!` during
 /// init or plugin load, passed straight to
-/// [`crate::host::CommandHost::register_typed_command`].
+/// [`crate::host::CommandWrites::register_typed_command`].
 #[derive(Debug)]
 pub struct ScriptTypedCmdDef {
     pub name: String,

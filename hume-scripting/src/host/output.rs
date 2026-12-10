@@ -1,6 +1,6 @@
 //! Terminal-safety state around `#:inline-output` commands.
 
-/// Why [`OutputHost::claim_terminal`] refused the terminal.
+/// Why [`TerminalWrites::claim_terminal`] refused the terminal.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ClaimRefused {
     /// No `#:inline-output` command's frame is open.
@@ -9,9 +9,8 @@ pub enum ClaimRefused {
     Enter(String),
 }
 
-/// Terminal-safety state around `#:inline-output` commands, accessed
-/// through [`EditorHost::output`](super::EditorHost::output).
-pub trait OutputHost {
+/// The claim of the terminal by a builtin that writes to it.
+pub trait TerminalWrites {
     /// Claims the terminal for a builtin about to write to it (text a
     /// script wrote to its output port, a subprocess with inherited stdio).
     /// Refused with [`ClaimRefused::NoFrame`] unless an `#:inline-output`
@@ -23,7 +22,11 @@ pub trait OutputHost {
     /// output: a command whose body only logs never flashes an empty screen
     /// or blocks on an unnecessary keypress.
     fn claim_terminal(&mut self) -> Result<(), ClaimRefused>;
+}
 
+/// The bracket a `call!`ed `#:inline-output` command runs in, which only the
+/// session's own machinery arms and truncates.
+pub trait InlineOutput {
     /// Arms the bracket for a `(call! name …)`-dispatched command if `name`
     /// is a script command declared `#:inline-output #t`. Returns the depth
     /// to truncate back to at the matching [`Self::truncate_inline_output`]:
@@ -42,3 +45,9 @@ pub trait OutputHost {
     /// a depth rather than popping the top frame.
     fn truncate_inline_output(&mut self, depth: usize);
 }
+
+/// Terminal-safety state around `#:inline-output` commands, accessed
+/// through [`EditorHost::output`](super::EditorHost::output).
+pub trait OutputHost: TerminalWrites + InlineOutput {}
+
+impl<T: TerminalWrites + InlineOutput + ?Sized> OutputHost for T {}

@@ -154,7 +154,7 @@ fn show_popup_rejects_an_unknown_anchor() {
 #[test]
 fn show_popup_scrollable_does_not_land_above_an_open_picker() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
+    use hume_scripting::host::UiWrites;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
 

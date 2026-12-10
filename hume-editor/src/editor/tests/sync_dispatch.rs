@@ -4,7 +4,7 @@ use hume_scripting::host::NativeCall;
 
 use crate::editor::host_impl::EditorHostImpl;
 use crate::testing::MockHost;
-use hume_scripting::host::{CommandHost, CursorHost};
+use hume_scripting::host::{CommandDispatch, CommandReads, CursorHost};
 
 // ── Unit tests: run_command_sync ──────────────────────────────────────────────
 
@@ -1272,8 +1272,6 @@ fn plugin_calls_plugin_cursor_read_is_live() {
 /// dispatch tests.
 #[test]
 fn procs_recorded_after_define_command() {
-    use hume_scripting::host::CommandHost as _;
-
     let mut host = bare_host(&Dirs::none());
     let mut mock = MockHost::new();
     host.eval_source(

@@ -17,7 +17,7 @@
 use super::*;
 use hume_core::PaneHandle;
 use hume_scripting::host::NativeCall;
-use hume_scripting::host::{BufferHost, CommandHost, EditHost};
+use hume_scripting::host::{BufferWrites, CommandDispatch, EditWrites};
 use pretty_assertions::assert_eq;
 
 // ── switch-to-buffer! ───────────────────────────────────────────────────────

@@ -6,9 +6,9 @@ use crate::editor::registry::{MappableCommand, ScriptCommand};
 use crate::editor::tui::ActiveTui;
 
 use super::EditorHostImpl;
-use hume_scripting::host::{ClaimRefused, OutputHost};
+use hume_scripting::host::{ClaimRefused, InlineOutput, TerminalWrites};
 
-impl<'a> OutputHost for EditorHostImpl<'a> {
+impl<'a> TerminalWrites for EditorHostImpl<'a> {
     fn claim_terminal(&mut self) -> Result<(), ClaimRefused> {
         // Whichever host armed the open frame. Entry reads the frame's own
         // captured `tui`/`kitty`, not `self.tui`/`self.kitty_enabled`: this
@@ -43,7 +43,9 @@ impl<'a> OutputHost for EditorHostImpl<'a> {
         self.state.inline_output.mark_entered(entered);
         Ok(())
     }
+}
 
+impl<'a> InlineOutput for EditorHostImpl<'a> {
     fn arm_inline_output(&mut self, name: &str) -> Option<usize> {
         // No inline-output authority at all (`EditorHostImpl::new`), checked
         // first so a `declared` match never pushes a frame this host has no

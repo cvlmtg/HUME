@@ -722,7 +722,7 @@ fn following_the_log_moves_another_sources_highlights_with_the_text() {
     ed.report(Severity::Warning, "w1");
     let bid = open_messages(&mut ed);
     // "[warning] w0\n" is 13 chars, so w1's text starts at 23.
-    hume_scripting::host::DecorationHost::set_extra_highlights(
+    hume_scripting::host::DecorationWrites::set_extra_highlights(
         &mut crate::editor::host_impl::EditorHostImpl::new(&mut ed.state, &mut ed.view),
         "other".to_string(),
         bid,

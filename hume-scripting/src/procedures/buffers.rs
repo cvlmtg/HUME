@@ -10,7 +10,7 @@ use hume_rope::offset::ExclusiveRange;
 use regex_cursor::engines::meta::Regex;
 
 use crate::ScriptValue;
-use crate::host::{BufferHost, CursorHost, SelectionInfo, ShownHandle};
+use crate::host::{BufferReads, BufferWrites, CursorHost, SelectionInfo, ShownHandle};
 use crate::ids::BufferGeneration;
 use crate::procedures::panes::not_live;
 use crate::run_state::RunState;
@@ -60,12 +60,12 @@ pub(crate) fn panes(run: &mut RunState<'_>) -> Result<Vec<PaneHandle>, String> {
 
 /// Every pane showing `bid`: the focused one first, then the rest of the
 /// active tab, then the other tabs in order, each tab's focused pane first.
-pub(crate) fn buffer_panes(buffers: &mut dyn BufferHost, bid: BufferId) -> Vec<PaneHandle> {
+pub(crate) fn buffer_panes(buffers: &mut dyn BufferReads, bid: BufferId) -> Vec<PaneHandle> {
     buffers.buffer_panes(bid)
 }
 
 /// `bid`'s absolute path, `None` for an unsaved buffer.
-pub(crate) fn buffer_path(buffers: &mut dyn BufferHost, bid: BufferId) -> Option<String> {
+pub(crate) fn buffer_path(buffers: &mut dyn BufferReads, bid: BufferId) -> Option<String> {
     buffers
         .buffer_path(bid)
         .map(|path| path.to_string_lossy().into_owned())
@@ -74,25 +74,25 @@ pub(crate) fn buffer_path(buffers: &mut dyn BufferHost, bid: BufferId) -> Option
 /// `bid`'s display name. The buffer was checked live when its pane argument
 /// resolved, so the not-live error is for a host that answers inconsistently
 /// with `buffer_exists`.
-pub(crate) fn buffer_name(buffers: &mut dyn BufferHost, bid: BufferId) -> Result<String, String> {
+pub(crate) fn buffer_name(buffers: &mut dyn BufferReads, bid: BufferId) -> Result<String, String> {
     buffers
         .buffer_display_name(bid)
         .ok_or_else(|| not_live("pane", bid))
 }
 
 /// Whether `bid` names an open buffer.
-pub(crate) fn buffer_live(buffers: &mut dyn BufferHost, bid: BufferId) -> bool {
+pub(crate) fn buffer_live(buffers: &mut dyn BufferReads, bid: BufferId) -> bool {
     buffers.buffer_exists(bid)
 }
 
 /// Whether `pane` names a pane that still exists and still shows its own
 /// buffer.
-pub(crate) fn pane_live(buffers: &mut dyn BufferHost, pane: PaneHandle) -> bool {
+pub(crate) fn pane_live(buffers: &mut dyn BufferReads, pane: PaneHandle) -> bool {
     buffers.pane_live(pane)
 }
 
 /// Whether `bid` has unsaved edits.
-pub(crate) fn buffer_dirty(buffers: &mut dyn BufferHost, bid: BufferId) -> Result<bool, String> {
+pub(crate) fn buffer_dirty(buffers: &mut dyn BufferReads, bid: BufferId) -> Result<bool, String> {
     buffers
         .buffer_is_dirty(bid)
         .ok_or_else(|| not_live("pane", bid))
@@ -100,7 +100,7 @@ pub(crate) fn buffer_dirty(buffers: &mut dyn BufferHost, bid: BufferId) -> Resul
 
 /// Whether `bid` is a read-only view buffer.
 pub(crate) fn buffer_read_only(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
 ) -> Result<bool, String> {
     buffers
@@ -111,13 +111,16 @@ pub(crate) fn buffer_read_only(
 /// `bid`'s live text. `bid` was checked live when the pane argument
 /// resolved, so the not-live error is for a host that answers inconsistently
 /// with `buffer_exists`.
-pub(crate) fn live_text(buffers: &mut dyn BufferHost, bid: BufferId) -> Result<BufferText, String> {
+pub(crate) fn live_text(
+    buffers: &mut dyn BufferReads,
+    bid: BufferId,
+) -> Result<BufferText, String> {
     buffers.live_text(bid).ok_or_else(|| not_live("pane", bid))
 }
 
 /// The generation of `bid`'s text now.
 pub(crate) fn buffer_generation(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
 ) -> Result<BufferGeneration, String> {
     Ok(BufferGeneration {
@@ -130,7 +133,7 @@ pub(crate) fn buffer_generation(
 /// hashmap, `#f` for none. Moves no selection and leaves the current search
 /// alone.
 pub(crate) fn buffer_search(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
     re: &Regex,
 ) -> Result<ScriptValue, String> {
@@ -145,7 +148,7 @@ pub(crate) fn buffer_search(
 /// The search input `*` sets for `word` in `bid`'s text. `Err` for an empty
 /// word.
 pub(crate) fn word_search_pattern(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
     word: &str,
 ) -> Result<String, String> {
@@ -160,7 +163,7 @@ pub(crate) fn word_search_pattern(
 /// One hashmap per revision of `bid`'s undo history, in id order: `id`,
 /// `parent` (`#f` for the root), `age-secs`, `current?` and `saved?`.
 pub(crate) fn buffer_undo_tree(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
 ) -> Result<ScriptValue, String> {
     let nodes = buffers
@@ -189,7 +192,7 @@ pub(crate) fn buffer_undo_tree(
 /// `bid`'s live text, or the chars in `range`, `(start, end)` end-exclusive.
 /// `Err` for a range past the text or ending before it starts.
 pub(crate) fn buffer_text(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
     range: Option<(usize, usize)>,
 ) -> Result<String, String> {
@@ -206,7 +209,7 @@ pub(crate) fn buffer_text(
 /// The content line count of `bid`'s text, without the phantom line past the
 /// structural trailing `\n`.
 pub(crate) fn buffer_line_count(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
 ) -> Result<usize, String> {
     Ok(live_text(buffers, bid)?.content_line_count().get())
@@ -214,7 +217,7 @@ pub(crate) fn buffer_line_count(
 
 /// The length of `bid`'s text in chars, structural trailing `\n` included.
 pub(crate) fn buffer_char_count(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
 ) -> Result<usize, String> {
     Ok(live_text(buffers, bid)?.len_chars())
@@ -224,7 +227,7 @@ pub(crate) fn buffer_char_count(
 /// or all of them, each with its line break stripped. `Err` for a range past
 /// the line count or ending before it starts.
 pub(crate) fn buffer_lines(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
     range: Option<(usize, usize)>,
 ) -> Result<Vec<String>, String> {
@@ -301,7 +304,7 @@ pub(crate) fn content_line_bound(
 /// an `idx` equal to the length in chars is on the last content line. `Err`
 /// for an `idx` past the length.
 pub(crate) fn char_offset_to_line(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
     idx: usize,
 ) -> Result<usize, String> {
@@ -313,7 +316,7 @@ pub(crate) fn char_offset_to_line(
 /// The char offset content `line` starts at in `bid`'s text. `Err` for a
 /// `line` past the content line count.
 pub(crate) fn line_to_char_offset(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
     line: usize,
 ) -> Result<usize, String> {
@@ -331,7 +334,7 @@ pub(crate) fn line_to_char_offset(
 /// `EditorState.pending_language_detection` instead; `Editor::
 /// apply_script_effects` drains it once this eval returns.
 pub(crate) fn open_buffer(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferWrites,
     path: &AbsolutePath,
 ) -> Result<PaneHandle, String> {
     buffers.open_buffer(path).map(PaneHandle::buffer_only)
@@ -342,7 +345,7 @@ pub(crate) fn open_buffer(
 /// fallout at once, not as a deferred effect, so the next `focused_pane` read
 /// already sees it.
 pub(crate) fn close_buffer(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferWrites,
     bid: BufferId,
     discard_unsaved: bool,
 ) -> Result<(), String> {
@@ -352,7 +355,7 @@ pub(crate) fn close_buffer(
 /// Points `pane`'s pane at `target`'s buffer, recording the position it
 /// leaves in the jump list.
 pub(crate) fn switch_to_buffer(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferWrites,
     pane: ShownHandle,
     target: BufferId,
 ) -> Result<PaneHandle, String> {
@@ -363,7 +366,7 @@ pub(crate) fn switch_to_buffer(
 /// replacing the text a buffer of that name already holds. `Err` for an
 /// empty `name` and for a name the editor's own views use.
 pub(crate) fn show_read_only_buffer(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferWrites,
     pane: ShownHandle,
     name: &str,
     text: &str,
@@ -415,7 +418,7 @@ pub(crate) fn symbol_under_cursor(
 /// The lines `pane`'s pane shows below its scope header rows, as a
 /// `start-line`/`end-line` range, background tabs included.
 pub(crate) fn viewport_range(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     pane: ShownHandle,
 ) -> Result<ScriptValue, String> {
     buffers.viewport_range(pane).map(ScriptValue::LineRange)
@@ -425,7 +428,7 @@ pub(crate) fn viewport_range(
 /// ranges sorted by start with overlapping or touching ones joined, `headers`
 /// the lines the panes' scope header rows show that no range covers, joined
 /// the same way. Both are empty when no pane shows the buffer.
-pub(crate) fn buffer_viewport_ranges(buffers: &mut dyn BufferHost, bid: BufferId) -> ScriptValue {
+pub(crate) fn buffer_viewport_ranges(buffers: &mut dyn BufferReads, bid: BufferId) -> ScriptValue {
     let shown = buffers.buffer_viewport_ranges(bid);
     let list = |ranges: Vec<ExclusiveRange<ContentLine>>| {
         ScriptValue::List(ranges.into_iter().map(ScriptValue::LineRange).collect())

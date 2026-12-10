@@ -5,7 +5,7 @@ use super::unix::{host_with_plugin, secondary};
 use super::*;
 use crate::attribution::{EntryId, PluginId};
 use crate::command_procs::CommandProc;
-use crate::host::EditorHost;
+use crate::host::{CommandReads, EditorHost};
 use crate::lazy::PluginState;
 use crate::testing::null_host::{CommandStoreHost, NullHost};
 use tempfile::TempDir;

@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::editor::focus::switch_pane_to_buffer;
-use hume_scripting::host::EditHost;
+use hume_scripting::host::EditWrites;
 use pretty_assertions::assert_eq;
 
 fn undo_selection(ed: &mut Editor) {

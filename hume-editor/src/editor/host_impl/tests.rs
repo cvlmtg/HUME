@@ -1,6 +1,6 @@
 use hume_core::{BufferId, OnUnsaved, Side};
 use hume_platform::path::AbsolutePath;
-use hume_scripting::host::{BufferHost, LanguageHost};
+use hume_scripting::host::{BufferWrites, LanguageWrites};
 
 use crate::editor::Editor;
 use crate::editor::tests::{co, init_host};
@@ -126,7 +126,7 @@ fn validate_offset_rejects_after_on_the_trailing_newline() {
 mod conceals {
     use hume_decorations::{ConcealEntry, ConcealEntrySpan};
     use hume_editing::text::BufferText;
-    use hume_scripting::host::{DecorationHost, SetError};
+    use hume_scripting::host::{DecorationWrites, SetError};
     use hume_scripting::{ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText};
     use proptest::prelude::*;
 

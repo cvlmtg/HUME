@@ -66,8 +66,32 @@ impl SupersedeKeys {
     }
 }
 
-/// LSP server introspection, accessed through [`EditorHost::lsp`](super::EditorHost::lsp).
-pub trait LspHost {
+/// The language servers' registrations, and the supersede keys requests
+/// are sent with. A key does nothing until a request sent with it is
+/// queued, so minting one changes nothing another call sees.
+pub trait LspRegistryReads {
+    /// The feature a standard request `method` belongs to (`textDocument/hover`
+    /// is `hover`'s), or `None` for any other method.
+    fn lsp_method_feature(&self, method: &str) -> Option<LspFeature>;
+
+    /// The origin of `name`'s registration (not necessarily attached or
+    /// running), empty when it is not registered, as of the last applied
+    /// effect: the `lsp-server-registered?` builtin applies the ops queued
+    /// in its own eval on top of it.
+    fn lsp_server_claim(&self, name: &ServerName) -> Claim<ServerRegistrationTie>;
+
+    /// A key no other call has returned, for `lsp-supersede-key`.
+    fn new_supersede_key(&mut self) -> SupersedeKey;
+
+    /// `language`'s server lists as they stand, for a reader to replay this
+    /// eval's queued list writes onto and plan from
+    /// ([`hume_core::LanguageLists::plan`]).
+    fn lsp_language_lists(&self, language: &str) -> LanguageLists;
+}
+
+/// The servers attached and running, and the params of a request read from
+/// a pane or a tracked position. Live: a config's top level has none.
+pub trait LspReads {
     /// `server`'s wire `ServerCapabilities`, or `None` if it is no longer
     /// running or has not finished its handshake. Shared through `Arc` so
     /// the `JsonHandle` `(lsp-capabilities …)` returns is not rebuilt per
@@ -83,10 +107,6 @@ pub trait LspHost {
         server: ServerId,
         query: CapabilityQuery<'_>,
     ) -> Option<Arc<serde_json::Value>>;
-
-    /// The feature a standard request `method` belongs to (`textDocument/hover`
-    /// is `hover`'s), or `None` for any other method.
-    fn lsp_method_feature(&self, method: &str) -> Option<LspFeature>;
 
     /// Every server attached to `bid`, in any state, in order. `Err` for a
     /// closed buffer.
@@ -106,48 +126,14 @@ pub trait LspHost {
     /// One entry per running server instance.
     fn lsp_server_status(&self) -> Vec<crate::types::LspServerStatusEntry>;
 
-    /// The origin of `name`'s registration (not necessarily attached or
-    /// running), empty when it is not registered, as of the last applied
-    /// effect: the `lsp-server-registered?` builtin applies the ops queued
-    /// in its own eval on top of it.
-    fn lsp_server_claim(&self, name: &ServerName) -> Claim<ServerRegistrationTie>;
-
-    /// A key no other call has returned, for `lsp-supersede-key`.
-    fn new_supersede_key(&mut self) -> SupersedeKey;
-
-    /// `language`'s server lists as they stand, for a reader to replay this
-    /// eval's queued list writes onto and plan from
-    /// ([`hume_core::LanguageLists::plan`]).
-    fn lsp_language_lists(&self, language: &str) -> LanguageLists;
-
     /// The document and primary cursor head of `pane`'s pane.
     fn lsp_position_params(&self, pane: ShownHandle) -> Result<PositionParams, String>;
-
-    /// `(track-position! pane)`: remembers the primary cursor head in
-    /// `pane`'s pane, carried through every edit, and returns the token
-    /// naming it.
-    fn track_position(&mut self, pane: ShownHandle) -> Result<HostToken, String>;
 
     /// `(tracked-position-params token)`: the
     /// [`lsp_position_params`](Self::lsp_position_params) shape for where the
     /// tracked position is now. `None` for a released or unknown token, or
     /// a closed buffer or one whose text was replaced; never an error.
     fn tracked_position_params(&self, token: HostToken) -> Option<PositionParams>;
-
-    /// `(untrack-position! token)`: releases the position. A released or
-    /// unknown token is a no-op.
-    fn untrack_position(&mut self, token: HostToken);
-
-    /// `(keep-tracked-position! token)`: keeps a position an `lsp-request!`
-    /// holds through `#:tracked` past its callback. A released or unknown
-    /// token is a no-op.
-    fn keep_tracked_position(&mut self, token: HostToken);
-
-    /// `lsp-request!`'s `#:tracked`: the request's hold on `token`'s
-    /// position, taken as the request is queued, so a request discarded
-    /// with the code that queued it releases the position too. `None` for a
-    /// released or unknown token.
-    fn hold_tracked_position(&self, token: HostToken) -> Option<TrackedHold>;
 
     /// Same as [`lsp_position_params`](Self::lsp_position_params) but the
     /// range the primary selection covers.
@@ -184,7 +170,36 @@ pub trait LspHost {
     ) -> Result<Vec<LocationPlace>, String>;
 }
 
-/// One entry of [`LspHost::lsp_location_places`]'s result.
+/// The positions tracked for `#:tracked`, and the holds requests take on
+/// them.
+pub trait LspWrites {
+    /// `(track-position! pane)`: remembers the primary cursor head in
+    /// `pane`'s pane, carried through every edit, and returns the token
+    /// naming it.
+    fn track_position(&mut self, pane: ShownHandle) -> Result<HostToken, String>;
+
+    /// `(untrack-position! token)`: releases the position. A released or
+    /// unknown token is a no-op.
+    fn untrack_position(&mut self, token: HostToken);
+
+    /// `(keep-tracked-position! token)`: keeps a position an `lsp-request!`
+    /// holds through `#:tracked` past its callback. A released or unknown
+    /// token is a no-op.
+    fn keep_tracked_position(&mut self, token: HostToken);
+
+    /// `lsp-request!`'s `#:tracked`: the request's hold on `token`'s
+    /// position, taken as the request is queued, so a request discarded
+    /// with the code that queued it releases the position too. `None` for a
+    /// released or unknown token.
+    fn hold_tracked_position(&mut self, token: HostToken) -> Option<TrackedHold>;
+}
+
+/// LSP server introspection, accessed through [`EditorHost::lsp`](super::EditorHost::lsp).
+pub trait LspHost: LspRegistryReads + LspReads + LspWrites {}
+
+impl<T: LspRegistryReads + LspReads + LspWrites + ?Sized> LspHost for T {}
+
+/// One entry of [`LspReads::lsp_location_places`]'s result.
 #[derive(Debug, Clone)]
 pub enum LocationPlace {
     Found(Place),
@@ -207,7 +222,7 @@ pub enum PlaceCol {
 }
 
 /// One `lsp-locations->places` result entry. See
-/// [`LspHost::lsp_location_places`].
+/// [`LspReads::lsp_location_places`].
 #[derive(Debug, Clone)]
 pub struct Place {
     /// The URI's decoded display path (`hume_lsp::uri::uri_to_display_string`).

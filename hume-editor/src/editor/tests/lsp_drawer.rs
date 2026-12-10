@@ -206,7 +206,7 @@ fn drawer_scrolls_a_far_selected_row_into_view() {
 #[test]
 fn show_drawer_list_over_a_live_popup_clears_it() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::{PopupKind, UiHost};
+    use hume_scripting::host::{PopupKind, UiWrites};
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     let pane = focused_pane(&ed);
@@ -248,7 +248,6 @@ fn show_drawer_list_over_a_live_popup_clears_it() {
 fn show_drawer_list_drops_silently_when_a_picker_is_open() {
     use crate::editor::host_impl::EditorHostImpl;
     use hume_core::Severity;
-    use hume_scripting::host::UiHost;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     open_test_picker(&mut ed, &[]);
@@ -340,7 +339,6 @@ fn insert_above_an_open_drawer_then_esc_leaves_the_drawer_fully_functional() {
 fn show_drawer_list_from_insert_warns_instead_of_opening() {
     use crate::editor::host_impl::EditorHostImpl;
     use hume_core::Severity;
-    use hume_scripting::host::UiHost;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     ed.feed_key(key('i')); // enter Insert mode
@@ -432,7 +430,6 @@ fn clamp_drawer_scroll_to_terminal_caps_scroll_when_the_list_shrinks() {
 #[test]
 fn close_drawer_drops_the_callback_without_invoking_it() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     let token = open_drawer_via_host(&mut ed, &["a", "b"]);
@@ -458,7 +455,6 @@ fn close_drawer_drops_the_callback_without_invoking_it() {
 #[test]
 fn close_drawer_with_a_mismatched_token_leaves_it_open() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     open_drawer_via_host(&mut ed, &["a"]);
@@ -482,7 +478,6 @@ fn close_drawer_with_a_mismatched_token_leaves_it_open() {
 #[test]
 fn update_drawer_list_with_a_mismatched_token_is_a_noop_false() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     open_drawer_via_host(&mut ed, &["a", "b"]);
@@ -512,7 +507,7 @@ fn update_drawer_list_with_a_mismatched_token_is_a_noop_false() {
 #[test]
 fn drawer_selection_with_a_mismatched_token_reports_none() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
+    use hume_scripting::host::UiReads;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     let token = open_drawer_via_host(&mut ed, &["a"]);
@@ -550,7 +545,6 @@ fn drawer_selection_with_a_mismatched_token_reports_none() {
 #[test]
 fn close_drawer_closes_a_drawer_buried_under_insert_leaving_insert_intact() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
 
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdefgh\n");
@@ -596,7 +590,6 @@ fn close_drawer_closes_a_drawer_buried_under_insert_leaving_insert_intact() {
 #[test]
 fn close_drawer_leaves_a_menu_open_when_one_sits_above_it() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
 
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdefgh\n");

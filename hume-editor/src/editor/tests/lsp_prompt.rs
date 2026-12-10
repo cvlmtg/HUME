@@ -116,7 +116,7 @@ fn second_prompt_while_one_is_open_errors() {
 #[test]
 fn close_drawer_leaves_a_buried_prompt_open_and_unfired() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
+    use hume_scripting::host::UiWrites;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     let token = open_drawer_via_host(&mut ed, &["a"]);

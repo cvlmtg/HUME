@@ -7,7 +7,7 @@ use crate::types::{ScriptCmdDef, ScriptTypedCmdDef};
 use hume_core::{CommandArg, Count, PaneHandle};
 
 /// How a script invokes a native command: everything
-/// [`CommandHost::run_command_sync`] takes besides the command and its pane.
+/// [`CommandDispatch::run_command_sync`] takes besides the command and its pane.
 /// The default is a bare keypress: no count, no extend, no register, no
 /// operand.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -46,7 +46,7 @@ impl CommandKind {
     }
 }
 
-/// What holds a command name, as [`CommandHost::command_holder`] reports it.
+/// What holds a command name, as [`CommandReads::command_holder`] reports it.
 #[derive(Debug, Clone)]
 pub enum CommandHolder {
     /// A native command, or a native typed command's alias.
@@ -112,14 +112,64 @@ pub enum CallTarget {
     Lazy(EntryId),
 }
 
-/// Command registry queries, synchronous native dispatch, and script command
-/// registration, accessed through [`EditorHost::commands`](super::EditorHost::commands).
-pub trait CommandHost {
+/// What holds a command name, and what `call!` reaches by one.
+pub trait CommandReads {
     /// What `call!` reaches by `name`. `Err` with the message `call!` raises
     /// for a name it cannot reach: unknown, a typed command, or a key-only
     /// command. Never runs the command.
     fn call_target(&self, name: &str) -> Result<CallTarget, String>;
 
+    /// What holds `name` (in any case), or `None` for a free name.
+    fn command_holder(&self, name: &str) -> Option<CommandHolder>;
+
+    /// The proc of the script command (mappable or typed) registered under
+    /// `name` (in any case), or `None` for a native command, a `Lazy`
+    /// stub, or an unknown name.
+    fn defined_command(&self, name: &str) -> Option<CommandProc>;
+
+    /// The plugin that owns `name`'s `Lazy` stub (mappable or typed alike),
+    /// or `None` if `name` is not a pending lazy activation entry (already
+    /// activated, never declared, or a non-lazy command).
+    fn lazy_command_owner(&self, name: &str) -> Option<EntryId>;
+}
+
+/// The registration of script commands and lazy stubs, and its rollback.
+pub trait CommandWrites {
+    /// Registers a script command from `define-command!`, inline during init
+    /// or plugin load. Refuses a name [`CommandProc::check_define`] refuses;
+    /// the one holder it replaces is the defining body's own `Lazy` stub.
+    fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String>;
+
+    /// Registers a script typed command from `define-typed-command!`, under
+    /// [`Self::register_command`]'s naming rule.
+    fn register_typed_command(&mut self, def: ScriptTypedCmdDef) -> Result<(), String>;
+
+    /// Remove every script command (mappable or typed) defined while
+    /// `activation`'s body ran. The rollback of a failed activation. Native
+    /// commands and `Lazy` stubs are never removed.
+    fn unregister_commands_registered_in(&mut self, activation: &EntryId);
+
+    /// Registers `plugin`'s `Lazy` activation stubs for `declare-plugin!`,
+    /// one per name in `commands` and in `typed_commands`, all distinct. All
+    /// or nothing: `Err` for the first name [`check_lazy_claim`] refuses,
+    /// with no stub registered.
+    fn register_lazy_commands(
+        &mut self,
+        plugin: &EntryId,
+        commands: &[String],
+        typed_commands: &[String],
+    ) -> Result<(), String>;
+
+    /// Removes every remaining `Lazy` stub `plugin` owns, mappable and typed
+    /// alike, after its activation either way. On success an unreplaced stub
+    /// is dead, since the body never runs again; on failure every claimed
+    /// name must be freed for a later plugin. Resolved script commands stay.
+    fn unregister_lazy_stubs_of(&mut self, plugin: &EntryId);
+}
+
+/// Synchronous native dispatch. Live: a config's top level has no pane to
+/// run a command on.
+pub trait CommandDispatch {
     /// Runs the native command `name` synchronously; a later read in the
     /// same eval sees its effect. A name that is not a native command is an
     /// `Err`.
@@ -148,9 +198,13 @@ pub trait CommandHost {
         pane: PaneHandle,
         call: NativeCall,
     ) -> Result<bool, String>;
+}
 
+/// The group a session's native commands run in, which only the session
+/// itself opens and closes.
+pub trait DispatchGroup {
     /// Opens the group of native commands one script session runs through
-    /// [`Self::run_command_sync`]: together they change each pane's
+    /// [`CommandDispatch::run_command_sync`]: together they change each pane's
     /// selections by one selection-undo step. Called once per session,
     /// before its body; sessions never nest.
     fn open_dispatch_group(&mut self);
@@ -158,48 +212,10 @@ pub trait CommandHost {
     /// Closes the group [`Self::open_dispatch_group`] opened, whether the
     /// session returned, raised or ran out of budget.
     fn close_dispatch_group(&mut self);
-
-    /// What holds `name` (in any case), or `None` for a free name.
-    fn command_holder(&self, name: &str) -> Option<CommandHolder>;
-
-    /// Registers a script command from `define-command!`, inline during init
-    /// or plugin load. Refuses a name [`CommandProc::check_define`] refuses;
-    /// the one holder it replaces is the defining body's own `Lazy` stub.
-    fn register_command(&mut self, def: ScriptCmdDef) -> Result<(), String>;
-
-    /// Registers a script typed command from `define-typed-command!`, under
-    /// [`Self::register_command`]'s naming rule.
-    fn register_typed_command(&mut self, def: ScriptTypedCmdDef) -> Result<(), String>;
-
-    /// The proc of the script command (mappable or typed) registered under
-    /// `name` (in any case), or `None` for a native command, a `Lazy`
-    /// stub, or an unknown name.
-    fn defined_command(&self, name: &str) -> Option<CommandProc>;
-
-    /// Remove every script command (mappable or typed) defined while
-    /// `activation`'s body ran. The rollback of a failed activation. Native
-    /// commands and `Lazy` stubs are never removed.
-    fn unregister_commands_registered_in(&mut self, activation: &EntryId);
-
-    /// Registers `plugin`'s `Lazy` activation stubs for `declare-plugin!`,
-    /// one per name in `commands` and in `typed_commands`, all distinct. All
-    /// or nothing: `Err` for the first name [`check_lazy_claim`] refuses,
-    /// with no stub registered.
-    fn register_lazy_commands(
-        &mut self,
-        plugin: &EntryId,
-        commands: &[String],
-        typed_commands: &[String],
-    ) -> Result<(), String>;
-
-    /// The plugin that owns `name`'s `Lazy` stub (mappable or typed alike),
-    /// or `None` if `name` is not a pending lazy activation entry (already
-    /// activated, never declared, or a non-lazy command).
-    fn lazy_command_owner(&self, name: &str) -> Option<EntryId>;
-
-    /// Removes every remaining `Lazy` stub `plugin` owns, mappable and typed
-    /// alike, after its activation either way. On success an unreplaced stub
-    /// is dead, since the body never runs again; on failure every claimed
-    /// name must be freed for a later plugin. Resolved script commands stay.
-    fn unregister_lazy_stubs_of(&mut self, plugin: &EntryId);
 }
+
+/// Command registry queries, synchronous native dispatch, and script command
+/// registration, accessed through [`EditorHost::commands`](super::EditorHost::commands).
+pub trait CommandHost: CommandReads + CommandWrites + CommandDispatch + DispatchGroup {}
+
+impl<T: CommandReads + CommandWrites + CommandDispatch + DispatchGroup + ?Sized> CommandHost for T {}

@@ -9,7 +9,7 @@
 use super::*;
 use hume_core::PaneHandle;
 use hume_engine::pipeline::Direction;
-use hume_scripting::host::CommandHost;
+use hume_scripting::host::CommandDispatch;
 use hume_scripting::host::NativeCall;
 
 /// Open a second buffer B (`b`'s content) and split A's pane so B is shown

@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::editor::host_impl::EditorHostImpl;
-use hume_scripting::host::{PopupKind, UiHost};
+use hume_scripting::host::{PopupKind, UiWrites};
 use termina::event::{KeyCode, Modifiers};
 
 // ── Interaction with the two popup homes ─────────────────────────────────────

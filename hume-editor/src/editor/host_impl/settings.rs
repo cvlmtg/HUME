@@ -7,7 +7,7 @@ use super::EditorHostImpl;
 use crate::editor::buffer::Buffer;
 use crate::editor::settings::{OptionAccess, buffer_target, global_key, ops, read_global};
 use crate::editor::theme;
-use hume_scripting::host::SettingsHost;
+use hume_scripting::host::{BufferOptionReads, BufferOptionWrites, SettingsReads, SettingsWrites};
 
 impl EditorHostImpl<'_> {
     /// `bid`'s buffer, or `Err` for a stale id. The writers this guards
@@ -19,7 +19,18 @@ impl EditorHostImpl<'_> {
     }
 }
 
-impl<'a> SettingsHost for EditorHostImpl<'a> {
+impl<'a> SettingsReads for EditorHostImpl<'a> {
+    fn get_global_option(&self, key: &str) -> Result<OptionValue, String> {
+        let key = global_key(key, OptionAccess::Read)?;
+        Ok(read_global(key, &self.state.settings).value())
+    }
+
+    fn script_command_budget_ms(&self) -> u64 {
+        self.state.settings.script_command_budget_ms as u64
+    }
+}
+
+impl<'a> SettingsWrites for EditorHostImpl<'a> {
     fn set_global_option(
         &mut self,
         key: &str,
@@ -30,6 +41,24 @@ impl<'a> SettingsHost for EditorHostImpl<'a> {
         ops::apply_global(self.state, self.view, key, &value, origin)
     }
 
+    fn set_scope_styles(
+        &mut self,
+        styles: Vec<ScopeStyleInput>,
+        origin: hume_core::ConfigOrigin,
+    ) -> Result<(), String> {
+        theme::set_scope_styles(self.state, self.view, &styles, origin)
+    }
+}
+
+impl<'a> BufferOptionReads for EditorHostImpl<'a> {
+    fn get_buffer_option(&self, key: &str, bid: BufferId) -> Result<OptionValue, String> {
+        let target = buffer_target(key, OptionAccess::Read)?;
+        let buf = self.live_buffer(bid)?;
+        Ok(ops::read_buffer_target(self.state, buf, target).value())
+    }
+}
+
+impl<'a> BufferOptionWrites for EditorHostImpl<'a> {
     fn set_buffer_option(
         &mut self,
         key: &str,
@@ -40,28 +69,5 @@ impl<'a> SettingsHost for EditorHostImpl<'a> {
         let target = buffer_target(key, OptionAccess::Write)?;
         self.live_buffer(bid)?;
         ops::apply_buffer_target(self.state, bid, target, &value, origin)
-    }
-
-    fn set_scope_styles(
-        &mut self,
-        styles: Vec<ScopeStyleInput>,
-        origin: hume_core::ConfigOrigin,
-    ) -> Result<(), String> {
-        theme::set_scope_styles(self.state, self.view, &styles, origin)
-    }
-
-    fn get_global_option(&self, key: &str) -> Result<OptionValue, String> {
-        let key = global_key(key, OptionAccess::Read)?;
-        Ok(read_global(key, &self.state.settings).value())
-    }
-
-    fn get_buffer_option(&self, key: &str, bid: BufferId) -> Result<OptionValue, String> {
-        let target = buffer_target(key, OptionAccess::Read)?;
-        let buf = self.live_buffer(bid)?;
-        Ok(ops::read_buffer_target(self.state, buf, target).value())
-    }
-
-    fn script_command_budget_ms(&self) -> u64 {
-        self.state.settings.script_command_budget_ms as u64
     }
 }

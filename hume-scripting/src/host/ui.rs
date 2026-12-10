@@ -111,23 +111,23 @@ pub struct PickerCommonOpts {
     /// `#:query`: the query the picker opens with. `picker!` filters its
     /// items by it at construction. For `live-picker!`, the Scheme wrapper
     /// runs the source once for a non-empty value, undebounced, right after
-    /// [`UiHost::open_live_picker`] returns; `on_query_change` is never
+    /// [`UiWrites::open_live_picker`] returns; `on_query_change` is never
     /// fired for it.
     pub query: String,
     /// `#:truncate`: see [`TruncateEnd`].
     pub truncate: TruncateEnd,
-    /// `#:render`: see [`UiHost::open_picker`].
+    /// `#:render`: see [`UiWrites::open_picker`].
     pub render: Option<crate::Callback>,
-    /// `#:on-close`: see [`UiHost::open_picker`].
+    /// `#:on-close`: see [`UiWrites::open_picker`].
     pub on_close: Option<crate::Callback>,
 }
 
 /// `picker!`'s keyword options; its positional `items` and `keymap` are
-/// [`UiHost::open_picker`]'s own parameters.
+/// [`UiWrites::open_picker`]'s own parameters.
 #[derive(Default)]
 pub struct PickerOpts {
     pub common: PickerCommonOpts,
-    /// `#:pending`: see [`UiHost::open_picker`].
+    /// `#:pending`: see [`UiWrites::open_picker`].
     pub pending: bool,
 }
 
@@ -156,18 +156,25 @@ pub struct PickerSourceOpts {
     pub ok_exit_codes: Vec<i32>,
 }
 
-/// How [`UiHost::picker_feed`] merges a batch into the open picker's item
+/// How [`UiWrites::picker_feed`] merges a batch into the open picker's item
 /// list: `picker-push!` (`Append`) vs `picker-replace!` (`Replace`).
 pub enum PickerFeedMode {
     Append,
     Replace,
 }
 
-/// Cursor-anchored popup, selection menu, bottom drawer, minibuffer prompt
-/// and picker, accessed through [`EditorHost::ui`](super::EditorHost::ui),
-/// which is `None` for a host with no UI surface. Every opener opens over
-/// the focused pane its `pane` names.
-pub trait UiHost {
+/// The open drawer's selection.
+pub trait UiReads {
+    /// `(drawer-selection token)`: the open drawer's selected row as its
+    /// payload and index, or `None` when no drawer is open or `token` is not
+    /// its own. Lets an owner map its selection across
+    /// [`UiWrites::update_drawer_list`] by what the row is, where it sits, or
+    /// both.
+    fn drawer_selection(&self, token: HostToken) -> Option<(crate::Rooted, usize)>;
+}
+
+/// Popups, menus, drawers, prompts and pickers opened, changed and closed.
+pub trait UiWrites {
     /// `(prompt! pane label on-confirm #:prefill text)` opens a one-shot
     /// Command-mode minibuffer session. `callback` fires once, queued and
     /// never inline, with the confirmed text or `#f` on cancel. `Err` if a
@@ -248,7 +255,7 @@ pub trait UiHost {
     /// `items`; a row wider than the drawer is cut at its `truncate` end.
     ///
     /// Returns the token [`Self::close_drawer`], [`Self::update_drawer_list`]
-    /// and [`Self::drawer_selection`] take, or `None` when this async
+    /// and [`UiReads::drawer_selection`] take, or `None` when this async
     /// opener's request was dropped as stale. A row that cannot be built is
     /// a [`SetError::Entry`] naming its place in `items`.
     fn show_drawer_list(
@@ -281,13 +288,6 @@ pub trait UiHost {
         callback: crate::Callback,
         selected: usize,
     ) -> Result<bool, SetError>;
-
-    /// `(drawer-selection token)`: the open drawer's selected row as its
-    /// payload and index, or `None` when no drawer is open or `token` is not
-    /// its own. Lets an owner map its selection across
-    /// [`Self::update_drawer_list`] by what the row is, where it sits, or
-    /// both.
-    fn drawer_selection(&self, token: HostToken) -> Option<(crate::Rooted, usize)>;
 
     /// `(picker! pane items keymap #:prompt "…" #:pending [#f] #:query [""]
     /// #:truncate ['head] #:render [#f] #:on-close [#f])` opens the
@@ -407,3 +407,11 @@ pub trait UiHost {
     /// [`Self::picker_close`].
     fn picker_move(&mut self, token: HostToken, count: isize, step: PickerStep);
 }
+
+/// Cursor-anchored popup, selection menu, bottom drawer, minibuffer prompt
+/// and picker, accessed through [`EditorHost::ui`](super::EditorHost::ui),
+/// which is `None` for a host with no UI surface. Every opener opens over
+/// the focused pane its `pane` names.
+pub trait UiHost: UiReads + UiWrites {}
+
+impl<T: UiReads + UiWrites + ?Sized> UiHost for T {}

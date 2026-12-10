@@ -265,7 +265,7 @@ fn close_menu_drops_the_callback_without_invoking_it() {
     // test wants to isolate `close_menu`'s own behavior from `menu_input`'s
     // stray-key handling.
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
+    use hume_scripting::host::UiWrites;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     let pane = focused_pane(&ed);
@@ -308,7 +308,6 @@ fn close_menu_drops_the_callback_without_invoking_it() {
 fn show_menu_from_insert_warns_instead_of_opening() {
     use crate::editor::host_impl::EditorHostImpl;
     use hume_core::Severity;
-    use hume_scripting::host::UiHost;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     ed.feed_key(key('i')); // enter Insert mode
@@ -357,7 +356,6 @@ fn show_menu_from_insert_warns_instead_of_opening() {
 #[test]
 fn show_menu_accepted_in_normal_mode() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     let pane = focused_pane(&ed);
@@ -380,7 +378,6 @@ fn show_menu_accepted_in_normal_mode() {
 fn show_menu_drops_silently_when_a_picker_is_open() {
     use crate::editor::host_impl::EditorHostImpl;
     use hume_core::Severity;
-    use hume_scripting::host::UiHost;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     open_test_picker(&mut ed, &[]);
@@ -430,7 +427,6 @@ fn show_menu_drops_silently_when_a_picker_is_open() {
 #[test]
 fn show_menu_opens_over_an_open_drawer() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
 
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdefgh\n");
@@ -472,7 +468,6 @@ fn show_menu_opens_over_an_open_drawer() {
 #[test]
 fn show_menu_replaces_a_menu_already_open_and_fires_its_callback() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::UiHost;
 
     let mut ed = editor_from("-[x]>abcdefgh\n");
     let pane = focused_pane(&ed);

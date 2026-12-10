@@ -7,7 +7,7 @@ use crate::editor::completion::{
 use hume_core::{AnswerEnd, HostToken, Severity};
 
 use super::EditorHostImpl;
-use hume_scripting::host::{CompletionHost, EmittedWord};
+use hume_scripting::host::{CompletionReads, CompletionWrites, EmittedWord};
 
 impl crate::editor::Editor {
     /// Applies a queued `Effect::RegisterCompletionSource`: a Scheme
@@ -69,7 +69,24 @@ impl crate::editor::Editor {
     }
 }
 
-impl<'a> CompletionHost for EditorHostImpl<'a> {
+impl<'a> CompletionReads for EditorHostImpl<'a> {
+    fn completion_top(&self, n: usize) -> Vec<serde_json::Value> {
+        let sources = &self.state.config.completion_sources;
+        self.state
+            .input
+            .buffer_completion()
+            .map(|s| s.top(n, sources))
+            .or_else(|| {
+                self.state
+                    .input
+                    .minibuf_completion()
+                    .map(|s| s.top(n, sources))
+            })
+            .unwrap_or_default()
+    }
+}
+
+impl<'a> CompletionWrites for EditorHostImpl<'a> {
     fn completion_emit(
         &mut self,
         id: HostToken,
@@ -115,21 +132,6 @@ impl<'a> CompletionHost for EditorHostImpl<'a> {
         }
         self.state
             .contribute(self.view, id, parsed, incomplete, end, word)
-    }
-
-    fn completion_top(&self, n: usize) -> Vec<serde_json::Value> {
-        let sources = &self.state.config.completion_sources;
-        self.state
-            .input
-            .buffer_completion()
-            .map(|s| s.top(n, sources))
-            .or_else(|| {
-                self.state
-                    .input
-                    .minibuf_completion()
-                    .map(|s| s.top(n, sources))
-            })
-            .unwrap_or_default()
     }
 
     fn completion_accept(&mut self, idx: usize) -> Result<(), String> {

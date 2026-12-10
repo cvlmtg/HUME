@@ -214,7 +214,7 @@ fn redo_key_after_goto_follows_the_jumped_branch() {
 
 #[test]
 fn buffer_undo_tree_reports_ids_parents_current_and_saved() {
-    use hume_scripting::host::BufferHost;
+    use hume_scripting::host::BufferReads;
 
     let mut ed = editor_from("-[h]>ello\n");
     let br = two_branches(&mut ed);
@@ -246,7 +246,7 @@ fn buffer_undo_tree_reports_ids_parents_current_and_saved() {
 
 #[test]
 fn goto_revision_host_errors_on_read_only_and_unknown_id() {
-    use hume_scripting::host::EditHost;
+    use hume_scripting::host::EditWrites;
 
     let mut ed = editor_from("-[h]>ello\n");
     let br = two_branches(&mut ed);
@@ -272,7 +272,7 @@ fn goto_revision_host_errors_on_read_only_and_unknown_id() {
 
 #[test]
 fn goto_revision_host_acts_on_the_given_pane_not_focus() {
-    use hume_scripting::host::EditHost;
+    use hume_scripting::host::EditWrites;
 
     let mut ed = editor_from("-[a]>bcdef\n");
     let (pane_a, pane_b, bid) = split_with_moved_cursor(&mut ed);

@@ -272,7 +272,7 @@ fn drawer_paste_is_swallowed_but_clears_the_status_message() {
 /// Enters Insert mode and opens a scrollable popup over it.
 pub(super) fn open_scrollable_test_popup(ed: &mut Editor) {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::{PopupKind, UiHost};
+    use hume_scripting::host::{PopupKind, UiWrites};
 
     ed.feed_key(key('i'));
     let pane = focused_pane(ed);

@@ -7,7 +7,7 @@ use super::*;
 use hume_engine::pipeline::LayoutTree;
 use hume_grid::Rect;
 use hume_platform::dirs::Dirs;
-use hume_scripting::host::NativeCall;
+use hume_scripting::host::{CommandDispatch, NativeCall};
 
 #[test]
 fn tabnew_opens_a_fresh_pane_in_a_new_tab_and_focuses_it() {
@@ -85,8 +85,6 @@ fn buffer_panes_lists_other_tabs_in_tab_order_each_focused_pane_first() {
 /// both share the same `open_pane_as_new_tab` core.
 #[test]
 fn tab_new_mappable_command_opens_a_fresh_tab_viewing_the_focused_buffer() {
-    use hume_scripting::host::CommandHost;
-
     let mut ed = editor_from("-[h]>ello\n");
     let pid_a = ed.view.focused_pane();
     let tab_a = ed.state.tabs.current();
@@ -495,8 +493,6 @@ fn ctrl_p_t_and_shift_t_cycle_tabs() {
 /// `focus::install_layout`, so this isn't a per-caller special case.
 #[test]
 fn goto_next_tab_via_call_while_in_insert_exits_insert_and_commits_the_outgoing_pane() {
-    use hume_scripting::host::CommandHost;
-
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("other.txt");
     std::fs::write(&path, "zz\n").unwrap();

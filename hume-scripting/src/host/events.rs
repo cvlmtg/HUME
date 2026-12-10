@@ -24,22 +24,30 @@ pub enum EventSubject {
     Editor,
 }
 
-/// Event-name introspection, accessed through [`EditorHost::events`](super::EditorHost::events).
-///
-/// The name-based boundary this crate is built on: `hume-scripting` has no
-/// compiled-in knowledge of which event names exist (that's the editor's
-/// `EditorEvent`), so `register-hook!` and `declare-plugin!`'s `#:events`
-/// validate against this instead of a static match.
-pub trait EventHost {
+/// Which events the host raises and what each hands its handlers.
+pub trait EventReads {
     /// Every script-visible event name this host can raise.
     fn known_event_names(&self) -> &'static [&'static str];
 
     /// What event `name` hands its handlers; `None` for a name this host
     /// does not raise.
     fn event_shape(&self, name: &str) -> Option<EventShape>;
+}
 
+/// The release of the holds a held event's handlers took.
+pub trait EventWrites {
     /// Releases `hold`, one a handler of a held event took: its `done` was
     /// called, or the handler raised. A hold already released, or one that
     /// names nothing, is ignored.
     fn finish_hold(&mut self, hold: HostToken);
 }
+
+/// Event-name introspection, accessed through [`EditorHost::events`](super::EditorHost::events).
+///
+/// The name-based boundary this crate is built on: `hume-scripting` has no
+/// compiled-in knowledge of which event names exist (that's the editor's
+/// `EditorEvent`), so `register-hook!` and `declare-plugin!`'s `#:events`
+/// validate against this instead of a static match.
+pub trait EventHost: EventReads + EventWrites {}
+
+impl<T: EventReads + EventWrites + ?Sized> EventHost for T {}

@@ -122,7 +122,7 @@ fn find_program(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?;
-    let found = process::find_program(ctx.host.read().buffers(), &name);
+    let found = process::find_program(ctx.host.read().workspace(), &name);
     Ok(text_or_absent(heap, found.as_deref()))
 }
 

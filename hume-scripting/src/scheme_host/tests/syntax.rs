@@ -421,10 +421,12 @@ fn check_grammar_gives_the_host_the_files_of_register_grammar_and_queues_nothing
         };
         ran.outcome.expect("the check returns");
         assert!(ran.effects.is_empty(), "{session}: {:?}", ran.effects);
-        assert!(editor.calls.is_empty(), "{session}: {:?}", editor.calls);
         assert_eq!(
-            *editor.checked.borrow(),
-            [files.expected(vec![(OptionalQuery::Folds, path.to_path_buf())])],
+            editor.calls,
+            [Call::CheckGrammar(files.expected(vec![(
+                OptionalQuery::Folds,
+                path.to_path_buf()
+            )]))],
             "{session}"
         );
     }

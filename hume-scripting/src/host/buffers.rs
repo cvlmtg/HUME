@@ -1,7 +1,5 @@
 //! Buffer/pane enumeration, reads, lifecycle, and viewport geometry.
 
-use std::ffi::OsString;
-
 use hume_core::{BufferId, OnUnsaved, PaneHandle};
 use hume_editing::text::BufferText;
 use hume_platform::path::AbsolutePath;
@@ -13,7 +11,7 @@ use crate::BufferVisibility;
 /// `(buffer-viewport-ranges pane)` reports them.
 #[derive(Debug, Default)]
 pub struct ViewportLines {
-    /// Each pane's [`viewport_range`](BufferHost::viewport_range), joined by
+    /// Each pane's [`viewport_range`](BufferReads::viewport_range), joined by
     /// [`hume_rope::line::join_line_ranges`] and each given up to the line
     /// after its last.
     pub ranges: Vec<hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine>>,
@@ -24,10 +22,10 @@ pub struct ViewportLines {
 
 /// One revision of a buffer's undo history, as `(buffer-undo-tree pane)`
 /// reports it. `id` and `parent` are the raw integers Scheme sees; the only
-/// way back to a revision is [`EditHost::goto_revision`], which validates the
+/// way back to a revision is [`EditWrites::goto_revision`], which validates the
 /// number against the buffer's history.
 ///
-/// [`EditHost::goto_revision`]: super::EditHost::goto_revision
+/// [`EditWrites::goto_revision`]: super::EditWrites::goto_revision
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UndoNode {
     pub id: usize,
@@ -49,9 +47,10 @@ pub struct StoredLanguage {
     pub by: hume_core::Claim<hume_core::BufferLanguageTie>,
 }
 
-/// Buffer/pane enumeration, reads, lifecycle, and viewport geometry,
-/// accessed through [`EditorHost::buffers`](super::EditorHost::buffers).
-pub trait BufferHost {
+/// The reads of open buffers and panes: what is open, what each buffer is
+/// and holds, and what each pane shows. Live: a config's top level has no
+/// buffer or pane to read.
+pub trait BufferReads {
     /// All open buffer ids in open-order.
     fn buffer_ids(&self) -> Vec<BufferId>;
     /// Every open pane in every tab, inactive tabs included, paired with the
@@ -100,44 +99,6 @@ pub trait BufferHost {
     /// has now; `false` for an unknown id.
     fn buffer_visible_to(&self, id: BufferId, visibility: &BufferVisibility) -> bool;
 
-    // ── Working directory and search path ───────────────────────────────────
-    /// The editor's working directory: the base for relative paths and the
-    /// default cwd of every spawned child. Backs `(cwd)`.
-    fn cwd(&self) -> AbsolutePath;
-    /// The `PATH` every spawned child gets and `which` searches
-    /// (`Dirs::search_path`); `None` when unset.
-    fn search_path(&self) -> Option<OsString>;
-    /// Moves the editor's working directory to `path` and returns the new
-    /// directory. The same operation as `:cd`. `Err` when `path` is not a
-    /// directory.
-    fn set_cwd(&mut self, path: &AbsolutePath) -> Result<AbsolutePath, String>;
-
-    // ── Buffer lifecycle ─────────────────────────────────────────────────────
-    /// Open a file at `path`, deduplicating if already open.
-    /// Returns the `BufferId` (new or existing).
-    fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String>;
-    /// Close `id`. `Err` when `id` does not name an open buffer, when it has
-    /// unsaved changes and `on_unsaved` is [`OnUnsaved::Refuse`], or while a
-    /// pipe runs in it.
-    fn close_buffer(&mut self, id: BufferId, on_unsaved: OnUnsaved) -> Result<(), String>;
-    /// Redirect `pane`'s pane to `target`, recording a jump entry, and
-    /// return the handle naming that pane and `target`.
-    fn switch_to_buffer(
-        &mut self,
-        pane: ShownHandle,
-        target: BufferId,
-    ) -> Result<PaneHandle, String>;
-    /// Show `text` on `pane`'s own pane in the read-only buffer labelled
-    /// `[name]`, opening it on first use and replacing its text after, and
-    /// return the handle naming that pane and the view. `Err` for an empty
-    /// name or one the editor's own views use.
-    fn show_read_only_buffer(
-        &mut self,
-        pane: ShownHandle,
-        name: &str,
-        text: &str,
-    ) -> Result<PaneHandle, String>;
-
     /// `id`'s live (dirty) text, `None` if `id` is unknown. The clone shares
     /// the buffer's rope, so it costs O(1) and never materializes the buffer
     /// as a Scheme string.
@@ -169,3 +130,37 @@ pub trait BufferHost {
     /// `(buffer-viewport-ranges pane)`. Empty when no pane shows `id`.
     fn buffer_viewport_ranges(&mut self, id: BufferId) -> ViewportLines;
 }
+
+/// The changes to which buffers are open and which buffer a pane shows.
+pub trait BufferWrites {
+    /// Open a file at `path`, deduplicating if already open.
+    /// Returns the `BufferId` (new or existing).
+    fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String>;
+    /// Close `id`. `Err` when `id` does not name an open buffer, when it has
+    /// unsaved changes and `on_unsaved` is [`OnUnsaved::Refuse`], or while a
+    /// pipe runs in it.
+    fn close_buffer(&mut self, id: BufferId, on_unsaved: OnUnsaved) -> Result<(), String>;
+    /// Redirect `pane`'s pane to `target`, recording a jump entry, and
+    /// return the handle naming that pane and `target`.
+    fn switch_to_buffer(
+        &mut self,
+        pane: ShownHandle,
+        target: BufferId,
+    ) -> Result<PaneHandle, String>;
+    /// Show `text` on `pane`'s own pane in the read-only buffer labelled
+    /// `[name]`, opening it on first use and replacing its text after, and
+    /// return the handle naming that pane and the view. `Err` for an empty
+    /// name or one the editor's own views use.
+    fn show_read_only_buffer(
+        &mut self,
+        pane: ShownHandle,
+        name: &str,
+        text: &str,
+    ) -> Result<PaneHandle, String>;
+}
+
+/// Buffer/pane enumeration, reads, lifecycle, and viewport geometry,
+/// accessed through [`EditorHost::buffers`](super::EditorHost::buffers).
+pub trait BufferHost: BufferReads + BufferWrites {}
+
+impl<T: BufferReads + BufferWrites + ?Sized> BufferHost for T {}

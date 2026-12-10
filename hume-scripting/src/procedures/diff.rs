@@ -5,7 +5,7 @@ use hume_editing::hunk::text_hunks;
 use hume_editing::text::BufferContent;
 
 use crate::ScriptValue;
-use crate::host::BufferHost;
+use crate::host::BufferReads;
 use crate::ids::BufferGeneration;
 use crate::procedures::buffers::live_text;
 use crate::procedures::text::hunks_value;
@@ -14,7 +14,7 @@ use crate::run_state::RunState;
 /// The hunks that turn `ref_text` into `bid`'s live text, as every
 /// whole-text diff returns them.
 pub(crate) fn diff_buffer_lines(
-    buffers: &mut dyn BufferHost,
+    buffers: &mut dyn BufferReads,
     bid: BufferId,
     ref_text: &str,
 ) -> Result<ScriptValue, String> {

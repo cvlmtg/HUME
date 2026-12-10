@@ -12,10 +12,20 @@ use crate::editor::buffer::offsets::widened_to_clusters;
 use crate::editor::commands;
 use crate::editor::input_stack::PastedText;
 use hume_scripting::host::{
-    CharTextEdit, EditHost, FocusedHandle, PasteAudience, PasteQuestion, ShownHandle,
+    CharTextEdit, EditWrites, FocusedHandle, PasteAudience, PasteQuestion, PasteReads, ShownHandle,
 };
 
-impl<'a> EditHost for EditorHostImpl<'a> {
+impl<'a> PasteReads for EditorHostImpl<'a> {
+    fn paste_audience(&mut self) -> Option<PasteAudience> {
+        Some(self.state.finishing_paste()?.audience(&self.state.buffers))
+    }
+
+    fn paste_question(&mut self) -> Option<PasteQuestion> {
+        Some(self.state.finishing_paste()?.question())
+    }
+}
+
+impl<'a> EditWrites for EditorHostImpl<'a> {
     // ── Edit + navigation primitives ────────────────────────────────────
     fn apply_text_edits(
         &mut self,
@@ -152,14 +162,6 @@ impl<'a> EditHost for EditorHostImpl<'a> {
         // Finished by the `%finish-paste!` after the script's `paste-text!`.
         self.state.park_paste(planned);
         Ok(())
-    }
-
-    fn paste_audience(&mut self) -> Option<PasteAudience> {
-        Some(self.state.finishing_paste()?.audience(&self.state.buffers))
-    }
-
-    fn paste_question(&mut self) -> Option<PasteQuestion> {
-        Some(self.state.finishing_paste()?.question())
     }
 
     fn start_paste_finish(&mut self) -> bool {

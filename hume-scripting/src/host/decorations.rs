@@ -100,10 +100,32 @@ pub fn each_entry<S, T>(
         .collect()
 }
 
-/// Inlay hints, signs, virtual lines, extra highlights, conceals, EOL text,
-/// statusline text, and the diagnostic pull/count reads, accessed through
-/// [`EditorHost::decorations`](super::EditorHost::decorations).
-pub trait DecorationHost {
+/// A buffer's diagnostics.
+pub trait DecorationReads {
+    /// `(diagnostics-for-buffer pane #:severity floor #:range range)`, `range`
+    /// a hashmap `'start-char s 'end-char e`:
+    /// one [`DiagnosticEntry`] per diagnostic, filtered then capped at 1000.
+    /// A read the cap cuts is traced in `:messages`.
+    /// `start_char` is an addressing unit (feeds `goto-location!`);
+    /// `grapheme_col` is the display unit (the one every HUME surface shows
+    /// the user). `severity_floor` is `None` for the
+    /// `lsp-diagnostics-min-severity` option's floor; `range` is `None` for
+    /// the whole buffer.
+    fn diagnostics_for_buffer(
+        &mut self,
+        bid: BufferId,
+        severity_floor: Option<DiagSeverity>,
+        range: Option<DiagnosticRange>,
+    ) -> Result<Vec<DiagnosticEntry>, String>;
+
+    /// `(diagnostic-counts pane #:severity floor)`: `bid`'s diagnostics
+    /// counted per severity, those below `floor` (default
+    /// `lsp-diagnostics-min-severity`) as none.
+    fn diagnostic_counts(&self, bid: BufferId, floor: Option<DiagSeverity>) -> DiagnosticCounts;
+}
+
+/// The decorations a source sets on a buffer.
+pub trait DecorationWrites {
     /// `(set-inlay-hints! pane source hints)`: replaces `source`'s inlay
     /// hints for `bid` wholesale. Each entry is `(offset, text, side)`,
     /// `offset` already a char offset. The builtin accepts char offsets
@@ -225,28 +247,14 @@ pub trait DecorationHost {
         bid: BufferId,
         text: String,
     ) -> Result<(), String>;
-
-    /// `(diagnostics-for-buffer pane #:severity floor #:range range)`, `range`
-    /// a hashmap `'start-char s 'end-char e`:
-    /// one [`DiagnosticEntry`] per diagnostic, filtered then capped at 1000.
-    /// A read the cap cuts is traced in `:messages`.
-    /// `start_char` is an addressing unit (feeds `goto-location!`);
-    /// `grapheme_col` is the display unit (the one every HUME surface shows
-    /// the user). `severity_floor` is `None` for the
-    /// `lsp-diagnostics-min-severity` option's floor; `range` is `None` for
-    /// the whole buffer.
-    fn diagnostics_for_buffer(
-        &mut self,
-        bid: BufferId,
-        severity_floor: Option<DiagSeverity>,
-        range: Option<DiagnosticRange>,
-    ) -> Result<Vec<DiagnosticEntry>, String>;
-
-    /// `(diagnostic-counts pane #:severity floor)`: `bid`'s diagnostics
-    /// counted per severity, those below `floor` (default
-    /// `lsp-diagnostics-min-severity`) as none.
-    fn diagnostic_counts(&self, bid: BufferId, floor: Option<DiagSeverity>) -> DiagnosticCounts;
 }
+
+/// Inlay hints, signs, virtual lines, extra highlights, conceals, EOL text,
+/// statusline text, and the diagnostic pull/count reads, accessed through
+/// [`EditorHost::decorations`](super::EditorHost::decorations).
+pub trait DecorationHost: DecorationReads + DecorationWrites {}
+
+impl<T: DecorationReads + DecorationWrites + ?Sized> DecorationHost for T {}
 
 /// How many of a buffer's diagnostics carry each severity.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -280,7 +288,7 @@ impl DiagnosticCounts {
 }
 
 /// One `diagnostics-for-buffer` result entry; see
-/// [`DecorationHost::diagnostics_for_buffer`]. A typed struct rather than a
+/// [`DecorationReads::diagnostics_for_buffer`]. A typed struct rather than a
 /// `serde_json::Value` blob because every field but `raw` is HUME-computed
 /// (native Scheme data the builtin decodes field-by-field), while `raw` is
 /// the server's own wire `Diagnostic`: the one field that crosses as an

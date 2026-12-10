@@ -5,9 +5,16 @@ use hume_core::{GrammarSource, HostToken};
 use super::Captures;
 use crate::types::GrammarReg;
 
-/// Grammar attachment and trigger-char registration, accessed through
-/// [`EditorHost::language`](super::EditorHost::language).
-pub trait LanguageHost {
+/// Which languages have a grammar.
+pub trait LanguageReads {
+    /// Whether `language` has a grammar, loaded or yet to load. A grammar
+    /// whose load failed does not count.
+    fn has_grammar(&self, language: &str) -> bool;
+}
+
+/// The loading of grammars: a registration's, or a check that loads one
+/// and registers nothing.
+pub trait LanguageWrites {
     /// Register a grammar and load it now, for command-mode
     /// `register-grammar!`, so a grammar that cannot load fails the call.
     /// Init mode takes the other route: the identical payload, queued as
@@ -20,12 +27,12 @@ pub trait LanguageHost {
     /// Load `source` as `name`'s grammar would load, registering nothing,
     /// so a grammar that cannot load fails the call in any session and
     /// whatever origin holds `name`.
-    fn check_grammar(&self, name: &str, source: &GrammarSource) -> Result<(), String>;
+    fn check_grammar(&mut self, name: &str, source: &GrammarSource) -> Result<(), String>;
+}
 
-    /// Whether `language` has a grammar, loaded or yet to load. A grammar
-    /// whose load failed does not count.
-    fn has_grammar(&self, language: &str) -> bool;
-
+/// Queries over the text a `format-text/<lang>` call is lent. Live: only
+/// such a call has one.
+pub trait ParsedTextReads {
     /// The matches of `query`, compiled against `language`'s grammar, over
     /// every layer of that grammar in the text `parsed` names, as
     /// [`super::SyntaxHost::syntax_captures`] gives them, with char offsets
@@ -39,3 +46,9 @@ pub trait LanguageHost {
         query: &str,
     ) -> Result<Captures, String>;
 }
+
+/// Grammar attachment and trigger-char registration, accessed through
+/// [`EditorHost::language`](super::EditorHost::language).
+pub trait LanguageHost: LanguageReads + LanguageWrites + ParsedTextReads {}
+
+impl<T: LanguageReads + LanguageWrites + ParsedTextReads + ?Sized> LanguageHost for T {}

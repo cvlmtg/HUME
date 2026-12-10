@@ -7,9 +7,15 @@ use hume_scripting::GrammarReg;
 
 use super::EditorHostImpl;
 use super::syntax::captures_of;
-use hume_scripting::host::{Captures, LanguageHost};
+use hume_scripting::host::{Captures, LanguageReads, LanguageWrites, ParsedTextReads};
 
-impl<'a> LanguageHost for EditorHostImpl<'a> {
+impl<'a> LanguageReads for EditorHostImpl<'a> {
+    fn has_grammar(&self, language: &str) -> bool {
+        self.state.config.languages.has_grammar(language)
+    }
+}
+
+impl<'a> LanguageWrites for EditorHostImpl<'a> {
     fn attach_grammar(&mut self, reg: &GrammarReg) -> Result<bool, String> {
         let attached = self
             .state
@@ -25,18 +31,20 @@ impl<'a> LanguageHost for EditorHostImpl<'a> {
         Ok(attached)
     }
 
-    fn check_grammar(&self, name: &str, source: &hume_core::GrammarSource) -> Result<(), String> {
+    fn check_grammar(
+        &mut self,
+        name: &str,
+        source: &hume_core::GrammarSource,
+    ) -> Result<(), String> {
         self.state
             .config
             .languages
             .check_grammar(name, source)
             .map_err(|e| format!("'{name}': {e}"))
     }
+}
 
-    fn has_grammar(&self, language: &str) -> bool {
-        self.state.config.languages.has_grammar(language)
-    }
-
+impl<'a> ParsedTextReads for EditorHostImpl<'a> {
     fn parsed_text_captures(
         &mut self,
         parsed: HostToken,

@@ -198,7 +198,7 @@ pub(crate) fn goto_location(
                     "target must be a pane or a path, not the URI {path}"
                 ));
             }
-            let cwd = run.host.read().buffers().cwd();
+            let cwd = run.host.read().workspace().cwd();
             let path = under_cwd(std::path::Path::new(&path), &cwd, "target")?;
             run.host
                 .live_write()?

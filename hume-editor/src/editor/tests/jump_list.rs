@@ -990,7 +990,7 @@ fn a_pending_jump_into_a_buffer_the_navigation_closed_is_dropped() {
 /// Run editor command `name`, which must leave the first buffer, then
 /// `Ctrl-o`, which must bring back every selection the first buffer had.
 fn assert_buffer_switch_records_every_selection(name: &str) {
-    use hume_scripting::host::CommandHost;
+    use hume_scripting::host::CommandDispatch;
 
     let mut ed = editor_from("-{a}>b\n-[c]>d\n");
     let first = ed.focused_buffer_id();
@@ -1031,7 +1031,7 @@ fn buffer_new_records_every_selection() {
 /// `switch-to-buffer!` records the same entry as a key-bound buffer switch.
 #[test]
 fn switch_to_buffer_records_every_selection() {
-    use hume_scripting::host::BufferHost;
+    use hume_scripting::host::BufferWrites;
 
     let mut ed = editor_from("-{a}>b\n-[c]>d\n");
     let first = ed.focused_buffer_id();
@@ -1066,8 +1066,6 @@ fn bnext_records_every_selection() {
 /// Run editor command `name` on `initial`, which holds two selections, then
 /// `Ctrl-o`, which must bring back both of them.
 fn assert_goto_records_every_selection(name: &str, initial: &str) {
-    use hume_scripting::host::CommandHost;
-
     let mut ed = editor_from(initial);
     let before = state(&ed);
 

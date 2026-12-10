@@ -290,7 +290,7 @@ impl ScriptCtx<'_> {
         parameter: &str,
     ) -> Result<AbsolutePath, Error> {
         let path = decode::path(heap, value, parameter)?;
-        let cwd = self.host.read().buffers().cwd();
+        let cwd = self.host.read().workspace().cwd();
         under_cwd(&path, &cwd, parameter).map_err(libraries::raise)
     }
 

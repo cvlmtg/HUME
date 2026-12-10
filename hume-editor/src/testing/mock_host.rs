@@ -23,8 +23,11 @@ use hume_editing::text::BufferText;
 use hume_rope::line::ContentLine;
 use hume_scripting::command_name::fold;
 use hume_scripting::host::{
-    BufferHost, Captures, CommandHolder, CommandHost, CursorHost, EditorHost, EventHost,
-    LanguageHost, NativeCall, SelectionInfo, SettingsHost, ShownHandle, StoredLanguage,
+    BufferHost, BufferOptionReads, BufferOptionWrites, BufferReads, BufferWrites, Captures,
+    CommandDispatch, CommandHolder, CommandHost, CommandReads, CommandWrites, CursorHost,
+    DispatchGroup, EditorHost, EventHost, EventReads, EventWrites, LanguageHost, LanguageReads,
+    LanguageWrites, NativeCall, ParsedTextReads, SelectionInfo, SettingsHost, SettingsReads,
+    SettingsWrites, ShownHandle, StoredLanguage, WorkspaceHost, WorkspaceReads, WorkspaceWrites,
 };
 
 /// One recorded `run_command_sync` call: `(name, pane, call)`; see
@@ -111,12 +114,15 @@ impl EditorHost for MockHost {
     fn buffers(&mut self) -> &mut dyn BufferHost {
         self
     }
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost {
+        self
+    }
     fn events(&mut self) -> &mut dyn EventHost {
         self
     }
 }
 
-impl EventHost for MockHost {
+impl EventReads for MockHost {
     fn known_event_names(&self) -> &'static [&'static str] {
         // MockHost is a real part of this crate now, not text spliced into a
         // foreign test crate, so it can name `crate::editor::event` directly
@@ -126,10 +132,32 @@ impl EventHost for MockHost {
     fn event_shape(&self, name: &str) -> Option<hume_scripting::host::EventShape> {
         crate::editor::event::event_shape(name)
     }
+}
+
+impl EventWrites for MockHost {
     fn finish_hold(&mut self, _hold: hume_core::HostToken) {}
 }
 
-impl BufferHost for MockHost {
+impl WorkspaceReads for MockHost {
+    fn cwd(&self) -> hume_platform::path::AbsolutePath {
+        hume_platform::path::AbsolutePath::current_dir()
+            .expect("the test process has a working directory")
+    }
+    fn search_path(&self) -> Option<std::ffi::OsString> {
+        None
+    }
+}
+
+impl WorkspaceWrites for MockHost {
+    fn set_cwd(
+        &mut self,
+        _path: &hume_platform::path::AbsolutePath,
+    ) -> Result<hume_platform::path::AbsolutePath, String> {
+        Err("MockHost: set_cwd not available".into())
+    }
+}
+
+impl BufferReads for MockHost {
     fn buffer_ids(&self) -> Vec<BufferId> {
         Vec::new()
     }
@@ -177,19 +205,27 @@ impl BufferHost for MockHost {
     ) -> bool {
         false
     }
-    fn cwd(&self) -> hume_platform::path::AbsolutePath {
-        hume_platform::path::AbsolutePath::current_dir()
-            .expect("the test process has a working directory")
-    }
-    fn search_path(&self) -> Option<std::ffi::OsString> {
+    fn buffer_undo_tree(&self, _id: BufferId) -> Option<Vec<hume_scripting::host::UndoNode>> {
         None
     }
-    fn set_cwd(
-        &mut self,
-        _path: &hume_platform::path::AbsolutePath,
-    ) -> Result<hume_platform::path::AbsolutePath, String> {
-        Err("MockHost: set_cwd not available".into())
+    fn live_text(&self, _id: BufferId) -> Option<BufferText> {
+        None
     }
+    fn word_search_pattern(&self, _id: BufferId, _word: &str) -> Option<String> {
+        None
+    }
+    fn viewport_range(
+        &mut self,
+        _pane: ShownHandle,
+    ) -> Result<hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine>, String> {
+        Err("MockHost: viewport_range not available".into())
+    }
+    fn buffer_viewport_ranges(&mut self, _id: BufferId) -> hume_scripting::host::ViewportLines {
+        hume_scripting::host::ViewportLines::default()
+    }
+}
+
+impl BufferWrites for MockHost {
     fn open_buffer(
         &mut self,
         _path: &hume_platform::path::AbsolutePath,
@@ -214,27 +250,18 @@ impl BufferHost for MockHost {
     ) -> Result<PaneHandle, String> {
         Err("MockHost: show_read_only_buffer not available".into())
     }
-    fn buffer_undo_tree(&self, _id: BufferId) -> Option<Vec<hume_scripting::host::UndoNode>> {
-        None
+}
+
+impl SettingsReads for MockHost {
+    fn get_global_option(&self, key: &str) -> Result<OptionValue, String> {
+        hume::editor::settings::ops::global_option(key, &self.settings)
     }
-    fn live_text(&self, _id: BufferId) -> Option<BufferText> {
-        None
-    }
-    fn word_search_pattern(&self, _id: BufferId, _word: &str) -> Option<String> {
-        None
-    }
-    fn viewport_range(
-        &mut self,
-        _pane: ShownHandle,
-    ) -> Result<hume_rope::offset::ExclusiveRange<hume_rope::line::ContentLine>, String> {
-        Err("MockHost: viewport_range not available".into())
-    }
-    fn buffer_viewport_ranges(&mut self, _id: BufferId) -> hume_scripting::host::ViewportLines {
-        hume_scripting::host::ViewportLines::default()
+    fn script_command_budget_ms(&self) -> u64 {
+        self.settings.script_command_budget_ms as u64
     }
 }
 
-impl SettingsHost for MockHost {
+impl SettingsWrites for MockHost {
     fn set_global_option(
         &mut self,
         key: &str,
@@ -247,6 +274,25 @@ impl SettingsHost for MockHost {
         hume::editor::settings::ops::write_global_for_test(key, &value, &mut self.settings, origin)
             .map(|_| ())
     }
+    fn set_scope_styles(
+        &mut self,
+        _styles: Vec<hume_core::ScopeStyleInput>,
+        _origin: hume_core::ConfigOrigin,
+    ) -> Result<(), String> {
+        // MockHost models no theme to layer the styles onto.
+        Err("MockHost: set_scope_styles not available".into())
+    }
+}
+
+impl BufferOptionReads for MockHost {
+    fn get_buffer_option(&self, key: &str, _bid: BufferId) -> Result<OptionValue, String> {
+        // MockHost models no buffers, so a buffer key reads as on a buffer
+        // with no overrides.
+        hume::editor::settings::ops::buffer_option_for_test(key, &self.settings)
+    }
+}
+
+impl BufferOptionWrites for MockHost {
     fn set_buffer_option(
         &mut self,
         _key: &str,
@@ -257,28 +303,15 @@ impl SettingsHost for MockHost {
         // MockHost models no buffers, so no per-buffer value to write to.
         Err("MockHost: set_buffer_option not available".into())
     }
-    fn set_scope_styles(
-        &mut self,
-        _styles: Vec<hume_core::ScopeStyleInput>,
-        _origin: hume_core::ConfigOrigin,
-    ) -> Result<(), String> {
-        // MockHost models no theme to layer the styles onto.
-        Err("MockHost: set_scope_styles not available".into())
-    }
-    fn get_global_option(&self, key: &str) -> Result<OptionValue, String> {
-        hume::editor::settings::ops::global_option(key, &self.settings)
-    }
-    fn get_buffer_option(&self, key: &str, _bid: BufferId) -> Result<OptionValue, String> {
-        // MockHost models no buffers, so a buffer key reads as on a buffer
-        // with no overrides.
-        hume::editor::settings::ops::buffer_option_for_test(key, &self.settings)
-    }
-    fn script_command_budget_ms(&self) -> u64 {
-        self.settings.script_command_budget_ms as u64
+}
+
+impl LanguageReads for MockHost {
+    fn has_grammar(&self, language: &str) -> bool {
+        self.grammars.contains(language)
     }
 }
 
-impl LanguageHost for MockHost {
+impl LanguageWrites for MockHost {
     // Checks the same bad-path failure mode `attach_grammar_errs_for_bad_path`
     // (host_impl.rs) pins on the real host, without doing real tree-sitter
     // grammar/query compilation: that's expensive and this lightweight mock
@@ -294,7 +327,11 @@ impl LanguageHost for MockHost {
     // reproduction of the OS-specific `io::Error`/dlopen text the real host
     // would show: that text is platform- and locale-dependent and not worth
     // faking byte-for-byte for an existence check.
-    fn check_grammar(&self, name: &str, source: &hume_core::GrammarSource) -> Result<(), String> {
+    fn check_grammar(
+        &mut self,
+        name: &str,
+        source: &hume_core::GrammarSource,
+    ) -> Result<(), String> {
         if !source.path.exists() {
             return Err(format!(
                 "'{name}': grammar load failed: failed to open grammar library: {}",
@@ -315,9 +352,9 @@ impl LanguageHost for MockHost {
         self.grammars.insert(reg.name.clone());
         Ok(true)
     }
-    fn has_grammar(&self, language: &str) -> bool {
-        self.grammars.contains(language)
-    }
+}
+
+impl ParsedTextReads for MockHost {
     fn parsed_text_captures(
         &mut self,
         _parsed: HostToken,
@@ -328,7 +365,7 @@ impl LanguageHost for MockHost {
     }
 }
 
-impl CommandHost for MockHost {
+impl CommandReads for MockHost {
     fn call_target(&self, name: &str) -> Result<hume_scripting::host::CallTarget, String> {
         use hume_scripting::host::{CallTarget, CommandKind};
         match self.command_holder(name) {
@@ -344,24 +381,6 @@ impl CommandHost for MockHost {
             None => Err(format!("unknown command '{name}'")),
         }
     }
-    fn run_command_sync(
-        &mut self,
-        name: &str,
-        pane: PaneHandle,
-        call: NativeCall,
-    ) -> Result<bool, String> {
-        // Unlike `EditorHostImpl::run_command_sync`, this mock has no pane
-        // model at all, so it can't resolve `pane` against a command's own
-        // target requirement the way the real host does. It accepts and
-        // records any `pane` unconditionally. Resolution (whether `pane`
-        // names a live pane, the focused pane, or is out of reach) is the
-        // real host's job; a test that needs to assert on a resolution
-        // failure exercises `EditorHostImpl` directly, not this mock.
-        self.dispatched_native.push((name.to_owned(), pane, call));
-        Ok(true)
-    }
-    fn open_dispatch_group(&mut self) {}
-    fn close_dispatch_group(&mut self) {}
     fn command_holder(&self, name: &str) -> Option<CommandHolder> {
         if self.native_names.contains(name) {
             return Some(CommandHolder::Native);
@@ -376,6 +395,27 @@ impl CommandHost for MockHost {
                 kind: *kind,
             })
     }
+    fn defined_command(&self, name: &str) -> Option<hume_scripting::CommandProc> {
+        let mappable = self
+            .registered_cmds
+            .iter()
+            .find(|d| same_name(&d.name, name));
+        let typed = self
+            .registered_typed_cmds
+            .iter()
+            .find(|d| same_name(&d.name, name));
+        mappable
+            .map(|d| hume_scripting::CommandProc::Mappable(d.body.proc.clone()))
+            .or_else(|| typed.map(|d| hume_scripting::CommandProc::Typed(d.body.proc.clone())))
+    }
+    fn lazy_command_owner(&self, name: &str) -> Option<hume_scripting::attribution::EntryId> {
+        self.lazy_cmds
+            .get(fold(name).as_ref())
+            .map(|(entry, _)| entry.clone())
+    }
+}
+
+impl CommandWrites for MockHost {
     fn register_command(&mut self, def: hume_scripting::ScriptCmdDef) -> Result<(), String> {
         hume_scripting::CommandProc::Mappable(def.body.proc.clone())
             .check_define(&def.name, self.command_holder(&def.name))?;
@@ -392,19 +432,6 @@ impl CommandHost for MockHost {
         self.lazy_cmds.remove(fold(&def.name).as_ref());
         self.registered_typed_cmds.push(def);
         Ok(())
-    }
-    fn defined_command(&self, name: &str) -> Option<hume_scripting::CommandProc> {
-        let mappable = self
-            .registered_cmds
-            .iter()
-            .find(|d| same_name(&d.name, name));
-        let typed = self
-            .registered_typed_cmds
-            .iter()
-            .find(|d| same_name(&d.name, name));
-        mappable
-            .map(|d| hume_scripting::CommandProc::Mappable(d.body.proc.clone()))
-            .or_else(|| typed.map(|d| hume_scripting::CommandProc::Typed(d.body.proc.clone())))
     }
     fn unregister_commands_registered_in(
         &mut self,
@@ -436,14 +463,33 @@ impl CommandHost for MockHost {
         }
         Ok(())
     }
-    fn lazy_command_owner(&self, name: &str) -> Option<hume_scripting::attribution::EntryId> {
-        self.lazy_cmds
-            .get(fold(name).as_ref())
-            .map(|(entry, _)| entry.clone())
-    }
     fn unregister_lazy_stubs_of(&mut self, plugin: &hume_scripting::attribution::EntryId) {
         self.lazy_cmds.retain(|_, (p, _)| p != plugin);
     }
+}
+
+impl CommandDispatch for MockHost {
+    fn run_command_sync(
+        &mut self,
+        name: &str,
+        pane: PaneHandle,
+        call: NativeCall,
+    ) -> Result<bool, String> {
+        // Unlike `EditorHostImpl::run_command_sync`, this mock has no pane
+        // model at all, so it can't resolve `pane` against a command's own
+        // target requirement the way the real host does. It accepts and
+        // records any `pane` unconditionally. Resolution (whether `pane`
+        // names a live pane, the focused pane, or is out of reach) is the
+        // real host's job; a test that needs to assert on a resolution
+        // failure exercises `EditorHostImpl` directly, not this mock.
+        self.dispatched_native.push((name.to_owned(), pane, call));
+        Ok(true)
+    }
+}
+
+impl DispatchGroup for MockHost {
+    fn open_dispatch_group(&mut self) {}
+    fn close_dispatch_group(&mut self) {}
 }
 
 impl CursorHost for MockHost {

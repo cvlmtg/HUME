@@ -32,14 +32,19 @@ use super::null_host::{CommandStoreHost, EmptyLspHost, NullHost};
 use crate::GrammarReg;
 use crate::attribution::EntryId;
 use crate::host::{
-    BufferHost, CallTarget, Captures, CharTextEdit, CommandHost, CompletionHost, CursorHost,
-    DecorationHost, DiagnosticCounts, DiagnosticEntry, DiagnosticRange, DiffHost, DrawerItems,
-    EditHost, EditorHost, EmittedWord, EventHost, FocusedHandle, LanguageHost, LivePickerOpts,
-    LocationPlace, LspHost, MarkedLines, PasteAudience, PasteQuestion, PickerBinding,
-    PickerCommonOpts, PickerFeedMode, PickerOpts, PickerSourceOpts, PickerStep, PopupKind,
-    PositionParams, RangeParams, RangesParams, RegisterHost, RowDisplay, SelectionInfo, SetError,
-    SettingsHost, ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost, TimerHost, TrackedFate,
-    TrackedHold, UiHost, UndoNode, ViewportLines, WireTextEdit,
+    BufferHost, BufferOptionReads, BufferOptionWrites, BufferReads, BufferWrites, CallTarget,
+    Captures, CharTextEdit, CommandDispatch, CommandHost, CommandReads, CommandWrites,
+    CompletionHost, CompletionReads, CompletionWrites, CursorHost, DecorationHost, DecorationReads,
+    DecorationWrites, DiagnosticCounts, DiagnosticEntry, DiagnosticRange, DiffHost, DispatchGroup,
+    DrawerItems, EditHost, EditWrites, EditorHost, EmittedWord, EventHost, FocusedHandle,
+    LanguageHost, LanguageReads, LanguageWrites, LivePickerOpts, LocationPlace, LspHost, LspReads,
+    LspRegistryReads, LspWrites, MarkedLines, ParsedTextReads, PasteAudience, PasteQuestion,
+    PasteReads, PickerBinding, PickerCommonOpts, PickerFeedMode, PickerOpts, PickerSourceOpts,
+    PickerStep, PopupKind, PositionParams, RangeParams, RangesParams, RegisterHost, RegisterReads,
+    RegisterWrites, RowDisplay, SelectionInfo, SetError, SettingsHost, SettingsReads,
+    SettingsWrites, ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost, TimerHost, TrackedFate,
+    TrackedHold, UiHost, UiReads, UiWrites, UndoNode, ViewportLines, WireTextEdit, WorkspaceHost,
+    WorkspaceReads, WorkspaceWrites,
 };
 use crate::json::JsonHandle;
 use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
@@ -149,6 +154,9 @@ pub(crate) enum Call {
         grammar: GrammarFiles,
         origin: ConfigOrigin,
     },
+    /// A grammar `check_grammar` was asked to load, which it answers `Ok`
+    /// for.
+    CheckGrammar(GrammarFiles),
     SyntaxCaptures {
         buffer: BufferId,
         language: String,
@@ -447,7 +455,7 @@ pub(crate) struct CannedBuffer {
 
 pub(crate) struct RecordingHost {
     null: NullHost,
-    /// What the natives called, in order.
+    /// The writes the natives made, in order.
     pub(crate) calls: Vec<Call>,
     /// The editor's working directory, the test process's when `None`.
     pub(crate) cwd: Option<AbsolutePath>,
@@ -495,9 +503,6 @@ pub(crate) struct RecordingHost {
     pub(crate) buffers_modified: usize,
     /// Whether a `goto_location_*` finds its place gone.
     pub(crate) place_gone: bool,
-    /// The grammars `check_grammar` was asked to load, which it answers `Ok`
-    /// for. It takes `&self`, so the record is behind a cell.
-    pub(crate) checked: RefCell<Vec<GrammarFiles>>,
     /// The languages that have a grammar.
     pub(crate) grammars: Vec<String>,
     /// What every query over a syntax tree captures.
@@ -512,7 +517,8 @@ pub(crate) struct RecordingHost {
     pub(crate) counts: DiagnosticCounts,
     /// The `(buffer, floor)` of each `diagnostic-counts` read, in order.
     pub(crate) counted: RefCell<Vec<(BufferId, Option<DiagSeverity>)>>,
-    /// The calls made on a method that takes `&self`, in order.
+    /// The reads the natives made of the methods that record theirs, in
+    /// order. A read may take `&self`, so the record is behind a cell.
     pub(crate) reads: RefCell<Vec<Call>>,
     /// The servers every open buffer has attached, which a route reaches.
     pub(crate) servers: Vec<ServerRef>,
@@ -580,7 +586,6 @@ impl RecordingHost {
             finishing: None,
             buffers_modified: 0,
             place_gone: false,
-            checked: RefCell::default(),
             grammars: Vec::new(),
             captures: Captures {
                 names: Vec::new(),
@@ -759,6 +764,9 @@ impl EditorHost for RecordingHost {
     fn buffers(&mut self) -> &mut dyn BufferHost {
         self
     }
+    fn workspace(&mut self) -> &mut dyn WorkspaceHost {
+        self
+    }
     fn events(&mut self) -> &mut dyn EventHost {
         &mut self.null
     }
@@ -791,7 +799,20 @@ impl EditorHost for RecordingHost {
     }
 }
 
-impl SettingsHost for RecordingHost {
+impl SettingsReads for RecordingHost {
+    fn get_global_option(&self, key: &str) -> Result<OptionValue, String> {
+        self.options
+            .get(key)
+            .cloned()
+            .ok_or_else(|| format!("unknown option '{key}'"))
+    }
+
+    fn script_command_budget_ms(&self) -> u64 {
+        self.null.script_command_budget_ms()
+    }
+}
+
+impl SettingsWrites for RecordingHost {
     fn set_global_option(
         &mut self,
         key: &str,
@@ -806,6 +827,27 @@ impl SettingsHost for RecordingHost {
         Ok(())
     }
 
+    fn set_scope_styles(
+        &mut self,
+        styles: Vec<ScopeStyleInput>,
+        origin: ConfigOrigin,
+    ) -> Result<(), String> {
+        self.calls.push(Call::SetScopeStyles { styles, origin });
+        Ok(())
+    }
+}
+
+impl BufferOptionReads for RecordingHost {
+    fn get_buffer_option(&self, key: &str, bid: BufferId) -> Result<OptionValue, String> {
+        self.buffer_options
+            .get(&(bid, key.to_owned()))
+            .or_else(|| self.options.get(key))
+            .cloned()
+            .ok_or_else(|| format!("unknown option '{key}'"))
+    }
+}
+
+impl BufferOptionWrites for RecordingHost {
     fn set_buffer_option(
         &mut self,
         key: &str,
@@ -827,42 +869,16 @@ impl SettingsHost for RecordingHost {
         });
         Ok(write)
     }
-
-    fn set_scope_styles(
-        &mut self,
-        styles: Vec<ScopeStyleInput>,
-        origin: ConfigOrigin,
-    ) -> Result<(), String> {
-        self.calls.push(Call::SetScopeStyles { styles, origin });
-        Ok(())
-    }
-
-    fn get_global_option(&self, key: &str) -> Result<OptionValue, String> {
-        self.options
-            .get(key)
-            .cloned()
-            .ok_or_else(|| format!("unknown option '{key}'"))
-    }
-
-    fn get_buffer_option(&self, key: &str, bid: BufferId) -> Result<OptionValue, String> {
-        self.buffer_options
-            .get(&(bid, key.to_owned()))
-            .or_else(|| self.options.get(key))
-            .cloned()
-            .ok_or_else(|| format!("unknown option '{key}'"))
-    }
-
-    fn script_command_budget_ms(&self) -> u64 {
-        self.null.script_command_budget_ms()
-    }
 }
 
-impl RegisterHost for RecordingHost {
+impl RegisterReads for RecordingHost {
     fn read_register(&mut self, name: char) -> Option<Vec<String>> {
         self.reads.borrow_mut().push(Call::ReadRegister(name));
         self.registers.get(&name).cloned()
     }
+}
 
+impl RegisterWrites for RecordingHost {
     fn write_register(&mut self, name: char, values: Vec<String>) {
         self.calls.push(Call::WriteRegister(name, values.clone()));
         self.registers.insert(name, values);
@@ -887,7 +903,13 @@ impl TimerHost for RecordingHost {
     }
 }
 
-impl CompletionHost for RecordingHost {
+impl CompletionReads for RecordingHost {
+    fn completion_top(&self, n: usize) -> Vec<serde_json::Value> {
+        self.completion_items.iter().take(n).cloned().collect()
+    }
+}
+
+impl CompletionWrites for RecordingHost {
     fn completion_emit(
         &mut self,
         id: HostToken,
@@ -906,10 +928,6 @@ impl CompletionHost for RecordingHost {
         Ok(true)
     }
 
-    fn completion_top(&self, n: usize) -> Vec<serde_json::Value> {
-        self.completion_items.iter().take(n).cloned().collect()
-    }
-
     fn completion_accept(&mut self, idx: usize) -> Result<(), String> {
         self.calls.push(Call::CompletionAccept(idx));
         Ok(())
@@ -921,7 +939,13 @@ impl CompletionHost for RecordingHost {
     }
 }
 
-impl LanguageHost for RecordingHost {
+impl LanguageReads for RecordingHost {
+    fn has_grammar(&self, language: &str) -> bool {
+        self.grammars.iter().any(|grammar| grammar == language)
+    }
+}
+
+impl LanguageWrites for RecordingHost {
     fn attach_grammar(&mut self, reg: &GrammarReg) -> Result<bool, String> {
         self.calls.push(Call::AttachGrammar {
             grammar: GrammarFiles::of(&reg.name, &reg.source),
@@ -930,17 +954,14 @@ impl LanguageHost for RecordingHost {
         Ok(true)
     }
 
-    fn check_grammar(&self, name: &str, source: &GrammarSource) -> Result<(), String> {
-        self.checked
-            .borrow_mut()
-            .push(GrammarFiles::of(name, source));
+    fn check_grammar(&mut self, name: &str, source: &GrammarSource) -> Result<(), String> {
+        self.calls
+            .push(Call::CheckGrammar(GrammarFiles::of(name, source)));
         Ok(())
     }
+}
 
-    fn has_grammar(&self, language: &str) -> bool {
-        self.grammars.iter().any(|grammar| grammar == language)
-    }
-
+impl ParsedTextReads for RecordingHost {
     fn parsed_text_captures(
         &mut self,
         parsed: HostToken,
@@ -1003,7 +1024,23 @@ impl CursorHost for RecordingHost {
     }
 }
 
-impl BufferHost for RecordingHost {
+impl WorkspaceReads for RecordingHost {
+    fn cwd(&self) -> AbsolutePath {
+        self.reads.borrow_mut().push(Call::Cwd);
+        self.cwd.clone().unwrap_or_else(|| self.null.cwd())
+    }
+    fn search_path(&self) -> Option<OsString> {
+        self.null.search_path()
+    }
+}
+
+impl WorkspaceWrites for RecordingHost {
+    fn set_cwd(&mut self, path: &AbsolutePath) -> Result<AbsolutePath, String> {
+        self.null.set_cwd(path)
+    }
+}
+
+impl BufferReads for RecordingHost {
     fn buffer_ids(&self) -> Vec<BufferId> {
         self.buffers.iter().map(|buffer| buffer.id).collect()
     }
@@ -1060,16 +1097,29 @@ impl BufferHost for RecordingHost {
         self.canned(id)
             .is_some_and(|buffer| visibility.sees(buffer.language.as_deref()))
     }
-    fn cwd(&self) -> AbsolutePath {
-        self.reads.borrow_mut().push(Call::Cwd);
-        self.cwd.clone().unwrap_or_else(|| self.null.cwd())
+    fn live_text(&self, id: BufferId) -> Option<BufferText> {
+        Some(self.canned(id)?.text.clone())
     }
-    fn search_path(&self) -> Option<OsString> {
-        self.null.search_path()
+    fn word_search_pattern(&self, id: BufferId, word: &str) -> Option<String> {
+        self.canned(id)?;
+        Some(format!("\\b{word}\\b"))
     }
-    fn set_cwd(&mut self, path: &AbsolutePath) -> Result<AbsolutePath, String> {
-        self.null.set_cwd(path)
+    fn buffer_undo_tree(&self, id: BufferId) -> Option<Vec<UndoNode>> {
+        Some(self.canned(id)?.undo_tree.clone())
     }
+    fn viewport_range(&mut self, pane: ShownHandle) -> Result<ExclusiveRange<ContentLine>, String> {
+        self.shown(pane)?;
+        Ok(self.viewport)
+    }
+    fn buffer_viewport_ranges(&mut self, _id: BufferId) -> ViewportLines {
+        ViewportLines {
+            ranges: self.viewports.0.clone(),
+            headers: self.viewports.1.clone(),
+        }
+    }
+}
+
+impl BufferWrites for RecordingHost {
     fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String> {
         self.calls.push(Call::OpenBuffer(path.clone()));
         if let Some(open) = self
@@ -1117,26 +1167,6 @@ impl BufferHost for RecordingHost {
         });
         Ok(pane)
     }
-    fn live_text(&self, id: BufferId) -> Option<BufferText> {
-        Some(self.canned(id)?.text.clone())
-    }
-    fn word_search_pattern(&self, id: BufferId, word: &str) -> Option<String> {
-        self.canned(id)?;
-        Some(format!("\\b{word}\\b"))
-    }
-    fn buffer_undo_tree(&self, id: BufferId) -> Option<Vec<UndoNode>> {
-        Some(self.canned(id)?.undo_tree.clone())
-    }
-    fn viewport_range(&mut self, pane: ShownHandle) -> Result<ExclusiveRange<ContentLine>, String> {
-        self.shown(pane)?;
-        Ok(self.viewport)
-    }
-    fn buffer_viewport_ranges(&mut self, _id: BufferId) -> ViewportLines {
-        ViewportLines {
-            ranges: self.viewports.0.clone(),
-            headers: self.viewports.1.clone(),
-        }
-    }
 }
 
 impl DiffHost for RecordingHost {
@@ -1166,31 +1196,22 @@ impl DiffHost for RecordingHost {
     }
 }
 
-impl CommandHost for RecordingHost {
+impl CommandReads for RecordingHost {
     fn call_target(&self, name: &str) -> Result<CallTarget, String> {
         self.commands.call_target(name)
-    }
-    fn run_command_sync(
-        &mut self,
-        name: &str,
-        pane: PaneHandle,
-        call: crate::host::NativeCall,
-    ) -> Result<bool, String> {
-        let ran = self.commands.run_command_sync(name, pane, call)?;
-        if let Some(paste) = self.pasting.get(name) {
-            self.parked = Some(paste.clone());
-        }
-        Ok(ran)
-    }
-    fn open_dispatch_group(&mut self) {
-        self.commands.open_dispatch_group();
-    }
-    fn close_dispatch_group(&mut self) {
-        self.commands.close_dispatch_group();
     }
     fn command_holder(&self, name: &str) -> Option<crate::host::CommandHolder> {
         self.commands.command_holder(name)
     }
+    fn defined_command(&self, name: &str) -> Option<crate::command_procs::CommandProc> {
+        self.commands.defined_command(name)
+    }
+    fn lazy_command_owner(&self, name: &str) -> Option<EntryId> {
+        self.commands.lazy_command_owner(name)
+    }
+}
+
+impl CommandWrites for RecordingHost {
     fn register_command(&mut self, def: crate::types::ScriptCmdDef) -> Result<(), String> {
         self.commands.register_command(def)
     }
@@ -1199,9 +1220,6 @@ impl CommandHost for RecordingHost {
         def: crate::types::ScriptTypedCmdDef,
     ) -> Result<(), String> {
         self.commands.register_typed_command(def)
-    }
-    fn defined_command(&self, name: &str) -> Option<crate::command_procs::CommandProc> {
-        self.commands.defined_command(name)
     }
     fn unregister_commands_registered_in(&mut self, activation: &EntryId) {
         self.commands.unregister_commands_registered_in(activation);
@@ -1215,15 +1233,52 @@ impl CommandHost for RecordingHost {
         self.commands
             .register_lazy_commands(plugin, commands, typed_commands)
     }
-    fn lazy_command_owner(&self, name: &str) -> Option<EntryId> {
-        self.commands.lazy_command_owner(name)
-    }
     fn unregister_lazy_stubs_of(&mut self, plugin: &EntryId) {
         self.commands.unregister_lazy_stubs_of(plugin);
     }
 }
 
-impl EditHost for RecordingHost {
+impl CommandDispatch for RecordingHost {
+    fn run_command_sync(
+        &mut self,
+        name: &str,
+        pane: PaneHandle,
+        call: crate::host::NativeCall,
+    ) -> Result<bool, String> {
+        let ran = self.commands.run_command_sync(name, pane, call)?;
+        if let Some(paste) = self.pasting.get(name) {
+            self.parked = Some(paste.clone());
+        }
+        Ok(ran)
+    }
+}
+
+impl DispatchGroup for RecordingHost {
+    fn open_dispatch_group(&mut self) {
+        self.commands.open_dispatch_group();
+    }
+    fn close_dispatch_group(&mut self) {
+        self.commands.close_dispatch_group();
+    }
+}
+
+impl PasteReads for RecordingHost {
+    fn paste_audience(&mut self) -> Option<PasteAudience> {
+        self.finishing.as_ref().map(|_| PasteAudience {
+            event: PASTE_EVENT,
+            language: None,
+        })
+    }
+
+    fn paste_question(&mut self) -> Option<PasteQuestion> {
+        self.finishing.as_ref().map(|paste| PasteQuestion {
+            pane: paste.pane,
+            requests: paste.requests.clone(),
+        })
+    }
+}
+
+impl EditWrites for RecordingHost {
     fn apply_text_edits(
         &mut self,
         pane: PaneHandle,
@@ -1331,20 +1386,6 @@ impl EditHost for RecordingHost {
         self.finishing.is_some()
     }
 
-    fn paste_audience(&mut self) -> Option<PasteAudience> {
-        self.finishing.as_ref().map(|_| PasteAudience {
-            event: PASTE_EVENT,
-            language: None,
-        })
-    }
-
-    fn paste_question(&mut self) -> Option<PasteQuestion> {
-        self.finishing.as_ref().map(|paste| PasteQuestion {
-            pane: paste.pane,
-            requests: paste.requests.clone(),
-        })
-    }
-
     fn apply_paste(&mut self, answers: Vec<Option<String>>) -> Option<Result<(), String>> {
         self.finishing.take()?;
         self.calls.push(Call::ApplyPaste(answers));
@@ -1366,7 +1407,36 @@ impl EditHost for RecordingHost {
     }
 }
 
-impl DecorationHost for RecordingHost {
+impl DecorationReads for RecordingHost {
+    fn diagnostics_for_buffer(
+        &mut self,
+        bid: BufferId,
+        severity_floor: Option<DiagSeverity>,
+        range: Option<DiagnosticRange>,
+    ) -> Result<Vec<DiagnosticEntry>, String> {
+        self.reads.borrow_mut().push(Call::DiagnosticsForBuffer {
+            buffer: bid,
+            floor: severity_floor,
+            range,
+        });
+        Ok(if self.buffers.iter().any(|buffer| buffer.id == bid) {
+            self.diagnostics.clone()
+        } else {
+            Vec::new()
+        })
+    }
+
+    fn diagnostic_counts(&self, bid: BufferId, floor: Option<DiagSeverity>) -> DiagnosticCounts {
+        self.counted.borrow_mut().push((bid, floor));
+        if self.buffers.iter().any(|buffer| buffer.id == bid) {
+            self.counts
+        } else {
+            DiagnosticCounts::default()
+        }
+    }
+}
+
+impl DecorationWrites for RecordingHost {
     fn set_inlay_hints(
         &mut self,
         source: String,
@@ -1503,36 +1573,30 @@ impl DecorationHost for RecordingHost {
         });
         Ok(())
     }
+}
 
-    fn diagnostics_for_buffer(
-        &mut self,
-        bid: BufferId,
-        severity_floor: Option<DiagSeverity>,
-        range: Option<DiagnosticRange>,
-    ) -> Result<Vec<DiagnosticEntry>, String> {
-        self.reads.borrow_mut().push(Call::DiagnosticsForBuffer {
-            buffer: bid,
-            floor: severity_floor,
-            range,
-        });
-        Ok(if self.buffers.iter().any(|buffer| buffer.id == bid) {
-            self.diagnostics.clone()
-        } else {
-            Vec::new()
-        })
+impl LspRegistryReads for RecordingHost {
+    fn lsp_method_feature(&self, method: &str) -> Option<LspFeature> {
+        self.reads
+            .borrow_mut()
+            .push(Call::LspMethodFeature(method.to_owned()));
+        self.lsp.lsp_method_feature(method)
     }
 
-    fn diagnostic_counts(&self, bid: BufferId, floor: Option<DiagSeverity>) -> DiagnosticCounts {
-        self.counted.borrow_mut().push((bid, floor));
-        if self.buffers.iter().any(|buffer| buffer.id == bid) {
-            self.counts
-        } else {
-            DiagnosticCounts::default()
-        }
+    fn lsp_server_claim(&self, name: &ServerName) -> Claim<ServerRegistrationTie> {
+        self.lsp.lsp_server_claim(name)
+    }
+
+    fn new_supersede_key(&mut self) -> SupersedeKey {
+        self.lsp.new_supersede_key()
+    }
+
+    fn lsp_language_lists(&self, language: &str) -> LanguageLists {
+        self.lsp.lsp_language_lists(language)
     }
 }
 
-impl LspHost for RecordingHost {
+impl LspReads for RecordingHost {
     fn lsp_capabilities(&self, server: ServerId) -> Option<Arc<serde_json::Value>> {
         self.reads.borrow_mut().push(Call::LspCapabilities(server));
         self.capabilities.clone()
@@ -1553,13 +1617,6 @@ impl LspHost for RecordingHost {
             method,
         });
         self.capabilities.clone()
-    }
-
-    fn lsp_method_feature(&self, method: &str) -> Option<LspFeature> {
-        self.reads
-            .borrow_mut()
-            .push(Call::LspMethodFeature(method.to_owned()));
-        self.lsp.lsp_method_feature(method)
     }
 
     fn lsp_servers(&self, bid: BufferId) -> Result<Vec<ServerRef>, String> {
@@ -1588,32 +1645,11 @@ impl LspHost for RecordingHost {
         self.statuses.clone()
     }
 
-    fn lsp_server_claim(&self, name: &ServerName) -> Claim<ServerRegistrationTie> {
-        self.lsp.lsp_server_claim(name)
-    }
-
-    fn new_supersede_key(&mut self) -> SupersedeKey {
-        self.lsp.new_supersede_key()
-    }
-
-    fn lsp_language_lists(&self, language: &str) -> LanguageLists {
-        self.lsp.lsp_language_lists(language)
-    }
-
     /// The start of `pane`'s buffer.
     fn lsp_position_params(&self, pane: ShownHandle) -> Result<PositionParams, String> {
         let pane = self.shown(pane)?;
         self.reads.borrow_mut().push(Call::LspPositionParams(pane));
         self.start_of(pane.buffer())
-    }
-
-    fn track_position(&mut self, pane: ShownHandle) -> Result<HostToken, String> {
-        let pane = self.shown(pane)?;
-        self.calls.push(Call::TrackPosition(pane));
-        let token = HostToken::mint();
-        self.tracked
-            .push((token, pane.buffer(), Rc::new(TrackedFate::default())));
-        Ok(token)
     }
 
     /// The start of the buffer the token was taken in, while it is held.
@@ -1623,25 +1659,6 @@ impl LspHost for RecordingHost {
             .push(Call::TrackedPositionParams(token));
         let (_, buffer, _) = self.tracked.iter().find(|(held, ..)| *held == token)?;
         self.start_of(*buffer).ok()
-    }
-
-    fn untrack_position(&mut self, token: HostToken) {
-        self.calls.push(Call::UntrackPosition(token));
-        self.tracked.retain(|(held, ..)| *held != token);
-    }
-
-    fn keep_tracked_position(&mut self, token: HostToken) {
-        self.calls.push(Call::KeepTrackedPosition(token));
-    }
-
-    fn hold_tracked_position(&self, token: HostToken) -> Option<TrackedHold> {
-        self.reads
-            .borrow_mut()
-            .push(Call::HoldTrackedPosition(token));
-        self.tracked
-            .iter()
-            .find(|(held, ..)| *held == token)
-            .map(|(.., fate)| TrackedHold::new(Rc::clone(fate)))
     }
 
     /// The first cluster of `pane`'s buffer.
@@ -1690,11 +1707,48 @@ impl LspHost for RecordingHost {
     }
 }
 
+impl LspWrites for RecordingHost {
+    fn track_position(&mut self, pane: ShownHandle) -> Result<HostToken, String> {
+        let pane = self.shown(pane)?;
+        self.calls.push(Call::TrackPosition(pane));
+        let token = HostToken::mint();
+        self.tracked
+            .push((token, pane.buffer(), Rc::new(TrackedFate::default())));
+        Ok(token)
+    }
+
+    fn untrack_position(&mut self, token: HostToken) {
+        self.calls.push(Call::UntrackPosition(token));
+        self.tracked.retain(|(held, ..)| *held != token);
+    }
+
+    fn keep_tracked_position(&mut self, token: HostToken) {
+        self.calls.push(Call::KeepTrackedPosition(token));
+    }
+
+    fn hold_tracked_position(&mut self, token: HostToken) -> Option<TrackedHold> {
+        self.calls.push(Call::HoldTrackedPosition(token));
+        self.tracked
+            .iter()
+            .find(|(held, ..)| *held == token)
+            .map(|(.., fate)| TrackedHold::new(Rc::clone(fate)))
+    }
+}
+
 /// A host that opens every widget a call asks for and tracks the last drawer
 /// and picker it opened, which the calls naming its token reach. An opener
 /// refuses a pane that is not the focused one. A feed, a source spawn and a
 /// source stop keep their arguments in the [`Call`] they record.
-impl UiHost for RecordingHost {
+impl UiReads for RecordingHost {
+    fn drawer_selection(&self, token: HostToken) -> Option<(Rooted, usize)> {
+        self.reads.borrow_mut().push(Call::DrawerSelection(token));
+        let open = self.drawer.as_ref().filter(|open| open.token == token)?;
+        let selected = open.selected.min(open.payloads.len().saturating_sub(1));
+        Some((open.payloads.get(selected)?.clone(), selected))
+    }
+}
+
+impl UiWrites for RecordingHost {
     fn prompt(
         &mut self,
         pane: FocusedHandle,
@@ -1814,12 +1868,6 @@ impl UiHost for RecordingHost {
         open.payloads = payloads;
         open.selected = selected;
         Ok(true)
-    }
-    fn drawer_selection(&self, token: HostToken) -> Option<(Rooted, usize)> {
-        self.reads.borrow_mut().push(Call::DrawerSelection(token));
-        let open = self.drawer.as_ref().filter(|open| open.token == token)?;
-        let selected = open.selected.min(open.payloads.len().saturating_sub(1));
-        Some((open.payloads.get(selected)?.clone(), selected))
     }
     fn open_picker(
         &mut self,
