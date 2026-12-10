@@ -321,9 +321,31 @@ fn queue_effect(
 /// `(begin-activation!)`: enters the body of the test plugin, as a plugin
 /// activation does.
 fn begin_activation(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    ctx.host.push_body(entry());
-    ctx.mark_effects();
+    ctx.begin_body(entry());
     Ok(Value::Unspecified)
+}
+
+/// `(begin-activation-of! plugin)`: enters the body of the main entry of
+/// `plugin`, as its activation does, leaving its state as it is.
+fn begin_activation_of(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let plugin = PluginId::parse(&text_of(heap, arguments[0])).map_err(super::libraries::raise)?;
+    ctx.begin_body(EntryId::main(plugin));
+    Ok(Value::Unspecified)
+}
+
+/// `(attribution-depth)`: how many frames of attributed code are open.
+fn attribution_depth(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(super::convert::integer(ctx.host.attribution().len()))
+}
+
+/// `source`, whose forms are expressions, run inside the test plugin's body,
+/// which succeeds once they return; their last value is the run's.
+fn in_body(source: &str) -> String {
+    format!("(begin-activation!) (let ((value (begin {source}))) (finish-activation! #t) value)")
 }
 
 /// `(finish-activation! succeeded?)`: leaves the body `begin-activation!`
@@ -333,8 +355,7 @@ fn finish_activation(
     _: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    ctx.host.pop_body();
-    ctx.pop_effect_marks(matches!(arguments[0], Value::Bool(true)));
+    ctx.end_body(matches!(arguments[0], Value::Bool(true)));
     Ok(Value::Unspecified)
 }
 
@@ -454,6 +475,12 @@ fn host_in(dirs: &Dirs) -> (SchemeHost, TestClock) {
             HostNative::new("queue-effect!", Arity::Exactly(1), queue_effect),
             HostNative::new("begin-activation!", Arity::Exactly(0), begin_activation),
             HostNative::new("finish-activation!", Arity::Exactly(1), finish_activation),
+            HostNative::new("attribution-depth", Arity::Exactly(0), attribution_depth),
+            HostNative::new(
+                "begin-activation-of!",
+                Arity::Exactly(1),
+                begin_activation_of,
+            ),
             HostNative::new(
                 "enter-call-as-plugin!",
                 Arity::Exactly(0),

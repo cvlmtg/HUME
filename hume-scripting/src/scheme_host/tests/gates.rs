@@ -197,26 +197,25 @@ enum Mode {
 /// The first line of the report `call` ends in, or `None` when it returns,
 /// run in `mode`.
 fn ending(host: &mut SchemeHost, editor: &mut SiteHost, mode: Mode, call: &str) -> Option<String> {
-    let (session, in_body) = match mode {
+    let (session, inside) = match mode {
         Mode::Init => (EvalSession::Init, false),
         Mode::PluginLoad => (EvalSession::Init, true),
         Mode::PluginActivation => (EvalSession::Runtime, true),
         Mode::Command => (EvalSession::Runtime, false),
     };
-    if in_body {
-        host.attribution.push_body(entry());
-    }
+    let source = if inside {
+        in_body(call)
+    } else {
+        call.to_owned()
+    };
     let ran = host.eval_as(
         "test",
-        call,
+        &source,
         session,
         Provenance::own(Owner::User),
         1000,
         editor,
     );
-    if in_body {
-        host.attribution.pop_body();
-    }
     match ran.outcome {
         Ok(_) => None,
         Err(Halted::Error(report)) => report.lines().next().map(str::to_owned),

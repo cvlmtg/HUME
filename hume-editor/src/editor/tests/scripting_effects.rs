@@ -7,7 +7,7 @@ use hume_platform::dirs::Dirs;
 
 /// Atomic-eval contract, exercised through `call_script_cmd` (a plain
 /// command dispatch, no nested plugin activation involved; that path has
-/// its own independent rollback via `pop_effect_marks`, already covered by
+/// its own independent rollback via `RunState::settle`, already covered by
 /// `hume-scripting`'s `queued_effects_before_failure_are_rolled_back`). A
 /// command body that queues a `register-lsp-server!` effect and then errors
 /// hands back no effect. With no nested activation to commit anything, the

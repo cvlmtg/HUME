@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::{ReadOnly, ReadOnlySession, SessionHost};
-use crate::attribution::{AttributionStack, Owner};
+use crate::attribution::Owner;
 use crate::testing::null_host::EmptyLspHost;
 use crate::testing::test_support::RunHarness;
 use crate::types::Effect;
@@ -62,10 +62,7 @@ fn a_read_only_frame_outlives_a_deeper_frame_and_ends_at_its_own() {
     let depth = ctx.host.enter_paste_handler_call(Rc::new(Owner::User));
     let deeper = ctx.host.enter_call(Rc::new(Owner::User));
     ctx.host.leave_frames_above(deeper);
-    assert_eq!(
-        ctx.host.read_only_reason(),
-        Some(ReadOnly::PasteHandler { depth })
-    );
+    assert_eq!(ctx.host.read_only_reason(), Some(ReadOnly::PasteHandler));
     ctx.host.leave_frames_above(depth);
     assert_eq!(ctx.host.read_only_reason(), None);
     assert!(ctx.host.require_text(|h| h.lsp()).is_ok());
@@ -74,8 +71,7 @@ fn a_read_only_frame_outlives_a_deeper_frame_and_ends_at_its_own() {
 #[test]
 fn leaving_frames_keeps_a_session_read_only_from_its_start() {
     let mut host = EmptyLspHost::default();
-    let mut frames = AttributionStack::default();
-    let mut session = SessionHost::read_only(&mut host, &mut frames, ReadOnlySession::Rendering);
+    let mut session = SessionHost::read_only(&mut host, ReadOnlySession::Rendering);
     session.leave_frames_above(0);
     assert_eq!(
         session.read_only_reason(),
@@ -86,8 +82,7 @@ fn leaving_frames_keeps_a_session_read_only_from_its_start() {
 #[test]
 fn a_language_config_session_names_its_reason_in_a_refusal() {
     let mut host = EmptyLspHost::default();
-    let mut frames = AttributionStack::default();
-    let session = SessionHost::read_only(&mut host, &mut frames, ReadOnlySession::LanguageConfig);
+    let session = SessionHost::read_only(&mut host, ReadOnlySession::LanguageConfig);
     assert_eq!(
         session.check_write(),
         Err("the editor cannot be changed while a language's configuration loads".to_owned())

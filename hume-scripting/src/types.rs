@@ -225,7 +225,7 @@ pub enum Effect {
     /// or with `#:keymap` to that named keymap.
     ///
     /// Queued so a failed plugin activation's binds are never applied:
-    /// `pop_effect_marks(false)` drops them with the rest of the failed
+    /// `RunState::settle` drops them with the rest of the failed
     /// body's effects, and a binding they would have shadowed stays
     /// untouched. Mode and key-sequence validation still fails synchronously
     /// inside the builtin.
@@ -282,7 +282,7 @@ pub enum Effect {
 #[derive(Debug)]
 pub(crate) struct QueuedEffect {
     pub(crate) effect: Effect,
-    /// Set by `RunState::pop_effect_marks(true)` when the plugin activation
+    /// Set by `RunState::settle` when the plugin activation
     /// that queued this effect succeeds. A committed effect survives an
     /// enclosing eval's failure.
     pub(crate) committed: bool,

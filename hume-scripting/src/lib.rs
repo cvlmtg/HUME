@@ -72,7 +72,6 @@ pub use value::ScriptValue;
 #[cfg(any(test, feature = "test-util"))]
 pub use testing::script_path_literal;
 
-use attribution::AttributionStack;
 use hooks::HookRegistry;
 use lazy::LazyRegistry;
 
@@ -94,7 +93,6 @@ pub(crate) struct ScriptingRegistries {
 /// What a [`run_state::RunState`] borrows from the script host.
 pub(crate) struct HostBundle<'a> {
     pub(crate) registries: &'a mut ScriptingRegistries,
-    attribution: &'a mut AttributionStack,
     output: &'a mut dyn run_state::RunOutput,
     effects: &'a mut Vec<types::QueuedEffect>,
     dirs: &'a dirs::ScriptDirs,

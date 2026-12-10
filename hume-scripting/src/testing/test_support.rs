@@ -2,7 +2,7 @@
 
 use hume_core::Severity;
 
-use crate::attribution::{AttributionStack, EntryId, Owner, Provenance};
+use crate::attribution::{Owner, Provenance};
 use crate::dirs::ScriptDirs;
 use crate::host::EditorHost;
 use crate::read_only_host::ReadOnlySession;
@@ -39,7 +39,6 @@ pub(crate) fn content_lines(lines: usize) -> hume_rope::line::ContentLineCount {
 pub(crate) struct RunHarness {
     pub(crate) host: NullHost,
     pub(crate) registries: ScriptingRegistries,
-    pub(crate) attribution: AttributionStack,
     /// What the runs logged, oldest first.
     pub(crate) messages: Vec<(Severity, String)>,
     /// What the runs queued, in push order.
@@ -53,17 +52,11 @@ impl RunHarness {
         Self {
             host: NullHost,
             registries: ScriptingRegistries::default(),
-            attribution: AttributionStack::default(),
             messages: Vec::new(),
             effects: Vec::new(),
             dirs: ScriptDirs::new(&hume_platform::dirs::Dirs::none()),
             watchdog: EvalWatchdog::new(),
         }
-    }
-
-    /// Opens the body of `id`, as its activation does.
-    pub(crate) fn push_body(&mut self, id: EntryId) {
-        self.attribution.push_body(id);
     }
 
     /// The state of a run of a procedure `init.scm` defined.
@@ -114,7 +107,6 @@ impl RunHarness {
     fn parts(&mut self) -> (&mut NullHost, HostBundle<'_>) {
         let bundle = HostBundle {
             registries: &mut self.registries,
-            attribution: &mut self.attribution,
             output: &mut self.messages,
             effects: &mut self.effects,
             dirs: &self.dirs,

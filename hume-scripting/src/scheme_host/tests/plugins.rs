@@ -67,18 +67,6 @@ fn activation_host(dirs: &Dirs) -> SchemeHost {
     host
 }
 
-impl SchemeHost {
-    /// How many frames of attributed code are open.
-    fn attribution_depth_for_test(&self) -> usize {
-        self.attribution.len()
-    }
-
-    /// Opens the body of `id`, as its activation does.
-    fn push_plugin_for_test(&mut self, id: EntryId) {
-        self.attribution.push_body(id);
-    }
-}
-
 fn main_entry(plugin: &str) -> EntryId {
     EntryId::main(PluginId::parse(plugin).expect("a valid plugin id"))
 }
@@ -588,15 +576,13 @@ fn declare_plugin_refuses_a_config_no_trigger_and_a_declaration_outside_the_top_
         "'acme/refused' declares no activation entries; it could never be activated. \
          Add #:commands/#:typed-commands/#:events/#:languages."
     );
-    host.attribution.push_body(entry());
-    let in_body = refused_in_init(
+    let refused = refused_in_init(
         &mut host,
         &mut store,
-        r#"(declare-plugin! "acme/refused" #:commands '("r"))"#,
+        &in_body(r#"(declare-plugin! "acme/refused" #:commands '("r"))"#),
     );
-    host.attribution.pop_body();
     assert_eq!(
-        in_body,
+        refused,
         "can only be called at the top level of init.scm, not from a plugin body"
     );
 }

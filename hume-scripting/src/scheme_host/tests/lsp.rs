@@ -260,13 +260,14 @@ fn the_registered_query_counts_only_the_queued_operations_that_apply() {
 #[test]
 fn a_plugin_bodys_registration_and_server_lists_carry_the_plugins_origin() {
     let (mut host, mut editor) = host_with_server();
-    host.attribution.push_body(entry());
     let effects = queued(
         &mut host,
         &mut editor,
-        r#"(register-lsp-server! "ra" #:command "x")
-           (set-language-servers! "rust" (list "ra"))
-           (set-default-language-servers! "rust" (list "ra"))"#,
+        &in_body(
+            r#"(register-lsp-server! "ra" #:command "x")
+               (set-language-servers! "rust" (list "ra"))
+               (set-default-language-servers! "rust" (list "ra"))"#,
+        ),
     );
     let origins: Vec<ConfigOrigin> = effects
         .iter()

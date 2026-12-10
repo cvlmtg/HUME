@@ -12,14 +12,17 @@ use hume_core::Severity;
 fn mode_derives_from_session_and_attribution() {
     use crate::attribution::PluginId;
 
+    let plugin = || EntryId::main(PluginId::parse("core:test-plugin").unwrap());
     let mut h = RunHarness::new();
     assert_eq!(h.init_run().mode(), EvalMode::Init);
     assert_eq!(h.run().mode(), EvalMode::Command);
 
-    h.attribution
-        .push_body(EntryId::main(PluginId::parse("core:test-plugin").unwrap()));
-    assert_eq!(h.init_run().mode(), EvalMode::PluginLoad);
-    assert_eq!(h.activation_run().mode(), EvalMode::PluginActivation);
+    let mut run = h.init_run();
+    run.begin_body(plugin());
+    assert_eq!(run.mode(), EvalMode::PluginLoad);
+    let mut run = h.activation_run();
+    run.begin_body(plugin());
+    assert_eq!(run.mode(), EvalMode::PluginActivation);
 }
 
 /// A registration ranks as the plugin's inside a plugin body, whoever made
@@ -50,20 +53,13 @@ fn registration_origin_follows_the_body_or_the_sessions_behalf() {
         ConfigOrigin::User
     );
 
-    h.attribution.enter_call(plugin_owner());
-    assert_eq!(
-        h.run_as(Provenance::invoked_by_user(plugin_owner()))
-            .registration_origin(),
-        ConfigOrigin::User
-    );
+    let mut run = h.run_as(Provenance::invoked_by_user(plugin_owner()));
+    run.host.enter_call(plugin_owner());
+    assert_eq!(run.registration_origin(), ConfigOrigin::User);
 
-    h.attribution.push_body(plugin.clone());
-    h.attribution.enter_call(Rc::new(Owner::User));
-    assert_eq!(
-        h.run_as(Provenance::invoked_by_user(plugin_owner()))
-            .registration_origin(),
-        ConfigOrigin::Plugin
-    );
+    run.begin_body(plugin.clone());
+    run.host.enter_call(Rc::new(Owner::User));
+    assert_eq!(run.registration_origin(), ConfigOrigin::Plugin);
 }
 
 // ── log helper ────────────────────────────────────────────────────────────
@@ -84,20 +80,21 @@ fn log_pushes_to_pending_messages() {
 
 // ── Effect commit/rollback ────────────────────────────────────────────────
 
-/// `pop_effect_marks(true)` marks every entry pushed since the mark as
-/// committed, and leaves anything pushed before the mark untouched.
-///
-/// Committing all of `effects` instead of only `[mark..]` would also commit
-/// the pre-mark entry.
+fn test_entry(plugin: &str) -> EntryId {
+    EntryId::main(crate::attribution::PluginId::parse(plugin).unwrap())
+}
+
+/// A body that succeeds commits every entry pushed since it began, and leaves
+/// anything pushed before it untouched.
 #[test]
-fn pop_effect_marks_success_commits_marked_range() {
+fn a_body_that_succeeds_commits_what_it_queued() {
     let mut h = RunHarness::new();
     {
         let mut ctx = h.run();
         ctx.queue(Effect::GrammarSweep("before".into()));
-        ctx.mark_effects();
+        ctx.begin_body(test_entry("core:b"));
         ctx.queue(Effect::GrammarSweep("after".into()));
-        ctx.pop_effect_marks(true);
+        ctx.end_body(true).expect("the body is open");
     }
     assert!(
         !h.effects[0].committed,
@@ -109,27 +106,24 @@ fn pop_effect_marks_success_commits_marked_range() {
     );
 }
 
-/// Nested marks: A1 (no mark), mark B, B1, mark C, C1/C2, pop(true) commits
-/// C1/C2, B2, pop(false). B's own entries (B1, B2) are dropped but C1/C2
-/// (already committed by the nested activation that finished inside B)
-/// survive B's failure, in their original order, alongside untouched A1.
-///
-/// A plain `self.effects.truncate(mark)` in `pop_effect_marks`'s failure
-/// branch would drop C1/C2 along with B1/B2, leaving only `["a1"]`.
+/// Nested bodies: A1 outside any body, B begins, B1, C begins inside B,
+/// C1/C2, C succeeds, B2, B fails. B's own entries (B1, B2) are dropped but
+/// C1/C2, committed by the body that finished inside B, survive B's
+/// failure in their original order, alongside untouched A1.
 #[test]
-fn pop_effect_marks_failure_keeps_committed_entries_in_order() {
+fn a_body_that_fails_keeps_what_a_nested_body_committed_in_order() {
     let mut h = RunHarness::new();
     {
         let mut ctx = h.run();
         ctx.queue(Effect::GrammarSweep("a1".into()));
-        ctx.mark_effects(); // B begins
+        ctx.begin_body(test_entry("core:b"));
         ctx.queue(Effect::GrammarSweep("b1".into()));
-        ctx.mark_effects(); // C begins, nested inside B
+        ctx.begin_body(test_entry("core:c"));
         ctx.queue(Effect::GrammarSweep("c1".into()));
         ctx.queue(Effect::GrammarSweep("c2".into()));
-        ctx.pop_effect_marks(true); // C succeeds: commits c1, c2
+        ctx.end_body(true).expect("C is open");
         ctx.queue(Effect::GrammarSweep("b2".into()));
-        ctx.pop_effect_marks(false); // B fails: drops b1/b2, keeps c1/c2
+        ctx.end_body(false).expect("B is open");
     }
     let names: Vec<&str> = h
         .effects

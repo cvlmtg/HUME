@@ -347,7 +347,7 @@ fn a_lazy_command_with_no_scripting_host_reports_scripting_unavailable() {
 /// `apply_script_effects`'s own inline application, nor leak into some later
 /// unrelated drain.
 ///
-/// The rollback in `RunState::pop_effect_marks` is what keeps
+/// The rollback in `RunState::settle` is what keeps
 /// `registered_command_for_test("rust-analyzer")` at `None`.
 #[test]
 fn failed_activation_does_not_leave_a_queued_lsp_registration() {

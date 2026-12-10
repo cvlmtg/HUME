@@ -17,7 +17,7 @@ use hume_platform::path::AbsolutePath;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::ExclusiveRange;
 
-use crate::attribution::{AttributionStack, EntryId, Owner};
+use crate::attribution::{AttributionStack, EntryId, Left, Opened, Owner, PluginId};
 use crate::command_procs::CommandProc;
 use crate::host::{
     AsyncProcessHost, BufferHost, CallTarget, Captures, CommandHolder, CommandHost, CompletionHost,
@@ -26,6 +26,7 @@ use crate::host::{
     SyntaxHost, TimerHost, UiHost, UndoNode,
 };
 use crate::procedures::NOT_SUPPORTED;
+use crate::run_state::EffectMark;
 use crate::types::{GrammarReg, ScriptCmdDef, ScriptTypedCmdDef};
 
 /// Why a session cannot change the editor from its start to its end.
@@ -42,9 +43,9 @@ pub(crate) enum ReadOnlySession {
 enum ReadOnly {
     /// The whole session.
     Session(ReadOnlySession),
-    /// An `on-paste` handler's frame: until the attribution frame at
-    /// `depth` is left.
-    PasteHandler { depth: usize },
+    /// An `on-paste` handler's frame: until the `call!` frame that opened
+    /// it is left.
+    PasteHandler,
 }
 
 impl ReadOnly {
@@ -54,7 +55,7 @@ impl ReadOnly {
             Self::Session(ReadOnlySession::LanguageConfig) => {
                 "while a language's configuration loads"
             }
-            Self::PasteHandler { .. } => "while an on-paste handler runs",
+            Self::PasteHandler => "while an on-paste handler runs",
         }
     }
 }
@@ -82,83 +83,88 @@ impl Scope {
 /// It does not implement [`EditorHost`] itself, so a method call never
 /// stops at the wrapper and always reaches whichever host is current.
 ///
-/// It also holds the session's attribution frames, which only its own
-/// methods change, so a frame that opened a read-only scope cannot be left
-/// without ending it.
+/// It also holds the run's attribution frames, which only its own methods
+/// change, so a frame that opened a read-only scope cannot be left without
+/// ending it.
 pub(crate) struct SessionHost<'h> {
     view: ReadOnlyHost<'h>,
-    /// The frames of attributed code running: plugin bodies and `call!`ed
-    /// commands. See `RunState::owner`.
-    attribution: &'h mut AttributionStack,
+    /// The frames of attributed code running: plugin bodies, manifests and
+    /// `call!`ed commands. See `RunState::owner`.
+    attribution: AttributionStack,
 }
 
 impl<'h> SessionHost<'h> {
-    pub(crate) fn new(host: &'h mut dyn EditorHost, attribution: &'h mut AttributionStack) -> Self {
+    pub(crate) fn new(host: &'h mut dyn EditorHost) -> Self {
         Self {
             view: ReadOnlyHost {
                 inner: RefCell::new(host),
                 scope: None,
             },
-            attribution,
+            attribution: AttributionStack::default(),
         }
     }
 
     /// A session read-only from its start to its end, for `why`.
-    pub(crate) fn read_only(
-        host: &'h mut dyn EditorHost,
-        attribution: &'h mut AttributionStack,
-        why: ReadOnlySession,
-    ) -> Self {
-        let mut session = Self::new(host, attribution);
+    pub(crate) fn read_only(host: &'h mut dyn EditorHost, why: ReadOnlySession) -> Self {
+        let mut session = Self::new(host);
         session.view.scope = Some(Scope::new(ReadOnly::Session(why)));
         session
     }
 
     pub(crate) fn attribution(&self) -> &AttributionStack {
-        self.attribution
+        &self.attribution
     }
 
     /// Enters a `call!` frame run as `owner`, returning the depth
     /// [`Self::leave_frames_above`] restores.
     pub(crate) fn enter_call(&mut self, owner: Rc<Owner>) -> usize {
-        self.attribution.enter_call(owner)
+        self.attribution.enter_call(owner, false)
     }
 
     /// [`Self::enter_call`] for an `on-paste` handler: the session is
     /// read-only until the frame is left. An enclosing scope already open
-    /// stays.
+    /// stays, and outlives the frame.
     pub(crate) fn enter_paste_handler_call(&mut self, owner: Rc<Owner>) -> usize {
-        let depth = self.attribution.enter_call(owner);
-        if self.view.scope.is_none() {
-            self.view.scope = Some(Scope::new(ReadOnly::PasteHandler { depth }));
+        let opens = self.view.scope.is_none();
+        if opens {
+            self.view.scope = Some(Scope::new(ReadOnly::PasteHandler));
         }
-        depth
+        self.attribution.enter_call(owner, opens)
     }
 
-    pub(crate) fn push_body(&mut self, id: EntryId) {
-        self.attribution.push_body(id);
+    pub(crate) fn push_body(&mut self, id: EntryId, mark: EffectMark) {
+        self.attribution.push_body(id, mark);
     }
 
     /// Leaves the innermost frame when it is a plugin body; see
     /// [`AttributionStack::pop_body`]. A body never opens a read-only
     /// scope, so none ends here.
-    pub(crate) fn pop_body(&mut self) -> Option<EntryId> {
+    pub(crate) fn pop_body(&mut self) -> Option<(EntryId, EffectMark)> {
         self.attribution.pop_body()
     }
 
+    pub(crate) fn push_manifest(&mut self, plugin: PluginId, mark: EffectMark) {
+        self.attribution.push_manifest(plugin, mark);
+    }
+
+    /// Leaves the innermost frame when it is a manifest; see
+    /// [`AttributionStack::pop_manifest`].
+    pub(crate) fn pop_manifest(&mut self) -> Option<(PluginId, EffectMark)> {
+        self.attribution.pop_manifest()
+    }
+
     /// Leaves every frame above `depth`, ending the read-only scope one of
-    /// them opened, and returns the plugin bodies among them innermost
+    /// them opened, and returns the activations they held open, innermost
     /// first.
-    pub(crate) fn leave_frames_above(&mut self, depth: usize) -> Vec<EntryId> {
-        if let Some(Scope {
-            read_only: ReadOnly::PasteHandler { depth: at },
-            ..
-        }) = self.view.scope
-            && at >= depth
-        {
+    pub(crate) fn leave_frames_above(&mut self, depth: usize) -> Vec<Opened> {
+        let Left {
+            opened,
+            read_only_ended,
+        } = self.attribution.drain_above(depth);
+        if read_only_ended {
             self.view.scope = None;
         }
-        self.attribution.drain_above(depth)
+        opened
     }
 
     /// Why the session cannot change the editor now, if it cannot.

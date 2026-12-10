@@ -684,14 +684,13 @@ fn a_plugin_bodys_language_configuration_and_grammar_carry_the_plugins_origin() 
     let files = Files::new();
     let mut host = editor_host();
     let mut editor = RecordingHost::new();
-    host.attribution.push_body(entry());
     let ran = host.eval(
         "test",
-        &format!(
+        &in_body(&format!(
             r#"(configure-language! "go" #:language-id "golang")
                (register-grammar! {})"#,
             files.args("")
-        ),
+        )),
         1000,
         &mut editor,
     );

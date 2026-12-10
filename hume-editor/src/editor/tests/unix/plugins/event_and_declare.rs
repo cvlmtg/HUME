@@ -746,8 +746,8 @@ fn native_command_survives_failed_shadowing_plugin() {
 /// never valid) can no longer be dispatched.
 ///
 /// `bind-key!` only queues an `Effect::BindKey`, and two independent layers
-/// drop it: `pop_effect_marks(false)` discards the failed body's uncommitted
-/// entries, and `take_eval_effects` hands the dispatcher's `Err` arm only the
+/// drop it: `RunState::settle` discards the failed body's uncommitted
+/// entries, and `take_effects` hands the dispatcher's `Err` arm only the
 /// *committed* ones. `Q` never reaches the keymap.
 ///
 /// Either layer alone keeps the bind out of `apply_script_effects`, so a bind

@@ -23,9 +23,9 @@ fn editor_with_two_buffers() -> RecordingHost {
     editor
 }
 
-/// Declares the test plugin's entry for `languages` and runs the next run
-/// inside its body.
-fn run_in_entry_for(host: &mut SchemeHost, languages: &[&str]) {
+/// Declares the test plugin's entry for `languages`, whose body a test then
+/// runs its source in.
+fn declare_entry_for(host: &mut SchemeHost, languages: &[&str]) {
     host.registries.lazy_registry.declare(
         entry(),
         PathBuf::from("plugin.scm"),
@@ -35,7 +35,6 @@ fn run_in_entry_for(host: &mut SchemeHost, languages: &[&str]) {
             .map(|language| (*language).to_owned())
             .collect(),
     );
-    host.attribution.push_body(entry());
 }
 
 #[test]
@@ -208,15 +207,16 @@ fn focused_pane_is_the_hosts_focused_pane_and_with_in_scope_only_when_the_caller
                 (equal? (focused-pane #:in-scope #f) (open-pane))
                 (equal? (focused-pane #:in-scope #t) (open-pane)))"#,
     );
-    run_in_entry_for(&mut host, &["rust"]);
+    declare_entry_for(&mut host, &["rust"]);
     holds_on(
         &mut host,
         &mut editor,
-        r#"(and (equal? (focused-pane) (open-pane))
-                (equal? (focused-pane #:in-scope #f) (open-pane))
-                (eq? (focused-pane #:in-scope #t) #f))"#,
+        &in_body(
+            r#"(and (equal? (focused-pane) (open-pane))
+                    (equal? (focused-pane #:in-scope #f) (open-pane))
+                    (eq? (focused-pane #:in-scope #t) #f))"#,
+        ),
     );
-    host.attribution.pop_body();
 }
 
 #[test]
@@ -240,14 +240,15 @@ fn buffers_and_panes_list_what_the_caller_sees_in_open_order() {
                 (equal? (map buffer-name (panes)) '("*scratch*" "*scratch*" "lib.rs"))
                 (equal? (map pane? (buffers)) '(#t #t)))"#,
     );
-    run_in_entry_for(&mut host, &["rust"]);
+    declare_entry_for(&mut host, &["rust"]);
     holds_on(
         &mut host,
         &mut editor,
-        r#"(and (equal? (map buffer-name (buffers)) '("lib.rs"))
-                (equal? (map buffer-name (panes)) '("lib.rs")))"#,
+        &in_body(
+            r#"(and (equal? (map buffer-name (buffers)) '("lib.rs"))
+                    (equal? (map buffer-name (panes)) '("lib.rs")))"#,
+        ),
     );
-    host.attribution.pop_body();
 }
 
 #[test]

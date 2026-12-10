@@ -78,6 +78,24 @@ fn a_run_that_raises_after_an_activation_succeeded_hands_back_the_activations_ef
 }
 
 #[test]
+fn a_manifest_finish_with_no_manifest_open_leaves_the_bodys_effects() {
+    let (mut host, _) = host();
+    let ran = host.eval(
+        "test",
+        "(import (only (hume %editor) %finish-manifest-load!))
+         (begin-activation!)
+         (queue-effect! \"inner\")
+         (guard (e (#t #f)) (%finish-manifest-load! \"x\" #f))
+         (finish-activation! #t)
+         (error \"boom\")",
+        1000,
+        &mut NullHost,
+    );
+    assert!(matches!(ran.outcome, Err(Halted::Error(_))));
+    assert_eq!(swept(&ran.effects), ["inner"]);
+}
+
+#[test]
 fn a_run_that_returns_after_an_activation_failed_drops_the_activations_effects() {
     let (mut host, _) = host();
     let ran = host.eval(
@@ -106,10 +124,9 @@ fn the_mode_a_native_sees_follows_the_session_and_the_body_open() {
     let mode = read_rooted(&host, &rooted, |_, value| value);
     assert!(matches!(mode, Value::Fixnum(4)), "{mode:?}");
 
-    host.attribution.push_body(entry());
-    assert_eq!(fixnum_in(&mut host, EvalSession::Init, "(mode-code)"), 2);
-    assert_eq!(fixnum_in(&mut host, EvalSession::Runtime, "(mode-code)"), 3);
-    host.attribution.pop_body();
+    let mode = in_body("(mode-code)");
+    assert_eq!(fixnum_in(&mut host, EvalSession::Init, &mode), 2);
+    assert_eq!(fixnum_in(&mut host, EvalSession::Runtime, &mode), 3);
     assert_eq!(fixnum_in(&mut host, EvalSession::Runtime, "(mode-code)"), 4);
 }
 

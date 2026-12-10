@@ -253,10 +253,9 @@ fn finish_lazy_activation_success_transitions_to_loaded() {
         .lazy_registry
         .plugins
         .insert(id.clone(), PluginState::Loading);
-    // Seed the stack as begin_lazy_activation would have done.
-    host.push_plugin_for_test(id.clone());
-
-    let program = r#"(%finish-lazy-activation! #f)"#;
+    let program = r#"(begin-activation-of! "core:finishing")
+                     (%finish-lazy-activation! #f)
+                     (unless (= (attribution-depth) 0) (error "a frame is left open"))"#;
     host.eval_source(program, &mut NullHost).unwrap();
 
     assert!(
@@ -265,11 +264,6 @@ fn finish_lazy_activation_success_transitions_to_loaded() {
             Some(PluginState::Loaded)
         ),
         "plugin must be Loaded after successful finish"
-    );
-    assert_eq!(
-        host.attribution_depth_for_test(),
-        0,
-        "attribution must be empty after finish"
     );
 }
 
@@ -285,11 +279,17 @@ fn finish_lazy_activation_finishes_the_innermost_entry() {
             .lazy_registry
             .plugins
             .insert(id.clone(), PluginState::Loading);
-        host.push_plugin_for_test(id.clone());
     }
 
-    host.eval_source("(%finish-lazy-activation! #f)", &mut NullHost)
-        .unwrap();
+    host.eval_source(
+        r#"(begin-activation-of! "core:outer")
+           (begin-activation-of! "core:inner")
+           (%finish-lazy-activation! #f)
+           (unless (= (attribution-depth) 1) (error "the outer body is not open"))
+           (finish-activation! #t)"#,
+        &mut NullHost,
+    )
+    .unwrap();
 
     assert!(matches!(
         host.registries.lazy_registry.plugins.get(&inner),
@@ -299,7 +299,6 @@ fn finish_lazy_activation_finishes_the_innermost_entry() {
         host.registries.lazy_registry.plugins.get(&outer),
         Some(PluginState::Loading)
     ));
-    assert_eq!(host.attribution_depth_for_test(), 1);
 }
 
 /// `%finish-lazy-activation!` without a matching `%begin-lazy-activation!`
@@ -335,9 +334,9 @@ fn finish_lazy_activation_failure_transitions_to_failed() {
         .lazy_registry
         .plugins
         .insert(id.clone(), PluginState::Loading);
-    host.push_plugin_for_test(id.clone());
 
     let program = r#"
+(begin-activation-of! "core:failing")
 (define failure (guard (e (#t (error-text e))) (error "intentional")))
 (%finish-lazy-activation! failure)
 "#;
@@ -399,8 +398,8 @@ fn partial_define_before_failure_is_rolled_back() {
 /// registration and then errors: both must be rolled back from the
 /// effect log, not left for some later unrelated drain to silently apply.
 ///
-/// On failure, `RunState::pop_effect_marks` drops every effect queued since
-/// the activation's mark that no nested activation committed.
+/// On failure, `RunState::settle` drops every effect queued since the
+/// activation began that no nested activation committed.
 #[test]
 fn queued_effects_before_failure_are_rolled_back() {
     let dir = TempDir::new().unwrap();
@@ -438,7 +437,7 @@ fn queued_effects_before_failure_are_rolled_back() {
 /// command itself queued, before and after the nested activation, must
 /// NOT survive.
 ///
-/// `take_eval_effects`'s `Err` arm keeps the committed effects of the
+/// `take_effects`'s failed arm keeps the committed effects of the
 /// discarded tail, so `e.effects` carries B's.
 #[test]
 fn committed_activation_effects_survive_failed_outer_command() {
@@ -512,7 +511,7 @@ fn committed_activation_effects_survive_failed_outer_command() {
 /// committed `register-lsp-server!` must survive B's own rollback. C is
 /// `Loaded` and its effect is irreversible-by-omission, same reasoning as
 /// the outer-command case above, but exercised through nested
-/// `pop_effect_marks` calls instead of `take_eval_effects` alone. B's own
+/// `RunState::settle` calls instead of `take_effects` alone. B's own
 /// failure is contained (`activate_plugin_inline` returns `Ok`), so C's
 /// effect surfaces through the success path, not a salvaged `EvalError`.
 #[test]
@@ -932,7 +931,6 @@ fn budget_stopping_a_body_fails_its_activation_and_closes_it() {
         ),
         "B is never reached"
     );
-    assert_eq!(host.attribution.len(), 0, "no activation is left open");
 }
 
 // ── `call!` of a command owned by a Failed plugin ──────────────────────────
@@ -1057,7 +1055,6 @@ fn a_finish_given_no_failure_text_raises_and_the_run_end_fails_the_open_body() {
     let err = host.eval_source(program, &mut NullHost).unwrap_err();
 
     assert!(err.starts_with("failure: expected a string 42"), "{err}");
-    assert_eq!(host.attribution_depth_for_test(), 0);
     assert!(matches!(
         host.registries.lazy_registry.plugins.get(&id),
         Some(PluginState::Failed)
@@ -1065,6 +1062,13 @@ fn a_finish_given_no_failure_text_raises_and_the_run_end_fails_the_open_body() {
 }
 
 // ── Activation depth cap ──────────────────────────────────────────────────
+
+/// `source` run with [`MAX_ACTIVATION_DEPTH`] plugin bodies already open.
+fn at_depth_cap(source: &str) -> String {
+    format!(
+        "(do ((i 0 (+ i 1))) ((= i {MAX_ACTIVATION_DEPTH})) (begin-activation-of! \"core:dummy\")) {source}"
+    )
+}
 
 /// `%begin-lazy-activation!` refuses to start when the body depth on `attribution` is at
 /// `MAX_ACTIVATION_DEPTH`, marks the plugin `Failed`, and returns a script error.
@@ -1089,14 +1093,9 @@ fn begin_lazy_activation_at_depth_cap_errors_and_marks_failed() {
         .lazy_registry
         .plugins
         .insert(id.clone(), PluginState::Declared { path });
-    // Simulate maximum nesting depth already reached by seeding the stack.
-    let dummy = EntryId::main(PluginId::parse("core:dummy").unwrap());
-    for _ in 0..MAX_ACTIVATION_DEPTH {
-        host.push_plugin_for_test(dummy.clone());
-    }
 
     let result = host.eval_source(
-        r#"(%begin-lazy-activation! "core:deep" "plugin.scm")"#,
+        &at_depth_cap(r#"(%begin-lazy-activation! "core:deep" "plugin.scm")"#),
         &mut NullHost,
     );
 
@@ -1147,13 +1146,8 @@ fn begin_lazy_activation_depth_cap_fails_the_entry_and_drops_its_stub() {
         .register_lazy_commands(&id, &["deep-cmd".into()], &[])
         .expect("stub claim must succeed on a fresh host");
 
-    let dummy = EntryId::main(PluginId::parse("core:dummy").unwrap());
-    for _ in 0..MAX_ACTIVATION_DEPTH {
-        host.push_plugin_for_test(dummy.clone());
-    }
-
     let result = host.eval_source(
-        r#"(%begin-lazy-activation! "core:deep" "plugin.scm")"#,
+        &at_depth_cap(r#"(%begin-lazy-activation! "core:deep" "plugin.scm")"#),
         &mut editor_host,
     );
     assert!(result.is_err(), "depth cap must raise; got Ok");

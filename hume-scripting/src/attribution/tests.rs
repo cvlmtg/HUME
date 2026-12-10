@@ -100,7 +100,7 @@ fn an_empty_stack_names_no_owner() {
 fn a_body_runs_as_its_plugin() {
     let mut stack = AttributionStack::default();
     let x = pid("user/x");
-    stack.push_body(EntryId::main(x.clone()));
+    stack.push_body(EntryId::main(x.clone()), EffectMark::for_test());
     assert_eq!(top(&stack), Some(Owner::Plugin(EntryId::main(x))));
     assert!(stack.in_body());
 }
@@ -108,8 +108,11 @@ fn a_body_runs_as_its_plugin() {
 #[test]
 fn popping_a_body_returns_its_entry() {
     let mut stack = AttributionStack::default();
-    stack.push_body(EntryId::main(pid("user/x")));
-    assert_eq!(stack.pop_body(), Some(EntryId::main(pid("user/x"))));
+    stack.push_body(EntryId::main(pid("user/x")), EffectMark::for_test());
+    assert_eq!(
+        stack.pop_body().map(|(id, _)| id),
+        Some(EntryId::main(pid("user/x")))
+    );
     assert_eq!(top(&stack), None);
     assert!(!stack.in_body());
 }
@@ -117,8 +120,8 @@ fn popping_a_body_returns_its_entry() {
 #[test]
 fn nested_bodies_run_innermost_first() {
     let mut stack = AttributionStack::default();
-    stack.push_body(EntryId::main(pid("user/x")));
-    stack.push_body(EntryId::main(pid("user/y")));
+    stack.push_body(EntryId::main(pid("user/x")), EffectMark::for_test());
+    stack.push_body(EntryId::main(pid("user/y")), EffectMark::for_test());
     assert_eq!(
         top(&stack),
         Some(Owner::Plugin(EntryId::main(pid("user/y"))))
@@ -133,7 +136,7 @@ fn nested_bodies_run_innermost_first() {
 
 #[test]
 fn pop_body_on_empty_returns_none() {
-    assert_eq!(AttributionStack::default().pop_body(), None);
+    assert!(AttributionStack::default().pop_body().is_none());
 }
 
 /// A `call!` frame runs as the command's definer, and is not a body: it
@@ -141,20 +144,56 @@ fn pop_body_on_empty_returns_none() {
 #[test]
 fn a_call_frame_runs_as_its_owner_and_is_not_a_body() {
     let mut stack = AttributionStack::default();
-    stack.push_body(EntryId::main(pid("user/x")));
-    let depth = stack.enter_call(std::rc::Rc::new(Owner::User));
+    stack.push_body(EntryId::main(pid("user/x")), EffectMark::for_test());
+    let depth = stack.enter_call(std::rc::Rc::new(Owner::User), false);
     assert_eq!(top(&stack), Some(Owner::User));
     assert_eq!(stack.body_depth(), 1);
-    assert_eq!(stack.pop_body(), None, "the innermost frame is the call");
+    assert!(
+        stack.pop_body().is_none(),
+        "the innermost frame is the call"
+    );
     assert_eq!(
         stack.innermost_body().map(Rc::as_ref),
         Some(&EntryId::main(pid("user/x")))
     );
-    assert!(stack.drain_above(depth).is_empty());
+    assert!(stack.drain_above(depth).opened.is_empty());
     assert_eq!(
         top(&stack),
         Some(Owner::Plugin(EntryId::main(pid("user/x"))))
     );
+}
+
+/// A manifest frame attributes nothing: its code runs as the code that
+/// loaded the plugin, at the top level. Leaving it hands back its plugin.
+#[test]
+fn a_manifest_frame_attributes_nothing_and_is_handed_back_when_left() {
+    let mut stack = AttributionStack::default();
+    stack.push_manifest(pid("user/x"), EffectMark::for_test());
+    assert_eq!(top(&stack), None);
+    assert!(!stack.in_body());
+    assert_eq!(stack.resolving_manifest(), Some(&pid("user/x")));
+    assert!(
+        stack.pop_body().is_none(),
+        "the innermost frame is the manifest"
+    );
+    let left = stack.drain_above(0);
+    assert!(!left.read_only_ended);
+    assert!(matches!(
+        left.opened.as_slice(),
+        [Opened::Manifest(plugin, _)] if *plugin == pid("user/x")
+    ));
+    assert_eq!(stack.resolving_manifest(), None);
+}
+
+/// Leaving a call frame that made the session read-only says so, and only
+/// that frame does.
+#[test]
+fn leaving_the_call_frame_that_made_the_session_read_only_ends_it() {
+    let mut stack = AttributionStack::default();
+    let outer = stack.enter_call(Rc::new(Owner::User), true);
+    let inner = stack.enter_call(Rc::new(Owner::User), false);
+    assert!(!stack.drain_above(inner).read_only_ended);
+    assert!(stack.drain_above(outer).read_only_ended);
 }
 
 /// A session's end drops its call frames and hands back its bodies,
@@ -162,11 +201,20 @@ fn a_call_frame_runs_as_its_owner_and_is_not_a_body() {
 #[test]
 fn drain_above_returns_the_bodies_innermost_first() {
     let mut stack = AttributionStack::default();
-    stack.push_body(EntryId::main(pid("user/x")));
-    stack.enter_call(std::rc::Rc::new(Owner::User));
-    stack.push_body(EntryId::main(pid("user/y")));
+    stack.push_body(EntryId::main(pid("user/x")), EffectMark::for_test());
+    stack.enter_call(std::rc::Rc::new(Owner::User), false);
+    stack.push_body(EntryId::main(pid("user/y")), EffectMark::for_test());
+    let bodies: Vec<EntryId> = stack
+        .drain_above(0)
+        .opened
+        .into_iter()
+        .map(|opened| match opened {
+            Opened::Body(id, _) => id,
+            Opened::Manifest(plugin, _) => panic!("no manifest opened, got {plugin}"),
+        })
+        .collect();
     assert_eq!(
-        stack.drain_above(0),
+        bodies,
         vec![EntryId::main(pid("user/y")), EntryId::main(pid("user/x"))]
     );
     assert_eq!(stack.len(), 0);

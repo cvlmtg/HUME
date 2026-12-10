@@ -22,12 +22,12 @@ use std::path::{Path, PathBuf};
 
 use hume_core::Severity;
 
-use crate::attribution::{EntryFile, EntryId, Owner, PluginId};
+use crate::attribution::{EntryFile, EntryId, Opened, Owner, PluginId};
 use crate::host::{EventShape, EventSubject, check_lazy_claim};
 use crate::lazy::PluginState;
 use crate::plugin_record::{GitRef, LoadCall, Resolution};
 use crate::procedures::hooks;
-use crate::run_state::{RunState, SessionEnd};
+use crate::run_state::{EffectMark, RunState, SessionEnd};
 use crate::{BufferVisibility, Rooted};
 
 pub(crate) use paths::path_exists;
@@ -76,7 +76,7 @@ pub(crate) enum LoadStep {
 /// `manifest.scm`, not the user's `init.scm` that the init-eval error prefix
 /// will otherwise imply, so name it, and the plugin, explicitly.
 pub(crate) fn declare_arg_label(run: &RunState<'_>, keyword: &str) -> String {
-    match &run.manifest_resolving {
+    match run.resolving_manifest() {
         Some(id) => format!("{keyword} in manifest.scm for '{id}'"),
         None => keyword.to_owned(),
     }
@@ -210,7 +210,7 @@ pub(crate) fn declare_plugin(
     // A manifest.scm being evaluated by load-plugin! may only declare the
     // plugin it belongs to. Otherwise a manifest for "foo/bar" could declare
     // an unrelated "baz/qux".
-    if let Some(expected) = &run.manifest_resolving
+    if let Some(expected) = run.resolving_manifest()
         && *expected != plugin_id
     {
         return Err(format!(
@@ -221,7 +221,7 @@ pub(crate) fn declare_plugin(
     // A plugin that `load-plugin!` already ran for has had its manifest or
     // `plugin.scm` decide its entries. The manifest's own declare is the one
     // exception.
-    if run.manifest_resolving.is_none() && run.registries.plugin_records.was_loaded(&plugin_id) {
+    if run.resolving_manifest().is_none() && run.registries.plugin_records.was_loaded(&plugin_id) {
         return Err(format!(
             "'{name}' comes after its load-plugin!; put declare-plugin! first"
         ));
@@ -362,7 +362,7 @@ pub(crate) fn load_plugin(
     git_ref: Option<String>,
 ) -> Result<LoadStep, String> {
     run.require_top_level()?;
-    if run.manifest_resolving.is_some() {
+    if run.resolving_manifest().is_some() {
         return Err(
             "cannot be called from a manifest.scm; a manifest declares its own \
                     plugin with declare-plugin!"
@@ -393,11 +393,10 @@ pub(crate) fn load_plugin(
     let manifest_path = dir.join("manifest.scm");
     if path_exists(&manifest_path)? {
         let program = path_text(&manifest_path)?;
-        run.manifest_resolving = Some(plugin_id);
-        // Mirrors `begin_lazy_activation`'s own mark: anything manifest.scm
-        // queues (`register-lsp-server!`, a nested activation, …) rolls back
-        // with the rest of a failed evaluation (see `finish_manifest_load`).
-        run.mark_effects();
+        // Anything manifest.scm queues (`register-lsp-server!`, a nested
+        // activation, …) rolls back with the rest of a failed evaluation
+        // (see `finish_manifest_load`).
+        run.begin_manifest(plugin_id);
         return Ok(LoadStep::Manifest(program));
     }
 
@@ -492,8 +491,7 @@ pub(crate) fn begin_lazy_activation(
         .lazy_registry
         .plugins
         .insert(id.clone(), PluginState::Loading);
-    run.host.push_body(id);
-    run.mark_effects();
+    run.begin_body(id);
 
     Ok(Some(program))
 }
@@ -522,7 +520,7 @@ fn fail_activation_body(
 ///
 /// On failure the body's footprint is rolled back: the commands and hooks
 /// registered while it ran (whoever wrote the code registering them) leave
-/// their registries; and `pop_effect_marks` drops its queued effects (key
+/// their registries; and `RunState::settle` drops its queued effects (key
 /// binds, LSP servers, languages), except those already committed by a
 /// nested activation. Hooks are removed by the body they were registered in
 /// instead of queued as effects because `register-hook!` must mutate the
@@ -533,15 +531,9 @@ pub(crate) fn finish_lazy_activation(
     failures: &mut Failures,
     failure: Option<String>,
 ) -> Result<(), String> {
-    // `begin_lazy_activation` pushes the entry and an effect mark together,
-    // and this is their only pairing site. An empty stack means no mark of
-    // this activation exists either, so it fails before touching the marks.
-    // Past that point nothing may short-circuit: an unpopped mark would hide
-    // queued effects and leave the entry `Loading`.
-    let Some(id) = run.host.pop_body() else {
+    let Some(id) = run.end_body(failure.is_none()) else {
         return Err("no plugin activation in progress".to_owned());
     };
-    run.pop_effect_marks(failure.is_none());
 
     if let Some(failure) = failure {
         fail_activation_body(run, failures, id, failure);
@@ -563,39 +555,62 @@ fn load_activation_body(run: &mut RunState<'_>, id: EntryId) {
         .insert(id, PluginState::Loaded);
 }
 
-/// Fails `bodies`, innermost first, with `reason`: the state a caught error
-/// in each leaves through [`finish_lazy_activation`].
-pub(crate) fn fail_open_bodies(
+/// Fails `opened`, innermost first, with `reason`: the state a caught error
+/// in each leaves through [`finish_lazy_activation`] or
+/// [`finish_manifest_load`].
+pub(crate) fn fail_opened(
     run: &mut RunState<'_>,
     failures: &mut Failures,
-    bodies: Vec<EntryId>,
+    opened: Vec<Opened>,
     reason: &str,
 ) {
-    for id in bodies {
-        run.pop_effect_marks(false);
-        fail_activation_body(run, failures, id, reason.to_owned());
+    for opened in opened {
+        match opened {
+            Opened::Body(id, mark) => {
+                run.settle(mark, false);
+                fail_activation_body(run, failures, id, reason.to_owned());
+            }
+            Opened::Manifest(plugin, mark) => {
+                run.settle(mark, false);
+                if let Err(e) = fail_manifest_load(run, failures, plugin, reason.to_owned()) {
+                    run.log(Severity::Error, e);
+                }
+            }
+        }
     }
 }
 
-/// Ends the manifest load of the plugin `name`: clears the manifest being
-/// resolved and pops the effect mark `load_plugin` pushed, unconditionally,
-/// before anything can fail. `failure` is the error the manifest raised. A
-/// `manifest.scm` that evaluates without error but never declares its plugin
-/// fails too, so the mark's effects are committed only for a manifest that
-/// evaluated cleanly and declared the plugin.
-///
-/// On failure, marks the plugin's manifest failed and rolls its entries back
-/// to `Failed`, then records the failure as a body's is.
+/// Ends the manifest load of the plugin `name` that [`load_plugin`] began.
+/// `failure` is the error the manifest raised. Errors, changing nothing,
+/// when no manifest is open.
 pub(crate) fn finish_manifest_load(
     run: &mut RunState<'_>,
     failures: &mut Failures,
     name: &str,
     failure: Option<String>,
 ) -> Result<(), String> {
-    let resolving = run.manifest_resolving.take();
-    let declared = resolving
-        .as_ref()
-        .is_some_and(|id| run.registries.lazy_registry.declares_plugin(id));
+    let Some((plugin, mark)) = run.host.pop_manifest() else {
+        return Err(format!("no manifest is being resolved for '{name}'"));
+    };
+    end_manifest(run, failures, plugin, mark, name, failure)
+}
+
+/// Settles the manifest load of `plugin`, named `name` by the script, whose
+/// effects start at `mark`. A `manifest.scm` that evaluates without error
+/// but never declares its plugin fails too, so its effects are committed
+/// only for a manifest that evaluated cleanly and declared the plugin.
+///
+/// On failure, marks the plugin's manifest failed and rolls its entries back
+/// to `Failed`, then records the failure as a body's is.
+fn end_manifest(
+    run: &mut RunState<'_>,
+    failures: &mut Failures,
+    plugin: PluginId,
+    mark: EffectMark,
+    name: &str,
+    failure: Option<String>,
+) -> Result<(), String> {
+    let declared = run.registries.lazy_registry.declares_plugin(&plugin);
     let failure = failure.or_else(|| {
         (!declared).then(|| {
             format!(
@@ -605,14 +620,11 @@ pub(crate) fn finish_manifest_load(
             )
         })
     });
-    run.pop_effect_marks(failure.is_none());
-    let id = resolving.ok_or_else(|| format!("no manifest is being resolved for '{name}'"))?;
-
-    if let Some(failure) = failure {
-        fail_manifest_load(run, failures, id, failure)?;
+    run.settle(mark, failure.is_none());
+    match failure {
+        Some(failure) => fail_manifest_load(run, failures, plugin, failure),
+        None => Ok(()),
     }
-
-    Ok(())
 }
 
 /// Marks `id`'s manifest failed and rolls its entries back to `Failed`, then
@@ -640,7 +652,7 @@ fn fail_manifest_load(
     Ok(())
 }
 
-/// Ends the session `depth` was taken for, in the one order a run ends in:
+/// Ends the run's session, in the one order a run ends in:
 /// the session's own state closes, the activations the run left open
 /// are settled as `open` says, then the failed ones are reported. Returns the
 /// first write the session's read-only scope refused, which the caller makes
@@ -652,61 +664,42 @@ fn fail_manifest_load(
 pub(crate) fn end_session(
     run: &mut RunState<'_>,
     failures: &mut Failures,
-    depth: usize,
     open: OpenActivations,
 ) -> Option<String> {
-    let SessionEnd {
-        open_bodies,
-        refusal,
-    } = run.close_session(depth);
+    let SessionEnd { opened, refusal } = run.close_session();
     match open {
         OpenActivations::Fail(reason) => {
-            let reason = reason.or_else(|| refusal.clone());
-            abandon_open_activations(run, failures, open_bodies, reason);
+            if !opened.is_empty() {
+                let reason = reason
+                    .or_else(|| refusal.clone())
+                    .unwrap_or_else(|| SESSION_ENDED_OPEN.to_owned());
+                fail_opened(run, failures, opened, &reason);
+            }
         }
-        OpenActivations::Load => load_open_activations(run, failures, open_bodies),
+        OpenActivations::Load => load_open_activations(run, failures, opened),
     }
     report_failed_activations(run, failures);
     refusal
 }
 
-/// Fails what a run's end left open: `bodies`, the activations still open,
-/// innermost first, and the manifest load still open. Their handlers are
-/// script code, which a run stopped by its budget never runs. Does nothing
-/// when neither holds. The failure is `reason`, else the text of a session
-/// that ended with an activation open.
-fn abandon_open_activations(
-    run: &mut RunState<'_>,
-    failures: &mut Failures,
-    bodies: Vec<EntryId>,
-    reason: Option<String>,
-) {
-    if bodies.is_empty() && run.manifest_resolving.is_none() {
-        return;
-    }
-    let reason = reason.unwrap_or_else(|| SESSION_ENDED_OPEN.to_owned());
-    fail_open_bodies(run, failures, bodies, &reason);
-    if let Some(id) = run.manifest_resolving.take() {
-        run.pop_effect_marks(false);
-        if let Err(e) = fail_manifest_load(run, failures, id, reason) {
-            run.log(Severity::Error, e);
+/// Finishes what a run that ended itself left open, innermost first, as
+/// code that returned would: a body loads with its effects committed, and a
+/// manifest load ends as [`finish_manifest_load`] ends one that raised
+/// nothing.
+fn load_open_activations(run: &mut RunState<'_>, failures: &mut Failures, opened: Vec<Opened>) {
+    for opened in opened {
+        match opened {
+            Opened::Body(id, mark) => {
+                run.settle(mark, true);
+                load_activation_body(run, id);
+            }
+            Opened::Manifest(plugin, mark) => {
+                let name = plugin.to_string();
+                if let Err(e) = end_manifest(run, failures, plugin, mark, &name, None) {
+                    run.log(Severity::Error, e);
+                }
+            }
         }
-    }
-}
-
-/// Finishes what a run that ended itself left open, as code that returned
-/// would: `bodies`, innermost first, load with their effects committed, and
-/// the manifest load still open ends as [`finish_manifest_load`] ends one
-/// that raised nothing.
-fn load_open_activations(run: &mut RunState<'_>, failures: &mut Failures, bodies: Vec<EntryId>) {
-    for id in bodies {
-        run.pop_effect_marks(true);
-        load_activation_body(run, id);
-    }
-    if let Some(name) = run.manifest_resolving.as_ref().map(ToString::to_string)
-        && let Err(e) = finish_manifest_load(run, failures, &name, None)
-    {
-        run.log(Severity::Error, e);
     }
 }
 

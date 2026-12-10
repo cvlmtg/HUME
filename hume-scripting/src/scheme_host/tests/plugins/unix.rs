@@ -475,7 +475,7 @@ fn load_plugin_dir_with_neither_manifest_nor_plugin_scm_errors() {
 /// resolved for must be rejected: a manifest for "user/wrongname" cannot smuggle
 /// in a declaration for "user/somebody-else".
 ///
-/// The `manifest_resolving` mismatch guard in `declare_plugin` enforces this.
+/// The resolving-manifest mismatch guard in `declare_plugin` enforces this.
 #[test]
 fn manifest_declaring_different_plugin_name_errors() {
     use tempfile::TempDir;

@@ -9,6 +9,8 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use crate::run_state::EffectMark;
+
 /// A validated plugin identity: case-preserving for display and disk paths,
 /// case-insensitive for equality and hashing.
 ///
@@ -303,16 +305,44 @@ enum Frame {
     /// A plugin body, from `%begin-lazy-activation!` to
     /// `%finish-lazy-activation!`. `owner` is `entry` as an
     /// [`Owner::Plugin`], built once so reading it costs no allocation.
+    /// `mark` is where the effects the body queued start.
     Body {
         entry: Rc<EntryId>,
         owner: Rc<Owner>,
+        mark: EffectMark,
     },
+    /// The `manifest.scm` of `plugin`, from `%load-plugin!` to
+    /// `%finish-manifest-load!`. Its code runs as the code that loaded the
+    /// plugin, so the frame attributes nothing.
+    Manifest { plugin: PluginId, mark: EffectMark },
     /// A command `call!` applies inside the VM, running as its definer.
-    Call(Rc<Owner>),
+    /// `opened_read_only` when entering it made the session read-only,
+    /// which leaving it ends.
+    Call {
+        owner: Rc<Owner>,
+        opened_read_only: bool,
+    },
 }
 
-/// The frames of attributed code currently running, persistent on
-/// `SchemeHost` and empty between sessions. A session's own owner, the
+/// A plugin activation a frame held open, with where its queued effects
+/// start.
+#[derive(Debug)]
+#[must_use]
+pub(crate) enum Opened {
+    Body(EntryId, EffectMark),
+    Manifest(PluginId, EffectMark),
+}
+
+/// What leaving frames left behind: the activations they held open,
+/// innermost first, and whether one of them had made the session read-only.
+#[derive(Debug)]
+#[must_use]
+pub(crate) struct Left {
+    pub(crate) opened: Vec<Opened>,
+    pub(crate) read_only_ended: bool,
+}
+
+/// The frames of attributed code a run has open. A session's own owner, the
 /// owner of whatever Rust started it, is the run state's and sits below
 /// every frame the session pushes.
 #[derive(Debug, Default)]
@@ -321,50 +351,89 @@ pub(crate) struct AttributionStack {
 }
 
 impl AttributionStack {
-    /// Enter `id`'s body (via `begin_lazy_activation`).
-    pub(crate) fn push_body(&mut self, id: EntryId) {
+    /// Enter `id`'s body, whose queued effects start at `mark`.
+    pub(crate) fn push_body(&mut self, id: EntryId, mark: EffectMark) {
         let owner = Rc::new(Owner::Plugin(id.clone()));
         self.frames.push(Frame::Body {
             entry: Rc::new(id),
             owner,
+            mark,
         });
     }
 
-    /// Leave the innermost frame when it is a plugin body, returning the
-    /// entry whose body just ended; `None` when the innermost frame is not
-    /// a body.
-    pub(crate) fn pop_body(&mut self) -> Option<EntryId> {
-        let Some(Frame::Body { entry, .. }) = self
+    /// Leave the innermost frame when it is a plugin body, returning its
+    /// entry and mark; `None` when the innermost frame is not a body.
+    pub(crate) fn pop_body(&mut self) -> Option<(EntryId, EffectMark)> {
+        let Some(Frame::Body { entry, mark, .. }) = self
             .frames
             .pop_if(|frame| matches!(frame, Frame::Body { .. }))
         else {
             return None;
         };
-        Some(Rc::unwrap_or_clone(entry))
+        Some((Rc::unwrap_or_clone(entry), mark))
+    }
+
+    /// Enter the manifest of `plugin`, whose queued effects start at `mark`.
+    pub(crate) fn push_manifest(&mut self, plugin: PluginId, mark: EffectMark) {
+        self.frames.push(Frame::Manifest { plugin, mark });
+    }
+
+    /// Leave the innermost frame when it is a manifest, returning its plugin
+    /// and mark; `None` when the innermost frame is not a manifest.
+    pub(crate) fn pop_manifest(&mut self) -> Option<(PluginId, EffectMark)> {
+        let Some(Frame::Manifest { plugin, mark }) = self
+            .frames
+            .pop_if(|frame| matches!(frame, Frame::Manifest { .. }))
+        else {
+            return None;
+        };
+        Some((plugin, mark))
+    }
+
+    /// The plugin whose manifest is open, if one is.
+    pub(crate) fn resolving_manifest(&self) -> Option<&PluginId> {
+        self.frames.iter().rev().find_map(|frame| match frame {
+            Frame::Manifest { plugin, .. } => Some(plugin),
+            Frame::Body { .. } | Frame::Call { .. } => None,
+        })
     }
 
     /// Enter a command `call!` applies, run as `owner`, returning the depth
-    /// [`Self::drain_above`] restores.
-    pub(crate) fn enter_call(&mut self, owner: Rc<Owner>) -> usize {
+    /// [`Self::drain_above`] restores. `opened_read_only` when entering it
+    /// makes the session read-only.
+    pub(crate) fn enter_call(&mut self, owner: Rc<Owner>, opened_read_only: bool) -> usize {
         let depth = self.frames.len();
-        self.frames.push(Frame::Call(owner));
+        self.frames.push(Frame::Call {
+            owner,
+            opened_read_only,
+        });
         depth
     }
 
-    /// Leave every frame above `depth`, returning the plugin bodies among
-    /// them innermost first. For a session's end, which drops what its
-    /// Scheme never closed, and for leaving the `call!` frame
+    /// Leave every frame above `depth`. For a session's end, which drops
+    /// what its Scheme never closed, and for leaving the `call!` frame
     /// [`Self::enter_call`] returned `depth` for, with any frame inside it
     /// a raise left open.
-    pub(crate) fn drain_above(&mut self, depth: usize) -> Vec<EntryId> {
-        self.frames
-            .drain(depth.min(self.frames.len())..)
-            .rev()
-            .filter_map(|frame| match frame {
-                Frame::Body { entry, .. } => Some(Rc::unwrap_or_clone(entry)),
-                Frame::Call(_) => None,
-            })
-            .collect()
+    pub(crate) fn drain_above(&mut self, depth: usize) -> Left {
+        let mut left = Left {
+            opened: Vec::new(),
+            read_only_ended: false,
+        };
+        for frame in self.frames.drain(depth.min(self.frames.len())..).rev() {
+            match frame {
+                Frame::Body { entry, mark, .. } => {
+                    left.opened
+                        .push(Opened::Body(Rc::unwrap_or_clone(entry), mark));
+                }
+                Frame::Manifest { plugin, mark } => {
+                    left.opened.push(Opened::Manifest(plugin, mark));
+                }
+                Frame::Call {
+                    opened_read_only, ..
+                } => left.read_only_ended |= opened_read_only,
+            }
+        }
+        left
     }
 
     /// Whether a plugin body is executing, at any depth.
@@ -377,7 +446,7 @@ impl AttributionStack {
     pub(crate) fn innermost_body(&self) -> Option<&Rc<EntryId>> {
         self.frames.iter().rev().find_map(|frame| match frame {
             Frame::Body { entry, .. } => Some(entry),
-            Frame::Call(_) => None,
+            Frame::Manifest { .. } | Frame::Call { .. } => None,
         })
     }
 
@@ -390,14 +459,16 @@ impl AttributionStack {
     }
 
     /// Number of frames.
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.frames.len()
     }
 
-    /// The owner of the innermost frame, if any.
+    /// The owner of the innermost frame that attributes code, if any.
     pub(crate) fn top_owner(&self) -> Option<&Rc<Owner>> {
-        self.frames.last().map(|frame| match frame {
-            Frame::Body { owner, .. } | Frame::Call(owner) => owner,
+        self.frames.iter().rev().find_map(|frame| match frame {
+            Frame::Body { owner, .. } | Frame::Call { owner, .. } => Some(owner),
+            Frame::Manifest { .. } => None,
         })
     }
 }

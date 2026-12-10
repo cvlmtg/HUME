@@ -311,14 +311,14 @@ fn a_command_is_owned_by_the_code_that_defines_it() {
         r#"(define-command! "by-user" "d" (lambda () 1))
            (define-typed-command! "typed-by-user" "d" (lambda () 1))"#,
     );
-    host.attribution.push_body(entry());
     define(
         &mut host,
         &mut store,
-        r#"(define-command! "by-plugin" "d" (lambda () 1))
-           (define-typed-command! "typed-by-plugin" "d" (lambda () 1))"#,
+        &in_body(
+            r#"(define-command! "by-plugin" "d" (lambda () 1))
+               (define-typed-command! "typed-by-plugin" "d" (lambda () 1))"#,
+        ),
     );
-    host.attribution.pop_body();
     for (name, owner) in [
         ("by-user", "user"),
         ("typed-by-user", "user"),

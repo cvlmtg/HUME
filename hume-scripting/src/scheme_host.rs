@@ -54,7 +54,7 @@ pub(crate) use libraries::string_literal;
 use libraries::{HumeLibrary, LIBRARIES, Layers, runtime_file_path};
 use resolvers::{include_source, library_source};
 
-use crate::attribution::{AttributionStack, EntryId, Owner, PluginId, Provenance};
+use crate::attribution::{EntryId, Owner, PluginId, Provenance};
 use crate::command_procs::CommandProc;
 use crate::dirs::ScriptDirs;
 use crate::host::{EditorHost, RowDisplay};
@@ -327,9 +327,6 @@ pub struct SchemeHost {
     /// What the editor keeps across runs: hook handlers, declared plugins
     /// and their records.
     registries: ScriptingRegistries,
-    /// The frames of attributed code running: plugin bodies and `call!`ed
-    /// commands. Empty between runs.
-    attribution: AttributionStack,
     /// The environment each plugin's code runs in, made on the plugin's
     /// first activation, and the one HUME's runtime scripts share.
     environments: HashMap<EnvironmentOwner, hume_scheme::Rooted>,
@@ -373,7 +370,6 @@ impl SchemeHost {
             output,
             dirs: ScriptDirs::new(dirs),
             registries: ScriptingRegistries::default(),
-            attribution: AttributionStack::default(),
             environments: HashMap::new(),
             layers: Layers::new(libraries),
             layered: false,
@@ -1104,7 +1100,6 @@ impl SchemeHost {
         let mut output = HeldRunOutput(&self.output);
         let bundle = HostBundle {
             registries: &mut self.registries,
-            attribution: &mut self.attribution,
             output: &mut output,
             effects,
             dirs: &self.dirs,
@@ -1117,7 +1112,7 @@ impl SchemeHost {
             layers: &self.layers,
             host_procedures: &mut self.procedures,
         };
-        let depth = ctx.open_session();
+        ctx.open_session();
         let unlayered = import.and_then(|import| {
             let ended = Ended::of(
                 self.interpreter.eval(&mut ctx, LAYERS_SOURCE, &import),
@@ -1145,7 +1140,7 @@ impl SchemeHost {
             OpenActivations::Fail(ended.reason)
         };
         let (run, failures) = ctx.run_and_failures();
-        let refusal = end_session(run, failures, depth, open);
+        let refusal = end_session(run, failures, open);
         drop(ctx);
         self.output.borrow_mut().end_line();
         match (ended.outcome, refusal) {

@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::attribution::{EntryId, Owner, PluginId, Provenance};
+use super::attribution::{EntryId, Opened, Owner, PluginId, Provenance};
 use super::host::{AsyncProcessHost, ClaimRefused, EditorHost};
 use super::procedures::fs::FileLocks;
 use super::procedures::process::claim_terminal;
@@ -29,9 +29,9 @@ pub(crate) trait RunOutput {
 /// persistent registries, the effect queue, the session the gates read and
 /// the plugin activation state.
 ///
-/// The registries, the attribution frames and the messages are borrowed
-/// from the host, and the effect queue from the entry point that started
-/// the run; the rest is owned by the run.
+/// The registries and the messages are borrowed from the host, and the
+/// effect queue from the entry point that started the run; the rest,
+/// the attribution frames included, is owned by the run.
 ///
 /// Errors are text, which a native raises as a Scheme error.
 pub(crate) struct RunState<'a> {
@@ -73,19 +73,6 @@ pub(crate) struct RunState<'a> {
     /// [`Self::registration_origin`] answer from it while no frame this
     /// session pushed overrides it.
     base: Provenance,
-    /// Effect-log length snapshots, one per currently-nested plugin body
-    /// (`begin_lazy_activation` pushes, `finish_lazy_activation` pops; LIFO,
-    /// matching the bodies on `attribution`). Lets a failed body's own queued effects be
-    /// rolled back (while keeping any entries a nested successful activation
-    /// already committed) without touching whatever the enclosing eval
-    /// queued before this activation began. See `pop_effect_marks`.
-    activation_effect_marks: Vec<usize>,
-    /// Set for the duration of a `manifest.scm` eval driven by
-    /// `(load-plugin! "id")`: the id being evaluated. `%load-plugin!` sets it,
-    /// `%finish-manifest-load!` clears it. Guards against a manifest declaring
-    /// a different plugin than its own, and against a manifest calling
-    /// `load-plugin!` (which would otherwise recurse into manifest evaluation).
-    pub(crate) manifest_resolving: Option<PluginId>,
     /// The file locks `try-lock-file!` took this session, by resolved path.
     /// [`Self::close_session`] drops what is left when the session ends, so a
     /// lock never outlives the session that took it.
@@ -136,11 +123,26 @@ pub(crate) enum EvalMode {
     Command,
 }
 
+/// Where the effects an activation queued start in the queue of the entry
+/// point whose run opened it. Only [`RunState`] mints one, and a frame of
+/// the run's attribution stack holds it, so it never outlives the run.
+#[derive(Debug)]
+pub(crate) struct EffectMark(usize);
+
+#[cfg(test)]
+impl EffectMark {
+    /// A mark at the start of a queue, for a test of the frames that hold
+    /// marks.
+    pub(crate) fn for_test() -> Self {
+        Self(0)
+    }
+}
+
 /// What [`RunState::close_session`] found left open by the session that
 /// ended.
 pub(crate) struct SessionEnd {
-    /// The plugin bodies still open, innermost first.
-    pub(crate) open_bodies: Vec<EntryId>,
+    /// The plugin activations still open, innermost first.
+    pub(crate) opened: Vec<Opened>,
     /// The first write the session's read-only scope refused, as an error
     /// message, so code that caught the error still fails.
     pub(crate) refusal: Option<String>,
@@ -157,8 +159,8 @@ impl<'a> RunState<'a> {
         session: EvalSession,
     ) -> Self {
         let host = match read_only {
-            Some(why) => SessionHost::read_only(host, host_bundle.attribution, why),
-            None => SessionHost::new(host, host_bundle.attribution),
+            Some(why) => SessionHost::read_only(host, why),
+            None => SessionHost::new(host),
         };
         Self {
             host,
@@ -170,8 +172,6 @@ impl<'a> RunState<'a> {
             budget: host_bundle.budget,
             current_register_prefix: None,
             session,
-            activation_effect_marks: Vec::new(),
-            manifest_resolving: None,
             file_locks: FileLocks::default(),
             paste_handlers: Vec::new(),
         }
@@ -274,7 +274,7 @@ impl<'a> RunState<'a> {
     }
 
     /// Queue `effect` (uncommitted). Every call pushes through here so the
-    /// `committed` flag has a single origin; see `pop_effect_marks`. `Err`
+    /// `committed` flag has a single origin; see [`Self::settle`]. `Err`
     /// while the session cannot change the editor.
     pub(crate) fn push_effect(&mut self, effect: Effect) -> Result<(), String> {
         self.check_write()?;
@@ -290,15 +290,35 @@ impl<'a> RunState<'a> {
         self.effects
     }
 
-    /// Snapshot the effect log's current length and push it. Called by
-    /// `begin_lazy_activation` right after it pushes the body onto
-    /// `attribution`, so the marks stay in lockstep with the bodies (LIFO,
-    /// one mark per currently-nested body).
-    pub(crate) fn mark_effects(&mut self) {
-        self.activation_effect_marks.push(self.effects.len());
+    /// Enters `id`'s body, whose effects are settled when it is left.
+    pub(crate) fn begin_body(&mut self, id: EntryId) {
+        let mark = EffectMark(self.effects.len());
+        self.host.push_body(id, mark);
     }
 
-    /// Pop the most recent mark.
+    /// Leaves the innermost frame when it is a plugin body and settles its
+    /// effects as `success` says, answering its entry; `None` when the
+    /// innermost frame is not a body.
+    pub(crate) fn end_body(&mut self, success: bool) -> Option<EntryId> {
+        let (id, mark) = self.host.pop_body()?;
+        self.settle(mark, success);
+        Some(id)
+    }
+
+    /// Enters the manifest of `plugin`, whose effects are settled when it is
+    /// left.
+    pub(crate) fn begin_manifest(&mut self, plugin: PluginId) {
+        let mark = EffectMark(self.effects.len());
+        self.host.push_manifest(plugin, mark);
+    }
+
+    /// The plugin whose manifest is open, if one is. A manifest declares its
+    /// own plugin and cannot load another.
+    pub(crate) fn resolving_manifest(&self) -> Option<&PluginId> {
+        self.host.attribution().resolving_manifest()
+    }
+
+    /// Settles the effects queued since `mark`.
     ///
     /// On `success == true`, marks every entry at `[mark..]` as committed,
     /// including entries already committed by an activation nested deeper
@@ -309,18 +329,13 @@ impl<'a> RunState<'a> {
     ///
     /// On `success == false`, discards whatever this body queued, except
     /// entries already committed by a nested successful activation, which are
-    /// kept in place (order preserved). Marks are LIFO and both branches only
-    /// touch `[mark..]`, so outer marks taken before this activation began
-    /// stay valid indices.
+    /// kept in place (order preserved). Frames leave innermost first and both
+    /// branches only touch `[mark..]`, so the marks of frames below stay
+    /// valid indices.
     ///
-    /// Called by `finish_lazy_activation` right after it pops the body off
-    /// `attribution`.
     /// The run's messages are untouched: a failed plugin's `log!` output stays
     /// visible for debugging.
-    pub(crate) fn pop_effect_marks(&mut self, success: bool) {
-        let Some(mark) = self.activation_effect_marks.pop() else {
-            return;
-        };
+    pub(crate) fn settle(&mut self, EffectMark(mark): EffectMark, success: bool) {
         if success {
             for entry in &mut self.effects[mark..] {
                 entry.committed = true;
@@ -391,17 +406,14 @@ impl<'a> RunState<'a> {
         self.output.holds_port_text()
     }
 
-    /// Opens the session's own state: the host's native dispatch group. Returns the attribution depth [`Self::close_session`] leaves
-    /// the frames above.
-    pub(crate) fn open_session(&mut self) -> usize {
-        let depth = self.host.attribution().len();
+    /// Opens the session's own state: the host's native dispatch group.
+    pub(crate) fn open_session(&mut self) {
         self.host.commands().open_dispatch_group();
-        depth
     }
 
     /// Closes what [`Self::open_session`] opened, whether the session
-    /// returned, raised or ran out of budget: leaves the frames above
-    /// `depth` (a read-only scope one opened would refuse the cleanup
+    /// returned, raised or ran out of budget: leaves every frame the run
+    /// left open (a read-only scope one opened would refuse the cleanup
     /// below), takes the scope's refusal, releases the file locks, closes
     /// the dispatch group, shows the port text a command's open frame lets
     /// reach the terminal and truncates any unrestored inline-output frame
@@ -409,8 +421,8 @@ impl<'a> RunState<'a> {
     /// a `call!`-armed bracket whose body raised before reaching its
     /// matching restore. A no-op whenever every arm this session was
     /// already paired, the common case.
-    pub(crate) fn close_session(&mut self, depth: usize) -> SessionEnd {
-        let open_bodies = self.host.leave_frames_above(depth);
+    pub(crate) fn close_session(&mut self) -> SessionEnd {
+        let opened = self.host.leave_frames_above(0);
         let refusal = self.host.take_refusal();
         self.file_locks.clear();
         self.host.commands().close_dispatch_group();
@@ -418,10 +430,7 @@ impl<'a> RunState<'a> {
         if let Some(output) = self.host.output() {
             output.truncate_inline_output(0);
         }
-        SessionEnd {
-            open_bodies,
-            refusal,
-        }
+        SessionEnd { opened, refusal }
     }
 }
 
