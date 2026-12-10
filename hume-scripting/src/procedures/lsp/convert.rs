@@ -25,7 +25,7 @@ pub(crate) fn lsp_position_to_char_offset(
 ) -> Result<ScriptValue, String> {
     let encoding = position.position_encoding("position")?;
     let pos = hume_lsp::position::decode_wire_pos(position.value())?;
-    let text = live_text(run.editor(), bid)?;
+    let text = live_text(run.host.live()?.buffers(), bid)?;
     Ok(
         checked_wire_to_char(text.rope(), pos, encoding).map_or(ScriptValue::ABSENT, |offset| {
             ScriptValue::Int(offset.index() as i64)
@@ -45,7 +45,7 @@ pub(crate) fn lsp_range_to_char_range(
 ) -> Result<ScriptValue, String> {
     let encoding = range.position_encoding("range")?;
     let range = hume_lsp::position::decode_wire_range(range.value())?;
-    let text = live_text(run.editor(), bid)?;
+    let text = live_text(run.host.live()?.buffers(), bid)?;
     Ok(
         checked_wire_range_to_char_range(text.rope(), range, encoding)
             .map_or(ScriptValue::ABSENT, ScriptValue::CharRange),
@@ -115,9 +115,7 @@ fn decode_places(
         let encoding = handle.position_encoding("locs")?;
         tagged.push((handle, encoding));
     }
-    run.host
-        .require_text(|h| h.lsp())?
-        .lsp_location_places(&tagged)
+    run.host.live()?.lsp()?.lsp_location_places(&tagged)
 }
 
 fn place_value(place: Place) -> ScriptValue {

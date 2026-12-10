@@ -41,7 +41,7 @@ pub(crate) fn read_register(
     name: &str,
 ) -> Result<Option<Vec<String>>, String> {
     let reg = register_arg(name)?;
-    Ok(run.host.require_text(|h| h.registers())?.read_register(reg))
+    Ok(run.host.read().registers()?.read_register(reg))
 }
 
 /// Stores `values`, one string per selection, in register `name`.
@@ -51,9 +51,7 @@ pub(crate) fn write_register(
     values: Vec<String>,
 ) -> Result<(), String> {
     let reg = register_arg(name)?;
-    run.host
-        .require_text(|h| h.registers())?
-        .write_register(reg, values);
+    run.host.write()?.registers()?.write_register(reg, values);
     Ok(())
 }
 

@@ -81,7 +81,7 @@ pub enum KeymapTarget {
 ///
 /// Six accessors are required (`buffers`, `settings`, `language`, `commands`,
 /// `cursor`, `events`); the rest return `None` when the host lacks the
-/// capability. A builtin maps `None` to an error (`SessionHost::require_text`)
+/// capability. A builtin maps `None` to an error (`SessionHost`'s gates)
 /// rather than reporting a read or write that never happened; only the
 /// internal ones a host without the capability has nothing to do for
 /// (`%arm-inline-output!`, `%restore-inline-output!`, `%start-paste-finish!`)
@@ -169,12 +169,4 @@ pub trait EditorHost {
     /// Event-name introspection. Required: every host has some notion (even
     /// if empty) of which event names it can raise.
     fn events(&mut self) -> &mut dyn EventHost;
-    /// Asked before `plugin` starts activating. Activation registers
-    /// commands, hooks and keys in the editor, so a host that refuses editor
-    /// writes refuses it here, before the plugin's state changes. Required,
-    /// so a restricted host decides rather than inherits "allowed".
-    fn permit_plugin_activation(
-        &mut self,
-        plugin: &crate::attribution::EntryId,
-    ) -> Result<(), String>;
 }

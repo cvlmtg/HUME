@@ -250,7 +250,8 @@ fn buffer_selections(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::shown_pane(heap, ctx, arguments[0], "pane")?;
-    let selections = buffers::buffer_selections(ctx.editor(), pane).map_err(raise)?;
+    let selections = buffers::buffer_selections(ctx.host.live().map_err(raise)?.cursor(), pane)
+        .map_err(raise)?;
     let entries: Vec<Value> = selections
         .into_iter()
         .map(|sel| {
@@ -273,7 +274,8 @@ fn selections_linewise(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::shown_pane(heap, ctx, arguments[0], "pane")?;
-    let linewise = buffers::selections_linewise(ctx.editor(), pane).map_err(raise)?;
+    let linewise = buffers::selections_linewise(ctx.host.live().map_err(raise)?.cursor(), pane)
+        .map_err(raise)?;
     Ok(Value::Bool(linewise))
 }
 
@@ -284,7 +286,8 @@ fn selections_charwise(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::shown_pane(heap, ctx, arguments[0], "pane")?;
-    let charwise = buffers::selections_charwise(ctx.editor(), pane).map_err(raise)?;
+    let charwise = buffers::selections_charwise(ctx.host.live().map_err(raise)?.cursor(), pane)
+        .map_err(raise)?;
     Ok(Value::Bool(charwise))
 }
 
@@ -297,7 +300,7 @@ fn focused_pane(
     }: Arguments<0, 0, 1>,
 ) -> Result<Value, Error> {
     let in_scope = decode::boolean(or_false(in_scope), "#:in-scope")?;
-    Ok(match buffers::focused_pane(ctx, in_scope) {
+    Ok(match buffers::focused_pane(ctx, in_scope).map_err(raise)? {
         Some(pane) => heap.alloc_opaque(ScriptPane(pane)),
         None => convert::ABSENT,
     })
@@ -305,12 +308,12 @@ fn focused_pane(
 
 /// `(buffers)`: see [`buffers::buffers`].
 fn open_buffers(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    Ok(pane_list(heap, buffers::buffers(ctx)))
+    Ok(pane_list(heap, buffers::buffers(ctx).map_err(raise)?))
 }
 
 /// `(panes)`: see [`buffers::panes`].
 fn open_panes(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    Ok(pane_list(heap, buffers::panes(ctx)))
+    Ok(pane_list(heap, buffers::panes(ctx).map_err(raise)?))
 }
 
 /// `(buffer-panes pane)`: see [`buffers::buffer_panes`].
@@ -320,7 +323,10 @@ fn buffer_panes(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    Ok(pane_list(heap, buffers::buffer_panes(ctx.editor(), buffer)))
+    Ok(pane_list(
+        heap,
+        buffers::buffer_panes(ctx.host.live().map_err(raise)?.buffers(), buffer),
+    ))
 }
 
 /// `(buffer-key pane)`: a value naming the pane's buffer alone, which two
@@ -339,7 +345,7 @@ fn buffer_path(
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     Ok(string_or_absent(
         heap,
-        buffers::buffer_path(ctx.editor(), buffer),
+        buffers::buffer_path(ctx.host.live().map_err(raise)?.buffers(), buffer),
     ))
 }
 
@@ -359,7 +365,9 @@ fn buffer_display_path(
     let buffer = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
     let relative = ctx.optional_path_arg(heap, or_false(relative), "#:relative")?;
     let shown = ctx
-        .editor()
+        .host
+        .live()
+        .map_err(raise)?
         .buffers()
         .buffer_display_path(buffer, relative.as_ref());
     Ok(string_or_absent(heap, shown))
@@ -372,7 +380,8 @@ fn buffer_name(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let name = buffers::buffer_name(ctx.editor(), buffer).map_err(raise)?;
+    let name =
+        buffers::buffer_name(ctx.host.live().map_err(raise)?.buffers(), buffer).map_err(raise)?;
     Ok(convert::string(heap, name))
 }
 
@@ -384,7 +393,7 @@ fn buffer_dirty(
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     Ok(Value::Bool(
-        buffers::buffer_dirty(ctx.editor(), buffer).map_err(raise)?,
+        buffers::buffer_dirty(ctx.host.live().map_err(raise)?.buffers(), buffer).map_err(raise)?,
     ))
 }
 
@@ -396,7 +405,8 @@ fn buffer_read_only(
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     Ok(Value::Bool(
-        buffers::buffer_read_only(ctx.editor(), buffer).map_err(raise)?,
+        buffers::buffer_read_only(ctx.host.live().map_err(raise)?.buffers(), buffer)
+            .map_err(raise)?,
     ))
 }
 
@@ -409,7 +419,7 @@ fn buffer_live(
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
     Ok(Value::Bool(buffers::buffer_live(
-        ctx.editor(),
+        ctx.host.live().map_err(raise)?.buffers(),
         pane.buffer(),
     )))
 }
@@ -421,7 +431,10 @@ fn pane_live(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::pane(heap, arguments[0], "pane")?;
-    Ok(Value::Bool(buffers::pane_live(ctx.editor(), pane)))
+    Ok(Value::Bool(buffers::pane_live(
+        ctx.host.live().map_err(raise)?.buffers(),
+        pane,
+    )))
 }
 
 /// `(buffer-text pane #:range range)`: see [`buffers::buffer_text`].
@@ -438,7 +451,8 @@ fn buffer_text(
     let range = decode::optional(or_false(range), |range| {
         decode::char_range(heap, range, "#:range")
     })?;
-    let text = buffers::buffer_text(ctx.editor(), buffer, range).map_err(raise)?;
+    let text = buffers::buffer_text(ctx.host.live().map_err(raise)?.buffers(), buffer, range)
+        .map_err(raise)?;
     Ok(convert::string(heap, text))
 }
 
@@ -449,7 +463,8 @@ fn buffer_line_count(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let count = buffers::buffer_line_count(ctx.editor(), buffer).map_err(raise)?;
+    let count = buffers::buffer_line_count(ctx.host.live().map_err(raise)?.buffers(), buffer)
+        .map_err(raise)?;
     Ok(convert::integer(count))
 }
 
@@ -460,7 +475,8 @@ fn buffer_char_count(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let count = buffers::buffer_char_count(ctx.editor(), buffer).map_err(raise)?;
+    let count = buffers::buffer_char_count(ctx.host.live().map_err(raise)?.buffers(), buffer)
+        .map_err(raise)?;
     Ok(convert::integer(count))
 }
 
@@ -478,7 +494,8 @@ fn buffer_lines(
     let range = decode::optional(or_false(range), |range| {
         decode::line_range(heap, range, "#:range")
     })?;
-    let lines = buffers::buffer_lines(ctx.editor(), buffer, range).map_err(raise)?;
+    let lines = buffers::buffer_lines(ctx.host.live().map_err(raise)?.buffers(), buffer, range)
+        .map_err(raise)?;
     Ok(string_list(heap, lines))
 }
 
@@ -489,7 +506,8 @@ fn buffer_cursor_line(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::shown_pane(heap, ctx, arguments[0], "pane")?;
-    let line = buffers::buffer_cursor_line(ctx.editor(), pane).map_err(raise)?;
+    let line = buffers::buffer_cursor_line(ctx.host.live().map_err(raise)?.cursor(), pane)
+        .map_err(raise)?;
     Ok(convert::integer(line))
 }
 
@@ -502,7 +520,8 @@ fn char_offset_to_line(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let idx = decode::non_negative(arguments[1], "idx")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let line = buffers::char_offset_to_line(ctx.editor(), buffer, idx).map_err(raise)?;
+    let line = buffers::char_offset_to_line(ctx.host.live().map_err(raise)?.buffers(), buffer, idx)
+        .map_err(raise)?;
     Ok(convert::integer(line))
 }
 
@@ -515,7 +534,9 @@ fn line_to_char_offset(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let line = decode::non_negative(arguments[1], "line")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let offset = buffers::line_to_char_offset(ctx.editor(), buffer, line).map_err(raise)?;
+    let offset =
+        buffers::line_to_char_offset(ctx.host.live().map_err(raise)?.buffers(), buffer, line)
+            .map_err(raise)?;
     Ok(convert::integer(offset))
 }
 
@@ -526,7 +547,8 @@ fn viewport_range(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::shown_pane(heap, ctx, arguments[0], "pane")?;
-    let range = buffers::viewport_range(ctx.editor(), pane).map_err(raise)?;
+    let range =
+        buffers::viewport_range(ctx.host.live().map_err(raise)?.buffers(), pane).map_err(raise)?;
     Ok(convert::script_value(heap, range))
 }
 
@@ -537,7 +559,7 @@ fn buffer_viewport_ranges(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let ranges = buffers::buffer_viewport_ranges(ctx.editor(), buffer);
+    let ranges = buffers::buffer_viewport_ranges(ctx.host.live().map_err(raise)?.buffers(), buffer);
     Ok(convert::script_value(heap, ranges))
 }
 
@@ -548,7 +570,8 @@ fn buffer_generation(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let generation = buffers::buffer_generation(ctx.editor(), buffer).map_err(raise)?;
+    let generation = buffers::buffer_generation(ctx.host.live().map_err(raise)?.buffers(), buffer)
+        .map_err(raise)?;
     Ok(heap.alloc_opaque(generation))
 }
 
@@ -561,7 +584,12 @@ fn buffer_search(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let re = decode::opaque::<ScriptRegex>(heap, arguments[1], "re")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let found = buffers::buffer_search(ctx.editor(), buffer, re.regex()).map_err(raise)?;
+    let found = buffers::buffer_search(
+        ctx.host.live().map_err(raise)?.buffers(),
+        buffer,
+        re.regex(),
+    )
+    .map_err(raise)?;
     Ok(convert::script_value(heap, found))
 }
 
@@ -574,7 +602,9 @@ fn word_search_pattern(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let word = decode::string(heap, arguments[1], "word")?;
     let buffer = decode::live_buffer_of(ctx, pane, "pane")?;
-    let pattern = buffers::word_search_pattern(ctx.editor(), buffer, &word).map_err(raise)?;
+    let pattern =
+        buffers::word_search_pattern(ctx.host.live().map_err(raise)?.buffers(), buffer, &word)
+            .map_err(raise)?;
     Ok(convert::string(heap, pattern))
 }
 
@@ -585,7 +615,8 @@ fn symbol_under_cursor(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let pane = decode::shown_pane(heap, ctx, arguments[0], "pane")?;
-    let symbol = buffers::symbol_under_cursor(ctx.editor(), pane).map_err(raise)?;
+    let symbol = buffers::symbol_under_cursor(ctx.host.live().map_err(raise)?.cursor(), pane)
+        .map_err(raise)?;
     Ok(convert::string(heap, symbol))
 }
 
@@ -596,7 +627,8 @@ fn buffer_undo_tree(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let tree = buffers::buffer_undo_tree(ctx.editor(), buffer).map_err(raise)?;
+    let tree = buffers::buffer_undo_tree(ctx.host.live().map_err(raise)?.buffers(), buffer)
+        .map_err(raise)?;
     Ok(convert::script_value(heap, tree))
 }
 
@@ -607,7 +639,8 @@ fn open_buffer(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
-    let opened = buffers::open_buffer(ctx.editor(), &path).map_err(raise)?;
+    let opened = buffers::open_buffer(ctx.host.live_write().map_err(raise)?.buffers(), &path)
+        .map_err(raise)?;
     Ok(heap.alloc_opaque(ScriptPane(opened)))
 }
 
@@ -624,7 +657,12 @@ fn close_buffer(
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
     let discard_unsaved = decode::boolean(or_false(discard_unsaved), "#:discard-unsaved")?;
-    buffers::close_buffer(ctx.editor(), buffer, discard_unsaved).map_err(raise)?;
+    buffers::close_buffer(
+        ctx.host.live_write().map_err(raise)?.buffers(),
+        buffer,
+        discard_unsaved,
+    )
+    .map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
@@ -638,7 +676,12 @@ fn switch_to_buffer(
     let target = decode::pane(heap, arguments[1], "target")?;
     let pane = decode::shown_handle(ctx, pane, "pane")?;
     let target = decode::live_buffer_of(ctx, target, "target")?;
-    let shown = buffers::switch_to_buffer(ctx.editor(), pane, target).map_err(raise)?;
+    let shown = buffers::switch_to_buffer(
+        ctx.host.live_write().map_err(raise)?.buffers(),
+        pane,
+        target,
+    )
+    .map_err(raise)?;
     Ok(heap.alloc_opaque(ScriptPane(shown)))
 }
 
@@ -653,7 +696,13 @@ fn show_read_only_buffer(
     let name = decode::string(heap, arguments[1], "name")?;
     let text = decode::string(heap, arguments[2], "text")?;
     let pane = decode::shown_handle(ctx, pane, "pane")?;
-    let shown = buffers::show_read_only_buffer(ctx.editor(), pane, &name, &text).map_err(raise)?;
+    let shown = buffers::show_read_only_buffer(
+        ctx.host.live_write().map_err(raise)?.buffers(),
+        pane,
+        &name,
+        &text,
+    )
+    .map_err(raise)?;
     Ok(heap.alloc_opaque(ScriptPane(shown)))
 }
 
@@ -665,7 +714,9 @@ fn diff_buffer_lines(
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
     let ref_text = decode::string(heap, arguments[1], "ref-text")?;
-    let hunks = diff::diff_buffer_lines(ctx.editor(), buffer, &ref_text).map_err(raise)?;
+    let hunks =
+        diff::diff_buffer_lines(ctx.host.live().map_err(raise)?.buffers(), buffer, &ref_text)
+            .map_err(raise)?;
     Ok(convert::script_value(heap, hunks))
 }
 

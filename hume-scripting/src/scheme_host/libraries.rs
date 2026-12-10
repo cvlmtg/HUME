@@ -13,14 +13,15 @@ use super::{RuntimeFile, ScriptCtx, ScriptEmbedding, convert};
 use crate::procedures::fs::FsError;
 
 /// A native function that refuses, with the text of
-/// [`RunState::require_cmd`](crate::run_state::RunState::require_cmd), where
+/// [`SessionHost::check_live`](crate::session_host::SessionHost::check_live), where
 /// the session's mode does not admit a `cmd` call, and otherwise runs
 /// `function`. The gate runs before `function` decodes an argument. It is a
 /// [`NativeFn`](hume_scheme::NativeFn) or a [`SpecFn`] as `function` is.
 macro_rules! cmd {
     ($function:path) => {
         |ctx, heap, arguments| {
-            $crate::run_state::RunState::require_cmd(ctx)
+            ctx.host
+                .check_live()
                 .map_err($crate::scheme_host::libraries::raise)?;
             $function(ctx, heap, arguments)
         }

@@ -633,9 +633,6 @@ impl EditorHost for HoldingHost {
     fn events(&mut self) -> &mut dyn EventHost {
         self
     }
-    fn permit_plugin_activation(&mut self, plugin: &EntryId) -> Result<(), String> {
-        self.null.permit_plugin_activation(plugin)
-    }
 }
 
 impl EventHost for HoldingHost {
@@ -848,9 +845,6 @@ impl EditorHost for HurriedHost {
     }
     fn events(&mut self) -> &mut dyn EventHost {
         &mut self.null
-    }
-    fn permit_plugin_activation(&mut self, plugin: &EntryId) -> Result<(), String> {
-        self.null.permit_plugin_activation(plugin)
     }
 }
 

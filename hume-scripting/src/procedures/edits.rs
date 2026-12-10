@@ -111,7 +111,8 @@ pub(crate) fn apply_text_edits(
 ) -> Result<(), String> {
     let expect_gen = expected_generation(expect_generation, pane.buffer())?;
     run.host
-        .require_text(|h| h.edits())?
+        .live_write()?
+        .edits()?
         .apply_text_edits(pane, edits, expect_gen)
 }
 
@@ -127,7 +128,8 @@ pub(crate) fn apply_workspace_edit(
 ) -> Result<usize, String> {
     let expect_gen = expected_generation(expect_generation, pane.buffer())?;
     run.host
-        .require_text(|h| h.edits())?
+        .live_write()?
+        .edits()?
         .apply_workspace_edit(pane, edit, encoding, expect_gen)
 }
 
@@ -140,7 +142,8 @@ pub(crate) fn edit_text(
 ) -> Result<(), String> {
     let expect_gen = expected_generation(expect_generation, pane.buffer())?;
     run.host
-        .require_text(|h| h.edits())?
+        .live_write()?
+        .edits()?
         .edit_text(pane, edits, expect_gen)
 }
 
@@ -182,7 +185,8 @@ pub(crate) fn goto_location(
     match target {
         GotoTarget::Wire { value, encoding } => run
             .host
-            .require_text(|h| h.edits())?
+            .live_write()?
+            .edits()?
             .goto_location_value(pane, value, encoding),
         GotoTarget::Path {
             path,
@@ -194,10 +198,11 @@ pub(crate) fn goto_location(
                     "target must be a pane or a path, not the URI {path}"
                 ));
             }
-            let cwd = run.host.buffers().cwd();
+            let cwd = run.host.read().buffers().cwd();
             let path = under_cwd(std::path::Path::new(&path), &cwd, "target")?;
             run.host
-                .require_text(|h| h.edits())?
+                .live_write()?
+                .edits()?
                 .goto_location_path(pane, path, line, char_col)
         }
         GotoTarget::Buffer {
@@ -205,7 +210,8 @@ pub(crate) fn goto_location(
             char_offset,
         } => run
             .host
-            .require_text(|h| h.edits())?
+            .live_write()?
+            .edits()?
             .goto_location_buffer(pane, buffer, char_offset)
             .map(Some),
     }
@@ -233,7 +239,8 @@ pub(crate) fn goto_revision(
     revision: usize,
 ) -> Result<(), String> {
     run.host
-        .require_text(|h| h.edits())?
+        .live_write()?
+        .edits()?
         .goto_revision(pane, revision)
 }
 
@@ -243,7 +250,7 @@ pub(crate) fn insert_key(
     pane: FocusedHandle,
     key: KeyEvent,
 ) -> Result<(), String> {
-    run.host.require_text(|h| h.edits())?.insert_key(pane, key)
+    run.host.live_write()?.edits()?.insert_key(pane, key)
 }
 
 /// Pastes `values` into whatever has focus, as a terminal paste does.
@@ -252,9 +259,7 @@ pub(crate) fn paste_text(
     pane: FocusedHandle,
     values: Vec<String>,
 ) -> Result<(), String> {
-    run.host
-        .require_text(|h| h.edits())?
-        .paste_text(pane, values)
+    run.host.live_write()?.edits()?.paste_text(pane, values)
 }
 
 /// The error for an on-paste call made with no paste waiting.
@@ -263,17 +268,20 @@ const NO_PASTE: &str = "no paste is waiting for its on-paste handlers";
 /// Who handles the waiting paste, or the error for a call made with none.
 fn waiting_paste(run: &mut RunState<'_>) -> Result<PasteAudience, String> {
     run.host
-        .require_text(|h| h.edits())?
+        .live()?
+        .edits()?
         .paste_audience()
         .ok_or_else(|| NO_PASTE.to_owned())
 }
 
 /// Starts finishing the paste the last call parked. `false` when none is
-/// parked, and for a host with no `EditHost`.
+/// parked, for a host with no `EditHost`, and where the session may not
+/// make a live write, whose refusal the session records without raising.
 pub(crate) fn start_paste_finish(run: &mut RunState<'_>) -> bool {
     run.host
-        .edits()
-        .is_some_and(|edits| edits.start_paste_finish())
+        .live_write()
+        .and_then(|writes| writes.edits())
+        .is_ok_and(|edits| edits.start_paste_finish())
 }
 
 /// `(plugin file)` for every plugin entry waiting to activate on the hook
@@ -293,7 +301,8 @@ pub(crate) fn paste_plan(run: &mut RunState<'_>) -> Result<PastePlan, String> {
     let audience = waiting_paste(run)?;
     let question = run
         .host
-        .require_text(|h| h.edits())?
+        .live()?
+        .edits()?
         .paste_question()
         .ok_or_else(|| NO_PASTE.to_owned())?;
     run.paste_handlers = run
@@ -364,7 +373,7 @@ pub(crate) fn apply_paste(
     run: &mut RunState<'_>,
     answers: Vec<Option<String>>,
 ) -> Result<(), String> {
-    let landed = run.host.require_text(|h| h.edits())?.apply_paste(answers);
+    let landed = run.host.live_write()?.edits()?.apply_paste(answers);
     run.paste_handlers.clear();
     landed.ok_or_else(|| NO_PASTE.to_owned())?
 }

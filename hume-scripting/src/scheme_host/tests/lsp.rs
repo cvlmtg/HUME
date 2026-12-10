@@ -1254,6 +1254,27 @@ fn token_of(host: &mut SchemeHost, editor: &mut RecordingHost, source: &str) -> 
     })
 }
 
+/// A request an on-paste handler makes is refused before it takes a hold on
+/// its tracked position, so the refusal does not release the position.
+#[test]
+fn a_refused_request_leaves_its_tracked_position_held() {
+    let (mut host, mut editor) = host_with_server();
+    let token = token_of(
+        &mut host,
+        &mut editor,
+        "(define t (track-position! (open-pane))) t",
+    );
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(enter-paste-handler!)
+           (guard (e (#t #f))
+             (lsp-request! (open-pane) "m" (hashmap (make-default-comparator))
+               (lambda (err res) #f) #:tracked t))"#,
+    );
+    assert!(!editor.released(token));
+}
+
 #[test]
 fn a_tracked_position_is_read_back_by_its_token_until_it_is_released() {
     let (mut host, mut editor) = host_with_server();

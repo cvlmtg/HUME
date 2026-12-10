@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::testing::recording_host::RecordingHost;
 
 pub(super) mod list;
 
@@ -163,15 +164,30 @@ fn kind_of(name: &str) -> Kind {
     }
 }
 
+/// Every native a script can import: each library of natives exports its
+/// private natives too, to a script that names it.
+fn natives() -> BTreeSet<&'static str> {
+    LIBRARIES
+        .iter()
+        .filter_map(HumeLibrary::natives)
+        .flat_map(|natives| natives.exported.iter().chain(natives.private))
+        .flat_map(|table| table.iter().map(HostNative::name))
+        .collect()
+}
+
 #[test]
 fn the_list_calls_each_name_once_and_every_gated_name() {
+    let natives = natives();
     let exported: BTreeSet<&str> = LIBRARIES
         .iter()
         .filter(|library| library.runtime_file().is_none())
         .flat_map(HumeLibrary::exported_names)
+        .chain(natives.iter().copied())
         .collect();
     let listed: BTreeSet<&str> = CALLS.iter().map(|&(name, _)| name).collect();
     assert_eq!(listed.len(), CALLS.len(), "a name is listed twice");
+    let unlisted: Vec<&str> = natives.difference(&listed).copied().collect();
+    assert!(unlisted.is_empty(), "the list has no call of {unlisted:?}");
     for &(name, call) in CALLS {
         assert!(exported.contains(name), "no library exports {name}");
         let opens = format!("({name}");
@@ -257,6 +273,58 @@ fn every_call_ends_in_the_gate_of_its_kind_in_each_mode() {
                     "{call} in {mode:?} ends in {ended:?}"
                 ),
             }
+        }
+    }
+}
+
+/// A write refused inside an `on-paste` handler.
+const CANNOT_CHANGE: &str = "the editor cannot be changed while an on-paste handler runs";
+
+/// The background work a call is refused inside an `on-paste` handler.
+const NOT_AVAILABLE: &str = "not available while an on-paste handler runs";
+
+/// A recording editor whose working directory is `dir`, on which `p` names
+/// a pane of the focused buffer and `k` a supersede key, with nothing
+/// recorded yet.
+fn recording(host: &mut SchemeHost, dir: &tempfile::TempDir) -> RecordingHost {
+    let mut editor = RecordingHost::new();
+    editor.cwd = Some(AbsolutePath::canonicalize(dir.path()).expect("the dir exists"));
+    run_on(
+        host,
+        &mut editor,
+        "(define p (open-pane)) (define k (lsp-supersede-key))",
+    );
+    editor.calls.clear();
+    editor
+}
+
+#[test]
+fn no_call_changes_the_editor_inside_an_on_paste_handler() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut host, _) = host();
+    run_on(
+        &mut host,
+        &mut RecordingHost::new(),
+        "(import (hume editor) (hume %editor) (hume fs) (hume platform) (hume process) (hume text) (srfi 128))",
+    );
+    for &(_, call) in CALLS {
+        let mut editor = recording(&mut host, &dir);
+        let free = run_session_on(&mut host, &mut editor, call);
+        let writes = !editor.calls.is_empty() || !free.effects.is_empty();
+
+        let mut editor = recording(&mut host, &dir);
+        let source = format!("(begin (enter-paste-handler!) {call})");
+        let restricted = run_session_on(&mut host, &mut editor, &source);
+        assert_eq!(editor.calls, [], "{call} changes the editor");
+        assert!(restricted.effects.is_empty(), "{call} queues an effect");
+        if writes {
+            let ended = restricted
+                .outcome
+                .map_or_else(|halted| report_line(halted, call), |_| String::new());
+            assert!(
+                [CANNOT_CHANGE, NOT_AVAILABLE].contains(&ended.as_str()),
+                "{call} ends in {ended:?}"
+            );
         }
     }
 }

@@ -63,9 +63,9 @@ use crate::lazy::{PluginState, PluginStatus};
 use crate::procedures::fs::under_cwd;
 use crate::procedures::label::write_item_label;
 use crate::procedures::plugins::{OpenActivations, end_session, path_exists};
-use crate::read_only_host::ReadOnlySession;
 use crate::rooted::Held;
 use crate::run_state::{EvalSession, RunState};
+use crate::session_host::ReadOnlySession;
 use crate::types::{EvalError, QueuedEffect, TextFormatSpec, take_effects};
 use crate::visibility::Audience;
 use crate::watchdog::{EvalWatchdog, interrupted_message};
@@ -290,7 +290,7 @@ impl ScriptCtx<'_> {
         parameter: &str,
     ) -> Result<AbsolutePath, Error> {
         let path = decode::path(heap, value, parameter)?;
-        let cwd = self.host.buffers().cwd();
+        let cwd = self.host.read().buffers().cwd();
         under_cwd(&path, &cwd, parameter).map_err(libraries::raise)
     }
 

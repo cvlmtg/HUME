@@ -87,10 +87,10 @@ pub(crate) fn register_grammar(
         source,
         origin: run.registration_origin(),
     };
-    if run.session == EvalSession::Init {
+    if run.session() == EvalSession::Init {
         return run.push_effect(Effect::LanguageReg(PendingLanguageReg::Grammar(reg)));
     }
-    if run.host.language().attach_grammar(&reg)? {
+    if run.host.write()?.language().attach_grammar(&reg)? {
         run.push_effect(Effect::GrammarSweep(reg.name))?;
     }
     Ok(())
@@ -105,7 +105,7 @@ pub(crate) fn check_grammar(
     name: &str,
     source: GrammarSource,
 ) -> Result<(), String> {
-    run.host.language().check_grammar(name, &source)
+    run.host.write()?.language().check_grammar(name, &source)
 }
 
 /// The key of every optional query a grammar registration accepts and the
@@ -120,7 +120,7 @@ pub(crate) fn grammar_optional_queries() -> Vec<(&'static str, &'static str)> {
 /// Whether `name` has a grammar, loaded or yet to load; `false` once its
 /// load has failed. It never loads one.
 pub(crate) fn language_has_grammar(run: &mut RunState<'_>, name: &str) -> bool {
-    run.host.language().has_grammar(name)
+    run.host.read().language().has_grammar(name)
 }
 
 /// The matches of `query` in `bid`'s buffer over every layer of
@@ -139,8 +139,8 @@ pub(crate) fn syntax_captures(
 ) -> Result<Captures, String> {
     // Checked first, so a host with no syntax support says so before the
     // buffer or the ranges are read.
-    run.host.require_text(|h| h.syntax())?;
-    let line_count = live_text(run.editor(), bid)?.content_line_count();
+    run.host.live()?.syntax()?;
+    let line_count = live_text(run.host.live()?.buffers(), bid)?.content_line_count();
     let ranges = match ranges {
         Some(ranges) => ranges
             .into_iter()
@@ -149,7 +149,8 @@ pub(crate) fn syntax_captures(
         None => vec![every_line(line_count)],
     };
     run.host
-        .require_text(|h| h.syntax())?
+        .live()?
+        .syntax()?
         .syntax_captures(bid, language, query, &ranges)
 }
 
@@ -160,11 +161,9 @@ pub(crate) fn fold_start(
     pane: ShownHandle,
     line: usize,
 ) -> Result<bool, String> {
-    let text = live_text(run.editor(), pane.buffer())?;
+    let text = live_text(run.host.live()?.buffers(), pane.buffer())?;
     let line = content_line_arg(line, text.content_line_count())?;
-    run.host
-        .require_text(|h| h.syntax())?
-        .fold_start(pane, line)
+    run.host.live()?.syntax()?.fold_start(pane, line)
 }
 
 /// [`syntax_captures`] over the text `parsed` names, a `format-text/<lang>`
@@ -179,6 +178,7 @@ pub(crate) fn parsed_text_captures(
     query: &str,
 ) -> Result<Captures, String> {
     run.host
+        .live()?
         .language()
         .parsed_text_captures(parsed, language, query)
 }

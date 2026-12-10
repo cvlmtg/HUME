@@ -63,11 +63,7 @@ fn reject_feature_on_standard_method(
     if feature.is_none() {
         return Ok(());
     }
-    match run
-        .host
-        .require_text(|h| h.lsp())?
-        .lsp_method_feature(method)
-    {
+    match run.host.read().lsp()?.lsp_method_feature(method) {
         Some(feature) => Err(format!(
             "{method} is a standard method of the '{} feature; #:feature is for other methods",
             feature.name()
@@ -103,10 +99,7 @@ fn queue_request(
         })
         .transpose()?;
     let tracked = match tracked {
-        Some(token) => run
-            .host
-            .require_text(|h| h.lsp())?
-            .hold_tracked_position(token),
+        Some(token) => run.host.live_write()?.lsp()?.hold_tracked_position(token),
         None => None,
     };
     run.push_effect(Effect::LspRequest(PendingLspRequest {
@@ -187,7 +180,7 @@ pub(crate) fn lsp_notify(
 
 /// Every server attached to `bid`, whatever its state, in order.
 pub(crate) fn lsp_servers(run: &mut RunState<'_>, bid: BufferId) -> Result<Vec<ServerRef>, String> {
-    run.host.require_text(|h| h.lsp())?.lsp_servers(bid)
+    run.host.live()?.lsp()?.lsp_servers(bid)
 }
 
 /// A hashmap `'servers s 'err e`: the servers a request of `feature` or
@@ -208,7 +201,8 @@ pub(crate) fn lsp_route(
     }
     let route = run
         .host
-        .require_text(|h| h.lsp())?
+        .live()?
+        .lsp()?
         .lsp_route(bid, feature, method.as_deref())?;
     let (servers, err) = match route {
         LspRoute::Servers(servers) => (servers, ScriptValue::ABSENT),
@@ -237,9 +231,7 @@ pub(crate) fn lsp_capabilities(
     server: &ServerRef,
 ) -> Result<ScriptValue, String> {
     Ok(wire_value(
-        run.host
-            .require_text(|h| h.lsp())?
-            .lsp_capabilities(server.id),
+        run.host.live()?.lsp()?.lsp_capabilities(server.id),
     ))
 }
 
@@ -258,9 +250,7 @@ pub(crate) fn lsp_capability(
         _ => return Err("give exactly one of #:feature and #:method".to_owned()),
     };
     Ok(wire_value(
-        run.host
-            .require_text(|h| h.lsp())?
-            .lsp_capability(server.id, query),
+        run.host.live()?.lsp()?.lsp_capability(server.id, query),
     ))
 }
 
@@ -275,7 +265,7 @@ fn wire_value(value: Option<std::sync::Arc<serde_json::Value>>) -> ScriptValue {
 /// One hashmap `'name 'languages 'root 'state 'pending` per running server
 /// instance.
 pub(crate) fn lsp_server_status(run: &mut RunState<'_>) -> Result<ScriptValue, String> {
-    let entries = run.host.require_text(|h| h.lsp())?.lsp_server_status();
+    let entries = run.host.live()?.lsp()?.lsp_server_status();
     Ok(ScriptValue::List(
         entries
             .into_iter()
@@ -310,7 +300,7 @@ pub(crate) fn lsp_server_status(run: &mut RunState<'_>) -> Result<ScriptValue, S
 
 /// A new `#:supersede` key, equal only to itself.
 pub(crate) fn lsp_supersede_key(run: &mut RunState<'_>) -> Result<SupersedeKey, String> {
-    Ok(run.host.require_text(|h| h.lsp())?.new_supersede_key())
+    Ok(run.host.read().lsp()?.new_supersede_key())
 }
 
 /// Cancels the request `bid` has pending under supersede `key`, as a new
@@ -334,7 +324,7 @@ pub(crate) fn lsp_server_registered(
     run: &mut RunState<'_>,
     name: &ServerName,
 ) -> Result<bool, String> {
-    let held = run.host.require_text(|h| h.lsp())?.lsp_server_claim(name);
+    let held = run.host.read().lsp()?.lsp_server_claim(name);
     Ok(run.pending().server_registered(name, held))
 }
 

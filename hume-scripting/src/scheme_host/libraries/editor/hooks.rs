@@ -34,6 +34,6 @@ fn register_hook(
 /// `(%held-done hold)`: releases the hold of a held event's handler, which
 /// its `done` thunk calls. See [`hooks::finish_hold`].
 fn held_done(ctx: &mut ScriptCtx<'_>, _: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    hooks::finish_hold(ctx, decode::token(arguments[0], "done")?);
+    hooks::finish_hold(ctx, decode::token(arguments[0], "done")?).map_err(raise)?;
     Ok(Value::Unspecified)
 }

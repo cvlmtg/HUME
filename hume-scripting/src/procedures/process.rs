@@ -9,7 +9,7 @@ use hume_platform::process::job::JobResult;
 use hume_platform::process::{Launch, decode_lossy};
 
 use crate::Callback;
-use crate::host::{ClaimRefused, EditorHost, JobHandle};
+use crate::host::{BufferHost, ClaimRefused, JobHandle, OutputHost};
 use crate::run_state::RunState;
 
 /// Where a script's program starts: its working directory, and the `PATH` it
@@ -20,21 +20,12 @@ pub(crate) struct ProgramSite {
 }
 
 impl ProgramSite {
-    /// The editor's own site.
-    pub(crate) fn of_editor(host: &mut dyn EditorHost) -> Self {
-        let buffers = host.buffers();
-        Self {
-            cwd: buffers.cwd(),
-            search_path: buffers.search_path(),
-        }
-    }
-
     /// The site of a program a script runs in `cwd`, as [`program_cwd`] takes
     /// it, on the editor's search path.
-    pub(crate) fn new(host: &mut dyn EditorHost, cwd: Option<AbsolutePath>) -> Self {
+    pub(crate) fn new(host: &mut dyn BufferHost, cwd: Option<AbsolutePath>) -> Self {
         Self {
             cwd: program_cwd(host, cwd),
-            search_path: host.buffers().search_path(),
+            search_path: host.search_path(),
         }
     }
 
@@ -50,17 +41,17 @@ impl ProgramSite {
 
 /// The working directory of a program a script runs in `cwd`: the editor's
 /// own for `None`.
-pub(crate) fn program_cwd(host: &mut dyn EditorHost, cwd: Option<AbsolutePath>) -> AbsolutePath {
-    cwd.unwrap_or_else(|| host.buffers().cwd())
+pub(crate) fn program_cwd(host: &mut dyn BufferHost, cwd: Option<AbsolutePath>) -> AbsolutePath {
+    cwd.unwrap_or_else(|| host.cwd())
 }
 
 /// Claims the terminal for what writes to it: only an `#:inline-output`
 /// command may, its screen left first. One rule whether or not a screen is
 /// up, so a call cannot work at startup and then raise on `:reload-config`.
-/// A host with no terminal state refuses as one with no frame open does.
-pub(crate) fn claim_terminal(host: &mut dyn EditorHost) -> Result<(), ClaimRefused> {
-    host.output()
-        .map_or(Err(ClaimRefused::NoFrame), |output| output.claim_terminal())
+/// A host with no terminal state, `output` `None`, refuses as one with no
+/// frame open does.
+pub(crate) fn claim_terminal(output: Option<&mut dyn OutputHost>) -> Result<(), ClaimRefused> {
+    output.map_or(Err(ClaimRefused::NoFrame), |output| output.claim_terminal())
 }
 
 /// Runs `cmd` with `args` (direct argv, no shell) in `cwd` (the editor's cwd
@@ -80,7 +71,7 @@ pub(crate) fn run_capture(
     args: &[String],
     cwd: Option<AbsolutePath>,
 ) -> JobResult {
-    let site = ProgramSite::new(ctx.editor(), cwd);
+    let site = ProgramSite::new(ctx.host.read().buffers(), cwd);
     ctx.log(
         Severity::Trace,
         format!("run-capture!: running {cmd} {args:?}"),
@@ -114,7 +105,7 @@ pub(crate) fn run_inline_output(
     cwd: Option<AbsolutePath>,
     env: &[(String, String)],
 ) -> Result<(), String> {
-    let site = ProgramSite::new(ctx.editor(), cwd);
+    let site = ProgramSite::new(ctx.host.read().buffers(), cwd);
     ctx.claim_terminal()?;
     let status = ctx
         .while_waiting(|| hume_platform::process::run_inline_output(cmd, args, site.launch(), env))
@@ -142,8 +133,10 @@ pub(crate) fn spawn_async(
     cwd: Option<AbsolutePath>,
     callback: Callback,
 ) -> Result<JobHandle, String> {
-    let cwd = program_cwd(ctx.editor(), cwd);
+    let cwd = program_cwd(ctx.host.read().buffers(), cwd);
     Ok(ctx
+        .host
+        .background()?
         .async_process()?
         .spawn_async(cmd, args, cwd.to_path_buf(), callback))
 }
@@ -152,8 +145,8 @@ pub(crate) fn spawn_async(
 /// path (the `PATH` HUME started with, which every program HUME starts gets),
 /// a relative entry taken from the editor's cwd. `None` when there is none,
 /// or no search path.
-pub(crate) fn find_program(host: &mut dyn EditorHost, name: &str) -> Option<PathBuf> {
-    let site = ProgramSite::of_editor(host);
+pub(crate) fn find_program(host: &mut dyn BufferHost, name: &str) -> Option<PathBuf> {
+    let site = ProgramSite::new(host, None);
     site.search_path
         .and_then(|path| which::which_in(name, Some(path), &site.cwd).ok())
 }

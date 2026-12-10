@@ -222,7 +222,7 @@ pub(crate) fn data_file(
     dir: &str,
     name: &str,
 ) -> Result<Option<String>, FsError> {
-    let cwd = ctx.editor().buffers().cwd();
+    let cwd = ctx.host.read().buffers().cwd();
     let absolute = under_cwd(Path::new(dir), &cwd, "dir").map_err(FsError::Other)?;
     let file = format!("{name}{DATA_FILE_SUFFIX}");
     let listed = lists_entry(&absolute, file.as_ref()).map_err(|e| FsError::at(&absolute, &e))?;
@@ -259,7 +259,7 @@ pub(crate) fn first_path_outside(
     dir: &AbsolutePath,
     paths: Vec<String>,
 ) -> Result<Option<String>, String> {
-    let cwd = ctx.editor().buffers().cwd();
+    let cwd = ctx.host.read().buffers().cwd();
     let resolve = |p: &AbsolutePath| p.resolve().map_err(|e| format!("{}: {e}", p.display()));
     ctx.while_waiting(|| {
         let dir = resolve(dir)?;

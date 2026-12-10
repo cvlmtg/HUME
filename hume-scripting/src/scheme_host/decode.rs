@@ -547,7 +547,8 @@ pub(super) fn shown_handle(
     pane: PaneHandle,
     parameter: &str,
 ) -> Result<ShownHandle, Error> {
-    resolve_shown(pane, ctx.editor(), parameter).map_err(libraries::raise)
+    let buffers = ctx.host.live().map_err(libraries::raise)?.buffers();
+    resolve_shown(pane, buffers, parameter).map_err(libraries::raise)
 }
 
 /// `pane`, a pane value already decoded, for a host method that acts through
@@ -558,7 +559,8 @@ pub(super) fn requester_pane(
     pane: PaneHandle,
     parameter: &str,
 ) -> Result<PaneHandle, Error> {
-    resolve_requester(pane, ctx.editor(), parameter).map_err(libraries::raise)
+    let buffers = ctx.host.live().map_err(libraries::raise)?.buffers();
+    resolve_requester(pane, buffers, parameter).map_err(libraries::raise)
 }
 
 /// [`shown_handle`] for a host method that also needs the pane to be the focused one.
@@ -567,7 +569,8 @@ pub(super) fn focused_handle(
     pane: PaneHandle,
     parameter: &str,
 ) -> Result<FocusedHandle, Error> {
-    resolve_focused(pane, ctx.editor(), parameter).map_err(libraries::raise)
+    let buffers = ctx.host.live().map_err(libraries::raise)?.buffers();
+    resolve_focused(pane, buffers, parameter).map_err(libraries::raise)
 }
 
 /// The buffer of `pane`, a pane value already decoded, which must be open.
@@ -576,7 +579,8 @@ pub(super) fn live_buffer_of(
     pane: PaneHandle,
     parameter: &str,
 ) -> Result<BufferId, Error> {
-    live_buffer(pane, ctx.editor(), parameter).map_err(libraries::raise)
+    let buffers = ctx.host.live().map_err(libraries::raise)?.buffers();
+    live_buffer(pane, buffers, parameter).map_err(libraries::raise)
 }
 
 /// The pane value `value`, which must name an open buffer, as the handle a

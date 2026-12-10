@@ -16,7 +16,7 @@ fn read_register_returns_the_contents_as_a_list_and_false_for_an_empty_register(
                 (eq? (read-register "3") #f))"#,
     );
     assert_eq!(
-        editor.calls,
+        *editor.reads.borrow(),
         [Call::ReadRegister('k'), Call::ReadRegister('3')]
     );
 }

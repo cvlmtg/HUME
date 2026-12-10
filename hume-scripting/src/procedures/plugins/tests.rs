@@ -4,7 +4,7 @@ use std::rc::Rc;
 use super::*;
 use crate::attribution::Owner;
 use crate::procedures::commands::leave_command;
-use crate::read_only_host::ReadOnlySession;
+use crate::session_host::ReadOnlySession;
 use crate::testing::test_support::RunHarness;
 
 fn main_entry(plugin: &str) -> EntryId {

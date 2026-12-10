@@ -822,7 +822,7 @@ fn diagnostics_for_buffer_asks_for_the_option_floor_and_the_whole_buffer_unless_
     let text = &editor.buffers[0].text;
     let request = crate::DocRange::new(buffer, text, super::chars_1_to_3(text));
     assert_eq!(
-        editor.calls,
+        *editor.reads.borrow(),
         [
             Call::DiagnosticsForBuffer {
                 buffer,

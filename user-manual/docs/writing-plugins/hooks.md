@@ -130,6 +130,6 @@ Return the text to paste instead, or `#f` to leave it as it is. This one puts a 
 - When the pasted text is whole lines and the returned text doesn't end with a line break, it gets one. Return `""` to paste nothing.
 - A handler that raises, or returns something other than a string or `#f`, is reported in `:messages`, and the paste goes on as if it had returned `#f`.
 - A handler may read the editor but not change it:
-  - Pasting, editing a buffer, moving the cursor, setting an option or running a built-in editor command raises. An editor command from a plugin is held to the same rule.
+  - Any call that changes the editor raises, such as pasting, editing a buffer, moving the cursor, setting an option, writing a register, opening or moving a picker, or running a built-in editor command. An editor command from a plugin is held to the same rule.
   - A handler that tries any of these is reported, and the paste goes on as if it had returned `#f`, even when the handler catches the error.
 - A plugin that loads on `on-paste` loads before its handlers run, and its code may change the editor, but not paste.

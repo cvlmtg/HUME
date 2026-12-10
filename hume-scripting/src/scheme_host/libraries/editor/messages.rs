@@ -56,6 +56,6 @@ fn command_exists(
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?;
     Ok(Value::Bool(
-        command_callable(&mut *ctx.host, &name) || ctx.layers.exports(&name),
+        command_callable(ctx.host.read().commands(), &name) || ctx.layers.exports(&name),
     ))
 }

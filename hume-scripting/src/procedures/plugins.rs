@@ -168,7 +168,7 @@ fn check_names_free(
         if !seen.insert(crate::command_name::fold(cmd)) {
             return Err(format!("command '{cmd}' is listed twice"));
         }
-        let holder = run.host.commands().command_holder(cmd);
+        let holder = run.host.read().commands().command_holder(cmd);
         check_lazy_claim(cmd, holder)?;
     }
     Ok(())
@@ -313,6 +313,7 @@ pub(crate) fn declare_plugin(
     // the same registry `define-command!`/`define-typed-command!` and native
     // commands live in, so a name `check_names_free` passed is free.
     run.host
+        .write()?
         .commands()
         .register_lazy_commands(&entry_id, &commands, &typed_commands)?;
 
@@ -430,7 +431,9 @@ fn fail_plugin_activation(run: &mut RunState<'_>, id: &EntryId) {
         .lazy_registry
         .plugins
         .insert(id.clone(), PluginState::Failed);
-    run.host.commands().unregister_lazy_stubs_of(id);
+    if let Ok(writes) = run.host.write() {
+        writes.commands().unregister_lazy_stubs_of(id);
+    }
 }
 
 /// Parses the `(plugin entry-file)` pair `begin_lazy_activation` and
@@ -469,7 +472,7 @@ pub(crate) fn begin_lazy_activation(
         }
     };
 
-    run.host.permit_plugin_activation(&id)?;
+    run.host.permit_plugin_activation()?;
 
     if run.host.attribution().body_depth() >= MAX_ACTIVATION_DEPTH {
         fail_plugin_activation(run, &id);
@@ -505,7 +508,9 @@ fn fail_activation_body(
     failure: String,
 ) {
     fail_plugin_activation(run, &id);
-    run.host.commands().unregister_commands_registered_in(&id);
+    if let Ok(writes) = run.host.write() {
+        writes.commands().unregister_commands_registered_in(&id);
+    }
     run.registries.hooks.remove_registered_in(&id);
     failures.push((id, failure));
 }
@@ -548,7 +553,9 @@ pub(crate) fn finish_lazy_activation(
 fn load_activation_body(run: &mut RunState<'_>, id: EntryId) {
     // Drop any `Lazy` stub the plugin didn't replace via `define-command!`:
     // dead weight once the plugin is Loaded, since its body never runs again.
-    run.host.commands().unregister_lazy_stubs_of(&id);
+    if let Ok(writes) = run.host.write() {
+        writes.commands().unregister_lazy_stubs_of(&id);
+    }
     run.registries
         .lazy_registry
         .plugins

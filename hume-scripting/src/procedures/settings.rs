@@ -30,7 +30,8 @@ pub(crate) fn set_option(
     value: OptionInput,
 ) -> Result<(), String> {
     let origin = run.registration_origin();
-    run.editor()
+    run.host
+        .write()?
         .settings()
         .set_global_option(key, value, origin)
 }
@@ -59,7 +60,10 @@ pub(crate) fn set_scope_styles(
         ));
     }
     let origin = run.registration_origin();
-    run.editor().settings().set_scope_styles(styles, origin)
+    run.host
+        .write()?
+        .settings()
+        .set_scope_styles(styles, origin)
 }
 
 /// Sets `key`'s per-buffer override on `buffer` to `value`. A `language`
@@ -73,7 +77,8 @@ pub(crate) fn set_buffer_option(
 ) -> Result<(), String> {
     let origin = run.registration_origin();
     let written = run
-        .editor()
+        .host
+        .live_write()?
         .settings()
         .set_buffer_option(key, value, buffer, origin)?;
     if let BufferOptionWrite::Language(language) = written {
@@ -88,7 +93,7 @@ pub(crate) fn set_buffer_option(
 
 /// `key`'s global value, ignoring any buffer override.
 pub(crate) fn get_option(run: &mut RunState<'_>, key: &str) -> Result<OptionValue, String> {
-    run.editor().settings().get_global_option(key)
+    run.host.read().settings().get_global_option(key)
 }
 
 /// The effective value of `key` for `buffer`: its override if one is set,
@@ -102,17 +107,17 @@ pub(crate) fn get_buffer_option(
     // The language changes queued so far this eval live on the run, not on
     // the host, so this read ranks them onto the buffer's own.
     if key == BufferIntrinsicOption::Language.name() {
-        let language = effective_language(run, buffer);
+        let language = effective_language(run, buffer)?;
         return Ok(OptionValue::Str(
             LanguageOptionText::encode(language.as_deref()).to_owned(),
         ));
     }
-    run.editor().settings().get_buffer_option(key, buffer)
+    run.host.live()?.settings().get_buffer_option(key, buffer)
 }
 
 /// `buffer`'s language as a script sees it: the buffer's stored language with
 /// every `"language"` write queued so far this eval applied, `None` for none.
-fn effective_language(run: &mut RunState<'_>, buffer: BufferId) -> Option<String> {
-    let stored = run.editor().buffers().buffer_stored_language(buffer);
-    run.pending().buffer_language(buffer, stored)
+fn effective_language(run: &mut RunState<'_>, buffer: BufferId) -> Result<Option<String>, String> {
+    let stored = run.host.live()?.buffers().buffer_stored_language(buffer);
+    Ok(run.pending().buffer_language(buffer, stored))
 }

@@ -158,13 +158,9 @@ fn a_native_command_call_that_cannot_run_is_refused_with_the_reason() {
     ] {
         assert_eq!(refusal_on(&mut host, &mut store, source), text, "{source}");
     }
+    run_on(&mut host, &mut store, "(define p (open-pane))");
     let init = host
-        .eval(
-            "test",
-            r#"(call! "native-cmd" (open-pane))"#,
-            1000,
-            &mut store,
-        )
+        .eval("test", r#"(call! "native-cmd" p)"#, 1000, &mut store)
         .outcome
         .expect_err("a native command does not run while the config loads");
     let Halted::Error(report) = init else {

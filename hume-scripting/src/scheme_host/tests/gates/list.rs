@@ -1,6 +1,6 @@
-//! One well-formed call of each procedure the gate matrix runs, as a plugin
-//! writes it. `p` is a pane value and `k` a supersede key; the gate runs
-//! before either is read, so the matrix binds them to `#f`.
+//! One well-formed call of each procedure the gate matrices run, as a
+//! plugin writes it. `p` is a pane value of the editor's focused buffer and
+//! `k` a supersede key, which a matrix binds before it runs a call.
 
 /// `(name, call)`.
 pub(in crate::scheme_host::tests) const CALLS: &[(&str, &str)] = &[
@@ -88,7 +88,7 @@ pub(in crate::scheme_host::tests) const CALLS: &[(&str, &str)] = &[
     ("buffer-revision-diff", "(buffer-revision-diff p 0)"),
     (
         "buffer-changes-since",
-        "(buffer-changes-since p (buffer-generation (open-pane)))",
+        "(buffer-changes-since p (buffer-generation p))",
     ),
     (
         "define-command!",
@@ -380,4 +380,75 @@ pub(in crate::scheme_host::tests) const CALLS: &[(&str, &str)] = &[
     ("json-list", "(json-list (json-parse \"[1]\"))"),
     ("json-array?", "(json-array? 1)"),
     ("json-object?", "(json-object? 1)"),
+    ("error-text", "(error-text 1)"),
+    ("bundled-languages", "(bundled-languages)"),
+    ("dir-entries", "(dir-entries \".\")"),
+    ("dir?", "(dir? \".\")"),
+    ("file?", "(file? \"gate-file\")"),
+    ("symlink?", "(symlink? \"gate-file\")"),
+    ("make-dir!", "(make-dir! \"gate-made\")"),
+    ("remove-file!", "(remove-file! \"gate-gone\")"),
+    ("rename-file!", "(rename-file! \"gate-from\" \"gate-to\")"),
+    ("read-file", "(read-file \"gate-file\")"),
+    ("write-file!", "(write-file! \"gate-written\" \"gate\")"),
+    ("path-parent", "(path-parent \"a/b\")"),
+    ("path-file-name", "(path-file-name \"a/b\")"),
+    ("path-absolute?", "(path-absolute? \"a\")"),
+    ("path-separator", "(path-separator)"),
+    ("platform-os", "(platform-os)"),
+    ("platform-arch", "(platform-arch)"),
+    ("%paste-text!", "(%paste-text! p \"gate\")"),
+    ("%start-paste-finish!", "(%start-paste-finish!)"),
+    ("%paste-event-plugins", "(%paste-event-plugins)"),
+    ("%paste-plan", "(%paste-plan)"),
+    ("%enter-paste-handler!", "(%enter-paste-handler! 0)"),
+    ("%paste-result", "(%paste-result \"gate\")"),
+    (
+        "%paste-handler-failed!",
+        "(%paste-handler-failed! \"gate\")",
+    ),
+    ("%apply-paste!", "(%apply-paste! '())"),
+    ("%enter-call-target!", "(%enter-call-target! \"gate\")"),
+    ("%enter-command!", "(%enter-command! \"gate\")"),
+    ("%leave-command!", "(%leave-command! 99)"),
+    ("%arm-inline-output!", "(%arm-inline-output! \"gate\")"),
+    ("%restore-inline-output!", "(%restore-inline-output! 0)"),
+    ("%call-native!", "(%call-native! \"gate\" (list p))"),
+    ("%callable?", "(%callable? car 1)"),
+    ("%held-done", "(%held-done 1)"),
+    ("%error-report", "(%error-report 1)"),
+    ("%languages-dir", "(%languages-dir)"),
+    (
+        "%check-grammar!",
+        "(%check-grammar! \"gate\" \"gate-lib\" \"gate\" \"gate-highlights\")",
+    ),
+    (
+        "%live-picker!",
+        "(%live-picker! p (hashmap (make-default-comparator) \"esc\" (lambda (item token) item)) #f \"\" (lambda (token query) query) #f #f #f)",
+    ),
+    (
+        "%load-plugin!",
+        "(%load-plugin! \"gate/gate\" (hashmap (make-default-comparator)) #f)",
+    ),
+    (
+        "%begin-lazy-activation!",
+        "(%begin-lazy-activation! \"gate/gate\" #f)",
+    ),
+    ("%finish-lazy-activation!", "(%finish-lazy-activation! #f)"),
+    (
+        "%finish-manifest-load!",
+        "(%finish-manifest-load! \"gate/gate\" #f)",
+    ),
+    ("%entry-loaded?", "(%entry-loaded? \"gate/gate\" #f)"),
+    ("%environment", "(%environment \"gate/gate\")"),
+    (
+        "%keep-environment!",
+        "(%keep-environment! \"gate/gate\" (car (%environment \"gate/gate\")))",
+    ),
+    // Last: the procedures it hands over replace those the host calls, so
+    // no call after it may need them.
+    (
+        "%host-procedures!",
+        "(%host-procedures! #:activate-plugin list #:finish-paste list #:call-held-handler list #:bundled-language-config list #:load-runtime-script list)",
+    ),
 ];

@@ -10,7 +10,7 @@ use crate::{Callback, Rooted};
 /// event. This crate has no event list of its own: the editor is the sole
 /// authority on which events exist and what each passes.
 pub(crate) fn known_event(run: &mut RunState<'_>, name: &str) -> Result<EventShape, String> {
-    let events = run.editor().events();
+    let events = run.host.read().events();
     events.event_shape(name).ok_or_else(|| {
         format!(
             "unknown event '{name}'; known events: {}",
@@ -46,6 +46,7 @@ pub(crate) fn register_entry(
 }
 
 /// Releases the hold a held handler's `done` stands for.
-pub(crate) fn finish_hold(run: &mut RunState<'_>, hold: HostToken) {
-    run.editor().events().finish_hold(hold);
+pub(crate) fn finish_hold(run: &mut RunState<'_>, hold: HostToken) -> Result<(), String> {
+    run.host.write()?.events().finish_hold(hold);
+    Ok(())
 }

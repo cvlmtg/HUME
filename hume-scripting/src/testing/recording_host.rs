@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,8 +38,8 @@ use crate::host::{
     LocationPlace, LspHost, MarkedLines, PasteAudience, PasteQuestion, PickerBinding,
     PickerCommonOpts, PickerFeedMode, PickerOpts, PickerSourceOpts, PickerStep, PopupKind,
     PositionParams, RangeParams, RangesParams, RegisterHost, RowDisplay, SelectionInfo, SetError,
-    SettingsHost, ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost, TimerHost, TrackedHold,
-    UiHost, UndoNode, ViewportLines, WireTextEdit,
+    SettingsHost, ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost, TimerHost, TrackedFate,
+    TrackedHold, UiHost, UndoNode, ViewportLines, WireTextEdit,
 };
 use crate::json::JsonHandle;
 use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
@@ -448,6 +449,8 @@ pub(crate) struct RecordingHost {
     null: NullHost,
     /// What the natives called, in order.
     pub(crate) calls: Vec<Call>,
+    /// The editor's working directory, the test process's when `None`.
+    pub(crate) cwd: Option<AbsolutePath>,
     buffer_ids: slotmap::SlotMap<BufferId, ()>,
     pane_ids: slotmap::SlotMap<PaneId, ()>,
     /// The open buffers, in open order. [`Self::new`] opens one.
@@ -521,8 +524,9 @@ pub(crate) struct RecordingHost {
     /// in order.
     pub(crate) places: Vec<LocationPlace>,
     /// The positions `track_position` returned a token for and nothing has
-    /// released, with the buffer each was taken in.
-    tracked: Vec<(HostToken, BufferId)>,
+    /// released, with the buffer each was taken in and what its holds
+    /// share.
+    tracked: Vec<(HostToken, BufferId, Rc<TrackedFate>)>,
     /// The LSP capability's answers: those of a host that knows no server,
     /// for every call but the ones the fields above and the recorded ones
     /// answer.
@@ -541,12 +545,21 @@ pub(crate) struct RecordingHost {
 }
 
 impl RecordingHost {
+    /// Whether a hold released the position `token` names.
+    pub(crate) fn released(&self, token: HostToken) -> bool {
+        self.tracked
+            .iter()
+            .find(|(held, ..)| *held == token)
+            .is_some_and(|(.., fate)| fate.is_released())
+    }
+
     /// A host with one open buffer, an unsaved `*scratch*`, and the pane
     /// that shows it.
     pub(crate) fn new() -> Self {
         let mut host = Self {
             null: NullHost,
             calls: Vec::new(),
+            cwd: None,
             buffer_ids: slotmap::SlotMap::with_key(),
             pane_ids: slotmap::SlotMap::with_key(),
             buffers: Vec::new(),
@@ -776,9 +789,6 @@ impl EditorHost for RecordingHost {
     fn ui(&mut self) -> Option<&mut dyn UiHost> {
         Some(self)
     }
-    fn permit_plugin_activation(&mut self, plugin: &EntryId) -> Result<(), String> {
-        self.null.permit_plugin_activation(plugin)
-    }
 }
 
 impl SettingsHost for RecordingHost {
@@ -849,7 +859,7 @@ impl SettingsHost for RecordingHost {
 
 impl RegisterHost for RecordingHost {
     fn read_register(&mut self, name: char) -> Option<Vec<String>> {
-        self.calls.push(Call::ReadRegister(name));
+        self.reads.borrow_mut().push(Call::ReadRegister(name));
         self.registers.get(&name).cloned()
     }
 
@@ -937,7 +947,7 @@ impl LanguageHost for RecordingHost {
         language: &str,
         query: &str,
     ) -> Result<Captures, String> {
-        self.calls.push(Call::ParsedTextCaptures {
+        self.reads.borrow_mut().push(Call::ParsedTextCaptures {
             parsed,
             language: language.to_owned(),
             query: query.to_owned(),
@@ -954,7 +964,7 @@ impl SyntaxHost for RecordingHost {
         query: &str,
         ranges: &[ExclusiveRange<ContentLine>],
     ) -> Result<Captures, String> {
-        self.calls.push(Call::SyntaxCaptures {
+        self.reads.borrow_mut().push(Call::SyntaxCaptures {
             buffer: bid,
             language: language.to_owned(),
             query: query.to_owned(),
@@ -965,7 +975,7 @@ impl SyntaxHost for RecordingHost {
 
     fn fold_start(&mut self, pane: ShownHandle, line: ContentLine) -> Result<bool, String> {
         let pane = self.shown(pane)?;
-        self.calls.push(Call::FoldStart { pane, line });
+        self.reads.borrow_mut().push(Call::FoldStart { pane, line });
         Ok(self.folds.contains(&line))
     }
 }
@@ -1052,7 +1062,7 @@ impl BufferHost for RecordingHost {
     }
     fn cwd(&self) -> AbsolutePath {
         self.reads.borrow_mut().push(Call::Cwd);
-        self.null.cwd()
+        self.cwd.clone().unwrap_or_else(|| self.null.cwd())
     }
     fn search_path(&self) -> Option<OsString> {
         self.null.search_path()
@@ -1500,7 +1510,7 @@ impl DecorationHost for RecordingHost {
         severity_floor: Option<DiagSeverity>,
         range: Option<DiagnosticRange>,
     ) -> Result<Vec<DiagnosticEntry>, String> {
-        self.calls.push(Call::DiagnosticsForBuffer {
+        self.reads.borrow_mut().push(Call::DiagnosticsForBuffer {
             buffer: bid,
             floor: severity_floor,
             range,
@@ -1601,7 +1611,8 @@ impl LspHost for RecordingHost {
         let pane = self.shown(pane)?;
         self.calls.push(Call::TrackPosition(pane));
         let token = HostToken::mint();
-        self.tracked.push((token, pane.buffer()));
+        self.tracked
+            .push((token, pane.buffer(), Rc::new(TrackedFate::default())));
         Ok(token)
     }
 
@@ -1610,13 +1621,13 @@ impl LspHost for RecordingHost {
         self.reads
             .borrow_mut()
             .push(Call::TrackedPositionParams(token));
-        let (_, buffer) = self.tracked.iter().find(|(held, _)| *held == token)?;
+        let (_, buffer, _) = self.tracked.iter().find(|(held, ..)| *held == token)?;
         self.start_of(*buffer).ok()
     }
 
     fn untrack_position(&mut self, token: HostToken) {
         self.calls.push(Call::UntrackPosition(token));
-        self.tracked.retain(|(held, _)| *held != token);
+        self.tracked.retain(|(held, ..)| *held != token);
     }
 
     fn keep_tracked_position(&mut self, token: HostToken) {
@@ -1627,7 +1638,10 @@ impl LspHost for RecordingHost {
         self.reads
             .borrow_mut()
             .push(Call::HoldTrackedPosition(token));
-        self.lsp.hold_tracked_position(token)
+        self.tracked
+            .iter()
+            .find(|(held, ..)| *held == token)
+            .map(|(.., fate)| TrackedHold::new(Rc::clone(fate)))
     }
 
     /// The first cluster of `pane`'s buffer.

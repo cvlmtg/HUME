@@ -77,8 +77,9 @@ fn non_empty<T>(items: Vec<T>) -> Result<NonEmpty<T>, String> {
     NonEmpty::new(items).ok_or_else(|| format!("{ITEMS}: must not be empty"))
 }
 
+/// The UI capability's writes, or why the run cannot make them.
 fn ui<'s>(run: &'s mut RunState<'_>) -> Result<&'s mut dyn UiHost, String> {
-    run.host.require_text(|h| h.ui())
+    run.host.live_write()?.ui()
 }
 
 /// Opens a popup over `pane`'s `text`. The token is `None` when the popup
@@ -160,7 +161,7 @@ pub(crate) fn drawer_selection(
     run: &mut RunState<'_>,
     token: HostToken,
 ) -> Result<Option<(Rooted, usize)>, String> {
-    Ok(ui(run)?.drawer_selection(token))
+    Ok(run.host.live()?.ui()?.drawer_selection(token))
 }
 
 /// Opens a one-shot prompt over `pane`; `on_confirm` gets the confirmed text
@@ -229,7 +230,7 @@ pub(crate) fn picker_source_spawn(
     if cmd.trim().is_empty() {
         return Err("cmd must not be empty".to_owned());
     }
-    let cwd: PathBuf = program_cwd(run.editor(), cwd).to_path_buf();
+    let cwd: PathBuf = program_cwd(run.host.read().buffers(), cwd).to_path_buf();
     let opts = PickerSourceOpts {
         cwd,
         nul,

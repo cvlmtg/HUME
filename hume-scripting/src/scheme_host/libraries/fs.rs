@@ -95,14 +95,19 @@ fn home_dir(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value
 
 /// `(cwd)`: the editor's working directory.
 fn cwd(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    let cwd = ctx.host.buffers().cwd();
+    let cwd = ctx.host.read().buffers().cwd();
     Ok(text_or_absent(heap, Some(cwd.as_path())))
 }
 
 /// `(set-cwd! path)`: moves the editor's working directory, as `:cd` does.
 fn set_cwd(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
-    ctx.host.buffers().set_cwd(&path).map_err(raise)?;
+    ctx.host
+        .write()
+        .map_err(raise)?
+        .buffers()
+        .set_cwd(&path)
+        .map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

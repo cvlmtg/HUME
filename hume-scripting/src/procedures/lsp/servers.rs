@@ -134,7 +134,7 @@ pub(crate) fn lsp_language_servers(
     language: &str,
 ) -> Result<ScriptValue, String> {
     let (pending, host) = run.pending_and_host();
-    let lsp = host.require_text(|h| h.lsp())?;
+    let lsp = host.read().lsp()?;
     let lists = lsp.lsp_language_lists(language);
     let entries = pending.language_servers(language, lists, |name| lsp.lsp_server_claim(name));
     let features = |set: LspFeatureSet| {

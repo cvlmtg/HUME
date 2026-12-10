@@ -13,7 +13,6 @@ use hume_rope::offset::ExclusiveRange;
 
 use super::null_host::{NullHost, RecordingInlineOutputHost};
 use crate::Callback;
-use crate::attribution::EntryId;
 use crate::host::{
     AsyncProcessHost, BufferHost, CommandHost, CursorHost, EditorHost, EventHost, JobHandle,
     LanguageHost, OutputHost, SettingsHost, ShownHandle, StoredLanguage, UndoNode, ViewportLines,
@@ -91,9 +90,6 @@ impl EditorHost for SiteHost {
     }
     fn events(&mut self) -> &mut dyn EventHost {
         &mut self.null
-    }
-    fn permit_plugin_activation(&mut self, plugin: &EntryId) -> Result<(), String> {
-        self.null.permit_plugin_activation(plugin)
     }
     fn output(&mut self) -> Option<&mut dyn OutputHost> {
         self.terminal.output()

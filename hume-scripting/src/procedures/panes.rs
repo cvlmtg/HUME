@@ -9,7 +9,7 @@
 
 use hume_core::{BufferId, PaneHandle};
 
-use crate::host::EditorHost;
+use crate::host::BufferHost;
 
 /// The shared "this bid names no open buffer" error: one wording for every
 /// liveness check that raises on a stale `PaneHandle`'s buffer: each pane
@@ -26,10 +26,10 @@ pub(crate) fn not_live(arg: &str, bid: BufferId) -> String {
 /// the procedure needs.
 pub(crate) fn live(
     handle: PaneHandle,
-    editor: &mut dyn EditorHost,
+    buffers: &mut dyn BufferHost,
     arg: &str,
 ) -> Result<PaneHandle, String> {
-    if editor.buffers().buffer_exists(handle.buffer()) {
+    if buffers.buffer_exists(handle.buffer()) {
         Ok(handle)
     } else {
         Err(not_live(arg, handle.buffer()))
@@ -39,10 +39,10 @@ pub(crate) fn live(
 /// The buffer of `handle`, for a procedure that acts on the buffer alone.
 pub(crate) fn live_buffer(
     handle: PaneHandle,
-    editor: &mut dyn EditorHost,
+    buffers: &mut dyn BufferHost,
     arg: &str,
 ) -> Result<BufferId, String> {
-    live(handle, editor, arg).map(PaneHandle::buffer)
+    live(handle, buffers, arg).map(PaneHandle::buffer)
 }
 
 /// A handle type for a pane a host method acts through, and the resolver
@@ -56,10 +56,10 @@ macro_rules! acting_handle {
             )]
             pub(crate) fn $resolve(
                 handle: PaneHandle,
-                editor: &mut dyn EditorHost,
+                buffers: &mut dyn BufferHost,
                 arg: &str,
             ) -> Result<$handle, String> {
-                live(handle, editor, arg).map($handle)
+                live(handle, buffers, arg).map($handle)
             }
 
             $(#[$handle_doc])*

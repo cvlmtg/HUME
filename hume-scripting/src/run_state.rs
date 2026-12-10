@@ -3,11 +3,11 @@ mod pending;
 use std::rc::Rc;
 
 use super::attribution::{EntryId, Opened, Owner, PluginId, Provenance};
-use super::host::{AsyncProcessHost, ClaimRefused, EditorHost};
+use super::host::{ClaimRefused, EditorHost};
 use super::procedures::fs::FileLocks;
 use super::procedures::process::claim_terminal;
-use super::read_only_host::{ReadOnlySession, SessionHost};
 use super::rooted::Callback;
+use super::session_host::{ReadOnlySession, SessionHost};
 use super::types::{Effect, QueuedEffect};
 use super::{HostBundle, ScriptingRegistries};
 use hume_core::Severity;
@@ -42,7 +42,7 @@ pub(crate) struct RunState<'a> {
     /// read-only scope is open (see [`SessionHost`]).
     ///
     /// In `EvalSession::Init`, the natives that call `host.buffers()`'s
-    /// methods refuse first (`require_cmd`), except `cwd` and `set-cwd!`,
+    /// methods refuse first (`SessionHost::check_live`), except `cwd` and `set-cwd!`,
     /// which read and set the working directory init may use; the init-only
     /// method (`host.settings().set_global_option`) is always safe.
     pub(crate) host: SessionHost<'a>,
@@ -67,10 +67,6 @@ pub(crate) struct RunState<'a> {
     /// subsequent `(call! …)` calls until changed.  Resets per invocation
     /// (the run state is rebuilt each time).
     pub(crate) current_register_prefix: Option<char>,
-    /// Which entry point started this eval session. Set once at construction;
-    /// see [`EvalMode`] for the effective legality context the gates read,
-    /// which also depends on whether a plugin body is running.
-    pub(crate) session: EvalSession,
     /// Who the code this session was started to run is credited to: a
     /// file, a command, a hook handler or a callback. [`Self::owner`] and
     /// [`Self::registration_origin`] answer from it while no frame this
@@ -106,7 +102,7 @@ pub(crate) enum EvalSession {
 /// init-top-level state from the eager-plugin-load-during-init state, which
 /// have different gate outcomes (see the table below).
 ///
-/// | State                              | `require_cmd` (`cmd` kind) | `require_config` (`config` kind) | `require_top_level` |
+/// | State                              | `check_live` (`cmd` kind) | `require_config` (`config` kind) | `require_top_level` |
 /// |-------------------------------------|:---:|:---:|:---:|
 /// | `Init` (init.scm top level)         | ✗ | ✓ | ✓ |
 /// | `PluginLoad` (eager, during init)   | ✗ | ✓ | ✗ |
@@ -162,8 +158,8 @@ impl<'a> RunState<'a> {
         session: EvalSession,
     ) -> Self {
         let host = match read_only {
-            Some(why) => SessionHost::read_only(host, why),
-            None => SessionHost::new(host),
+            Some(why) => SessionHost::read_only(host, session, why),
+            None => SessionHost::new(host, session),
         };
         Self {
             host,
@@ -174,41 +170,27 @@ impl<'a> RunState<'a> {
             dirs: host_bundle.dirs,
             budget: host_bundle.budget,
             current_register_prefix: None,
-            session,
             file_locks: FileLocks::default(),
             paste_handlers: Vec::new(),
         }
     }
 
-    /// The effective legality context the gates read. See [`EvalMode`].
-    pub(crate) fn mode(&self) -> EvalMode {
-        match (self.session, self.host.attribution().in_body()) {
-            (EvalSession::Init, false) => EvalMode::Init,
-            (EvalSession::Init, true) => EvalMode::PluginLoad,
-            (EvalSession::Runtime, true) => EvalMode::PluginActivation,
-            (EvalSession::Runtime, false) => EvalMode::Command,
-        }
+    /// Which entry point started this eval session.
+    pub(crate) fn session(&self) -> EvalSession {
+        self.host.session()
     }
 
-    /// `Err` where a call that touches live buffer/pane/editor state
-    /// (`PluginActivation` or `Command` only, never `Init` or `PluginLoad`,
-    /// where there is no meaningful focused buffer or live viewport yet)
-    /// is not available.
-    pub(crate) fn require_cmd(&self) -> Result<(), String> {
-        match self.mode() {
-            EvalMode::Init | EvalMode::PluginLoad => {
-                Err("not available during init evaluation".to_owned())
-            }
-            EvalMode::PluginActivation | EvalMode::Command => Ok(()),
-        }
+    /// The effective legality context the gates read. See [`EvalMode`].
+    pub(crate) fn mode(&self) -> EvalMode {
+        self.host.mode()
     }
 
     /// `Err` where a config/registration call (`set-option!`, a global
     /// `bind-key!`, hook/LSP-server/language registration, …) is not valid:
     /// at init.scm top level or inside any plugin body (eager load or lazy
     /// activation) it is, from a plain command body it is not. Looser than
-    /// [`Self::require_cmd`]: see [`EvalMode`]'s doc for why the two gates
-    /// differ.
+    /// [`SessionHost::check_live`]: see [`EvalMode`]'s doc for why the two
+    /// gates differ.
     pub(crate) fn require_config(&self) -> Result<(), String> {
         match self.mode() {
             EvalMode::Command => Err(
@@ -374,22 +356,11 @@ impl<'a> RunState<'a> {
         self.host.check_write()
     }
 
-    /// The editor host of the run.
-    pub(crate) fn editor(&mut self) -> &mut dyn EditorHost {
-        &mut *self.host
-    }
-
-    /// The editor's background work, or why the session has none.
-    pub(crate) fn async_process(&mut self) -> Result<&mut dyn AsyncProcessHost, String> {
-        self.host.require_text(|host| host.async_process())
-    }
-
     /// Claims the terminal for a procedure that writes to it, or says why
     /// the session may not: only a session that may change the editor
     /// claims it. The output then releases it.
     pub(crate) fn claim_terminal(&mut self) -> Result<(), String> {
-        self.check_write()?;
-        claim_terminal(&mut *self.host).map_err(|refused| match refused {
+        claim_terminal(self.host.write()?.terminal()).map_err(|refused| match refused {
             ClaimRefused::NoFrame => "runs only inside an #:inline-output command".to_owned(),
             ClaimRefused::Enter(reason) => reason,
         })?;
@@ -402,10 +373,13 @@ impl<'a> RunState<'a> {
     /// editor reports it as messages. A failure to leave the editor's
     /// screen or to write is logged.
     fn show_port_text(&mut self) {
-        if !self.output.holds_port_text() || self.check_write().is_err() {
+        if !self.output.holds_port_text() {
             return;
         }
-        let shown = match claim_terminal(&mut *self.host) {
+        let Ok(writes) = self.host.write() else {
+            return;
+        };
+        let shown = match claim_terminal(writes.terminal()) {
             Ok(()) => self.output.release_to_terminal(),
             Err(ClaimRefused::NoFrame) => Ok(()),
             Err(ClaimRefused::Enter(reason)) => Err(reason),
@@ -420,9 +394,12 @@ impl<'a> RunState<'a> {
         self.output.holds_port_text()
     }
 
-    /// Opens the session's own state: the host's native dispatch group.
+    /// Opens the session's own state: the host's native dispatch group,
+    /// which a session that cannot change the editor runs no command in.
     pub(crate) fn open_session(&mut self) {
-        self.host.commands().open_dispatch_group();
+        if let Some(brackets) = self.host.brackets() {
+            brackets.dispatch_group().open_dispatch_group();
+        }
     }
 
     /// Closes what [`Self::open_session`] opened, whether the session
@@ -439,9 +416,11 @@ impl<'a> RunState<'a> {
         let opened = self.host.leave_frames_above(0);
         let refusal = self.host.take_refusal();
         self.file_locks.clear();
-        self.host.commands().close_dispatch_group();
+        if let Some(brackets) = self.host.brackets() {
+            brackets.dispatch_group().close_dispatch_group();
+        }
         self.show_port_text();
-        if let Some(output) = self.host.output() {
+        if let Some(output) = self.host.brackets().and_then(|b| b.inline_output()) {
             output.truncate_inline_output(0);
         }
         SessionEnd { opened, refusal }

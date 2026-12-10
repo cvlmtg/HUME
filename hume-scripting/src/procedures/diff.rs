@@ -5,7 +5,7 @@ use hume_editing::hunk::text_hunks;
 use hume_editing::text::BufferContent;
 
 use crate::ScriptValue;
-use crate::host::EditorHost;
+use crate::host::BufferHost;
 use crate::ids::BufferGeneration;
 use crate::procedures::buffers::live_text;
 use crate::procedures::text::hunks_value;
@@ -14,11 +14,11 @@ use crate::run_state::RunState;
 /// The hunks that turn `ref_text` into `bid`'s live text, as every
 /// whole-text diff returns them.
 pub(crate) fn diff_buffer_lines(
-    editor: &mut dyn EditorHost,
+    buffers: &mut dyn BufferHost,
     bid: BufferId,
     ref_text: &str,
 ) -> Result<ScriptValue, String> {
-    let live = live_text(editor, bid)?;
+    let live = live_text(buffers, bid)?;
     Ok(hunks_value(text_hunks(
         &BufferContent::from(ref_text),
         &live.content(),
@@ -32,10 +32,7 @@ pub(crate) fn buffer_revision_diff(
     bid: BufferId,
     revision: usize,
 ) -> Result<ScriptValue, String> {
-    let hunks = run
-        .host
-        .require_text(|h| h.diff())?
-        .revision_diff(bid, revision)?;
+    let hunks = run.host.live()?.diff()?.revision_diff(bid, revision)?;
     Ok(hunks_value(hunks))
 }
 
@@ -47,9 +44,6 @@ pub(crate) fn buffer_changes_since(
     generation: BufferGeneration,
 ) -> Result<ScriptValue, String> {
     let generation = generation.for_buffer(bid, "generation")?;
-    let hunks = run
-        .host
-        .require_text(|h| h.diff())?
-        .changes_since(bid, generation)?;
+    let hunks = run.host.live()?.diff()?.changes_since(bid, generation)?;
     Ok(hunks.map_or(ScriptValue::ABSENT, ScriptValue::Hunks))
 }

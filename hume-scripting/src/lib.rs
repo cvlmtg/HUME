@@ -36,10 +36,10 @@ pub(crate) mod keys;
 pub(crate) mod lazy;
 mod plugin_record;
 mod procedures;
-mod read_only_host;
 mod rooted;
 mod run_state;
 mod scheme_host;
+mod session_host;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 mod types;

@@ -85,7 +85,11 @@ fn cancel_async(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let job = decode::opaque::<JobHandle>(heap, arguments[0], "job")?;
-    ctx.async_process().map_err(raise)?.cancel_async(job);
+    ctx.host
+        .background()
+        .and_then(|background| background.async_process())
+        .map_err(raise)?
+        .cancel_async(job);
     Ok(Value::Unspecified)
 }
 
@@ -118,7 +122,7 @@ fn find_program(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let name = decode::string(heap, arguments[0], "name")?;
-    let found = process::find_program(ctx.editor(), &name);
+    let found = process::find_program(ctx.host.read().buffers(), &name);
     Ok(text_or_absent(heap, found.as_deref()))
 }
 
@@ -135,7 +139,9 @@ fn path_programs(
     let extensions = decode::strings(heap, arguments[1], "extensions")?;
     let on_names = decode::callback(heap, arguments[2], "on-names", 2, ctx)?;
     let scan = ctx
-        .async_process()
+        .host
+        .background()
+        .and_then(|background| background.async_process())
         .map_err(raise)?
         .scan_programs(prefix, extensions, on_names)
         .map_err(raise)?;

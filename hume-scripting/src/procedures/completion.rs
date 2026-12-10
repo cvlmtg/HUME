@@ -136,7 +136,8 @@ pub(crate) fn completion_emit(
     word: EmittedWord,
 ) -> Result<bool, String> {
     run.host
-        .require_text(|h| h.completions())?
+        .live_write()?
+        .completions()?
         .completion_emit(id, parts, incomplete, end, word)
 }
 
@@ -145,23 +146,16 @@ pub(crate) fn completion_top(
     run: &mut RunState<'_>,
     n: usize,
 ) -> Result<Vec<serde_json::Value>, String> {
-    Ok(run
-        .host
-        .require_text(|h| h.completions())?
-        .completion_top(n))
+    Ok(run.host.live()?.completions()?.completion_top(n))
 }
 
 /// Applies item `idx` of the ranked list (the order `completion_top`
 /// gives, not the raw response order) and ends the session.
 pub(crate) fn completion_accept(run: &mut RunState<'_>, idx: usize) -> Result<(), String> {
-    run.host
-        .require_text(|h| h.completions())?
-        .completion_accept(idx)
+    run.host.live_write()?.completions()?.completion_accept(idx)
 }
 
 /// Closes any open completion session.
 pub(crate) fn completion_dismiss(run: &mut RunState<'_>) -> Result<(), String> {
-    run.host
-        .require_text(|h| h.completions())?
-        .completion_dismiss()
+    run.host.live_write()?.completions()?.completion_dismiss()
 }

@@ -389,7 +389,12 @@ fn enter_paste_handler(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Re
 
 /// `(open-pane)`: a pane value of the buffer the editor has focused.
 fn open_pane(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    let pane = ctx.editor().buffers().focused_pane();
+    let pane = ctx
+        .host
+        .live()
+        .map_err(super::libraries::raise)?
+        .buffers()
+        .focused_pane();
     Ok(heap.alloc_opaque(ScriptPane(pane)))
 }
 
@@ -409,10 +414,9 @@ fn open_server(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Va
 /// `(open-range)`: a request's range of chars 1 to 3 of the text of the
 /// buffer the editor has focused.
 fn open_range(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    let buffer = ctx.editor().buffers().focused_pane().buffer();
-    let text = ctx
-        .editor()
-        .buffers()
+    let buffers = ctx.host.live().map_err(super::libraries::raise)?.buffers();
+    let buffer = buffers.focused_pane().buffer();
+    let text = buffers
         .live_text(buffer)
         .expect("the focused buffer is open");
     Ok(heap.alloc_opaque(crate::DocRange::new(buffer, &text, chars_1_to_3(&text))))

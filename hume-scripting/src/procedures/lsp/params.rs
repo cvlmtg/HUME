@@ -60,7 +60,8 @@ pub(crate) fn lsp_position_params(
     pane: ShownHandle,
 ) -> Result<ScriptValue, String> {
     run.host
-        .require_text(|h| h.lsp())?
+        .live()?
+        .lsp()?
         .lsp_position_params(pane)
         .map(position_params_value)
 }
@@ -71,7 +72,7 @@ pub(crate) fn track_position(
     run: &mut RunState<'_>,
     pane: ShownHandle,
 ) -> Result<HostToken, String> {
-    run.host.require_text(|h| h.lsp())?.track_position(pane)
+    run.host.live_write()?.lsp()?.track_position(pane)
 }
 
 /// The [`lsp_position_params`] shape for where the tracked position is now,
@@ -82,7 +83,8 @@ pub(crate) fn tracked_position_params(
 ) -> Result<ScriptValue, String> {
     Ok(run
         .host
-        .require_text(|h| h.lsp())?
+        .live()?
+        .lsp()?
         .tracked_position_params(token)
         .map_or(ScriptValue::ABSENT, position_params_value))
 }
@@ -94,15 +96,13 @@ pub(crate) fn keep_tracked_position(
     run: &mut RunState<'_>,
     token: HostToken,
 ) -> Result<(), String> {
-    run.host
-        .require_text(|h| h.lsp())?
-        .keep_tracked_position(token);
+    run.host.live_write()?.lsp()?.keep_tracked_position(token);
     Ok(())
 }
 
 /// Releases the position. A released or unknown token is a no-op.
 pub(crate) fn untrack_position(run: &mut RunState<'_>, token: HostToken) -> Result<(), String> {
-    run.host.require_text(|h| h.lsp())?.untrack_position(token);
+    run.host.live_write()?.lsp()?.untrack_position(token);
     Ok(())
 }
 
@@ -113,7 +113,8 @@ pub(crate) fn lsp_primary_range_params(
     pane: ShownHandle,
 ) -> Result<ScriptValue, String> {
     run.host
-        .require_text(|h| h.lsp())?
+        .live()?
+        .lsp()?
         .lsp_primary_range_params(pane)
         .map(range_params_value)
 }
@@ -131,7 +132,8 @@ pub(crate) fn lsp_linewise_ranges_params(
     pane: ShownHandle,
 ) -> Result<ScriptValue, String> {
     run.host
-        .require_text(|h| h.lsp())?
+        .live()?
+        .lsp()?
         .lsp_linewise_ranges_params(pane)
         .map(ranges_params_value)
 }

@@ -537,7 +537,7 @@ fn syntax_captures_without_ranges_asks_for_every_line_and_lists_each_match() {
         &format!(r#"(equal? (syntax-captures (open-pane) "rust" "(a) @a") {CANNED_LIST})"#),
     );
     assert_eq!(
-        editor.calls,
+        *editor.reads.borrow(),
         [Call::SyntaxCaptures {
             buffer: editor.first_buffer(),
             language: "rust".to_owned(),
@@ -564,7 +564,8 @@ fn syntax_captures_gives_the_host_the_ranges_it_is_given_and_bounds_them() {
         r#"(syntax-captures (open-pane) "rust" "q" #:ranges '())"#,
     );
     let ranges: Vec<_> = editor
-        .calls
+        .reads
+        .borrow()
         .iter()
         .map(|call| match call {
             Call::SyntaxCaptures { ranges, .. } => ranges.clone(),
@@ -589,7 +590,7 @@ fn syntax_captures_gives_the_host_the_ranges_it_is_given_and_bounds_them() {
         ),
         r#"#:ranges: expected a proper list "x""#
     );
-    assert_eq!(editor.calls.len(), 2);
+    assert_eq!(editor.reads.borrow().len(), 2);
 }
 
 #[test]
@@ -602,7 +603,7 @@ fn parsed_text_captures_asks_the_host_for_the_text_the_value_names() {
         &format!(r#"(equal? (parsed-text-captures (parsed-text) "rust" "q") {CANNED_LIST})"#),
     );
     assert_eq!(
-        editor.calls,
+        *editor.reads.borrow(),
         [Call::ParsedTextCaptures {
             parsed: hume_core::HostToken::from_script(9),
             language: "rust".to_owned(),
@@ -627,7 +628,7 @@ fn fold_start_asks_the_host_about_the_line_in_the_pane() {
     holds_on(&mut host, &mut editor, "(fold-start? (open-pane) 1)");
     holds_on(&mut host, &mut editor, "(not (fold-start? (open-pane) 0))");
     assert_eq!(
-        editor.calls,
+        *editor.reads.borrow(),
         [
             Call::FoldStart {
                 pane: editor.pane(),

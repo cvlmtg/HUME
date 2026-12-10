@@ -132,9 +132,9 @@ impl ScopedSpansBuilder {
     }
 }
 
-/// The decoration capability of the run's host, or why it has none.
+/// The decoration capability's writes, or why the run cannot make them.
 fn decorations<'a>(run: &'a mut RunState<'_>) -> Result<&'a mut dyn DecorationHost, String> {
-    run.host.require_text(|h| h.decorations())
+    run.host.live_write()?.decorations()
 }
 
 /// `bid`'s content line count, read once the host is known to take
@@ -142,7 +142,7 @@ fn decorations<'a>(run: &'a mut RunState<'_>) -> Result<&'a mut dyn DecorationHo
 /// buffer.
 fn decorated_line_count(run: &mut RunState<'_>, bid: BufferId) -> Result<ContentLineCount, String> {
     decorations(run)?;
-    Ok(live_text(run.editor(), bid)?.content_line_count())
+    Ok(live_text(run.host.live()?.buffers(), bid)?.content_line_count())
 }
 
 /// Replaces `source`'s inlay hints for `bid` with `hints`, each a char offset,
@@ -451,7 +451,11 @@ pub(crate) fn diagnostics_for_buffer(
     floor: Option<DiagSeverity>,
     range: Option<DiagnosticRange>,
 ) -> Result<ScriptValue, String> {
-    let entries = decorations(run)?.diagnostics_for_buffer(bid, floor, range)?;
+    let entries = run
+        .host
+        .live()?
+        .decorations()?
+        .diagnostics_for_buffer(bid, floor, range)?;
     Ok(ScriptValue::List(
         entries.into_iter().map(diagnostic_value).collect(),
     ))
@@ -499,7 +503,11 @@ pub(crate) fn diagnostic_counts(
     bid: BufferId,
     floor: Option<DiagSeverity>,
 ) -> Result<ScriptValue, String> {
-    let counts = decorations(run)?.diagnostic_counts(bid, floor);
+    let counts = run
+        .host
+        .live()?
+        .decorations()?
+        .diagnostic_counts(bid, floor);
     Ok(ScriptValue::Hash(
         DiagSeverity::ALL
             .map(|severity| {

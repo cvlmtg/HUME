@@ -321,6 +321,27 @@ fn a_handler_cannot_write_to_the_terminal() {
     assert_eq!(refused_call(&ed), call);
 }
 
+/// A write that returns nothing is refused at its call, as every other
+/// write is, so the handler stops there.
+#[test]
+fn a_handler_is_refused_a_write_that_returns_nothing_at_its_call() {
+    for call in [
+        r#"(write-register! "1" '("z"))"#,
+        r#"(unregister-sign-source! pane "source")"#,
+        "(untrack-position! 1)",
+        "(keep-tracked-position! 1)",
+        "(picker-close! 1)",
+        "(picker-move! 1 1)",
+        "(picker-push! 1 '())",
+        "(picker-replace! 1 '())",
+        "(picker-source-stop! 1)",
+    ] {
+        let ed = pasted_past_handler(call);
+        assert_eq!(state(&ed), "a-[X]>\n", "{call}");
+        assert_eq!(refused_call(&ed), call);
+    }
+}
+
 #[test]
 fn a_handler_cannot_start_finishing_a_paste() {
     let mut ed = editor_with_script(

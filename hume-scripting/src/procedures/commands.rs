@@ -8,7 +8,7 @@ use hume_core::{CommandArg, Count, PaneHandle};
 use crate::Rooted;
 use crate::attribution::{EntryId, Owner};
 use crate::command_procs::{CommandProc, MappableProc, TypedProc};
-use crate::host::{CallTarget, EditorHost, NativeCall};
+use crate::host::{CallTarget, CommandHost, NativeCall};
 use crate::procedures::plugins::{self, Failures};
 use crate::run_state::RunState;
 use crate::types::{ScriptCmdBody, ScriptCmdDef, ScriptTypedCmdBody, ScriptTypedCmdDef};
@@ -63,7 +63,7 @@ pub(crate) fn define_command(
     }
     let (arity, is_variadic) = shape;
     let proc = MappableProc::new(proc, Rc::clone(run.owner()), run.activation());
-    run.host.commands().register_command(ScriptCmdDef {
+    run.host.write()?.commands().register_command(ScriptCmdDef {
         name,
         doc,
         body: ScriptCmdBody {
@@ -94,6 +94,7 @@ pub(crate) fn define_typed_command(
     let (arity, is_variadic) = shape;
     let proc = TypedProc::new(proc, Rc::clone(run.owner()), run.activation());
     run.host
+        .write()?
         .commands()
         .register_typed_command(ScriptTypedCmdDef {
             name,
@@ -121,7 +122,7 @@ pub(crate) fn call_native(
     rest: Vec<NativeArg>,
     shown: impl FnOnce() -> String,
 ) -> Result<bool, String> {
-    run.require_cmd().map_err(|_| {
+    run.host.check_live().map_err(|_| {
         format!("'{name}' can't run while loading config: bind it to a key or call it from a hook")
     })?;
     let pane = match first {
@@ -135,7 +136,7 @@ pub(crate) fn call_native(
     };
     let (count, extend, arg) = parse_native_args(rest, shown)?;
     let register = run.current_register_prefix;
-    run.host.commands().run_command_sync(
+    run.host.live_write()?.commands().run_command_sync(
         name,
         pane,
         NativeCall {
@@ -207,8 +208,9 @@ pub(crate) fn parse_native_args(
 /// authority at all) touches no state and needs no restore.
 pub(crate) fn arm_inline_output(run: &mut RunState<'_>, name: &str) -> Option<usize> {
     run.host
-        .output()
-        .and_then(|output| output.arm_inline_output(name))
+        .brackets()?
+        .inline_output()?
+        .arm_inline_output(name)
 }
 
 /// Ends the bracket [`arm_inline_output`] answered `depth` for: when the run
@@ -221,7 +223,7 @@ pub(crate) fn restore_inline_output(run: &mut RunState<'_>, depth: usize) -> Res
     } else {
         Ok(())
     };
-    if let Some(output) = run.host.output() {
+    if let Some(output) = run.host.brackets().and_then(|b| b.inline_output()) {
         output.truncate_inline_output(depth);
     }
     claimed
@@ -247,7 +249,7 @@ pub(crate) enum Called {
 ///
 /// [`CommandHost::call_target`]: crate::host::CommandHost::call_target
 pub(crate) fn enter_call_target(run: &mut RunState<'_>, name: &str) -> Result<Called, String> {
-    Ok(match run.host.commands().call_target(name)? {
+    Ok(match run.host.read().commands().call_target(name)? {
         CallTarget::Script(proc) => {
             let depth = run.host.enter_call(Rc::clone(proc.owner()));
             Called::Script {
@@ -269,7 +271,7 @@ pub(crate) fn enter_call_target(run: &mut RunState<'_>, name: &str) -> Result<Ca
 /// records the proc inline, so a `(call! "cmd")` that follows a
 /// `(load-plugin! …)` in the same init.scm body finds it immediately.
 pub(crate) fn enter_command(run: &mut RunState<'_>, name: &str) -> Option<(Rooted, usize)> {
-    let command = run.host.commands().defined_command(name)?;
+    let command = run.host.read().commands().defined_command(name)?;
     let CommandProc::Mappable(proc) = &command else {
         return None;
     };
@@ -292,10 +294,11 @@ pub(crate) fn leave_command(run: &mut RunState<'_>, failures: &mut Failures, dep
 /// with neither a defined proc nor a lazy stub is `"hume"`: unknown commands
 /// are implicitly built-in.
 pub(crate) fn command_plugin(run: &mut RunState<'_>, name: &str) -> String {
-    match run.host.commands().defined_command(name) {
+    match run.host.read().commands().defined_command(name) {
         Some(defined) => defined.owner().to_string(),
         None => run
             .host
+            .read()
             .commands()
             .lazy_command_owner(name)
             .map_or(Owner::Core, Owner::Plugin)
@@ -306,8 +309,8 @@ pub(crate) fn command_plugin(run: &mut RunState<'_>, name: &str) -> String {
 /// Whether `(call! name …)` can reach `name`: it is in the command table
 /// (native, defined by a script, or a lazy plugin's stub). Read-only: a lazy
 /// stub is reported, not activated.
-pub(crate) fn command_callable(host: &mut dyn EditorHost, name: &str) -> bool {
-    host.commands().call_target(name).is_ok()
+pub(crate) fn command_callable(commands: &mut dyn CommandHost, name: &str) -> bool {
+    commands.call_target(name).is_ok()
 }
 
 #[cfg(test)]
