@@ -3,21 +3,31 @@
 //! (`benches/conceal.rs`), and a file drawn by a real plugin: a Markdown
 //! buffer by `core:markdown` (`benches/markdown_preview.rs`) and color
 //! literals by `core:colorizer` (`benches/colorizer.rs`); a paste over
-//! many selections with `on-paste` handlers (`benches/on_paste.rs`); and
+//! many selections with `on-paste` handlers (`benches/on_paste.rs`);
 //! `core:markdown`'s list renumbering (`benches/markdown_lists.rs`) and table
-//! selection (`benches/markdown_tables.rs`).
+//! selection (`benches/markdown_tables.rs`); `core:buffer-words`'s walk
+//! (`benches/buffer_words.rs`); `core:undotree`'s drawer
+//! (`benches/undotree.rs`); `core:lsp`'s diagnostics reads
+//! (`benches/lsp_diagnostics.rs`); and the `|` line's shell-word parse
+//! (`benches/shells.rs`).
 
 use std::path::Path;
+use std::sync::Arc;
 
+use hume_core::{DiagSeverity, OptionValue};
 use hume_decorations::{ConcealEntry, ConcealEntrySpan};
 use hume_engine::pipeline::RenderContext;
 use hume_engine::providers::ConcealText;
+use hume_lsp::backend::ServerId;
 use hume_platform::dirs::Dirs;
 use hume_platform::path::AbsolutePath;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
-use termina::event::KeyEvent;
+use hume_rope::position_encoding::PositionEncoding;
+use termina::event::{Event, KeyEvent, Modifiers, MouseEvent, MouseEventKind};
 
+use super::event::EditorEvent;
+use super::lsp::diagnostics::StoredDiag;
 use super::{Driver, Editor};
 use crate::cli::{ConfigSource, FileArg};
 
@@ -71,6 +81,29 @@ fn headless_editor(file: &Path, dirs: Dirs, config: ConfigSource) -> Editor {
     .expect("the editor starts headless")
 }
 
+/// Writes `init` to `<root>/config/init.scm` and `text` to
+/// `<root>/<file_name>`, then starts the editor on the file with no
+/// terminal, `<root>/data/` as its data dir and the repo's `runtime/`.
+fn plugin_editor(root: &Path, init: &str, file_name: &str, text: &str) -> Editor {
+    let config = root.join("config");
+    std::fs::create_dir_all(&config).expect("the config dir is made");
+    std::fs::write(config.join("init.scm"), init).expect("init.scm is written");
+    let file = root.join(file_name);
+    std::fs::write(&file, text).expect("the bench file is written");
+    let dirs = Dirs {
+        config: Some(config),
+        data: Some(root.join("data")),
+        runtime: Some(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .expect("hume-editor sits under the workspace root")
+                .join("runtime"),
+        ),
+        ..Dirs::none()
+    };
+    headless_editor(&file, dirs, ConfigSource::Default)
+}
+
 /// Settles `editor` until the focused buffer's parse of its current text
 /// has landed, with the layers of every grammar it injects. A parse that
 /// lands after the text moved on is dropped, so a timed loop that edits
@@ -91,10 +124,17 @@ fn wait_for_parse(editor: &mut Editor) {
 }
 
 fn assert_setup_clean(editor: &Editor) {
+    let mut log = Vec::new();
+    editor
+        .state
+        .message_log
+        .write_log(&mut log)
+        .expect("a Vec takes the log");
     assert_eq!(
         editor.state.message_log.totals().0,
         0,
-        "the setup logged an error"
+        "the setup logged an error:\n{}",
+        String::from_utf8_lossy(&log)
     );
 }
 
@@ -564,10 +604,27 @@ const COLORIZER_DEFAULT: BenchPlugin = BenchPlugin {
 };
 
 /// How often, and how long apart, setup looks for a worker thread's parse
-/// ([`wait_for_parse`]) or a plugin's first render, which can also wait on a
-/// debounce ([`PluginRenderBench::settle_until`]).
+/// ([`wait_for_parse`]) or the end of a plugin's first render or walk, which
+/// can also wait on a timer ([`settle_until`]).
 const SETUP_TRIES: usize = 1_000;
 const SETUP_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// Draws frames until `drawn` holds and no timer is left to fire inside a
+/// timed loop.
+///
+/// # Panics
+/// Panics if that takes more than the setup's tries.
+fn settle_until(editor: &mut Editor, drawn: impl Fn(&Editor) -> bool) {
+    for _ in 0..SETUP_TRIES {
+        editor.settle();
+        editor.prepare_frame(&mut RenderContext::new());
+        if drawn(editor) && editor.timers.is_empty() {
+            return;
+        }
+        std::thread::sleep(SETUP_PAUSE);
+    }
+    panic!("the plugin did not draw, or a timer stayed pending");
+}
 
 /// A headless editor started as a user's would, with a plugin loaded by its
 /// `init.scm`, showing a file the plugin has drawn. Built by
@@ -651,26 +708,12 @@ impl PluginRenderBench {
         (width, height): (u16, u16),
         paints: bool,
     ) -> Self {
-        let config = root.join("config");
-        std::fs::create_dir_all(&config).expect("the config dir is made");
-        std::fs::write(config.join("init.scm"), plugin.init).expect("init.scm is written");
-        let file = root.join(file_name);
-        std::fs::write(&file, text).expect("the bench file is written");
-        let dirs = Dirs {
-            config: Some(config),
-            data: Some(root.join("data")),
-            runtime: Some(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .parent()
-                    .expect("hume-editor sits under the workspace root")
-                    .join("runtime"),
-            ),
-            ..Dirs::none()
-        };
-        let mut editor = headless_editor(&file, dirs, ConfigSource::Default);
+        let mut editor = plugin_editor(root, plugin.init, file_name, text);
         editor.resize_terminal(width, height);
         let mut bench = Self { editor };
-        bench.settle_until(|editor| !paints || plugin.store.count(editor) > 0);
+        settle_until(&mut bench.editor, |editor| {
+            !paints || plugin.store.count(editor) > 0
+        });
         // The hook the timed loop fires renders on its own: with the store
         // emptied, only that render can refill it.
         plugin.store.clear(&mut bench.editor);
@@ -686,20 +729,6 @@ impl PluginRenderBench {
         }
         assert_setup_clean(&bench.editor);
         bench
-    }
-
-    /// Draws frames until `drawn` holds and no timer is left to fire inside
-    /// a timed loop.
-    fn settle_until(&mut self, drawn: impl Fn(&Editor) -> bool) {
-        for _ in 0..SETUP_TRIES {
-            self.editor.settle();
-            self.editor.prepare_frame(&mut RenderContext::new());
-            if drawn(&self.editor) && self.editor.timers.is_empty() {
-                return;
-            }
-            std::thread::sleep(SETUP_PAUSE);
-        }
-        panic!("the plugin did not draw, or a timer stayed pending");
     }
 
     /// The focused pane's `on-viewport-change`, fired as its debounce timer
@@ -758,9 +787,40 @@ impl PluginRenderBench {
         self.render_then_frame();
     }
 
+    /// One wheel notch down over the focused pane, the frame drawn after it,
+    /// then [`Self::render_then_frame`]: the render shows the lines the
+    /// last one showed, moved up by `mouse-scroll-lines`, and as many new
+    /// ones below.
+    pub fn wheel_render_then_frame(&mut self) {
+        let wheel = MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 0,
+            row: 0,
+            modifiers: Modifiers::NONE,
+        };
+        self.editor.handle_input(Event::Mouse(wheel));
+        self.editor.prepare_frame(&mut RenderContext::new());
+        self.render_then_frame();
+    }
+
+    /// Turns soft wrap off for every pane and draws a frame, so a wheel notch
+    /// scrolls by buffer lines however long they are.
+    pub fn wrap_off(&mut self) {
+        Keys::parse(":set global wrap-mode=none<ret>").press(&mut self.editor);
+        self.editor.prepare_frame(&mut RenderContext::new());
+    }
+
+    /// The first buffer line the focused pane shows.
+    pub fn top_line(&mut self) -> usize {
+        let pid = self.editor.view.focused_pane();
+        super::geometry::shown_lines(&mut self.editor.state, &mut self.editor.view, pid)
+            .visible
+            .start
+            .index()
+    }
+
     /// The chars `core:colorizer` walks to paint the focused pane with no
-    /// line skipped and none known: every char of the lines it shows,
-    /// newlines left out.
+    /// line skipped: every char of the lines it shows, newlines left out.
     pub fn walked_chars(&mut self) -> usize {
         let pid = self.editor.view.focused_pane();
         let shown =
@@ -827,26 +887,10 @@ impl OnPasteBench {
     /// does not land, or the setup logs an error.
     pub fn new(root: &Path, handlers: PasteHandlers, selections: usize) -> Self {
         assert!(selections > 0, "a paste needs a selection");
-        let config = root.join("config");
-        std::fs::create_dir_all(&config).expect("the config dir is made");
-        std::fs::write(config.join("init.scm"), handlers.init()).expect("init.scm is written");
-        let file = root.join("words.md");
         let text: String = (0..selections)
             .map(|n| format!("word{n} and the rest of line {n}\n"))
             .collect();
-        std::fs::write(&file, text).expect("the bench file is written");
-        let dirs = Dirs {
-            config: Some(config),
-            data: Some(root.join("data")),
-            runtime: Some(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .parent()
-                    .expect("hume-editor sits under the workspace root")
-                    .join("runtime"),
-            ),
-            ..Dirs::none()
-        };
-        let mut editor = headless_editor(&file, dirs, ConfigSource::Default);
+        let mut editor = plugin_editor(root, &handlers.init(), "words.md", &text);
         wait_for_parse(&mut editor);
         let copies = match selections {
             1 => String::new(),
@@ -938,28 +982,12 @@ impl MarkdownBench {
     /// Panics if the editor cannot start, the parse does not land, or the
     /// setup logs an error.
     pub fn new(root: &Path, text: &str, lists: bool) -> Self {
-        let config = root.join("config");
-        std::fs::create_dir_all(&config).expect("the config dir is made");
         let init = format!(
             "(load-plugin! \"core:stdlib\")\n\
              (load-plugin! \"core:markdown\" #:config (hashmap (make-default-comparator) 'preview #f 'continue-lists {}))\n",
             if lists { "#t" } else { "#f" }
         );
-        std::fs::write(config.join("init.scm"), init).expect("init.scm is written");
-        let file = root.join("bench.md");
-        std::fs::write(&file, text).expect("the bench file is written");
-        let dirs = Dirs {
-            config: Some(config),
-            data: Some(root.join("data")),
-            runtime: Some(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .parent()
-                    .expect("hume-editor sits under the workspace root")
-                    .join("runtime"),
-            ),
-            ..Dirs::none()
-        };
-        let mut editor = headless_editor(&file, dirs, ConfigSource::Default);
+        let mut editor = plugin_editor(root, &init, "bench.md", text);
         wait_for_parse(&mut editor);
         Keys::parse(UNDO_LEVELS).press(&mut editor);
         assert_setup_clean(&editor);
@@ -979,5 +1007,274 @@ impl MarkdownBench {
     /// How many selections the focused pane holds.
     pub fn selection_count(&self) -> usize {
         self.editor.current_view().len()
+    }
+}
+
+/// An editor on a file of words with `core:buffer-words` loaded at its
+/// default budget, its first walk finished and the cursor on the middle
+/// line, so a walk from it reads a window on each side.
+pub struct BufferWordsBench {
+    editor: Editor,
+}
+
+impl BufferWordsBench {
+    /// Writes a file of `lines` lines of `chars` chars, words that differ
+    /// from line to line, opens it with `core:buffer-words` loaded, lets its
+    /// first walk finish, and moves the cursor to the middle line.
+    ///
+    /// # Panics
+    /// Panics if the editor cannot start, the walk does not finish, or the
+    /// setup logs an error.
+    pub fn new(root: &Path, lines: usize, chars: usize) -> Self {
+        let text: String = (0..lines)
+            .map(|n| {
+                let mut line = String::new();
+                for k in 0.. {
+                    if line.len() >= chars {
+                        break;
+                    }
+                    line.push_str(&format!("w{n}x{k} "));
+                }
+                line.truncate(chars);
+                line.push('\n');
+                line
+            })
+            .collect();
+        let init = "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:buffer-words\")\n";
+        let mut editor = plugin_editor(root, init, "words.txt", &text);
+        settle_until(&mut editor, |_| true);
+        Keys::parse(&format!(":{}<ret>", lines / 2 + 1)).press(&mut editor);
+        assert_setup_clean(&editor);
+        Self { editor }
+    }
+
+    /// Runs whatever timer is due, so the next [`Self::restart`] runs no
+    /// tick of the walk it cancels.
+    pub fn settle(&mut self) {
+        self.editor.settle();
+    }
+
+    /// The walk restarted from the cursor's line, as a global `word-chars`
+    /// change restarts it: its first tick reads a window of lines on each
+    /// side of the cursor and splits them into words.
+    pub fn restart(&mut self) {
+        let value = OptionValue::Str(self.editor.state.settings.word_chars.clone());
+        self.editor.state.queue_event(EditorEvent::OnOptionChange {
+            key: "word-chars".into(),
+            value,
+        });
+        self.editor.settle();
+    }
+}
+
+/// An editor on a buffer with a long undo history, `core:undotree`'s drawer
+/// showing it.
+pub struct UndotreeBench {
+    editor: Editor,
+    undo_next: bool,
+}
+
+impl UndotreeBench {
+    /// Opens a one-line file with `core:undotree` loaded, deletes one char
+    /// `revisions` times, each delete a revision, and opens the drawer.
+    ///
+    /// # Panics
+    /// Panics if the editor cannot start, the drawer does not open, or the
+    /// setup logs an error.
+    pub fn new(root: &Path, revisions: usize) -> Self {
+        let text = format!("{}\n", "x".repeat(revisions + 1));
+        let init = "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:undotree\")\n";
+        let mut editor = plugin_editor(root, init, "history.txt", &text);
+        editor.settle();
+        for _ in 0..revisions {
+            editor.execute_keymap_command("delete-selection", hume_core::Count::UNTYPED, false);
+        }
+        editor.execute_keymap_command("undotree/toggle", hume_core::Count::UNTYPED, false);
+        editor.settle();
+        assert!(editor.state.input.drawer().is_some(), "the drawer opened");
+        assert_setup_clean(&editor);
+        Self {
+            editor,
+            undo_next: true,
+        }
+    }
+
+    /// `undo` and `redo` in turn, settled: each moves the current revision,
+    /// and the drawer renders the tree again.
+    pub fn undo_or_redo(&mut self) {
+        let command = if self.undo_next { "undo" } else { "redo" };
+        self.undo_next = !self.undo_next;
+        self.editor
+            .execute_keymap_command(command, hume_core::Count::UNTYPED, false);
+        self.editor.settle();
+    }
+}
+
+/// An editor with `core:lsp` loaded on a buffer whose diagnostics store
+/// holds one error per line, stored as a server's publish leaves them.
+pub struct DiagnosticsBench {
+    editor: Editor,
+    bid: hume_core::BufferId,
+}
+
+/// The source `core:lsp` sets its diagnostic signs under.
+const LSP_DIAGNOSTICS: &str = "lsp-diagnostics";
+
+/// The command a [`DiagnosticsBench`]'s `init.scm` defines to read the
+/// focused buffer's diagnostics and drop them.
+const READ_DIAGNOSTICS: &str = "bench/read-diagnostics";
+
+impl DiagnosticsBench {
+    /// Opens a Rust file of `count` lines, which loads `core:lsp`, stores an
+    /// error on each line, and runs `on-diagnostics-changed` and the read
+    /// command once.
+    ///
+    /// # Panics
+    /// Panics if the editor cannot start, the hook sets no sign, or the
+    /// setup logs an error.
+    pub fn new(root: &Path, count: usize) -> Self {
+        let text: String = (0..count)
+            .map(|n| format!("let value_{n} = {n};\n"))
+            .collect();
+        let init = format!(
+            "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:lsp\")\n\
+             (define-command! \"{READ_DIAGNOSTICS}\" \"Read the buffer's diagnostics.\"\n  \
+             (lambda (pane) (diagnostics-for-buffer pane) #t))\n"
+        );
+        let mut editor = plugin_editor(root, &init, "diagnostics.rs", &text);
+        editor.settle();
+        let bid = editor.focused_buffer_id();
+        let server = hume_scripting::ServerRef {
+            id: ServerId(0),
+            name: hume_core::ServerName::parse("bench").expect("a valid server name"),
+        };
+        let lines = editor.state.buffers.get(bid).text().lines();
+        let diags = (0..count)
+            .map(|n| {
+                let start = lines.start(ContentLine::new(n)).offset();
+                let message = format!("value_{n} is never read");
+                StoredDiag {
+                    start,
+                    end: start.shift(3),
+                    severity: DiagSeverity::Error,
+                    raw: Arc::new(serde_json::json!({
+                        "range": {
+                            "start": {"line": n, "character": 0},
+                            "end": {"line": n, "character": 3},
+                        },
+                        "severity": 1,
+                        "message": message,
+                    })),
+                    message,
+                    code: None,
+                    source: None,
+                    server: server.clone(),
+                    encoding: PositionEncoding::Utf16,
+                }
+            })
+            .collect();
+        editor
+            .state
+            .buffer_positions
+            .diagnostics
+            .replace(server.id, bid, diags);
+        let mut bench = Self { editor, bid };
+        bench.publish();
+        let signs = bench
+            .editor
+            .state
+            .config
+            .decorations
+            .signs_for(LSP_DIAGNOSTICS, bid);
+        assert!(!signs.is_empty(), "the hook set no sign");
+        bench.read();
+        assert_setup_clean(&bench.editor);
+        bench
+    }
+
+    /// `on-diagnostics-changed` for the buffer, settled: `core:lsp` reads its
+    /// diagnostics and sets its end-of-line summary and gutter signs.
+    pub fn publish(&mut self) {
+        self.editor
+            .state
+            .queue_event(EditorEvent::OnDiagnosticsChanged { buffer: self.bid });
+        self.editor.settle();
+    }
+
+    /// One `diagnostics-for-buffer` call from a script, its result dropped.
+    pub fn read(&mut self) {
+        self.editor
+            .execute_keymap_command(READ_DIAGNOSTICS, hume_core::Count::UNTYPED, false);
+    }
+}
+
+/// The `|` line a [`ShellWordBench`] parses: a pipeline of quoted, escaped
+/// and variable words, as long as a long command line gets.
+const SHELL_LINE: &str = "grep -rn \"needle in $HOME\" ~/src/project/lib 'a b' | sort -k2 \
+     | awk '{print $1}' > ~/out/file\\ name.txt && cat ${TMPDIR}/notes.md %TEMP%\\x.txt \
+     $env:PATH `\"q`\" | tee \"$XDG_CONFIG_HOME/hume/a log.txt\" ; ls ~/Documents/Some\\ Dir/";
+
+/// The shell dialects `runtime/scheme/shells.scm` ships, each parsed by its
+/// `shell/<dialect>-parse`. [`ShellWordBench::new`] checks them against the
+/// names the file registers.
+pub const SHELL_DIALECTS: [&str; 4] = ["posix", "fish", "pwsh", "cmd"];
+
+/// The names `runtime/scheme/shells.scm` passes to `register-shell-dialect!`.
+fn registered_shell_dialects() -> Vec<String> {
+    const SHELLS: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../runtime/scheme/shells.scm"
+    ));
+    SHELLS
+        .split("(register-shell-dialect! \"")
+        .skip(1)
+        .filter_map(|after| after.split_once('"').map(|(name, _)| name.to_owned()))
+        .collect()
+}
+
+/// An editor whose `init.scm` defines one command per shipped shell dialect,
+/// `bench/parse-<dialect>`, that parses [`SHELL_LINE`] with the cursor at
+/// its end, as a `Tab` on the `|` prompt does.
+pub struct ShellWordBench {
+    editor: Editor,
+}
+
+impl ShellWordBench {
+    /// Starts the editor on an empty file with those commands defined, and
+    /// runs each once.
+    ///
+    /// # Panics
+    /// Panics if [`SHELL_DIALECTS`] is not the list `shells.scm` registers,
+    /// the editor cannot start, or the setup or a parse logs an error.
+    pub fn new(root: &Path) -> Self {
+        assert_eq!(
+            registered_shell_dialects(),
+            SHELL_DIALECTS,
+            "the bench parses every dialect shells.scm registers"
+        );
+        let line = SHELL_LINE.replace('\\', "\\\\").replace('"', "\\\"");
+        let mut init = format!("(define bench/line \"{line}\")\n");
+        for dialect in SHELL_DIALECTS {
+            init.push_str(&format!(
+                "(define-command! \"bench/parse-{dialect}\" \"Parse the bench line.\"\n  \
+                 (lambda (pane) (shell/{dialect}-parse bench/line (string-length bench/line)) #t))\n"
+            ));
+        }
+        let editor = plugin_editor(root, &init, "empty.txt", "\n");
+        let mut bench = Self { editor };
+        for dialect in SHELL_DIALECTS {
+            bench.parse(dialect);
+        }
+        assert_setup_clean(&bench.editor);
+        bench
+    }
+
+    /// `shell/<dialect>-parse` of the line, from a command.
+    pub fn parse(&mut self, dialect: &str) {
+        self.editor.execute_keymap_command(
+            &format!("bench/parse-{dialect}"),
+            hume_core::Count::UNTYPED,
+            false,
+        );
     }
 }

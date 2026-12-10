@@ -583,8 +583,9 @@ pub(in crate::editor) fn severity_floor(
 }
 
 /// How many diagnostics `diagnostics-for-buffer` returns at most: the first
-/// ones by position. Each is converted to a hashmap, and core:lsp pulls a
-/// buffer's diagnostics on every publish.
+/// ones by position. A read costs about 1.2 µs per diagnostic, each converted
+/// to a hashmap, and core:lsp pulls a buffer's diagnostics on every publish,
+/// which at the cap costs its hook about 4.4 ms (`benches/lsp_diagnostics.rs`).
 /// [`diagnostics_for_buffer`] traces a read it cuts, once until a
 /// whole-buffer read at that floor finds the buffer under it again.
 pub(in crate::editor) const DIAGNOSTICS_READ_CAP: usize = 1000;

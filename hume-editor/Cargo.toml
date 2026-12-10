@@ -104,3 +104,19 @@ harness = false
 [[bench]]
 name = "markdown_tables"
 harness = false
+
+[[bench]]
+name = "buffer_words"
+harness = false
+
+[[bench]]
+name = "undotree"
+harness = false
+
+[[bench]]
+name = "lsp_diagnostics"
+harness = false
+
+[[bench]]
+name = "shells"
+harness = false

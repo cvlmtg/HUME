@@ -19,6 +19,11 @@
 //! pays for `set-scope-styles!` and the theme re-bake the next frame does.
 //! When no page is left below, the editor is rebuilt outside the timed span,
 //! so each row is a mean over passes through the file's 5,000 lines.
+//!
+//! `wheel_render_then_frame` scrolls one wheel notch before each render
+//! instead, with wrapping off so each notch moves the shown buffer lines:
+//! each render shows mostly lines the last one painted, on one hex literal
+//! per line and on the `long_lines` text at the default budget.
 
 use std::time::{Duration, Instant};
 
@@ -66,6 +71,22 @@ fn touched(
         total += start.elapsed();
     }
     total
+}
+
+/// A [`colorizer_bench`] with wrapping off, checked to show new buffer lines
+/// after a wheel notch, so no timed render is one the plugin skips.
+fn unwrapped(
+    root: &std::path::Path,
+    sample: ColorizerSample,
+    width: u16,
+    height: u16,
+) -> PluginRenderBench {
+    let mut bench = colorizer_bench(root, sample, width, height);
+    bench.wrap_off();
+    let top = bench.top_line();
+    bench.wheel_render_then_frame();
+    assert!(bench.top_line() > top, "a wheel notch moved no buffer line");
+    bench
 }
 
 fn bench_colorizer(c: &mut Criterion) {
@@ -117,6 +138,32 @@ fn bench_colorizer(c: &mut Criterion) {
                                 bench.scope_count() > scopes,
                                 "the scrolled render styled no new color"
                             );
+                        }
+                        total
+                    });
+                },
+            );
+        }
+    }
+
+    for (sample_name, sample) in [
+        ("hex", ColorizerSample::Hex),
+        ("long_lines", ColorizerSample::LongLines),
+    ] {
+        for (width, height) in SIZES {
+            let mut bench = unwrapped(root, sample, width, height);
+            group.bench_function(
+                format!("wheel_render_then_frame/{sample_name}/{width}x{height}"),
+                |b| {
+                    b.iter_custom(|iters| {
+                        let mut total = Duration::ZERO;
+                        for _ in 0..iters {
+                            if bench.screens_below() == 0 {
+                                bench = unwrapped(root, sample, width, height);
+                            }
+                            let start = Instant::now();
+                            bench.wheel_render_then_frame();
+                            total += start.elapsed();
                         }
                         total
                     });

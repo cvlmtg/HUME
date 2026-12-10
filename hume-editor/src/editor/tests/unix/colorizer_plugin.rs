@@ -370,11 +370,10 @@ fn a_render_of_the_painted_text_and_view_sets_nothing() {
 }
 
 /// Lines of `#ff0000 #00ff00`, 16 chars with the newline. The view moves
-/// down 5 lines, so its lines above 64 come from the first render's table
-/// with both pieces; then up past the first view's top by 5, onto lines no
-/// render walked yet.
+/// down 5 lines, onto lines the first render painted and 5 below them, then
+/// up past the first view's top by 5: each render paints the lines it shows.
 #[test]
-fn a_scroll_paints_lines_from_the_table() {
+fn a_scroll_paints_the_lines_it_shows() {
     let mut c = colorizer();
     let bid = c.open("a.rs", &"#ff0000 #00ff00\n".repeat(200));
     let pid = c.ed.view.focused_pane();
@@ -568,6 +567,28 @@ fn the_render_budget_skips_and_continues() {
             span(25, 32, "colorizer.bg.00ff00")
         ]
     );
+}
+
+/// The default budget is 12,000 chars: a first line of 12,000 claims all of
+/// it, and the 7 chars of the second line, shown below it with wrapping
+/// off, do not fit what is left.
+#[test]
+fn the_default_budget_is_12000_chars() {
+    let mut c = colorizer();
+    let first = format!("#ff0000 {}", "x".repeat(12_000 - 8));
+    assert_eq!(first.chars().count(), 12_000, "premise: the first line");
+    let bid = c.open("a.rs", &format!("{first}\n#00ff00\n"));
+    run_set(&mut c.ed, "global wrap-mode=none").expect(":set global wrap-mode=none");
+    c.render();
+    let pid = c.ed.view.focused_pane();
+    let shown = c.ed.last_shown_lines[&pid].1.visible;
+    assert_eq!(
+        shown.start.index()..shown.end.index(),
+        0..2,
+        "premise: both lines are shown"
+    );
+
+    assert_eq!(c.spans(bid), [span(0, 7, "colorizer.bg.ff0000")]);
 }
 
 #[test]

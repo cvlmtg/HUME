@@ -28,6 +28,7 @@
 - What a script writes with `display` or `write` goes to `:messages` as trace messages, shown with `messages-min-severity` set to `trace`, instead of drawing over the editor.
 - `error-text` gives an error's message followed by its irritants, and any other raised value as `display` shows it.
 - `remove-dir!` treats a missing directory as already removed.
+- `core:colorizer` paints a full screen of longer lines: `'max-render-chars` defaults to 12,000 characters, up from 7,100.
 
 ## [0.23.0] - 2026-11-30
 

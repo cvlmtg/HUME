@@ -6,14 +6,6 @@
   (lines colorizer/group-lines)
   (offset colorizer/group-offset))
 
-(define-record-type <colorizer/text-line>
-  (colorizer/text-line text len mark pieces)
-  colorizer/text-line?
-  (text colorizer/text-line-text set-colorizer/text-line-text!)
-  (len colorizer/text-line-len set-colorizer/text-line-len!)
-  (mark colorizer/text-line-mark set-colorizer/text-line-mark!)
-  (pieces colorizer/text-line-pieces set-colorizer/text-line-pieces!))
-
 (define colorizer/*unclosed* (box #f))
 
 (define-syntax colorizer/letter-code?
@@ -43,58 +35,52 @@
 (define colorizer/degrees-per-unit
   (hashmap (make-default-comparator) "deg" 1.0 "grad" 0.9 "rad" (/ 45.0 (atan 1.0)) "turn" 360.0))
 
-(define (colorizer/word chars n)
-  (string-downcase (list->string (take chars n))))
+(define-syntax colorizer/code-at
+  (syntax-rules ()
+    [(_ text i) (let ([t text] [k i])
+                  (if (< k (string-length t)) (char->integer (string-ref t k)) -1))]))
 
 ;; ── Hex literals ──────────────────────────────────────────────────────────────
 
-(define (colorizer/hex-color digits n)
-  (cond
-    [(= n 6) (list->string (reverse digits))]
-    [(= n 8) (list->string (reverse (cddr digits)))]
-    [else
-     (let* ([rgb (if (= n 4) (cdr digits) digits)]
-            [b (car rgb)]
-            [g (cadr rgb)]
-            [r (caddr rgb)])
-       (list->string (list r r g g b b)))]))
+(define (colorizer/hex-color text start n)
+  (let ([digits (string-downcase (substring text start (+ start (if (< n 6) 3 6))))])
+    (if (< n 6)
+        (let ([r (string-ref digits 0)] [g (string-ref digits 1)] [b (string-ref digits 2)])
+          (string r r g g b b))
+        digits)))
 
-(define (colorizer/hex-literal chars names?)
-  (let loop ([cs chars] [n 0] [digits '()] [letter? #f])
-    (let ([k (if (and (pair? cs) (< n 9)) (char->integer (car cs)) 0)])
+(define (colorizer/hex-literal text start names?)
+  (let loop ([i start] [letter? #f])
+    (let* ([n (- i start)]
+           [k (if (< n 9) (colorizer/code-at text i) -1)])
       (cond
-        [(colorizer/digit-code? k) (loop (cdr cs) (+ n 1) (cons (car cs) digits) letter?)]
-        [(and (<= 97 k) (<= k 102)) (loop (cdr cs) (+ n 1) (cons (car cs) digits) #t)]
-        [(and (<= 65 k) (<= k 70)) (loop (cdr cs) (+ n 1) (cons (char-downcase (car cs)) digits) #t)]
-        [(and (or (null? cs) (not (colorizer/word-code? (char->integer (car cs)))))
+        [(colorizer/digit-code? k) (loop (+ i 1) letter?)]
+        [(or (and (<= 97 k) (<= k 102)) (and (<= 65 k) (<= k 70))) (loop (+ i 1) #t)]
+        [(and (not (colorizer/word-code? (colorizer/code-at text i)))
               (or (= n 6) (= n 8) (and (or (= n 3) (= n 4)) (or names? letter?))))
-         (list n digits cs)]
+         n]
         [else #f]))))
 
 ;; ── Call cursor ───────────────────────────────────────────────────────────────
 
 (define-record-type <colorizer/cursor>
-  (colorizer/cursor chars pos)
+  (colorizer/cursor text pos)
   colorizer/cursor?
-  (chars colorizer/cursor-chars set-colorizer/cursor-chars!)
+  (text colorizer/cursor-text)
   (pos colorizer/cursor-pos set-colorizer/cursor-pos!))
 
+(define-syntax colorizer/peek-at
+  (syntax-rules ()
+    [(_ c ahead) (colorizer/code-at (colorizer/cursor-text c) (+ (colorizer/cursor-pos c) ahead))]))
+
 (define (colorizer/peek c)
-  (let ([cs (colorizer/cursor-chars c)])
-    (if (null? cs) -1 (char->integer (car cs)))))
+  (colorizer/peek-at c 0))
 
 (define (colorizer/next-is? c k)
-  (let ([cs (colorizer/cursor-chars c)])
-    (and (pair? cs) (pair? (cdr cs)) (= (char->integer (cadr cs)) k))))
+  (= (colorizer/peek-at c 1) k))
 
 (define (colorizer/advance! c)
-  (set-colorizer/cursor-chars! c (cdr (colorizer/cursor-chars c)))
   (set-colorizer/cursor-pos! c (+ (colorizer/cursor-pos c) 1)))
-
-(define (colorizer/take! c acc)
-  (let ([ch (car (colorizer/cursor-chars c))])
-    (colorizer/advance! c)
-    (cons ch acc)))
 
 ;; ── Call tokens ───────────────────────────────────────────────────────────────
 
@@ -124,52 +110,53 @@
                (colorizer/skip! c)
                (begin (set-box! colorizer/*unclosed* start) #f))))))
 
-(define (colorizer/letters! c acc)
-  (if (colorizer/letter-code? (colorizer/peek c))
-      (colorizer/letters! c (colorizer/take! c acc))
-      (string-downcase (list->string (reverse acc)))))
+(define (colorizer/letters! c)
+  (let ([start (colorizer/cursor-pos c)])
+    (let skip ()
+      (when (colorizer/letter-code? (colorizer/peek c))
+        (colorizer/advance! c)
+        (skip)))
+    (string-downcase (substring (colorizer/cursor-text c) start (colorizer/cursor-pos c)))))
 
-(define (colorizer/digits! c acc)
-  (if (colorizer/digit-code? (colorizer/peek c))
-      (colorizer/digits! c (colorizer/take! c acc))
-      acc))
+(define (colorizer/digits! c)
+  (when (colorizer/digit-code? (colorizer/peek c))
+    (colorizer/advance! c)
+    (colorizer/digits! c)))
+
+(define (colorizer/sign! c)
+  (when (colorizer/sign-code? (colorizer/peek c))
+    (colorizer/advance! c)))
 
 (define (colorizer/dot-digit? c)
-  (let ([cs (colorizer/cursor-chars c)])
-    (and (pair? cs)
-         (= (char->integer (car cs)) 46)
-         (pair? (cdr cs))
-         (colorizer/digit-code? (char->integer (cadr cs))))))
+  (and (= (colorizer/peek c) 46)
+       (colorizer/digit-code? (colorizer/peek-at c 1))))
 
 (define (colorizer/exponent? c)
-  (let ([cs (colorizer/cursor-chars c)])
-    (and (pair? cs)
-         (let ([k (char->integer (car cs))])
-           (or (= k 101) (= k 69)))
-         (pair? (cdr cs))
-         (let ([k (char->integer (cadr cs))])
-           (or (colorizer/digit-code? k)
-               (and (colorizer/sign-code? k)
-                    (pair? (cddr cs))
-                    (colorizer/digit-code? (char->integer (caddr cs)))))))))
+  (let ([k (colorizer/peek c)]
+        [next (colorizer/peek-at c 1)])
+    (and (or (= k 101) (= k 69))
+         (or (colorizer/digit-code? next)
+             (and (colorizer/sign-code? next)
+                  (colorizer/digit-code? (colorizer/peek-at c 2)))))))
 
 (define (colorizer/number! c)
-  (let ([signed (if (colorizer/sign-code? (colorizer/peek c)) (colorizer/take! c '()) '())])
+  (let ([start (colorizer/cursor-pos c)])
+    (colorizer/sign! c)
     (and (or (colorizer/digit-code? (colorizer/peek c)) (colorizer/dot-digit? c))
-         (let* ([whole (colorizer/digits! c signed)]
-                [fraction (if (colorizer/dot-digit? c)
-                              (colorizer/digits! c (colorizer/take! c whole))
-                              whole)]
-                [all (if (colorizer/exponent? c)
-                         (let ([e (colorizer/take! c fraction)])
-                           (colorizer/digits! c (if (colorizer/sign-code? (colorizer/peek c))
-                                                    (colorizer/take! c e)
-                                                    e)))
-                         fraction)]
-                [n (string->number (list->string (reverse all)))])
-           (and n
-                (let ([x (inexact n)])
-                  (and (finite? x) x)))))))
+         (begin
+           (colorizer/digits! c)
+           (when (colorizer/dot-digit? c)
+             (colorizer/advance! c)
+             (colorizer/digits! c))
+           (when (colorizer/exponent? c)
+             (colorizer/advance! c)
+             (colorizer/sign! c)
+             (colorizer/digits! c))
+           (let ([n (string->number
+                     (substring (colorizer/cursor-text c) start (colorizer/cursor-pos c)))])
+             (and n
+                  (let ([x (inexact n)])
+                    (and (finite? x) x))))))))
 
 (define colorizer/none (cons 'none 0.0))
 
@@ -183,11 +170,11 @@
                 (cond
                   [(= k 37) (begin (colorizer/advance! c) (cons 'percent n))]
                   [(colorizer/letter-code? k)
-                   (let ([scale (hashmap-ref/default colorizer/degrees-per-unit (colorizer/letters! c '()) #f)])
+                   (let ([scale (hashmap-ref/default colorizer/degrees-per-unit (colorizer/letters! c) #f)])
                      (and scale (cons 'angle (* n scale))))]
                   [else (cons 'number n)]))))]
       [(colorizer/letter-code? k)
-       (and (equal? (colorizer/letters! c '()) "none") colorizer/none)]
+       (and (equal? (colorizer/letters! c) "none") colorizer/none)]
       [else #f])))
 
 (define (colorizer/arg! c)
@@ -282,120 +269,71 @@
 (define colorizer/candidates-with-names
   (regex (string-append colorizer/call-candidates "|" (colorizer/any-key colorizer/names))))
 
-(define (colorizer/call-piece function pos after after-pos)
-  (let* ([c (colorizer/cursor after after-pos)]
+(define (colorizer/call-piece function text start after offset)
+  (let* ([c (colorizer/cursor text after)]
          [hex (colorizer/call function c)])
-    (and hex (list pos (colorizer/cursor-pos c) hex))))
+    (and hex (list (+ offset start) (+ offset (colorizer/cursor-pos c)) hex))))
 
-(define (colorizer/word-piece cs pos names?)
-  (let count ([ws cs] [n 0])
-    (if (and (pair? ws) (colorizer/letter-code? (char->integer (car ws))))
-        (count (cdr ws) (+ n 1))
-        (let* ([end (+ pos n)]
-               [k (if (pair? ws) (char->integer (car ws)) -1)]
+(define (colorizer/word-piece text start offset names?)
+  (let count ([end start])
+    (if (colorizer/letter-code? (colorizer/code-at text end))
+        (count (+ end 1))
+        (let* ([n (- end start)]
+               [k (colorizer/code-at text end)]
                [call? (= k 40)]
                [name? (and names?
                            (<= n colorizer/longest-name)
                            (not (colorizer/word-code? k)))]
-               [word (and (or call? name?) (colorizer/word cs n))]
+               [word (and (or call? name?) (string-downcase (substring text start end)))]
                [function (and call? (hashmap-ref/default colorizer/functions word #f))])
           (if function
-              (colorizer/call-piece function pos (cdr ws) (+ end 1))
+              (colorizer/call-piece function text start (+ end 1) offset)
               (let ([hex (and name? (hashmap-ref/default colorizer/names word #f))])
-                (and hex (list pos end hex))))))))
+                (and hex (list (+ offset start) (+ offset end) hex))))))))
 
-(define (colorizer/hex-piece cs pos names?)
-  (let ([hit (colorizer/hex-literal (cdr cs) names?)])
-    (and hit (list pos (+ pos 1 (car hit)) (colorizer/hex-color (cadr hit) (car hit))))))
+(define (colorizer/hex-piece text start offset names?)
+  (let ([n (colorizer/hex-literal text (+ start 1) names?)])
+    (and n (list (+ offset start) (+ offset start 1 n) (colorizer/hex-color text (+ start 1) n)))))
 
-(define (colorizer/piece cs pos prev names?)
-  (cond
-    [(colorizer/word-code? prev) #f]
-    [(= (char->integer (car cs)) 35)
-     (and (not (= prev 38)) (colorizer/hex-piece cs pos names?))]
-    [else (colorizer/word-piece cs pos names?)]))
-
-(define (colorizer/scan-hits hits cs pos prev offset names? resume acc)
-  (cond
-    [(null? hits) acc]
-    [(< (car (car hits)) resume)
-     (colorizer/scan-hits (cdr hits) cs pos prev offset names? resume acc)]
-    [(< pos (car (car hits)))
-     (let ([before (list-tail cs (- (car (car hits)) pos 1))])
-       (colorizer/scan-hits hits (cdr before) (car (car hits)) (char->integer (car before))
-                            offset names? resume acc))]
-    [else
-     (let ([piece (colorizer/piece cs (+ offset pos) prev names?)])
-       (if piece
-           (colorizer/scan-hits (cdr hits) cs pos prev offset names?
-                                (- (cadr piece) offset) (cons piece acc))
-           (colorizer/scan-hits (cdr hits) cs pos prev offset names? resume acc)))]))
-
-(define (colorizer/line-pieces line offset names? known)
-  (let ([mark (colorizer/text-line-mark line)])
+(define (colorizer/piece text start offset names?)
+  (let ([prev (if (= start 0) -1 (colorizer/code-at text (- start 1)))])
     (cond
-      [(eq? mark 'known) (colorizer/text-line-pieces line)]
-      [(eq? mark 'skip) '()]
-      [else
-       (set-box! colorizer/*unclosed* #f)
-       (let* ([text (colorizer/text-line-text line)]
-              [hits (string-matches text (if names?
-                                             colorizer/candidates-with-names
-                                             colorizer/candidates))]
-              [pieces (if (null? hits)
-                          '()
-                          (colorizer/scan-hits hits (string->list text) 0 0 offset names? 0 '()))])
-         (colorizer/box-insert! known offset (cons (colorizer/text-line-len line) pieces))
-         pieces)])))
+      [(colorizer/word-code? prev) #f]
+      [(= (char->integer (string-ref text start)) 35)
+       (and (not (= prev 38)) (colorizer/hex-piece text start offset names?))]
+      [else (colorizer/word-piece text start offset names?)])))
 
-(define (colorizer/scan-lines lines offset names? known acc)
-  (if (null? lines)
+(define (colorizer/scan-hits hits text offset names? resume acc)
+  (if (null? hits)
       acc
-      (let ([line (car lines)])
-        (colorizer/scan-lines (cdr lines)
-                              (+ offset (colorizer/text-line-len line) 1)
-                              names?
-                              known
-                              (append (colorizer/line-pieces line offset names? known) acc)))))
+      (let* ([start (car (car hits))]
+             [piece (and (>= start resume) (colorizer/piece text start offset names?))])
+        (if piece
+            (colorizer/scan-hits (cdr hits) text offset names? (- (cadr piece) offset) (cons piece acc))
+            (colorizer/scan-hits (cdr hits) text offset names? resume acc)))))
+
+(define (colorizer/line-pieces text offset names?)
+  (set-box! colorizer/*unclosed* #f)
+  (colorizer/scan-hits (string-matches text (if names?
+                                                colorizer/candidates-with-names
+                                                colorizer/candidates))
+                       text offset names? 0 '()))
 
 ;; ── Render budget ─────────────────────────────────────────────────────────────
 
-(define (colorizer/text-lines lines offset table)
-  (if (null? lines)
-      '()
-      (let* ([text (car lines)]
-             [entry (hashmap-ref/default table offset #f)]
-             [len (if entry (car entry) (string-length text))])
-        (cons (colorizer/text-line text len (and entry 'known) (and entry (cdr entry)))
-              (colorizer/text-lines (cdr lines) (+ offset len 1) table)))))
-
-(define (colorizer/claim! lines left)
-  (when (pair? lines)
-    (let ([line (car lines)])
-      (if (colorizer/text-line-mark line)
-          (colorizer/claim! (cdr lines) left)
-          (let ([len (colorizer/text-line-len line)])
-            (if (<= len left)
-                (begin (set-colorizer/text-line-mark! line 'walk)
-                       (colorizer/claim! (cdr lines) (- left len)))
-                (begin (set-colorizer/text-line-mark! line 'skip)
-                       (colorizer/claim! (cdr lines) left))))))))
-
-(define (colorizer/scan groups budget known names?)
-  (let* ([table (unbox known)]
-         [lines (map (lambda (group)
-                       (colorizer/text-lines (colorizer/group-lines group)
-                                             (colorizer/group-offset group)
-                                             table))
-                     groups)])
-    (colorizer/claim! (concatenate lines) budget)
-    (let loop ([groups groups] [lines lines] [acc '()])
-      (if (null? groups)
-          (reverse acc)
-          (loop (cdr groups)
-                (cdr lines)
-                (colorizer/scan-lines (car lines)
-                                      (colorizer/group-offset (car groups))
-                                      names?
-                                      known
-                                      acc))))))
+(define (colorizer/scan groups budget names?)
+  (let loop ([groups groups] [left budget] [acc '()])
+    (if (null? groups)
+        (reverse acc)
+        (let lines ([texts (colorizer/group-lines (car groups))]
+                    [offset (colorizer/group-offset (car groups))]
+                    [left left]
+                    [acc acc])
+          (if (null? texts)
+              (loop (cdr groups) left acc)
+              (let* ([text (car texts)]
+                     [len (string-length text)])
+                (if (<= len left)
+                    (lines (cdr texts) (+ offset len 1) (- left len)
+                           (append (colorizer/line-pieces text offset names?) acc))
+                    (lines (cdr texts) (+ offset len 1) left acc))))))))

@@ -23,13 +23,12 @@
 ;; ── Buffer state ──────────────────────────────────────────────────────────────
 
 (define-record-type <colorizer/state>
-  (colorizer/state enabled? generation names? ranges lines)
+  (colorizer/state enabled? generation names? ranges)
   colorizer/state?
   (enabled? colorizer/state-enabled?)
   (generation colorizer/state-generation)
   (names? colorizer/state-names?)
-  (ranges colorizer/state-ranges)
-  (lines colorizer/state-lines))
+  (ranges colorizer/state-ranges))
 
 (define (colorizer/entry pane)
   (hashmap-ref/default (unbox colorizer/*buffers*) (buffer-key pane) #f))
@@ -40,8 +39,7 @@
 
 (define (colorizer/track-buffer! pane options)
   (unless (colorizer/entry pane)
-    (colorizer/put-entry! pane (colorizer/state (colorizer/options-enabled? options) #f #f #f
-                                                (box (hashmap (make-default-comparator)))))))
+    (colorizer/put-entry! pane (colorizer/state (colorizer/options-enabled? options) #f #f #f))))
 
 (define (colorizer/remove-buffer! pane)
   (set-box! colorizer/*buffers*
@@ -53,8 +51,7 @@
     (colorizer/put-entry! pane (colorizer/state on?
                                                 (colorizer/state-generation state)
                                                 (colorizer/state-names? state)
-                                                #f
-                                                (colorizer/state-lines state)))
+                                                #f))
     on?))
 
 ;; ── Styles ────────────────────────────────────────────────────────────────────
@@ -78,13 +75,12 @@
 
 ;; ── Rendering ─────────────────────────────────────────────────────────────────
 
-(define (colorizer/render-pieces pane ranges names? budget lines)
+(define (colorizer/render-pieces pane ranges names? budget)
   (colorizer/scan (map (lambda (range)
                          (colorizer/group (buffer-lines pane #:range range)
                                           (line->char-offset pane (hashmap-ref range 'start-line))))
                        ranges)
                   budget
-                  lines
                   names?))
 
 (define (colorizer/highlight! pane spans)
@@ -93,12 +89,12 @@
           (raise err))))
     (begin (set-extra-highlights! pane colorizer/source spans) #t)))
 
-(define (colorizer/paint! pane options ranges names? lines)
+(define (colorizer/paint! pane options ranges names?)
   (let* ([background? (eq? (colorizer/options-mode options) 'background)]
          [prefix (if background? "colorizer.bg." "colorizer.fg.")]
          [full? (unbox colorizer/*full*)])
     (let loop ([ps (colorizer/render-pieces pane ranges names?
-                                            (colorizer/options-max-render-chars options) lines)]
+                                            (colorizer/options-max-render-chars options))]
                [spans '()]
                [fresh (hashmap (make-default-comparator))])
       (if (null? ps)
@@ -115,7 +111,7 @@
               [else
                (set-box! colorizer/*full* #t)
                (log! 'warning colorizer/full-warning)
-               (colorizer/paint! pane options ranges names? lines)]))
+               (colorizer/paint! pane options ranges names?)]))
           (let* ([piece (car ps)]
                  [hex (caddr piece)]
                  [sent (hashmap-ref/default (unbox colorizer/*sent*) hex #f)]
@@ -140,14 +136,13 @@
                [generation (buffer-generation pane)]
                [names? (and (member (get-buffer-option pane "language")
                                     (colorizer/options-named-languages options))
-                            #t)]
-               [same-text? (and (equal? generation (colorizer/state-generation state))
-                                (eq? names? (colorizer/state-names? state)))])
+                            #t)])
           (unless (or (null? ranges)
-                      (and same-text? (equal? ranges (colorizer/state-ranges state))))
-            (let ([lines (if same-text? (colorizer/state-lines state) (box (hashmap (make-default-comparator))))])
-              (colorizer/paint! pane options ranges names? lines)
-              (colorizer/put-entry! pane (colorizer/state #t generation names? ranges lines)))))))))
+                      (and (equal? generation (colorizer/state-generation state))
+                           (eq? names? (colorizer/state-names? state))
+                           (equal? ranges (colorizer/state-ranges state))))
+            (colorizer/paint! pane options ranges names?)
+            (colorizer/put-entry! pane (colorizer/state #t generation names? ranges))))))))
 
 (define (colorizer/clear! pane)
   (set-extra-highlights! pane colorizer/source '()))

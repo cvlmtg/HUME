@@ -8,14 +8,18 @@
 //! The headless editors the benches drive: [`SelectionHistoryBench`] for
 //! `benches/selection_history.rs`, [`ConcealBench`] for `benches/conceal.rs`,
 //! [`PluginRenderBench`] for `benches/markdown_preview.rs` and
-//! `benches/colorizer.rs`, [`OnPasteBench`] for `benches/on_paste.rs`, and
+//! `benches/colorizer.rs`, [`OnPasteBench`] for `benches/on_paste.rs`,
 //! [`MarkdownBench`] for `benches/markdown_lists.rs` and
-//! `benches/markdown_tables.rs`.
+//! `benches/markdown_tables.rs`, [`BufferWordsBench`] for
+//! `benches/buffer_words.rs`, [`UndotreeBench`] for `benches/undotree.rs`,
+//! [`DiagnosticsBench`] for `benches/lsp_diagnostics.rs`, and
+//! [`ShellWordBench`] for `benches/shells.rs`.
 
 mod mock_host;
 pub use crate::editor::bench::{
-    ColorizerSample, ConcealBench, Keys, ListSample, MarkdownBench, OnPasteBench, PasteHandlers,
-    PluginRenderBench, PreviewSample, SelectionHistoryBench, StoreSize, colorizer_bench,
+    BufferWordsBench, ColorizerSample, ConcealBench, DiagnosticsBench, Keys, ListSample,
+    MarkdownBench, OnPasteBench, PasteHandlers, PluginRenderBench, PreviewSample, SHELL_DIALECTS,
+    SelectionHistoryBench, ShellWordBench, StoreSize, UndotreeBench, colorizer_bench,
     markdown_preview_bench,
 };
 pub use crate::editor::script_host;

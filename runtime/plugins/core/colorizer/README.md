@@ -23,7 +23,7 @@ dropped.
 | `'enabled` | bool | `#t` | Whether painting starts on for each buffer |
 | `'mode` | `'background` or `'foreground` | `'background` | `'background` paints the literal's background with the color and its text black or white, whichever reads; `'foreground` paints its text |
 | `'named-languages` | list of strings | `'("css" "scss" "less")` | Languages whose buffers also paint color names, and paint a 3- or 4-digit literal with no `a`-`f` digit |
-| `'max-render-chars` | integer ≥ 1 | `7100` | The chars one render may walk; a line that does not fit what is left is not painted |
+| `'max-render-chars` | integer ≥ 1 | `12000` | The chars one render may walk; a line that does not fit what is left is not painted |
 
 ## Commands
 
@@ -41,7 +41,7 @@ the per-buffer state and the scopes already painted, and turns what the scanner 
 styles and spans. `lib/scan.scm` finds the literals and reads a call's
 arguments. `lib/convert.scm` turns a call's values into the bytes of an sRGB color,
 remembers each `oklch()` result, and holds `colorizer/box-insert!`, which the session
-tables and each buffer's line table grow through.
+tables grow through.
 `lib/names.scm` is the names table.
 
 ### Scanning
@@ -57,12 +57,10 @@ Each line is scanned on its own: a literal, a name and a call all start and end 
 `string-matches` finds the candidates on a line in one native pass, with a pattern
 `scan.scm` compiles once at load: a `#`, a key of the functions table directly followed by `(`, and, for a
 `'named-languages` buffer, one more with every key of the names table. A line with no
-candidate is done. Otherwise the line becomes one `string->list`, walked once from its start
-with `list-tail` from one candidate's offset to the next, which skips the chars between in one
-native call. Each candidate is read where the walk reaches its offset, the char before it included, by
-the same rules a walk from the line start applies (below). A candidate that starts inside the last painted piece is skipped,
-so the next candidate read is the next char a walk from the line start would reach.
-`string-ref` is never used: it walks the string from its start on each call.
+candidate is done. Otherwise each candidate is read by index from its offset, the char
+before it included, by the same rules a walk from the line start applies (below). A
+candidate that starts inside the last painted piece is skipped, so the next candidate read is
+the next char a walk from the line start would reach.
 
 A candidate never hides another literal. A `#` candidate is one char, and every char of the
 other candidates after their first is a letter or their final `(`, and a literal never starts
@@ -71,15 +69,10 @@ next candidates.
 
 ### Render budget
 
-One render walks at most `'max-render-chars` chars, one budget for all its ranges. Before any
-line is walked, a claim pass measures each line once (a line in the table below gives its
-length from there) and marks it, in buffer order. A line claims its `string-length` when that
-is at most what remains and is walked; a longer one is skipped and gives no piece, and a
-later line that fits still claims. A line the table already holds claims nothing.
-
-Each buffer keeps, for one `buffer-generation` and one `'named-languages` answer, the length
-and the pieces of every line it walked. A later render of the same text, such as one after a
-scroll, takes such a line from the table instead of walking it.
+One render walks at most `'max-render-chars` chars, one budget for all its ranges, and walks
+its lines in buffer order. A line claims its `string-length` when that is at most what
+remains and is walked; a longer one is skipped and gives no piece, and a later line that fits
+still claims.
 
 A word char is an ASCII letter, an ASCII digit, `_` or `-`; every other char, non-ASCII
 ones included, ends a word.
@@ -146,7 +139,9 @@ answers -1 for a candidate inside sRGB, or else the ΔEOK of its clip. A candida
 is its own clip, at a ΔEOK of 0 up to float error, which the search treats as below JND.
 The search keeps the chroma of the last clipped candidate and converts it once more for its
 bytes. Each `oklch()` result is kept for the session, keyed by the call's three values, so a
-render that shows a call again does not search again.
+render that shows a call again does not search again. A render of a screen of `oklch()`
+calls shown before measured twice as long without it, and one of calls shown for the first
+time 5% shorter.
 
 A chroma too large for the matrices gives NaN channels. The clamp maps NaN to 0, and a NaN
 channel is never in gamut, so such a color still yields a byte.
@@ -168,8 +163,8 @@ warning once for the session, and paints again with only the colors in its table
 already in the session. From then on a render drops every other color and sends no
 styles. Every other error from the call is raised as it is.
 
-The session tables, the painted colors and the `oklch()` results, and each buffer's line
-table are hashmaps held in boxes, and grow through `colorizer/box-insert!`.
+The session tables, of the painted colors and of the `oklch()` results, are hashmaps held in
+boxes, and grow through `colorizer/box-insert!`.
 
 In `'background` mode the text is black when the color's WCAG relative luminance is above
 0.179, and white otherwise.
@@ -193,19 +188,23 @@ CSS line of 500 to 16,000 chars, a minified line of the default budget on every 
 (`long_lines`, at the default budget), and prose lines of 80 to 200 chars (`screen_<n>`), at
 80x25 and 200x60. Each timed render follows a deleted char and its undo, so it paints a text
 it has not walked. Its `scroll_render_then_frame` rows page down before each render instead,
-so every render styles colors new to the session and the next frame re-bakes the theme.
+so every render styles colors new to the session and the next frame re-bakes the theme, and
+its `wheel_render_then_frame` rows scroll one wheel notch with wrapping off, so a render
+shows mostly lines the last one painted.
 
-The default of `'max-render-chars`, 7,100, bounds what dense text costs. Prose costs little
-per char, since only its candidates are read in Scheme: every `screen_<n>` render at 200x60
-takes under 1 ms on the efficiency cores
-(`taskpolicy -c background cargo bench -p hume-editor --bench colorizer`). Minified CSS has
-a candidate every few chars, so it costs the most per char: one minified line takes 4.9 ms
-at 4,000 chars and 8.9 ms at 8,000, and the `long_lines` render, which spends the whole
-budget on it, takes 8.2 ms, half of one 16 ms frame. At the default, a 200x60 screen of lines
-up to 120 chars (7,080) paints whole, and a screen of longer lines loses its last lines.
+The default of `'max-render-chars`, 12,000, bounds what dense text costs: it is the largest
+round budget whose `long_lines` render and the frame after it fit one 16 ms frame on the
+efficiency cores (`taskpolicy -c background cargo bench -p hume-editor --bench colorizer`),
+where they take about 15 ms, and 16.5 ms at 13,000. Prose costs little per char, since only
+its candidates are read in Scheme: every `screen_<n>` render at 200x60 takes under 0.2 ms
+there, and a Scheme walk of every char in place of `string-matches` measured 8 to 24 times as
+long. Minified CSS has a candidate every few chars: one minified line takes 4.4 ms at 4,000
+chars and 8.1 ms at 8,000. At the default, a 200x60 screen of lines up to 200 chars
+(12,000) paints whole, and a screen of longer lines loses its last lines.
 
 A render's cost grows with the candidates it reads in Scheme. A call costs more than a literal,
-and an out-of-gamut `oklch()` the most, for its chroma search.
+and an out-of-gamut `oklch()` the most, for its chroma search: about 2 µs per char of a line
+of such calls already converted, against about 1 µs for minified CSS.
 
 ## Design decisions
 
@@ -216,6 +215,9 @@ and an out-of-gamut `oklch()` the most, for its chroma search.
 - **One line at a time:** a call must open and close on one line. Seeing a call that starts
   above the view or ends below it means reading lines around every view on every render,
   and color calls are written on one line in practice.
+- **Every render walks its lines:** a table of the lines a render walked, for a later
+  render of the same text, would cost every render an insert per line and save time only on
+  a wheel scroll over short lines.
 - **Names table, not palette names:** names map to hex through `lib/names.scm`, so a
   theme's own palette entry named `red` never changes what `red` paints.
 
@@ -225,7 +227,11 @@ and an out-of-gamut `oklch()` the most, for its chroma search.
   arguments need `var()`, `env()`, `attr()`, `calc()` or a relative color (`rgb(from …)`).
 - A call written across several lines is not painted.
 - A line that does not fit what remains of the render budget is not painted, so a 200x60
-  screen of lines longer than 120 chars, minified CSS among them, loses its last lines.
+  screen of lines longer than 200 chars, minified CSS among them, loses its last lines.
+- The panes showing a buffer share one budget, claimed from the buffer's top, so the lower of
+  two panes on a buffer of long lines can stay unpainted.
+- The budget is sized on minified CSS. Text dense with out-of-gamut `oklch()` calls costs
+  about twice as much per char, so a full budget of them takes more than one frame.
 - Each color is a scope name, and the session holds a fixed number of them, about 65,000,
   shared with themes, grammars and other plugins. Once it is full, a color the plugin has
   not painted before stays unpainted.

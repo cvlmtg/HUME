@@ -941,7 +941,7 @@ own.
     gap of Steel is removed, in Scheme and in Rust: a box emptied before its hash
     map is updated, a helper SRFI 1 or SRFI 152 provides, `equal?` on a symbol the
     editor hands a script, a set intersected before its difference is taken.
-29. [ ] **What Steel's speed left.** Code that exists only because Steel was slow
+29. [x] **What Steel's speed left.** Code that exists only because Steel was slow
     is measured on `hume-scheme` and removed where the plain form is fast enough:
     text scanned as a list of characters, a native that stands in for a few lines
     of Scheme, a cap on what a script reads or renders.

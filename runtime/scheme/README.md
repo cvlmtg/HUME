@@ -75,9 +75,10 @@ The file holds, in order:
 - **Shared scanning**: `%shell-scan` walks the line once with a dialect's `%shell-rules` (its
   escape character and the quotes it works inside, its quotes, operators, the operators and
   keywords after which a program name follows, its directory separators, whether `~` names the
-  home directory) and one hook, `(read open c rest)`, which decodes the units only that shell
-  has (`$NAME`, `%NAME%`, PowerShell's doubled quotes, fish's `\n`) as a `%shell-unit`: its
-  value, the chars it uses after `c`, and whether name characters after it would extend it
+  home directory) and one hook, `(read open c input i)`, `i` being the index after `c` in
+  `input`, which decodes the units only that shell has (`$NAME`, `%NAME%`, PowerShell's
+  doubled quotes, fish's `\n`) as a `%shell-unit`: its value, the chars it uses after `c`,
+  and whether name characters after it would extend it
   (`$NAME` and `$env:NAME` yes, `${NAME}` and `%NAME%` no); or `#f` for a character that reads
   as itself. Each unit's value is kept only when the unit ends
   at or before the cursor: `my\‸ dir` completes `my`. A unit whose value ends with a separator

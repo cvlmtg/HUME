@@ -195,9 +195,10 @@ hook is raised only by the global write path; see [Known limitations](#known-lim
 ### Non-ASCII words
 
 The scan joins a window's lines with line breaks and hands them to `stdlib/split-words` in
-one call. That command reads the buffer's own `word-chars` and runs the native
-`split-words` builtin, the same classifier the `w`/`b` motions use. A line break is never a word character, so no word spans two
-lines.
+one call. A tick that calls it once per line instead measured 5% slower on lines of 2,000
+chars and 11% slower on lines of 70. That command reads the buffer's
+own `word-chars` and runs the native `split-words` builtin, the same classifier the `w`/`b`
+motions use. A line break is never a word character, so no word spans two lines.
 
 A candidate is what a `w` motion would select: `café` (combining accent) stays one word,
 `l'élément` splits at the curly apostrophe, `foo—bar` splits at the em dash, and `foo-bar`
@@ -205,11 +206,13 @@ is one word wherever `word-chars` includes `-`.
 
 ## Design decisions
 
-- **A cache built by a background walk, not a rescan per trigger**, because the scan runs
-  in interpreted Scheme and a full rescan would block input on a large buffer.
+- **A cache built by a background walk, not a rescan per trigger**, because a scan's cost
+  grows with the buffer, so a full rescan would block input on a large buffer.
 - **A budget in characters, not lines**, because a tick's cost grows with the characters
   it scans. A line count would let a tick over a file of long lines (a markdown file with
-  one paragraph per line) block input several times longer than a tick over code.
+  one paragraph per line) block input several times longer than a tick over code. At the
+  default, 8,000, a tick from a cursor mid-file takes about 2.6 ms on lines of 2,000 chars
+  and 3.8 ms on lines of 70 (`hume-editor/benches/buffer_words.rs`).
 - **Windows fetched by line index, not sliced from a string at a character offset**,
   because `buffer-lines` seeks the rope by line, so a window costs the same wherever it
   is, while re-slicing at an offset costs time proportional to the offset.
