@@ -76,9 +76,9 @@
                       (fold (lambda (line marked) (hashmap-set marked line #t))
                              marked
                              (iota (- (min (cdr span) hi) (max (car span) lo)) (max (car span) lo)))))
-                  (hashmap (make-default-comparator))
+                  (hash)
                   (map car (md-preview/captures pane "markdown" md-headings/skip-query ranges)))]
-         [by-line (box (hashmap (make-default-comparator)))])
+         [by-line (box (hash))])
     (define (put! line heading)
       (unless (hashmap-contains? skip-lines line)
         (md-preview/box-insert! by-line line heading)))
@@ -95,7 +95,7 @@
                                   (let ([prefix (cadr match)])
                                     (hashmap-set ends (line-of (md-preview/capture-start prefix))
                                                  (md-preview/capture-end prefix))))
-                                (hashmap (make-default-comparator))
+                                (hash)
                                 continuations)])
         (for-each
           (lambda (match)
@@ -140,7 +140,7 @@
 (define (md-headings/edits lines facts target line-info)
   (let ([by-line (md-headings/facts-by-line facts)]
         [skip-lines (md-headings/facts-skip-lines facts)])
-    (let loop ([lines lines] [done-underlines (hashmap (make-default-comparator))] [edits '()])
+    (let loop ([lines lines] [done-underlines (hash)] [edits '()])
       (if (null? lines)
           edits
           (let* ([line (car lines)]

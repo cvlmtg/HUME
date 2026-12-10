@@ -1,10 +1,9 @@
 ;;; core:markdown — entities.scm. See docs/elements.md.
 
 (define md-preview/named-entities
-  (hashmap (make-default-comparator)
-           "amp" "&" "lt" "<" "gt" ">" "quot" "\"" "apos" "'"
-           "nbsp" (string (integer->char #xA0)) "copy" "©" "reg" "®" "trade" "™"
-           "mdash" "—" "ndash" "–" "hellip" "…"))
+  (hash "amp" "&" "lt" "<" "gt" ">" "quot" "\"" "apos" "'"
+        "nbsp" (string (integer->char #xA0)) "copy" "©" "reg" "®" "trade" "™"
+        "mdash" "—" "ndash" "–" "hellip" "…"))
 
 (define (md-preview/code-point body)
   (if (or (string-prefix? "#x" body) (string-prefix? "#X" body))

@@ -6,7 +6,7 @@
 - `init.scm` and plugins run on HUME's own Scheme, which follows R7RS-small and adds SRFIs 1, 111, 113, 128, 132, 146 and 152, in place of Steel. A configuration or plugin written for Steel needs the changes below; [Scripting Language](user-manual/docs/scripting.md) describes the language.
 - A script runs a built-in command only through `call!`: write `(call! "delete-selection" pane)` for `(delete-selection pane)`.
 - `struct` is gone: declare a record type with `define-record-type`.
-- Hash maps are [SRFI 146](https://srfi.schemers.org/srfi-146/srfi-146.html) hashmaps, and the values HUME hands over and takes, a plugin's `#:config` included, are hashmaps: write `(hashmap (make-default-comparator) 'key value)`, `hashmap-ref`, `hashmap-set`, `hashmap-contains?` and `hashmap-delete` for `(hash 'key value)`, `hash-ref`, `hash-insert`, `hash-contains?` and `hash-remove`.
+- Hash maps are [SRFI 146](https://srfi.schemers.org/srfi-146/srfi-146.html) hashmaps, and the values HUME hands over and takes, a plugin's `#:config` included, are hashmaps. `(hash 'key value)` still builds one; write `hashmap-ref`, `hashmap-set`, `hashmap-contains?` and `hashmap-delete` for `hash-ref`, `hash-insert`, `hash-contains?` and `hash-remove`.
 - Hash sets are [SRFI 113](https://srfi.schemers.org/srfi-113/srfi-113.html) sets: write `(set (make-default-comparator) x)`, `set-adjoin` and `set-contains?`.
 - `require` and `provide` are gone: a plugin's entry file brings in the files beside it with `(include "lib/file.scm")`, and all of a plugin's files share its definitions.
 - `to-string` is gone: pass the value to `log!` or `error` after the message, as in `(log! 'info "count:" n)`, or convert it with `number->string`.

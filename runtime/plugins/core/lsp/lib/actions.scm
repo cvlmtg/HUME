@@ -5,9 +5,8 @@
 ;; `server` produced the action: its resolve and command go back to it.
 (define (lsp/exec-command pane server cmd-obj)
   (lsp-request! pane "workspace/executeCommand"
-    (hashmap (make-default-comparator)
-             "command" (json-ref cmd-obj "command")
-             "arguments" (json-ref-or cmd-obj (list) "arguments"))
+    (hash "command" (json-ref cmd-obj "command")
+          "arguments" (json-ref-or cmd-obj (list) "arguments"))
     (lambda (err res) (when err (lsp/report-error! "code action" err)))
     #:to server
     #:allow-stale #t))
@@ -36,11 +35,10 @@
   (map (lambda (server)
          (cons server
                (hashmap-set base "context"
-                 (hashmap (make-default-comparator)
-                          "diagnostics"
-                          (map (lambda (d) (hashmap-ref d 'raw))
-                               (filter (lambda (d) (equal? (hashmap-ref d 'server) server)) diags))
-                          "triggerKind" 1))))
+                 (hash "diagnostics"
+                       (map (lambda (d) (hashmap-ref d 'raw))
+                            (filter (lambda (d) (equal? (hashmap-ref d 'server) server)) diags))
+                       "triggerKind" 1))))
        servers))
 
 ;; `(server . action)` for every enabled action, in server order.

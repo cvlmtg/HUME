@@ -20,16 +20,14 @@ A bare string is shorthand for an item with only a label. For more control, pass
 - `insertText`: what accepting the item inserts (default: the label).
 - `filterText` and `sortText`: change what the typed text is matched and tie-broken against.
 - `kind`: an LSP `CompletionItemKind` number.
-- `documentation`: a string, or a hashmap of `'kind` and `'value` such as `(hashmap (make-default-comparator) 'kind "markdown" 'value text)`, shown below `detail` in a box beside the menu while the item is highlighted. `'kind "plaintext"` shows it as plain text.
+- `documentation`: a string, or a hashmap of `'kind` and `'value` such as `(hash 'kind "markdown" 'value text)`, shown below `detail` in a box beside the menu while the item is highlighted. `'kind "plaintext"` shows it as plain text.
 
 ```scheme
 (register-completion-source! "todo-markers"
   (lambda (id pane prefix)
     (completion-emit! id
-      (list (hashmap (make-default-comparator)
-                     'label "TODO" 'detail "work left to do" 'insertText "TODO: ")
-            (hashmap (make-default-comparator)
-                     'label "FIXME" 'detail "known bug" 'insertText "FIXME: "))))
+      (list (hash 'label "TODO" 'detail "work left to do" 'insertText "TODO: ")
+            (hash 'label "FIXME" 'detail "known bug" 'insertText "FIXME: "))))
   #:target 'buffer)
 ```
 
@@ -41,18 +39,15 @@ Give each item its documentation with the rest of the item: only a language serv
 (register-completion-source! "todo-markers"
   (lambda (id pane prefix)
     (completion-emit! id
-      (list (hashmap (make-default-comparator)
-                     'label "TODO"
-                     'detail "work left to do"
-                     'insertText "TODO: "
-                     'documentation (hashmap (make-default-comparator)
-                                             'kind "markdown"
-                                             'value "Marks *unfinished* work.\n\nSearch for it before a release."))
-            (hashmap (make-default-comparator)
-                     'label "NOTE"
-                     'detail "remark for readers"
-                     'insertText "NOTE: "
-                     'documentation "Explains something the code alone does not."))))
+      (list (hash 'label "TODO"
+                  'detail "work left to do"
+                  'insertText "TODO: "
+                  'documentation (hash 'kind "markdown"
+                                       'value "Marks *unfinished* work.\n\nSearch for it before a release."))
+            (hash 'label "NOTE"
+                  'detail "remark for readers"
+                  'insertText "NOTE: "
+                  'documentation "Explains something the code alone does not."))))
   #:target 'buffer)
 ```
 

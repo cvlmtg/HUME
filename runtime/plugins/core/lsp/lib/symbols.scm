@@ -29,7 +29,7 @@
 
 (define (lsp/range-location pane range)
   (let ((chars (lsp-range->char-range pane range)))
-    (and chars (hashmap (make-default-comparator) 'target pane 'char-offset (hashmap-ref chars 'start-char)))))
+    (and chars (hash 'target pane 'char-offset (hashmap-ref chars 'start-char)))))
 
 (define (lsp/goto-symbol! row)
   (when row
@@ -37,7 +37,7 @@
       (lsp/jump-to! (if (pair? target) (lsp/range-location (car target) (cdr target)) target)))))
 
 (define (lsp/symbol-span start end scope)
-  (hashmap (make-default-comparator) 'start-char start 'end-char end 'scope scope 'selected-scope "ui.text.focus"))
+  (hash 'start-char start 'end-char end 'scope scope 'selected-scope "ui.text.focus"))
 
 (define (lsp/symbol-spans row)
   (let* ((text (car row))
@@ -49,7 +49,7 @@
         (list kind))))
 
 (define (lsp/render-symbol-rows rows budget query)
-  (map (lambda (row) (hashmap (make-default-comparator) 'text (car row) 'spans (lsp/symbol-spans row))) rows))
+  (map (lambda (row) (hash 'text (car row) 'spans (lsp/symbol-spans row))) rows))
 
 ;; ── Document symbols ─────────────────────────────────────────────────────────
 
@@ -114,7 +114,7 @@
   (lambda (token query)
     (if (equal? query "")
         (picker-replace! token '())
-        (lsp-request-all! pane "workspace/symbol" (hashmap (make-default-comparator) "query" query)
+        (lsp-request-all! pane "workspace/symbol" (hash "query" query)
           (lambda (err results)
             (picker-replace!
              token

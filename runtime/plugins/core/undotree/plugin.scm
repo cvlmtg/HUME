@@ -53,7 +53,7 @@
                           (when (undotree/session-drawer? drawer)
                             (undotree/show!))))])
     (set! undotree/*session*
-          (hashmap (make-default-comparator) 'drawer drawer 'pane pane 'drawn revision 'timer timer))
+          (hash 'drawer drawer 'pane pane 'drawn revision 'timer timer))
     (when previous
       (cancel-timer! (hashmap-ref previous 'timer)))
     (when (and previous (not same-buffer?))

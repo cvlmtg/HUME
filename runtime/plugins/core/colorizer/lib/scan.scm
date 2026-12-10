@@ -30,10 +30,10 @@
     [(_ e) (let ([k e]) (or (= k 32) (= k 9) (= k 13) (= k 12)))]))
 
 (define colorizer/functions
-  (hashmap (make-default-comparator) "rgb" 'rgb "rgba" 'rgb "hsl" 'hsl "hsla" 'hsl "oklch" 'oklch))
+  (hash "rgb" 'rgb "rgba" 'rgb "hsl" 'hsl "hsla" 'hsl "oklch" 'oklch))
 
 (define colorizer/degrees-per-unit
-  (hashmap (make-default-comparator) "deg" 1.0 "grad" 0.9 "rad" (/ 45.0 (atan 1.0)) "turn" 360.0))
+  (hash "deg" 1.0 "grad" 0.9 "rad" (/ 45.0 (atan 1.0)) "turn" 360.0))
 
 (define-syntax colorizer/code-at
   (syntax-rules ()

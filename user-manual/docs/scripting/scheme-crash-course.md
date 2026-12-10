@@ -252,10 +252,10 @@ You need another comparator only when "the same" means something else. This one 
 
 ## Hashmaps and mappings
 
-A hashmap maps keys to values. `hashmap` takes a comparator and then keys and values in turn. HUME hands records over as hashmaps with symbol keys, and many editor functions take one:
+A hashmap maps keys to values. `hashmap` takes a comparator and then keys and values in turn. HUME hands records over as hashmaps with symbol keys, and many editor functions take one. `hash` builds one with the default comparator, so `(hash 'line 12)` is `(hashmap (make-default-comparator) 'line 12)`:
 
 ```scheme
-(define h (hashmap (make-default-comparator) 'name "notes.md" 'line 12))
+(define h (hash 'name "notes.md" 'line 12))
 
 (hashmap-ref h 'name)                     ; → "notes.md"
 (hashmap-ref/default h 'column 0)         ; → 0
@@ -272,7 +272,7 @@ A hashmap never changes. `hashmap-set`, `hashmap-delete` and `hashmap-update/def
 (hashmap-ref h2 'line)                    ; → 13
 (hashmap-ref h 'line)                     ; → 12
 
-(define counts (hashmap (make-default-comparator)))
+(define counts (hash))
 (define counts2 (hashmap-update/default counts "rust" (lambda (n) (+ n 1)) 0))
 (hashmap-ref counts2 "rust")              ; → 1
 ```
@@ -282,7 +282,7 @@ A hashmap never changes. `hashmap-set`, `hashmap-delete` and `hashmap-update/def
 To keep a hashmap that grows over time, keep it in a variable and `set!` the variable to each new hashmap. This counts the buffers opened per language:
 
 ```scheme
-(define opened (hashmap (make-default-comparator)))
+(define opened (hash))
 
 (register-hook! 'on-language-set
   (lambda (pane lang)
@@ -294,7 +294,7 @@ To go through every entry, use `hashmap-for-each`, which calls a procedure with 
 ```scheme
 (hashmap-fold (lambda (key value total) (+ value total))
               0
-              (hashmap (make-default-comparator) 'a 1 'b 2 'c 3))  ; → 6
+              (hash 'a 1 'b 2 'c 3))  ; → 6
 ```
 
 `hashmap-keys`, `hashmap-values` and `hashmap->alist` return the keys, the values, or `(key . value)` pairs as lists. A hashmap's entries come in no particular order. When you want the keys in order, use a *mapping*, which works the same way with `mapping` in place of `hashmap` in each name, and keeps its keys sorted:

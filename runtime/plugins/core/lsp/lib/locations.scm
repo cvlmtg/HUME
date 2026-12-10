@@ -30,11 +30,9 @@
   (let ((text (lsp/place-display place)))
     (if (hashmap-ref place 'buffer)
         text
-        (hashmap (make-default-comparator)
-                 'text text
-                 'spans (list (hashmap (make-default-comparator)
-                                       'start-char 0 'end-char (string-length text)
-                                       'scope "markup.italic"))))))
+        (hash 'text text
+              'spans (list (hash 'start-char 0 'end-char (string-length text)
+                                 'scope "markup.italic"))))))
 
 ;; The open list's session, or #f: one at a time, since the drawer is one slot.
 (define lsp/*locations* #f)
@@ -59,8 +57,8 @@
 ;; of its rows, keyed by `buffer-key`, with the rows current.
 (define (lsp/with-places session pane places)
   (let loop ((places places)
-             (counts (hashmap (make-default-comparator) (buffer-key pane) (buffer-line-count pane)))
-             (lines (hashmap (make-default-comparator))))
+             (counts (hash (buffer-key pane) (buffer-line-count pane)))
+             (lines (hash)))
     (if (null? places)
         (hashmap-set (hashmap-set (hashmap-set session 'counts counts) 'lines lines)
                      'stale #f)
@@ -85,9 +83,8 @@
       (keep-tracked-position! tracked)
       (set! lsp/*locations*
             (lsp/with-places
-              (hashmap (make-default-comparator)
-                       'drawer drawer 'tracked tracked 'pane pane
-                       'method method 'shape shape 'not-found not-found 'seq 0)
+              (hash 'drawer drawer 'tracked tracked 'pane pane
+                    'method method 'shape shape 'not-found not-found 'seq 0)
               pane places)))))
 
 ;; ── Refresh ──

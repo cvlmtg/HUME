@@ -16,7 +16,7 @@
       (last diags)))
 
 (define (lsp/diag-jump-to! pane d)
-  (lsp/jump-to! (hashmap (make-default-comparator) 'target pane 'char-offset (hashmap-ref d 'start-char))))
+  (lsp/jump-to! (hash 'target pane 'char-offset (hashmap-ref d 'start-char))))
 
 ;; `pick` is `lsp/first-after` or `lsp/last-before`.
 (define (lsp/diag-jump! pane pick)
@@ -63,7 +63,7 @@
           (let ((token (show-drawer-list! pane (lsp/payload-rows lsp/diag-row diags)
                                           (lsp/diag-select-callback pane))))
             (when token
-              (set! lsp/*diag-drawer* (hashmap (make-default-comparator) 'key (buffer-key pane) 'token token))))))))
+              (set! lsp/*diag-drawer* (hash 'key (buffer-key pane) 'token token))))))))
 
 (define (lsp/diag-best-match old new-diags)
   (let ((old-msg (hashmap-ref old 'message))
@@ -128,14 +128,13 @@
          (body (if (> n 1) (string-append "[" (number->string n) "] " msg) msg))
          (text (string-append " " body))
          (scope (lsp/severity-scope (hashmap-ref (lsp/most-severe group) 'severity))))
-    (hashmap (make-default-comparator) 'line (hashmap-ref leftmost 'start-line) 'text text 'scope scope)))
+    (hash 'line (hashmap-ref leftmost 'start-line) 'text text 'scope scope)))
 
 ;; Most severe first: `set-signs!` gives a shared line to the first entry.
 (define (lsp/diagnostic-signs diags)
   (map (lambda (d)
-         (hashmap (make-default-comparator)
-                  'line (hashmap-ref d 'start-line) 'end-line (hashmap-ref d 'end-line)
-                  'text "●" 'scope (symbol->string (hashmap-ref d 'severity))))
+         (hash 'line (hashmap-ref d 'start-line) 'end-line (hashmap-ref d 'end-line)
+               'text "●" 'scope (symbol->string (hashmap-ref d 'severity))))
        (list-sort lsp/more-severe? diags)))
 
 (define (lsp/refresh-diagnostic-decorations! pane diags)

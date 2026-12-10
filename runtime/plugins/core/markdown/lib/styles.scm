@@ -57,7 +57,7 @@
     (and (pair? (around (call! "stdlib/primary-selection" sels)))
          (let ([found (fold (lambda (span found)
                                (hashmap-set found (md-preview/capture-start (car span)) span))
-                             (hashmap (make-default-comparator))
+                             (hash)
                              (concatenate arounds))])
            (cons (map (lambda (d) (cons (md-preview/capture-start d) (md-preview/capture-end d)))
                       (append-map cdr (hashmap-values found)))

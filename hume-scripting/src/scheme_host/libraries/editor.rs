@@ -9,9 +9,12 @@
 //! native is one the source library's Scheme calls and the library does not
 //! export.
 //!
-//! `editor.scm` holds the procedures that call back into the script or keep
-//! state across calls:
+//! `editor.scm` holds `hash` and the procedures that call back into the
+//! script or keep state across calls:
 //!
+//! - `hash` builds a hashmap with the default comparator from keys and
+//!   values in turn: the shape of the structured values the editor's
+//!   procedures take and hand back.
 //! - `debounce` and `debounce-by` wrap a procedure so that calls inside `ms`
 //!   milliseconds run it once, with the last call's arguments, one pending
 //!   timer per key for `debounce-by`.

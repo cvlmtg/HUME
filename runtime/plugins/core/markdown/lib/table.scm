@@ -114,19 +114,18 @@
                                                  (md-preview/rule "├" "┼" "┤" widths)
                                                  reveal))
                      delimiters)])
-    (hashmap (make-default-comparator)
-             'reveal reveal 'widths widths 'indent indent
-             'conceals (let loop ([rows measured] [rules rules] [out '()])
-                         (cond
-                           [(and (pair? rules)
-                                 (or (null? rows)
-                                     (< (md-preview/conceal-start (car rules)) (md-preview/capture-start (car (car rows))))))
-                            (loop rows (cdr rules) (cons (car rules) out))]
-                           [(pair? rows)
-                            (loop (cdr rows)
-                                  rules
-                                  (md-preview/row-conceals (car (car rows)) (cdr (car rows)) columns reveal out))]
-                           [else (reverse out)])))))
+    (hash 'reveal reveal 'widths widths 'indent indent
+          'conceals (let loop ([rows measured] [rules rules] [out '()])
+                      (cond
+                        [(and (pair? rules)
+                              (or (null? rows)
+                                  (< (md-preview/conceal-start (car rules)) (md-preview/capture-start (car (car rows))))))
+                         (loop rows (cdr rules) (cons (car rules) out))]
+                        [(pair? rows)
+                         (loop (cdr rows)
+                               rules
+                               (md-preview/row-conceals (car (car rows)) (cdr (car rows)) columns reveal out))]
+                        [else (reverse out)])))))
 
 (define (md-preview/empty-line? line line-info)
   (string-null? (cdr (line-info line))))
@@ -179,7 +178,7 @@
 
 (define (md-preview/table-elements runs inline ranges line-of line-info line-count)
   (if (null? runs)
-      (hashmap (make-default-comparator) 'conceals '() 'inline inline)
+      (hash 'conceals '() 'inline inline)
       (let* ([spans (map (lambda (run) (md-preview/extent (car run))) runs)]
              [layouts (map (lambda (run conceals)
                              (let* ([kinds (md-preview/group (cdr run))]
@@ -190,6 +189,5 @@
                                                   conceals line-of line-info)))
                            runs
                            (md-preview/bucket spans inline md-preview/conceal-start))])
-        (hashmap (make-default-comparator)
-                 'conceals (md-preview/framed layouts ranges line-info line-count)
-                 'inline (md-preview/within-tables spans (map (lambda (t) (hashmap-ref t 'reveal)) layouts) inline)))))
+        (hash 'conceals (md-preview/framed layouts ranges line-info line-count)
+              'inline (md-preview/within-tables spans (map (lambda (t) (hashmap-ref t 'reveal)) layouts) inline)))))

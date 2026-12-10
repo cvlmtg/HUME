@@ -17,7 +17,7 @@
 (define (lsp-install/entry->spec entry)
   (if (null? (cdr entry))
       (car entry)
-      (hashmap (make-default-comparator) 'name (car entry) (car (cadr entry)) (cdr (cadr entry)))))
+      (hash 'name (car entry) (car (cadr entry)) (cdr (cadr entry)))))
 
 (define (lsp-install/set-default-lists!)
   (for-each

@@ -1,6 +1,9 @@
 ;;; (hume editor) declarations; see libraries/editor.rs.
 (import (scheme base) (scheme eval) (scheme load) (srfi 1) (srfi 128) (srfi 146 hash) (hume fs))
 (begin
+  (define (hash . keys-and-values)
+    (apply hashmap (make-default-comparator) keys-and-values))
+
   (define (debounce ms proc)
     (let ((pending #f))
       (lambda args

@@ -58,7 +58,7 @@ hume-grammar-build build --out /path/to/hume-grammars rust python markdown markd
 It writes one archive per grammar into the folder, and `--all` builds every grammar instead of the ones you name. Then tell PLUM to look in that folder first:
 
 ```scheme
-(load-plugin! "core:plum" #:config (hashmap (make-default-comparator) 'grammar-source "/path/to/hume-grammars"))
+(load-plugin! "core:plum" #:config (hash 'grammar-source "/path/to/hume-grammars"))
 ```
 
 The path must be absolute, and `~` is not expanded. It can't be inside the `plum-staging` or `grammars` folders of HUME's data directory, which PLUM clears.

@@ -7,7 +7,7 @@ with no native (Rust) picker definitions.
 
 ```scheme
 (load-plugin! "core:stdlib")
-(load-plugin! "core:pickers" #:config (hashmap (make-default-comparator) 'untracked #f))
+(load-plugin! "core:pickers" #:config (hash 'untracked #f))
 ```
 
 - **Depends on:** `core:stdlib`, at load time for config validation and when a picker

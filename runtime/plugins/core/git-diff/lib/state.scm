@@ -1,14 +1,13 @@
 ;;; core:git-diff — state.scm. See docs/architecture.md.
 
 ;;; Keyed by `(buffer-key pane)`, not `pane` itself — see docs/architecture.md's "State (`state.scm`)".
-(define git-diff/*buffers* (box (hashmap (make-default-comparator))))
+(define git-diff/*buffers* (box (hash)))
 
 ;;; SSOT for a buffer's starting shape.
 (define (git-diff/fresh-entry signs? inline?)
-  (hashmap (make-default-comparator)
-           "signs?" signs? "inline?" inline?
-           "ref-text" #f "ref-path" #f "signs-painted" '() "inline-painted" '()
-           "jobs" (hashmap (make-default-comparator)) "ref" #f "covered-by" '()))
+  (hash "signs?" signs? "inline?" inline?
+        "ref-text" #f "ref-path" #f "signs-painted" '() "inline-painted" '()
+        "jobs" (hash) "ref" #f "covered-by" '()))
 
 (define (git-diff/buffer-entry pane)
   (hashmap-ref/default (unbox git-diff/*buffers*) (buffer-key pane) #f))

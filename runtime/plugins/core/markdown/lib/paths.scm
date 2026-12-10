@@ -37,15 +37,13 @@
          [wrapped? (or angle? (not (md-destinations/bare? path)))]
          [closes? (and wrapped? (not folder?))])
     (and (or (not wrapped?) (md-destinations/angle-safe? path))
-         (hashmap (make-default-comparator)
-                  "label" entry
-                  "filterText" path
-                  "kind" (if folder? md-paths/folder-kind md-paths/file-kind)
-                  "textEdit" (hashmap (make-default-comparator)
-                                      "range" (if closes? closing-range range)
-                                      "newText" (string-append (if (and wrapped? (not angle?)) "<" "")
-                                                               path
-                                                               (if closes? ">" "")))))))
+         (hash "label" entry
+               "filterText" path
+               "kind" (if folder? md-paths/folder-kind md-paths/file-kind)
+               "textEdit" (hash "range" (if closes? closing-range range)
+                                "newText" (string-append (if (and wrapped? (not angle?)) "<" "")
+                                                         path
+                                                         (if closes? ">" "")))))))
 
 (define (md-paths/answer pane)
   (let* ([head (call! "stdlib/cursor-char-offset" (buffer-selections pane))]
@@ -53,18 +51,18 @@
          [line-start (and line (line->char-offset pane line))]
          [found (and line
                      (md-paths/destination-before
-                       (buffer-text pane #:range (hashmap (make-default-comparator) 'start-char line-start 'end-char head))))]
+                       (buffer-text pane #:range (hash 'start-char line-start 'end-char head))))]
          [folder (and found (md-destinations/resolve pane (md-paths/destination-dir-part found)))])
     (and folder
          (let* ([name (md-paths/destination-name found)]
-                [start (hashmap (make-default-comparator) "line" line "character" (md-paths/destination-column found))]
+                [start (hash "line" line "character" (md-paths/destination-column found))]
                 [end (- head line-start)]
-                [range (hashmap (make-default-comparator) "start" start "end" (hashmap (make-default-comparator) "line" line "character" end))]
+                [range (hash "start" start "end" (hash "line" line "character" end))]
                 [closing-range
                  (if (and (md-paths/destination-angle? found)
-                          (equal? (buffer-text pane #:range (hashmap (make-default-comparator) 'start-char head 'end-char (+ head 1)))
+                          (equal? (buffer-text pane #:range (hash 'start-char head 'end-char (+ head 1)))
                                   ">"))
-                     (hashmap (make-default-comparator) "start" start "end" (hashmap (make-default-comparator) "line" line "character" (+ end 1)))
+                     (hash "start" start "end" (hash "line" line "character" (+ end 1)))
                      range)])
            (cons (filter-map (lambda (entry) (md-paths/item entry found range closing-range))
                              (path-entries folder (if (string-prefix? "." name) "." "")))

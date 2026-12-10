@@ -32,7 +32,7 @@ HUME's libraries:
 
 | Library | Holds |
 |---------|-------|
-| `(hume editor)` | Settings, keys, commands, plugins, hooks, registers, buffers, edits, syntax, decorations, completion, pickers and other widgets, timers, language servers, `log!`, `error-text`, `command-exists?` |
+| `(hume editor)` | Settings, keys, commands, plugins, hooks, registers, buffers, edits, syntax, decorations, completion, pickers and other widgets, timers, language servers, `hash`, `log!`, `error-text`, `command-exists?` |
 | `(hume fs)` | Directories, paths, files and locks, and the data files a plugin reads |
 | `(hume process)` | Running programs: `run-capture!`, `spawn-async!`, `cancel-async!`, `run-inline-output!`, `find-program`, `path-programs` |
 | `(hume platform)` | `platform-os`, `platform-arch`, `hume-version`, `hume-version>=?` |
@@ -98,7 +98,7 @@ A list closes with the kind of bracket that opened it. `{` and `}` are reserved.
 
 `init.scm` runs in an environment of its own, and so does each plugin. A top-level `define` is private to the file or plugin that makes it: a plugin can't see your `init.scm`'s definitions, nor another plugin's. A plugin's files share its one environment. Plugins reach each other only through commands, with [`call!`](writing-plugins/commands.md#calling-other-commands).
 
-A `define` of a name the layers already bind, such as `filter` or `cwd`, gives your environment its own definition of it. The procedures defined above it call your definition too. Two kinds of name are the exception: a standard procedure, and a HUME procedure written in Scheme, which is `call!`, `load-plugin!`, `paste-text!`, `debounce`, `debounce-by`, `live-picker!`, `picker-command-source`, `read-data-file` and every procedure of `(hume prelude)`, `(hume shells)` and `(hume grammars)`. Defining one of those after a procedure above it refers to it raises `imported binding defined after its use`. Give your own helper a name of its own.
+A `define` of a name the layers already bind, such as `filter` or `cwd`, gives your environment its own definition of it. The procedures defined above it call your definition too. Two kinds of name are the exception: a standard procedure, and a HUME procedure written in Scheme, which is `hash`, `call!`, `load-plugin!`, `paste-text!`, `debounce`, `debounce-by`, `live-picker!`, `picker-command-source`, `read-data-file` and every procedure of `(hume prelude)`, `(hume shells)` and `(hume grammars)`. Defining one of those after a procedure above it refers to it raises `imported binding defined after its use`. Give your own helper a name of its own.
 
 ## Splitting code into files
 
@@ -116,10 +116,10 @@ A plugin splits its code the same way: its entry file, `plugin.scm` or a file it
 
 ## Values the editor hands over
 
-- **Records with named parts**, such as a diagnostic, a program's result or a plugin's `#:config`, are [SRFI 146](https://srfi.schemers.org/srfi-146/srfi-146.html) hashmaps with symbol keys. Read one with `hashmap-ref`, which raises for a missing key, or `hashmap-ref/default`. Build one with `hashmap` and the default comparator:
+- **Records with named parts**, such as a diagnostic, a program's result or a plugin's `#:config`, are [SRFI 146](https://srfi.schemers.org/srfi-146/srfi-146.html) hashmaps with symbol keys. Read one with `hashmap-ref`, which raises for a missing key, or `hashmap-ref/default`. Build one with `hash`, which takes keys and values in turn and uses the default comparator:
 
   ```scheme
-  (hashmap (make-default-comparator) 'line 0 'text "!" 'scope "error")
+  (hash 'line 0 'text "!" 'scope "error")
   ```
 
   An editor function also takes a hashmap built with another comparator. The parameters a language server request is built from mirror the server's JSON, so their keys are strings.

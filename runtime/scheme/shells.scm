@@ -31,12 +31,11 @@
                  (procedure? parse) (procedure? write))
       (error "register-shell-dialect!: expected a name, #:programs and #:program-extensions lists, and #:parse and #:write procedures"))
     (set! *shell-dialects*
-          (cons (cons name (hashmap (make-default-comparator)
-                                    'name name
-                                    'programs (map string-downcase programs)
-                                    'program-extensions program-extensions
-                                    'parse parse
-                                    'write write))
+          (cons (cons name (hash 'name name
+                                 'programs (map string-downcase programs)
+                                 'program-extensions program-extensions
+                                 'parse parse
+                                 'write write))
                 (alist-delete name *shell-dialects*))))
 
   (define (%shell-replace-all text from to)
@@ -451,17 +450,15 @@
                  (write-word (lambda (name close?) (%shell-write dialect word name close?)))
                  (prefix (shell-word-prefix word))
                  (item (lambda (name)
-                         (let ((item (hashmap (make-default-comparator)
-                                              "label" name "insertText" (write-word name #t))))
+                         (let ((item (hash "label" name "insertText" (write-word name #t))))
                            (if (string-suffix? "/" name)
                                (hashmap-set item "kind" %completion-kind-folder)
                                item))))
                  (emit (lambda (names more?)
                          (completion-emit! id (map item names)
                                            #:more more?
-                                           #:span (hashmap (make-default-comparator)
-                                                           'start-char (shell-word-start word)
-                                                           'end-char (shell-word-end word))
+                                           #:span (hash 'start-char (shell-word-start word)
+                                                        'end-char (shell-word-end word))
                                            #:prefix (and (not more?) (> (length names) 1)
                                                          (let ((common (string-common-prefix names)))
                                                            (and (> (string-length common)
@@ -471,7 +468,7 @@
                 (%shell-stream-programs id prefix (hashmap-ref dialect 'program-extensions) emit)
                 (emit (path-entries (shell-word-dir word) prefix) #f))))))
 
-  (define *shell-scans* (hashmap (make-default-comparator)))
+  (define *shell-scans* (hash))
 
   (define (%shell-stream-programs id prefix extensions emit)
     (set! *shell-scans*

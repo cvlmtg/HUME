@@ -152,7 +152,7 @@
 
 ;;; Hash: name → (dep-name ...). See docs/grammars.md's "Grammar dependencies".
 (define *plum-grammar-deps*
-  (hashmap (make-default-comparator) "markdown" (list "markdown.inline")))
+  (hash "markdown" (list "markdown.inline")))
 
 ;;; A name for the next install folder after `installs`, a `grammar-installs` list.
 (define (plum/new-install-name installs)

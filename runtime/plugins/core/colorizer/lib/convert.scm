@@ -129,7 +129,7 @@
 (define (colorizer/box-insert! table-box key value)
   (set-box! table-box (hashmap-set (unbox table-box) key value)))
 
-(define colorizer/*oklch* (box (hashmap (make-default-comparator))))
+(define colorizer/*oklch* (box (hash)))
 
 (define (colorizer/oklch->hex lightness chroma hue)
   (let ([key (list lightness chroma hue)])

@@ -14,11 +14,11 @@
 
 ;; ── State ─────────────────────────────────────────────────────────────────────
 
-(define bw/*buffers* (box (hashmap (make-default-comparator))))
+(define bw/*buffers* (box (hash)))
 
 ;;; SSOT for a buffer's starting shape — see README.md's "Double-buffered cache".
 (define (bw/fresh-entry)
-  (hashmap (make-default-comparator) "words" #f "set" #f "seen" #f "building" #f "timer" #f "live-id" #f))
+  (hash "words" #f "set" #f "seen" #f "building" #f "timer" #f "live-id" #f))
 
 (define (bw/entry pane)
   (hashmap-ref/default (unbox bw/*buffers*) (buffer-key pane) #f))
@@ -67,7 +67,7 @@
 ;;; Every word of lines `lo` (inclusive) to `hi` (exclusive).
 (define (bw/window-words pane lo hi)
   (if (< lo hi)
-      (bw/split-lines pane (buffer-lines pane #:range (hashmap (make-default-comparator) 'start-line lo 'end-line hi)))
+      (bw/split-lines pane (buffer-lines pane #:range (hash 'start-line lo 'end-line hi)))
       '()))
 
 ;;; 0-indexed cursor line, or the top of the buffer when no pane shows it — see README.md's "Anchor line".

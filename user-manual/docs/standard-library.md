@@ -140,5 +140,5 @@ Here `hint-params` and `show-hints!` stand for procedures of your own:
                                #:unavailable 'empty #:supersede key)))
          ranges)
     (lambda (answers) (show-hints! pane ranges answers))
-    (hashmap (make-default-comparator) 'supersede hint-batch)))
+    (hash 'supersede hint-batch)))
 ```

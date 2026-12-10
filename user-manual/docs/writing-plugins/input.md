@@ -146,13 +146,11 @@ Use `string-width` and `string-fit` to fit a row to `budget`; a row still wider 
   (map (lambda (row)
          (let* ([entry (car row)]
                 [path (substring entry 3 (string-length entry))])
-           (hashmap (make-default-comparator)
-                    'text (if (<= (string-width entry) budget)
-                              entry
-                              (string-append (substring entry 0 3)
-                                             (string-fit path (max 0 (- budget 3)) 'head)))
-                    'spans (list (hashmap (make-default-comparator)
-                                          'start-char 0 'end-char 2 'scope "diff.delta")))))
+           (hash 'text (if (<= (string-width entry) budget)
+                           entry
+                           (string-append (substring entry 0 3)
+                                          (string-fit path (max 0 (- budget 3)) 'head)))
+                 'spans (list (hash 'start-char 0 'end-char 2 'scope "diff.delta")))))
        rows))
 ```
 

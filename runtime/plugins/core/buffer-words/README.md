@@ -13,7 +13,7 @@ chars)`. It sets no trigger characters itself.
 
 ```scheme
 (load-plugin! "core:stdlib")
-(load-plugin! "core:buffer-words" #:config (hashmap (make-default-comparator) 'match 'string 'chars 8000))
+(load-plugin! "core:buffer-words" #:config (hash 'match 'string 'chars 8000))
 ```
 
 - **Depends on:** `core:stdlib`, at load time for config validation and at runtime for

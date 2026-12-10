@@ -1,6 +1,6 @@
 ;;; core:lsp-install/discovery.scm — see README.md.
 
-(define *lsp-install-hinted-languages* (hashmap (make-default-comparator)))
+(define *lsp-install-hinted-languages* (hash))
 
 (register-hook! 'on-language-set
   (lambda (pane lang)

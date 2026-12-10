@@ -1,7 +1,7 @@
 ;;; runtime/scheme/prelude.scm — the declarations of the library (hume prelude).
 ;;; What this is and why call! isn't here: prelude.md, this directory.
 
-(import (scheme base) (srfi 128) (srfi 146 hash) (hume editor) (hume fs))
+(import (scheme base) (hume editor) (hume fs))
 (begin
   (define-syntax bind-keys!
     (syntax-rules ()
@@ -25,8 +25,7 @@
        (begin (unbind-key! mode key) ...))))
 
   (define (configure-statusline! left center right)
-    (set-option! "statusline"
-                 (hashmap (make-default-comparator) 'left left 'center center 'right right)))
+    (set-option! "statusline" (hash 'left left 'center center 'right right)))
 
   (define-command! "insert-register"
     "Insert the register named by the next key, or, for f, the buffer's file path and, for p, its directory, relative to the working directory."

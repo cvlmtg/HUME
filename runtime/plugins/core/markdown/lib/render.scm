@@ -10,9 +10,8 @@
 (define (md-preview/render-ranges pane line-count)
   (let ([shown (buffer-viewport-ranges pane)])
     (append (map (lambda (range)
-                   (hashmap (make-default-comparator)
-                            'start-line (max 0 (- (hashmap-ref range 'start-line) 1))
-                            'end-line (min line-count (+ (hashmap-ref range 'end-line) 1))))
+                   (hash 'start-line (max 0 (- (hashmap-ref range 'start-line) 1))
+                         'end-line (min line-count (+ (hashmap-ref range 'end-line) 1))))
                  (hashmap-ref shown 'ranges))
             (hashmap-ref shown 'headers))))
 
@@ -31,7 +30,7 @@
     (md-preview/memo
       (lambda (line)
         (cons (line->char-offset pane line)
-              (car (buffer-lines pane #:range (hashmap (make-default-comparator) 'start-line line 'end-line (+ line 1)))))))))
+              (car (buffer-lines pane #:range (hash 'start-line line 'end-line (+ line 1)))))))))
 
 ;;; The matches of `query` over `pane`'s `language` layers on `ranges`, none without that grammar.
 (define (md-preview/captures pane language query ranges)
@@ -105,16 +104,15 @@
                              line-of line-info))
                      '())]
          [tables (md-preview/table-elements table-runs inline ranges line-of line-info line-count)])
-    (hashmap (make-default-comparator)
-             'conceals (map md-preview/conceal->hash
-                            (md-preview/clamped line-of line-info
-                                                (list-merge md-preview/conceal-before?
-                                                  (list-merge md-preview/conceal-before?
-                                                    (list-sort md-preview/conceal-before? (hashmap-ref elements 'conceals))
-                                                    (hashmap-ref tables 'conceals))
-                                                  (hashmap-ref tables 'inline))))
-             'bands (hashmap-ref elements 'bands)
-             'highlights (hashmap-ref elements 'highlights))))
+    (hash 'conceals (map md-preview/conceal->hash
+                         (md-preview/clamped line-of line-info
+                                             (list-merge md-preview/conceal-before?
+                                               (list-merge md-preview/conceal-before?
+                                                 (list-sort md-preview/conceal-before? (hashmap-ref elements 'conceals))
+                                                 (hashmap-ref tables 'conceals))
+                                               (hashmap-ref tables 'inline))))
+          'bands (hashmap-ref elements 'bands)
+          'highlights (hashmap-ref elements 'highlights))))
 
 (define (md-preview/draw! pane ranges line-count rule-width)
   (let* ([lines (md-preview/line-reader pane)]

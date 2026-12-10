@@ -45,7 +45,7 @@
 ;; ── References ───────────────────────────────────────────────────────────
 
 (define (lsp/references-params params)
-  (hashmap-set params "context" (hashmap (make-default-comparator) "includeDeclaration" #t)))
+  (hashmap-set params "context" (hash "includeDeclaration" #t)))
 
 (define-command! "lsp/references" "List references to the symbol under the cursor."
   (lambda (pane)

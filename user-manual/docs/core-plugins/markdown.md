@@ -220,7 +220,7 @@ Configure with `#:config`:
 
 ```scheme
 (load-plugin! "core:markdown"
-  #:config (hashmap (make-default-comparator) 'preview #f 'rule-width 60))
+  #:config (hash 'preview #f 'rule-width 60))
 ```
 
 | Key | Type | Default | Effect |

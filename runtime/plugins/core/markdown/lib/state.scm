@@ -1,6 +1,6 @@
 ;;; core:markdown — state.scm. See docs/architecture.md.
 
-(define md-preview/*buffers* (box (hashmap (make-default-comparator))))
+(define md-preview/*buffers* (box (hash)))
 
 (define md-preview/*warned* (box '()))
 
@@ -8,7 +8,7 @@
   (set-box! table-box (hashmap-set (unbox table-box) key value)))
 
 (define (md-preview/memo compute)
-  (let ([seen (box (hashmap (make-default-comparator)))])
+  (let ([seen (box (hash))])
     (lambda (key)
       (if (hashmap-contains? (unbox seen) key)
           (hashmap-ref (unbox seen) key)
@@ -40,7 +40,7 @@
 
 (define (md-preview/track-buffer! pane enabled?)
   (unless (md-preview/entry pane)
-    (md-preview/put-entry! pane (hashmap (make-default-comparator) 'enabled? enabled? 'generation #f))))
+    (md-preview/put-entry! pane (hash 'enabled? enabled? 'generation #f))))
 
 (define (md-preview/remove-buffer! pane)
   (set-box! md-preview/*buffers*

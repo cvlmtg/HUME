@@ -5,9 +5,8 @@
   (call! "stdlib/config-integer" "core:lsp" (plugin-config) 'format-max-ranges 16 1))
 
 (define (lsp/format-options pane)
-  (hashmap (make-default-comparator)
-           "tabSize" (get-buffer-option pane "indent-width")
-           "insertSpaces" (equal? (get-buffer-option pane "indent-style") "soft")))
+  (hash "tabSize" (get-buffer-option pane "indent-width")
+        "insertSpaces" (equal? (get-buffer-option pane "indent-style") "soft")))
 
 (define (lsp/format-edits res)
   (if (eq? res 'null) (list) (json-list res)))
@@ -21,7 +20,7 @@
       (map (lambda (range)
              (lambda (key done)
                (lsp-request! pane "textDocument/rangeFormatting"
-                 (hashmap (make-default-comparator) "textDocument" td "range" range "options" opts)
+                 (hash "textDocument" td "range" range "options" opts)
                  done
                  #:to server
                  #:allow-stale #t)))
@@ -61,7 +60,7 @@
      (finish!))
     ((not get-ranges)
      (lsp-request! pane "textDocument/formatting"
-       (hashmap (make-default-comparator) "textDocument" (document) "options" (lsp/format-options pane))
+       (hash "textDocument" (document) "options" (lsp/format-options pane))
        on-answer
        #:allow-stale #t))
     (else
@@ -75,7 +74,7 @@
                (lsp/cap-flag? (lsp-capability server #:method "textDocument/rangeFormatting")
                               "rangesSupport"))
           (lsp-request! pane "textDocument/rangesFormatting"
-            (hashmap (make-default-comparator) "textDocument" td "ranges" ranges "options" (lsp/format-options pane))
+            (hash "textDocument" td "ranges" ranges "options" (lsp/format-options pane))
             on-answer
             #:to server
             #:allow-stale #t))

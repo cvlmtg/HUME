@@ -38,7 +38,7 @@ Configure with `#:config`:
 ```scheme
 (load-plugin! "core:stdlib")
 (load-plugin! "core:git-diff"
-  #:config (hashmap (make-default-comparator) 'signs #t 'inline #f 'ref "HEAD" 'branch-style 'parens))
+  #:config (hash 'signs #t 'inline #f 'ref "HEAD" 'branch-style 'parens))
 ```
 
 | Key | Type | Default | Effect |

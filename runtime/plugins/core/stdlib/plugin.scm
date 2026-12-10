@@ -63,21 +63,20 @@
 
 ;;; See README.md's "Picker keymap".
 (define (stdlib/picker-keymap handler)
-  (hashmap (make-default-comparator)
-           "down" (stdlib/picker-mover 1 'row)
-           "ctrl-n" (stdlib/picker-mover 1 'row)
-           "up" (stdlib/picker-mover -1 'row)
-           "ctrl-p" (stdlib/picker-mover -1 'row)
-           "pagedown" (stdlib/picker-mover 1 'page)
-           "pageup" (stdlib/picker-mover -1 'page)
-           "ctrl-d" (stdlib/picker-mover 1 'half-page)
-           "ctrl-u" (stdlib/picker-mover -1 'half-page)
-           "esc" (lambda (item token) (picker-close! token))
-           "enter" (stdlib/picker-accept handler)
-           "ctrl-o" (stdlib/picker-accept handler)
-           "ctrl-t" (stdlib/picker-accept (stdlib/with-tab handler))
-           "ctrl-v" (stdlib/picker-accept (stdlib/with-vsplit handler))
-           "ctrl-s" (stdlib/picker-accept (stdlib/with-split handler))))
+  (hash "down" (stdlib/picker-mover 1 'row)
+        "ctrl-n" (stdlib/picker-mover 1 'row)
+        "up" (stdlib/picker-mover -1 'row)
+        "ctrl-p" (stdlib/picker-mover -1 'row)
+        "pagedown" (stdlib/picker-mover 1 'page)
+        "pageup" (stdlib/picker-mover -1 'page)
+        "ctrl-d" (stdlib/picker-mover 1 'half-page)
+        "ctrl-u" (stdlib/picker-mover -1 'half-page)
+        "esc" (lambda (item token) (picker-close! token))
+        "enter" (stdlib/picker-accept handler)
+        "ctrl-o" (stdlib/picker-accept handler)
+        "ctrl-t" (stdlib/picker-accept (stdlib/with-tab handler))
+        "ctrl-v" (stdlib/picker-accept (stdlib/with-vsplit handler))
+        "ctrl-s" (stdlib/picker-accept (stdlib/with-split handler))))
 
 ;; ── Command-argument helper ──────────────────────────────────────────────────
 
@@ -169,7 +168,7 @@
   (subkeys stdlib/batch-key-subkeys set-stdlib/batch-key-subkeys!)
   (current stdlib/batch-key-current set-stdlib/batch-key-current!))
 
-(define (stdlib/lsp-batch-key) (stdlib/batch-key '() (hashmap (make-default-comparator))))
+(define (stdlib/lsp-batch-key) (stdlib/batch-key '() (hash)))
 
 (define stdlib/*batch-serial* 0)
 
@@ -217,7 +216,7 @@
 (define (stdlib/lsp-batch pane requests callback options)
   (let* ([batch (stdlib/batch-of options)]
          [n (length requests)]
-         [answers (box (hashmap (make-default-comparator)))]
+         [answers (box (hash))]
          [serial (and batch (stdlib/batch-start! batch pane))])
     (when batch
       (let ([keys (stdlib/batch-key-subkeys batch)])

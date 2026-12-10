@@ -35,7 +35,7 @@ Untracked files are included by default. To leave them out, configure the plugin
 
 ```scheme
 (load-plugin! "core:stdlib")
-(load-plugin! "core:pickers" #:config (hashmap (make-default-comparator) 'untracked #f))
+(load-plugin! "core:pickers" #:config (hash 'untracked #f))
 ```
 
 | Value | Effect |

@@ -32,7 +32,7 @@
 
 (define lsp-install/language-lists
   (fold (lambda (row table) (hashmap-set table (car row) (lsp-install/ref (cdr row) 'servers)))
-        (hashmap (make-default-comparator))
+        (hash)
         lsp-install/language-rows))
 
 ;; A language's server entries, or #f.

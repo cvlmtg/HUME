@@ -8,6 +8,7 @@ use crate::testing::null_host::CommandStoreHost;
 
 /// The names `(hume editor)` exports, by group.
 const EDITOR_GROUPS: &[(&str, &[&str])] = &[
+    ("Structured values", &["hash"]),
     (
         "Settings",
         &[
@@ -273,6 +274,24 @@ pub(super) fn editor_host() -> SchemeHost {
     .outcome
     .expect("the library imports");
     host
+}
+
+#[test]
+fn hash_pairs_each_key_with_the_value_after_it() {
+    let mut host = editor_host();
+    assert_eq!(
+        fixnum(&mut host, r#"(hashmap-ref (hash 'a 1 'b "two") 'a)"#),
+        1
+    );
+    assert_eq!(
+        string_or_false(&mut host, r#"(hashmap-ref (hash 'a 1 'b "two") 'b)"#).as_deref(),
+        Some("two")
+    );
+    assert_eq!(
+        fixnum(&mut host, r#"(hashmap-size (hash 'a 1 'b "two"))"#),
+        2
+    );
+    assert_eq!(fixnum(&mut host, "(hashmap-size (hash))"), 0);
 }
 
 #[test]

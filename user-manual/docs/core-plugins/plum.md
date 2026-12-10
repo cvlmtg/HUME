@@ -31,6 +31,6 @@ After `:plum-install-plugins` or `:plum-update-plugins`, run `:reload-config` to
 (call! "plum/ensure-grammars" '("rust" "toml"))
 ```
 
-`#:config (hashmap (make-default-comparator) 'grammar-source "/path/to/folder")` makes PLUM install grammars from a folder you built them into, and download only the ones the folder lacks; see [Install from a local folder](../syntax-highlighting.md#install-from-a-local-folder).
+`#:config (hash 'grammar-source "/path/to/folder")` makes PLUM install grammars from a folder you built them into, and download only the ones the folder lacks; see [Install from a local folder](../syntax-highlighting.md#install-from-a-local-folder).
 
 Leaving PLUM out only removes these commands. Installed plugins, grammars and themes keep working without it; PLUM is only needed to install new ones. See [Syntax Highlighting](../syntax-highlighting.md) for the grammar workflow and [Themes](../themes.md#installing-themes) for the theme workflow.

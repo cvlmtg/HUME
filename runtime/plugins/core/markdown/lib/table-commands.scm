@@ -108,7 +108,7 @@
 
 ;;; A predicate true of an item when no item it was asked about before had its `key`.
 (define (md-tables/first-of key)
-  (let ([seen (box (hashmap (make-default-comparator)))])
+  (let ([seen (box (hash))])
     (lambda (item)
       (let ([k (key item)])
         (and (not (hashmap-contains? (unbox seen) k))

@@ -38,7 +38,7 @@ See [Standard Library](../standard-library.md#selections) for the full list of s
 
 ```scheme
 (buffer-text pane)
-(buffer-text pane #:range (hashmap (make-default-comparator) 'start-char start 'end-char end))
+(buffer-text pane #:range (hash 'start-char start 'end-char end))
 ```
 
 Returns a buffer's live content as a string, unsaved edits included, not what's on disk. The string always ends with a newline, and its line endings are always `\n`, even for a file saved with `\r\n`.
@@ -46,17 +46,16 @@ Returns a buffer's live content as a string, unsaved edits included, not what's 
 With `#:range`, it returns only the characters from `start` up to, not including, `end`, line breaks included. This reads the text a selection covers:
 
 ```scheme
-(buffer-text pane #:range (hashmap (make-default-comparator)
-                                   'start-char (selection-start-char sel)
-                                   'end-char (selection-end-char sel)))
+(buffer-text pane #:range (hash 'start-char (selection-start-char sel)
+                                'end-char (selection-end-char sel)))
 ```
 
 ```scheme
 (buffer-lines pane)
-(buffer-lines pane #:range (hashmap (make-default-comparator) 'start-line start 'end-line end))
+(buffer-lines pane #:range (hash 'start-line start 'end-line end))
 ```
 
-Returns the buffer's lines as a list, line endings stripped: all of them, or with `#:range`, a 0-based, end-exclusive slice. `(buffer-lines pane #:range (hashmap (make-default-comparator) 'start-line 10 'end-line 40))` returns lines 10 through 39. `(viewport-range pane)` returns a range of the same shape, so this reads only what's on screen:
+Returns the buffer's lines as a list, line endings stripped: all of them, or with `#:range`, a 0-based, end-exclusive slice. `(buffer-lines pane #:range (hash 'start-line 10 'end-line 40))` returns lines 10 through 39. `(viewport-range pane)` returns a range of the same shape, so this reads only what's on screen:
 
 ```scheme
 (buffer-lines pane #:range (viewport-range pane))
@@ -112,15 +111,14 @@ This command turns lines into Markdown headings. `G H` makes a level-one heading
       (edit-text! pane
         (filter (lambda (edit) edit)
           (map (lambda (line)
-                 (let ((text (car (buffer-lines pane #:range (hashmap (make-default-comparator)
+                 (let ((text (car (buffer-lines pane #:range (hash
                                                                      'start-line line
                                                                      'end-line (+ line 1))))))
                    (and (> (string-length text) 0)
                         (let ((start (line->char-offset pane line)))
-                          (hashmap (make-default-comparator)
-                                   'start-char start
-                                   'end-char (+ start (heading-prefix-length text))
-                                   'text prefix)))))
+                          (hash 'start-char start
+                                'end-char (+ start (heading-prefix-length text))
+                                'text prefix)))))
                (anchor-lines pane)))))))
 
 (bind-key! 'normal "G H" "my-plugin/markdown-heading" #:keymap "markdown-keys")

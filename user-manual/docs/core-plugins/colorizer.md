@@ -32,7 +32,7 @@ Configure with `#:config`:
 
 ```scheme
 (load-plugin! "core:colorizer"
-  #:config (hashmap (make-default-comparator) 'mode 'foreground 'named-languages '("css" "scss" "less" "html")))
+  #:config (hash 'mode 'foreground 'named-languages '("css" "scss" "less" "html")))
 ```
 
 | Key | Type | Default | Effect |

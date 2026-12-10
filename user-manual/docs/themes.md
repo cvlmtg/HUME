@@ -41,13 +41,10 @@ A theme in your config directory wins over an installed or bundled one of the sa
 
 ```scheme
 (set-scope-styles!
-  (list (hashmap (make-default-comparator)
-                 'scope "markup.heading.1.line" 'bg "#2b2a33")
-        (hashmap (make-default-comparator)
-                 'scope "keyword" 'fg "gold" 'modifiers '(bold italic))
-        (hashmap (make-default-comparator)
-                 'scope "diagnostic.error"
-                 'underline (hashmap (make-default-comparator) 'style 'curl 'color "red"))))
+  (list (hash 'scope "markup.heading.1.line" 'bg "#2b2a33")
+        (hash 'scope "keyword" 'fg "gold" 'modifiers '(bold italic))
+        (hash 'scope "diagnostic.error"
+              'underline (hash 'style 'curl 'color "red"))))
 ```
 
 An entry takes the fields a theme file entry does: `'fg`, `'bg`, `'underline` with its `'style` and `'color`, and `'modifiers`. Modifier and underline style names are symbols spelled as in a theme file (`'crossed_out`, `'double_line`). An entry replaces the scope's whole style, so a field it leaves out is unset rather than taken from the theme.

@@ -22,7 +22,7 @@
   (list-delete-neighbor-dups equal? (append-map (lambda (span) (iota (- (cdr span) (car span)) (car span))) spans)))
 
 ;;; `span`, a `md-preview/lines-of` pair, as a range of `'start-line` and exclusive `'end-line`.
-(define (md-preview/span-range span) (hashmap (make-default-comparator) 'start-line (car span) 'end-line (cdr span)))
+(define (md-preview/span-range span) (hash 'start-line (car span) 'end-line (cdr span)))
 
 (define (md-preview/range-span line-of start end)
   (md-preview/span-range (md-preview/lines-of line-of start end)))
@@ -59,7 +59,7 @@
 (define (md-preview/skip-blanks text col)
   (md-preview/skip-while text col md-preview/blank?))
 
-(define (md-preview/edit start end text) (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text))
+(define (md-preview/edit start end text) (hash 'start-char start 'end-char end 'text text))
 
 (define (md-preview/insert at text) (md-preview/edit at at text))
 
@@ -121,14 +121,14 @@
     (cond
       [(not text)
        (if reveal
-           (hashmap (make-default-comparator) 'start-char start 'end-char end 'reveal reveal)
-           (hashmap (make-default-comparator) 'start-char start 'end-char end))]
+           (hash 'start-char start 'end-char end 'reveal reveal)
+           (hash 'start-char start 'end-char end))]
       [(not scope)
        (if reveal
-           (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text 'reveal reveal)
-           (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text))]
-      [reveal (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text 'scope scope 'reveal reveal)]
-      [else (hashmap (make-default-comparator) 'start-char start 'end-char end 'text text 'scope scope)])))
+           (hash 'start-char start 'end-char end 'text text 'reveal reveal)
+           (hash 'start-char start 'end-char end 'text text))]
+      [reveal (hash 'start-char start 'end-char end 'text text 'scope scope 'reveal reveal)]
+      [else (hash 'start-char start 'end-char end 'text text 'scope scope)])))
 
 (define (md-preview/hidden-revealing captures reveal)
   (map (lambda (c) (md-preview/conceal (md-preview/capture-start c) (md-preview/capture-end c) #f #f reveal))
@@ -156,7 +156,7 @@
   (fold (lambda (item groups)
            (let ([k (key item)])
              (hashmap-set groups k (cons item (or (hashmap-ref/default groups k #f) '())))))
-         (hashmap (make-default-comparator))
+         (hash)
          (reverse items)))
 
 (define (md-preview/group matches)

@@ -20,7 +20,7 @@
 (define git-diff/*sign-priority* 0)
 
 (define (git-diff/line-signs new-start new-end text scope)
-  (list (hashmap (make-default-comparator) 'line new-start 'end-line new-end 'text text 'scope scope)))
+  (list (hash 'line new-start 'end-line new-end 'text text 'scope scope)))
 
 ;;; One `diff-buffer-lines` hunk -> a list of `set-signs!` entries — see docs/rendering.md.
 (define (git-diff/hunk->signs hunk)
@@ -29,10 +29,9 @@
     (cond
       [(git-diff/pure-deletion? hunk)
        (let ([anchor (git-diff/hunk-anchor new-start)])
-         (list (hashmap (make-default-comparator)
-                        'line (cdr anchor)
-                        'text (if (eq? (car anchor) 'before) "▔" "▁")
-                        'scope "diff.minus")))]
+         (list (hash 'line (cdr anchor)
+                     'text (if (eq? (car anchor) 'before) "▔" "▁")
+                     'scope "diff.minus")))]
       [(git-diff/pure-addition? hunk) (git-diff/line-signs new-start new-end "+" "diff.plus")]
       [else (git-diff/line-signs new-start new-end "~" "diff.delta")])))
 
@@ -45,12 +44,12 @@
 ;; See docs/rendering.md.
 
 (define (git-diff/virtual-line-hash text anchor segments)
-  (let ([base (hashmap (make-default-comparator) 'line (cdr anchor) 'text text 'side (car anchor) 'scope "diff.minus.line")])
+  (let ([base (hash 'line (cdr anchor) 'text text 'side (car anchor) 'scope "diff.minus.line")])
     (if (null? segments) base (hashmap-set base 'segments segments))))
 
 ;;; `span`'s `start-key`/`end-key` pair, with a theme scope.
 (define (git-diff/word-span start-key end-key span scope)
-  (hashmap (make-default-comparator) start-key (hashmap-ref span start-key) end-key (hashmap-ref span end-key) 'scope scope))
+  (hash start-key (hashmap-ref span start-key) end-key (hashmap-ref span end-key) 'scope scope))
 
 ;;; One virtual line per old line, each carrying the `spans` that name its line — see docs/rendering.md.
 (define (git-diff/old-lines->virtual-lines old-lines spans anchor first-line)
@@ -70,7 +69,7 @@
 (define (git-diff/hunk-inline-data hunk)
   (if (git-diff/pure-addition? hunk)
       (cons '() '())
-      (let* ([words (or (hashmap-ref hunk 'words) (hashmap (make-default-comparator) 'old '() 'new '()))]
+      (let* ([words (or (hashmap-ref hunk 'words) (hash 'old '() 'new '()))]
              [anchor (git-diff/hunk-anchor (hashmap-ref hunk 'new-start-line))])
         (cons (git-diff/old-lines->virtual-lines
                 (hashmap-ref hunk 'old-lines) (hashmap-ref words 'old) anchor (hashmap-ref hunk 'old-start-line))
@@ -91,9 +90,8 @@
 (define (git-diff/hunk->line-bgs hunk)
   (if (git-diff/pure-deletion? hunk)
       '()
-      (list (hashmap (make-default-comparator)
-                     'line (hashmap-ref hunk 'new-start-line) 'end-line (hashmap-ref hunk 'new-end-line)
-                     'scope (if (git-diff/pure-addition? hunk) "diff.plus.line" "diff.delta.line")))))
+      (list (hash 'line (hashmap-ref hunk 'new-start-line) 'end-line (hashmap-ref hunk 'new-end-line)
+                  'scope (if (git-diff/pure-addition? hunk) "diff.plus.line" "diff.delta.line")))))
 
 (define (git-diff/render-line-bgs! pane source hunks)
   (set-line-backgrounds! pane source (append-map git-diff/hunk->line-bgs hunks)))

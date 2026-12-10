@@ -241,6 +241,7 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
         source: SourceLibrary {
             name: editor::SOURCE_NAME,
             scheme_exports: &[
+                "hash",
                 "debounce",
                 "debounce-by",
                 "call!",

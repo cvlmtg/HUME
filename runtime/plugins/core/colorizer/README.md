@@ -9,7 +9,7 @@ dropped.
 
 ```scheme
 (load-plugin! "core:stdlib")
-(load-plugin! "core:colorizer" #:config (hashmap (make-default-comparator) 'mode 'background))
+(load-plugin! "core:colorizer" #:config (hash 'mode 'background))
 ```
 
 - **Depends on:** `core:stdlib`, for config validation.

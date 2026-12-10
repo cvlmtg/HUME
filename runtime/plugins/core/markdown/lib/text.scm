@@ -24,13 +24,12 @@
                   (parsed-text-captures parsed "markdown" md-preview/block-query)
                   (lambda (ranges)
                     (parsed-text-captures parsed "markdown.inline" md-preview/inline-query))
-                  (list (hashmap (make-default-comparator) 'start-line 0 'end-line line-count))
+                  (list (hash 'start-line 0 'end-line line-count))
                   (md-preview/text-line-of lines)
                   (lambda (line) (vector-ref lines line))
                   line-count
                   rule-width)])
-    (hashmap (make-default-comparator)
-             'conceals (hashmap-ref found 'conceals)
-             'overlaps 'drop
-             'line-backgrounds (hashmap-ref found 'bands)
-             'highlights (hashmap-ref found 'highlights))))
+    (hash 'conceals (hashmap-ref found 'conceals)
+          'overlaps 'drop
+          'line-backgrounds (hashmap-ref found 'bands)
+          'highlights (hashmap-ref found 'highlights))))

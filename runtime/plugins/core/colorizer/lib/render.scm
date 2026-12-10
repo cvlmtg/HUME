@@ -10,9 +10,9 @@
 
 (define colorizer/source "colorizer")
 
-(define colorizer/*buffers* (box (hashmap (make-default-comparator))))
+(define colorizer/*buffers* (box (hash)))
 
-(define colorizer/*sent* (box (hashmap (make-default-comparator))))
+(define colorizer/*sent* (box (hash)))
 
 (define colorizer/*full* (box #f))
 
@@ -67,11 +67,10 @@
 (define (colorizer/style scope hex background?)
   (let ([color (string-append "#" hex)])
     (if background?
-        (hashmap (make-default-comparator)
-                 'scope scope
-                 'bg color
-                 'fg (if (> (colorizer/luminance hex) 0.179) "#000000" "#ffffff"))
-        (hashmap (make-default-comparator) 'scope scope 'fg color))))
+        (hash 'scope scope
+              'bg color
+              'fg (if (> (colorizer/luminance hex) 0.179) "#000000" "#ffffff"))
+        (hash 'scope scope 'fg color))))
 
 ;; ── Rendering ─────────────────────────────────────────────────────────────────
 
@@ -96,7 +95,7 @@
     (let loop ([ps (colorizer/render-pieces pane ranges names?
                                             (colorizer/options-max-render-chars options))]
                [spans '()]
-               [fresh (hashmap (make-default-comparator))])
+               [fresh (hash)])
       (if (null? ps)
           (let ([hexes (hashmap-keys fresh)]
                 [spans (reverse spans)])
@@ -120,7 +119,7 @@
             (if (and full? (not sent))
                 (loop (cdr ps) spans fresh)
                 (loop (cdr ps)
-                      (cons (hashmap (make-default-comparator) 'start-char (car piece) 'end-char (cadr piece) 'scope scope) spans)
+                      (cons (hash 'start-char (car piece) 'end-char (cadr piece) 'scope scope) spans)
                       (if known fresh (hashmap-set fresh hex scope)))))))))
 
 (define (colorizer/shown-ranges pane)

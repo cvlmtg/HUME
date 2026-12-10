@@ -48,9 +48,8 @@
 (define md-links/parse-wait-ms 1000)
 
 (define (md-links/text pane capture)
-  (buffer-text pane #:range (hashmap (make-default-comparator)
-                                     'start-char (md-preview/capture-start capture)
-                                     'end-char (md-preview/capture-end capture))))
+  (buffer-text pane #:range (hash 'start-char (md-preview/capture-start capture)
+                                  'end-char (md-preview/capture-end capture))))
 
 ;;; The inline conceals drawn on the lines `captures` lie on, in drawing order.
 (define (md-links/conceals target captures)
@@ -75,7 +74,7 @@
       (map (lambda (found)
              (if (equal? (car (car found)) "reference") (list (md-links/bracketed pane (car found))) found))
            (md-preview/captures pane "markdown.inline" md-links/inline-query
-                                (list (hashmap (make-default-comparator) 'start-line line 'end-line (+ line 1)))))
+                                (list (hash 'start-line line 'end-line (+ line 1)))))
       head
       (+ head 1)
       car)))
@@ -85,7 +84,7 @@
   (let ([start (md-preview/capture-start capture)]
         [end (md-preview/capture-end capture)])
     (if (and (> start 0)
-             (let ([text (buffer-text pane #:range (hashmap (make-default-comparator) 'start-char (- start 1) 'end-char (+ end 1)))])
+             (let ([text (buffer-text pane #:range (hash 'start-char (- start 1) 'end-char (+ end 1)))])
                (and (string-prefix? "[[" text) (string-suffix? "]]" text))))
         (list (car capture) (- start 1) (+ end 1))
         capture)))
@@ -154,7 +153,7 @@
          [owned (md-preview/bucket (map md-preview/extent texts)
                                    (md-links/conceals target texts)
                                    md-preview/conceal-start)]
-         [counts (box (hashmap (make-default-comparator)))])
+         [counts (box (hash))])
     (map (lambda (match conceals)
            (let* ([slug (md-links/slug (md-links/heading-text target match conceals))]
                   [n (or (hashmap-ref/default (unbox counts) slug #f) 0)])
@@ -176,7 +175,7 @@
   (log! 'warning (string-append "markdown: no heading #" fragment)))
 
 (define (md-links/goto! pane target offset)
-  (goto-location! pane (hashmap (make-default-comparator) 'target target 'char-offset offset)))
+  (goto-location! pane (hash 'target target 'char-offset offset)))
 
 (define (md-links/stop-waiting!)
   (let ([waiting (unbox md-links/*waiting*)])
@@ -206,9 +205,8 @@
       [(and fragment (md-links/may-parse? target))
        (let ([shown (md-links/goto! pane target 0)])
          (set-box! md-links/*waiting*
-                   (hashmap (make-default-comparator)
-                            'pane shown 'fragment fragment 'generation (buffer-generation shown)
-                            'timer (after! md-links/parse-wait-ms md-links/warn-waiting!))))]
+                   (hash 'pane shown 'fragment fragment 'generation (buffer-generation shown)
+                         'timer (after! md-links/parse-wait-ms md-links/warn-waiting!))))]
       [else
        (when fragment (md-links/warn-missed fragment))
        (md-links/goto! pane target 0)])

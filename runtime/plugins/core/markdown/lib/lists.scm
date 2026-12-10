@@ -16,7 +16,7 @@
                       '()
                       (reverse quote-prefixes))])
     (and (or (pair? marked) (pair? bars))
-         (let ([item (hashmap (make-default-comparator) 'start start 'text text 'markers (map car marked) 'bars bars 'marker #f 'task #f)])
+         (let ([item (hash 'start start 'text text 'markers (map car marked) 'bars bars 'marker #f 'task #f)])
            (if (pair? marked)
                (let* ([last-marked (last marked)]
                       [marker (car last-marked)]
@@ -144,7 +144,7 @@
              (fold (lambda (nested parents) (hashmap-set parents (md-preview/capture-start nested) (car run)))
                     parents
                     (md-preview/children run)))
-           (hashmap (make-default-comparator))
+           (hash)
            (md-preview/runs-of groups "list-parent")))
   (define (numbered-list run)
     (let* ([captures (md-preview/children run)]
@@ -180,7 +180,7 @@
          [kind-of (lambda (e) (md-lists/event-kind (cdr e)))]
          [start-of (lambda (e) (md-lists/event-start (cdr e)))]
          [at-marker (md-preview/group-by (lambda (e) (md-preview/capture-start (marker-of e))) numbered)]
-         [numbers (box (hashmap (make-default-comparator)))]
+         [numbers (box (hash))]
          [edits (box '())])
     (define number md-lists/numbered-number)
     (define (events-at n) (or (hashmap-ref/default at-marker (md-lists/numbered-start n) #f) '()))
@@ -345,9 +345,8 @@
                                        (md-lists/markers-in new-by-line 0 (length new-lines))))
          '()]
         [(or (null? old-lines) (null? new-lines))
-         (list (part-edit (hashmap (make-default-comparator)
-                                   'old-start-line 0 'old-end-line (length old-lines)
-                                   'new-start-line 0 'new-end-line (length new-lines))))]
+         (list (part-edit (hash 'old-start-line 0 'old-end-line (length old-lines)
+                                'new-start-line 0 'new-end-line (length new-lines))))]
         [else
          (filter (lambda (e) (pair? (md-lists/edited-cols e)))
                  (map part-edit (hashmap-ref (diff-lines (side-text old-lines) (side-text new-lines)) 'hunks)))])))

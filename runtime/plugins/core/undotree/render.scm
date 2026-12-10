@@ -82,7 +82,7 @@
        (equal? (cdr key) previous-key)))
 
 (define (undotree/positions oldest-first)
-  (let loop ([nodes oldest-first] [i 0] [acc (hashmap (make-default-comparator))])
+  (let loop ([nodes oldest-first] [i 0] [acc (hash)])
     (if (null? nodes)
         acc
         (loop (cdr nodes) (+ i 1) (hashmap-set acc (hashmap-ref (car nodes) 'id) i)))))
@@ -97,24 +97,22 @@
             [(and memo (undotree/appends-child? key (car memo)))
              (let* ([previous (cdr memo)]
                     [graphs (hashmap-ref previous 'graphs)])
-               (hashmap (make-default-comparator)
-                        'graphs (vector-append graphs (vector "o"))
-                        'width (hashmap-ref previous 'width)
-                        'position (hashmap-set (hashmap-ref previous 'position)
-                                               (car (car key)) (vector-length graphs))))]
+               (hash 'graphs (vector-append graphs (vector "o"))
+                     'width (hashmap-ref previous 'width)
+                     'position (hashmap-set (hashmap-ref previous 'position)
+                                            (car (car key)) (vector-length graphs))))]
             [else
              (let ([graphs (undotree/layout newest-first '() '())])
-               (hashmap (make-default-comparator)
-                        'graphs (list->vector (reverse graphs))
-                        'width (apply max (map string-length graphs))
-                        'position (undotree/positions oldest-first)))])])
+               (hash 'graphs (list->vector (reverse graphs))
+                     'width (apply max (map string-length graphs))
+                     'position (undotree/positions oldest-first)))])])
     (set-box! undotree/*layout-memo* (cons key layout))
     layout))
 
 ;; ── Rows ─────────────────────────────────────────────────────────────────────
 
 (define (undotree/span start end scope)
-  (hashmap (make-default-comparator) 'start-char start 'end-char end 'scope scope))
+  (hash 'start-char start 'end-char end 'scope scope))
 
 (define undotree/current-scope "diagnostic.warning.message")
 (define undotree/saved-scope "diagnostic.info.message")
@@ -129,23 +127,22 @@
 (define (undotree/format-row node graph age graph-width age-width)
   (let* ([current? (hashmap-ref node 'current?)]
          [saved? (hashmap-ref node 'saved?)]
-         [row (hashmap (make-default-comparator)
-                       'text (string-append
-                              " "
-                              (string-pad-right graph graph-width)
-                              "  "
-                              (if current? "@" " ")
-                              (if saved? "S" " ")
-                              " "
-                              (string-pad age age-width))
-                       'spans (append
-                               (list (undotree/span 1 (+ 1 (string-length graph)) "markup.bold"))
-                               (undotree/marker-span current? (+ graph-width 3)
-                                                     "diagnostic.warning.message-text"
-                                                     undotree/current-scope)
-                               (undotree/marker-span saved? (+ graph-width 4)
-                                                     "diagnostic.info.message-text"
-                                                     undotree/saved-scope)))])
+         [row (hash 'text (string-append
+                           " "
+                           (string-pad-right graph graph-width)
+                           "  "
+                           (if current? "@" " ")
+                           (if saved? "S" " ")
+                           " "
+                           (string-pad age age-width))
+                    'spans (append
+                            (list (undotree/span 1 (+ 1 (string-length graph)) "markup.bold"))
+                            (undotree/marker-span current? (+ graph-width 3)
+                                                  "diagnostic.warning.message-text"
+                                                  undotree/current-scope)
+                            (undotree/marker-span saved? (+ graph-width 4)
+                                                  "diagnostic.info.message-text"
+                                                  undotree/saved-scope)))])
     (cond
       [current? (hashmap-set row 'selected-scope undotree/current-scope)]
       [saved? (hashmap-set row 'selected-scope undotree/saved-scope)]
@@ -165,19 +162,18 @@
          [age-width (max 3 (string-length
                             (undotree/format-age (hashmap-ref (car nodes) 'age-secs))))]
          [current-node (find (lambda (node) (hashmap-ref node 'current?)) newest-first)])
-    (hashmap (make-default-comparator)
-             'nodes newest-first
-             'render (lambda (rows budget)
-                       (map (lambda (node)
-                              (undotree/format-row
-                               node (vector-ref graphs (hashmap-ref position (hashmap-ref node 'id)))
-                               (undotree/format-age (hashmap-ref node 'age-secs))
-                               graph-width age-width))
-                            rows))
-             'row-of row-of
-             'current (row-of (hashmap-ref current-node 'id))
-             'current-node current-node
-             'next-change-secs (apply min (map (lambda (node)
-                                                 (undotree/secs-to-label-change
-                                                  (hashmap-ref node 'age-secs)))
-                                               nodes)))))
+    (hash 'nodes newest-first
+          'render (lambda (rows budget)
+                    (map (lambda (node)
+                           (undotree/format-row
+                            node (vector-ref graphs (hashmap-ref position (hashmap-ref node 'id)))
+                            (undotree/format-age (hashmap-ref node 'age-secs))
+                            graph-width age-width))
+                         rows))
+          'row-of row-of
+          'current (row-of (hashmap-ref current-node 'id))
+          'current-node current-node
+          'next-change-secs (apply min (map (lambda (node)
+                                              (undotree/secs-to-label-change
+                                               (hashmap-ref node 'age-secs)))
+                                            nodes)))))

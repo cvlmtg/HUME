@@ -38,7 +38,7 @@ The load call accepts an optional config, a hashmap with symbol keys, which
 the plugin's own code reads back. It is the only way to pass configuration:
 
 ```scheme
-(load-plugin! "alice/my-theme" #:config (hashmap (make-default-comparator) 'variant "dark"))
+(load-plugin! "alice/my-theme" #:config (hash 'variant "dark"))
 ```
 
 ```scheme
@@ -193,7 +193,7 @@ the plugin rather than tracking who drew what:
 
 ```scheme
 ; alice/rust-tools/plugin.scm
-(define checked (hashmap (make-default-comparator)))     ; per-buffer state
+(define checked (hash))     ; per-buffer state
 (register-hook! 'on-buffer-open
   (lambda (pane) (set! checked (hashmap-set checked (buffer-key pane) #f))))
 (register-hook! 'on-buffer-close

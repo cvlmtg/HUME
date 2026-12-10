@@ -11,7 +11,7 @@
 (define (md-lists/numbered-lists-of pane groups line-of)
   (md-lists/numbered-lists groups line-of
     (lambda (start end)
-      (cons (line->char-offset pane start) (buffer-lines pane #:range (hashmap (make-default-comparator) 'start-line start 'end-line end))))))
+      (cons (line->char-offset pane start) (buffer-lines pane #:range (hash 'start-line start 'end-line end))))))
 
 (define (md-lists/prefix-edits pane prefixes)
   (let ([sels (buffer-selections pane)])

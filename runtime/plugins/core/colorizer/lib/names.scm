@@ -1,7 +1,7 @@
 ;;; core:colorizer — names.scm. See README.md.
 
 (define colorizer/names
-  (hashmap (make-default-comparator)
+  (hash
     "aliceblue" "f0f8ff"
     "antiquewhite" "faebd7"
     "aqua" "00ffff"
