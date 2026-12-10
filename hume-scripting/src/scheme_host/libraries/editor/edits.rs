@@ -22,30 +22,30 @@ const EXPECT_GENERATION: NamedParameter = keyword("expect-generation");
 
 const APPLY_TEXT_EDITS: Keyed<2, 1> = Keyed {
     named: &[EXPECT_GENERATION],
-    function: cmd!(apply_text_edits),
+    function: apply_text_edits,
 };
 
 const APPLY_WORKSPACE_EDIT: Keyed<2, 1> = Keyed {
     named: &[EXPECT_GENERATION],
-    function: cmd!(apply_workspace_edit),
+    function: apply_workspace_edit,
 };
 
 const EDIT_TEXT: Keyed<2, 1> = Keyed {
     named: &[EXPECT_GENERATION],
-    function: cmd!(edit_text),
+    function: edit_text,
 };
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::with_parameters("apply-text-edits!", &APPLY_TEXT_EDITS),
     HostNative::with_parameters("apply-workspace-edit!", &APPLY_WORKSPACE_EDIT),
     HostNative::with_parameters("edit-text!", &EDIT_TEXT),
-    HostNative::new("goto-location!", Arity::Exactly(2), cmd!(goto_location)),
-    HostNative::new("goto-revision!", Arity::Exactly(2), cmd!(goto_revision)),
-    HostNative::new("insert-key!", Arity::Exactly(2), cmd!(insert_key)),
+    HostNative::new("goto-location!", Arity::Exactly(2), goto_location),
+    HostNative::new("goto-revision!", Arity::Exactly(2), goto_revision),
+    HostNative::new("insert-key!", Arity::Exactly(2), insert_key),
 ];
 
 pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
-    HostNative::new("%paste-text!", Arity::Exactly(2), cmd!(paste_text)),
+    HostNative::new("%paste-text!", Arity::Exactly(2), paste_text),
     HostNative::new(
         "%start-paste-finish!",
         Arity::Exactly(0),

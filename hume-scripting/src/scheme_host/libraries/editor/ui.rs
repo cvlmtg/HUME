@@ -18,22 +18,22 @@ use crate::scheme_host::{ScriptCtx, convert, decode};
 
 const PROMPT: Keyed<3, 1> = Keyed {
     named: &[keyword("prefill")],
-    function: cmd!(prompt),
+    function: prompt,
 };
 
 const SHOW_POPUP: Keyed<2, 3> = Keyed {
     named: &[keyword("anchor"), keyword("kind"), keyword("lang")],
-    function: cmd!(show_popup),
+    function: show_popup,
 };
 
 const SHOW_DRAWER_LIST: Keyed<3, 3> = Keyed {
     named: &[keyword("selected"), keyword("truncate"), keyword("render")],
-    function: cmd!(show_drawer_list),
+    function: show_drawer_list,
 };
 
 const UPDATE_DRAWER_LIST: Keyed<4, 1> = Keyed {
     named: &[keyword("render")],
-    function: cmd!(update_drawer_list),
+    function: update_drawer_list,
 };
 
 const PICKER: Keyed<3, 6> = Keyed {
@@ -45,49 +45,41 @@ const PICKER: Keyed<3, 6> = Keyed {
         keyword("render"),
         keyword("on-close"),
     ],
-    function: cmd!(picker),
+    function: picker,
 };
 
 const PICKER_SOURCE_SPAWN: Keyed<3, 3> = Keyed {
     named: &[keyword("cwd"), keyword("nul"), keyword("ok-exit-codes")],
-    function: cmd!(picker_source_spawn),
+    function: picker_source_spawn,
 };
 
 const PICKER_MOVE: Keyed<2, 1> = Keyed {
     named: &[keyword("by")],
-    function: cmd!(picker_move),
+    function: picker_move,
 };
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::with_parameters("prompt!", &PROMPT),
-    HostNative::new("on-next-char!", Arity::Exactly(1), cmd!(on_next_char)),
+    HostNative::new("on-next-char!", Arity::Exactly(1), on_next_char),
     HostNative::with_parameters("show-popup!", &SHOW_POPUP),
-    HostNative::new("close-popup!", Arity::Exactly(1), cmd!(close_popup)),
-    HostNative::new("show-menu!", Arity::Exactly(3), cmd!(show_menu)),
-    HostNative::new("close-menu!", Arity::Exactly(1), cmd!(close_menu)),
+    HostNative::new("close-popup!", Arity::Exactly(1), close_popup),
+    HostNative::new("show-menu!", Arity::Exactly(3), show_menu),
+    HostNative::new("close-menu!", Arity::Exactly(1), close_menu),
     HostNative::with_parameters("show-drawer-list!", &SHOW_DRAWER_LIST),
-    HostNative::new("close-drawer!", Arity::Exactly(1), cmd!(close_drawer)),
+    HostNative::new("close-drawer!", Arity::Exactly(1), close_drawer),
     HostNative::with_parameters("update-drawer-list!", &UPDATE_DRAWER_LIST),
-    HostNative::new(
-        "drawer-selection",
-        Arity::Exactly(1),
-        cmd!(drawer_selection),
-    ),
+    HostNative::new("drawer-selection", Arity::Exactly(1), drawer_selection),
     HostNative::with_parameters("picker!", &PICKER),
-    HostNative::new("picker-push!", Arity::Exactly(2), cmd!(picker_push)),
-    HostNative::new("picker-replace!", Arity::Exactly(2), cmd!(picker_replace)),
+    HostNative::new("picker-push!", Arity::Exactly(2), picker_push),
+    HostNative::new("picker-replace!", Arity::Exactly(2), picker_replace),
     HostNative::with_parameters("picker-source-spawn!", &PICKER_SOURCE_SPAWN),
-    HostNative::new(
-        "picker-source-stop!",
-        Arity::Exactly(1),
-        cmd!(picker_source_stop),
-    ),
-    HostNative::new("picker-close!", Arity::Exactly(1), cmd!(picker_close)),
+    HostNative::new("picker-source-stop!", Arity::Exactly(1), picker_source_stop),
+    HostNative::new("picker-close!", Arity::Exactly(1), picker_close),
     HostNative::with_parameters("picker-move!", &PICKER_MOVE),
 ];
 
 pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
-    HostNative::new("%live-picker!", Arity::Exactly(8), cmd!(live_picker)),
+    HostNative::new("%live-picker!", Arity::Exactly(8), live_picker),
     HostNative::new("%callable?", Arity::Exactly(2), is_callable),
 ];
 

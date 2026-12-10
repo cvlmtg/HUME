@@ -13,16 +13,8 @@ use crate::scheme_host::{ScriptCtx, convert, decode};
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("set-option!", Arity::Exactly(2), set_option),
     HostNative::new("get-option", Arity::Exactly(1), get_option),
-    HostNative::new(
-        "set-buffer-option!",
-        Arity::Exactly(3),
-        cmd!(set_buffer_option),
-    ),
-    HostNative::new(
-        "get-buffer-option",
-        Arity::Exactly(2),
-        cmd!(get_buffer_option),
-    ),
+    HostNative::new("set-buffer-option!", Arity::Exactly(3), set_buffer_option),
+    HostNative::new("get-buffer-option", Arity::Exactly(2), get_buffer_option),
     HostNative::new("set-scope-styles!", Arity::Exactly(1), set_scope_styles),
 ];
 

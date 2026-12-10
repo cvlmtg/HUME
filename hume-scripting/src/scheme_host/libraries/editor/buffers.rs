@@ -25,27 +25,27 @@ const DISCARD_UNSAVED: NamedParameter = keyword("discard-unsaved");
 
 const FOCUSED_PANE: Keyed<0, 1> = Keyed {
     named: &[IN_SCOPE],
-    function: cmd!(focused_pane),
+    function: focused_pane,
 };
 
 const BUFFER_DISPLAY_PATH: Keyed<1, 1> = Keyed {
     named: &[RELATIVE],
-    function: cmd!(buffer_display_path),
+    function: buffer_display_path,
 };
 
 const BUFFER_TEXT: Keyed<1, 1> = Keyed {
     named: &[RANGE],
-    function: cmd!(buffer_text),
+    function: buffer_text,
 };
 
 const BUFFER_LINES: Keyed<1, 1> = Keyed {
     named: &[RANGE],
-    function: cmd!(buffer_lines),
+    function: buffer_lines,
 };
 
 const CLOSE_BUFFER: Keyed<1, 1> = Keyed {
     named: &[DISCARD_UNSAVED],
-    function: cmd!(close_buffer),
+    function: close_buffer,
 };
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
@@ -59,117 +59,73 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     ),
     HostNative::new("selection-end-char", Arity::Exactly(1), selection_end_char),
     HostNative::new("selection-primary?", Arity::Exactly(1), selection_primary),
-    HostNative::new(
-        "buffer-selections",
-        Arity::Exactly(1),
-        cmd!(buffer_selections),
-    ),
+    HostNative::new("buffer-selections", Arity::Exactly(1), buffer_selections),
     HostNative::new(
         "selections-linewise?",
         Arity::Exactly(1),
-        cmd!(selections_linewise),
+        selections_linewise,
     ),
     HostNative::new(
         "selections-charwise?",
         Arity::Exactly(1),
-        cmd!(selections_charwise),
+        selections_charwise,
     ),
     HostNative::with_parameters("focused-pane", &FOCUSED_PANE),
-    HostNative::new("buffers", Arity::Exactly(0), cmd!(open_buffers)),
-    HostNative::new("panes", Arity::Exactly(0), cmd!(open_panes)),
-    HostNative::new("buffer-panes", Arity::Exactly(1), cmd!(buffer_panes)),
+    HostNative::new("buffers", Arity::Exactly(0), open_buffers),
+    HostNative::new("panes", Arity::Exactly(0), open_panes),
+    HostNative::new("buffer-panes", Arity::Exactly(1), buffer_panes),
     HostNative::new("buffer-key", Arity::Exactly(1), buffer_key),
-    HostNative::new("buffer-path", Arity::Exactly(1), cmd!(buffer_path)),
+    HostNative::new("buffer-path", Arity::Exactly(1), buffer_path),
     HostNative::with_parameters("buffer-display-path", &BUFFER_DISPLAY_PATH),
-    HostNative::new("buffer-name", Arity::Exactly(1), cmd!(buffer_name)),
-    HostNative::new("buffer-dirty?", Arity::Exactly(1), cmd!(buffer_dirty)),
-    HostNative::new(
-        "buffer-read-only?",
-        Arity::Exactly(1),
-        cmd!(buffer_read_only),
-    ),
-    HostNative::new("buffer-live?", Arity::Exactly(1), cmd!(buffer_live)),
-    HostNative::new("pane-live?", Arity::Exactly(1), cmd!(pane_live)),
+    HostNative::new("buffer-name", Arity::Exactly(1), buffer_name),
+    HostNative::new("buffer-dirty?", Arity::Exactly(1), buffer_dirty),
+    HostNative::new("buffer-read-only?", Arity::Exactly(1), buffer_read_only),
+    HostNative::new("buffer-live?", Arity::Exactly(1), buffer_live),
+    HostNative::new("pane-live?", Arity::Exactly(1), pane_live),
     HostNative::with_parameters("buffer-text", &BUFFER_TEXT),
-    HostNative::new(
-        "buffer-line-count",
-        Arity::Exactly(1),
-        cmd!(buffer_line_count),
-    ),
-    HostNative::new(
-        "buffer-char-count",
-        Arity::Exactly(1),
-        cmd!(buffer_char_count),
-    ),
+    HostNative::new("buffer-line-count", Arity::Exactly(1), buffer_line_count),
+    HostNative::new("buffer-char-count", Arity::Exactly(1), buffer_char_count),
     HostNative::with_parameters("buffer-lines", &BUFFER_LINES),
-    HostNative::new(
-        "buffer-cursor-line",
-        Arity::Exactly(1),
-        cmd!(buffer_cursor_line),
-    ),
-    HostNative::new(
-        "char-offset->line",
-        Arity::Exactly(2),
-        cmd!(char_offset_to_line),
-    ),
-    HostNative::new(
-        "line->char-offset",
-        Arity::Exactly(2),
-        cmd!(line_to_char_offset),
-    ),
-    HostNative::new("viewport-range", Arity::Exactly(1), cmd!(viewport_range)),
+    HostNative::new("buffer-cursor-line", Arity::Exactly(1), buffer_cursor_line),
+    HostNative::new("char-offset->line", Arity::Exactly(2), char_offset_to_line),
+    HostNative::new("line->char-offset", Arity::Exactly(2), line_to_char_offset),
+    HostNative::new("viewport-range", Arity::Exactly(1), viewport_range),
     HostNative::new(
         "buffer-viewport-ranges",
         Arity::Exactly(1),
-        cmd!(buffer_viewport_ranges),
+        buffer_viewport_ranges,
     ),
-    HostNative::new(
-        "buffer-generation",
-        Arity::Exactly(1),
-        cmd!(buffer_generation),
-    ),
-    HostNative::new("buffer-search", Arity::Exactly(2), cmd!(buffer_search)),
+    HostNative::new("buffer-generation", Arity::Exactly(1), buffer_generation),
+    HostNative::new("buffer-search", Arity::Exactly(2), buffer_search),
     HostNative::new(
         "word-search-pattern",
         Arity::Exactly(2),
-        cmd!(word_search_pattern),
+        word_search_pattern,
     ),
     HostNative::new(
         "symbol-under-cursor",
         Arity::Exactly(1),
-        cmd!(symbol_under_cursor),
+        symbol_under_cursor,
     ),
-    HostNative::new(
-        "buffer-undo-tree",
-        Arity::Exactly(1),
-        cmd!(buffer_undo_tree),
-    ),
-    HostNative::new("open-buffer!", Arity::Exactly(1), cmd!(open_buffer)),
+    HostNative::new("buffer-undo-tree", Arity::Exactly(1), buffer_undo_tree),
+    HostNative::new("open-buffer!", Arity::Exactly(1), open_buffer),
     HostNative::with_parameters("close-buffer!", &CLOSE_BUFFER),
-    HostNative::new(
-        "switch-to-buffer!",
-        Arity::Exactly(2),
-        cmd!(switch_to_buffer),
-    ),
+    HostNative::new("switch-to-buffer!", Arity::Exactly(2), switch_to_buffer),
     HostNative::new(
         "show-read-only-buffer!",
         Arity::Exactly(3),
-        cmd!(show_read_only_buffer),
+        show_read_only_buffer,
     ),
-    HostNative::new(
-        "diff-buffer-lines",
-        Arity::Exactly(2),
-        cmd!(diff_buffer_lines),
-    ),
+    HostNative::new("diff-buffer-lines", Arity::Exactly(2), diff_buffer_lines),
     HostNative::new(
         "buffer-revision-diff",
         Arity::Exactly(2),
-        cmd!(buffer_revision_diff),
+        buffer_revision_diff,
     ),
     HostNative::new(
         "buffer-changes-since",
         Arity::Exactly(2),
-        cmd!(buffer_changes_since),
+        buffer_changes_since,
     ),
 ];
 

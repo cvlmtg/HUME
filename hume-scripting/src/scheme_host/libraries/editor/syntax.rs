@@ -60,7 +60,7 @@ const CONFIGURE_LANGUAGE: Keyed<1, { LanguageField::ALL.len() }> = Keyed {
 
 const SYNTAX_CAPTURES: Keyed<3, 1> = Keyed {
     named: &[keyword("ranges")],
-    function: cmd!(syntax_captures),
+    function: syntax_captures,
 };
 
 pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[HostNative::new(
@@ -88,9 +88,9 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new(
         "parsed-text-captures",
         Arity::Exactly(3),
-        cmd!(parsed_text_captures),
+        parsed_text_captures,
     ),
-    HostNative::new("fold-start?", Arity::Exactly(2), cmd!(fold_start)),
+    HostNative::new("fold-start?", Arity::Exactly(2), fold_start),
     HostNative::new("bundled-languages", Arity::Exactly(0), bundled_languages),
 ];
 

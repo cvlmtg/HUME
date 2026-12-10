@@ -23,7 +23,7 @@ const RUN_CAPTURE: Keyed<2, 1> = Keyed {
 
 const SPAWN_ASYNC: Keyed<3, 1> = Keyed {
     named: &[CWD],
-    function: cmd!(spawn_async),
+    function: spawn_async,
 };
 
 const RUN_INLINE_OUTPUT: Keyed<2, 2> = Keyed {
@@ -34,10 +34,10 @@ const RUN_INLINE_OUTPUT: Keyed<2, 2> = Keyed {
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::with_parameters("run-capture!", &RUN_CAPTURE),
     HostNative::with_parameters("spawn-async!", &SPAWN_ASYNC),
-    HostNative::new("cancel-async!", Arity::Exactly(1), cmd!(cancel_async)),
+    HostNative::new("cancel-async!", Arity::Exactly(1), cancel_async),
     HostNative::with_parameters("run-inline-output!", &RUN_INLINE_OUTPUT),
     HostNative::new("find-program", Arity::Exactly(1), find_program),
-    HostNative::new("path-programs", Arity::Exactly(3), cmd!(path_programs)),
+    HostNative::new("path-programs", Arity::Exactly(3), path_programs),
 ];
 
 /// `(run-capture! cmd args #:cwd dir)`: see [`process::run_capture`]. A

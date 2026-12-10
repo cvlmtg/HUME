@@ -10,8 +10,8 @@ use crate::scheme_host::libraries::raise;
 use crate::scheme_host::{ScriptCtx, decode};
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::new("after!", Arity::Exactly(2), cmd!(after)),
-    HostNative::new("cancel-timer!", Arity::Exactly(1), cmd!(cancel_timer)),
+    HostNative::new("after!", Arity::Exactly(2), after),
+    HostNative::new("cancel-timer!", Arity::Exactly(1), cancel_timer),
 ];
 
 /// `(after! ms thunk)`: a timer for `cancel-timer!`. See [`timers::after`].

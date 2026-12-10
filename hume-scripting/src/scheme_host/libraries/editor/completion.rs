@@ -38,23 +38,15 @@ const COMPLETION_EMIT: Keyed<2, 4> = Keyed {
         keyword("span"),
         keyword("prefix"),
     ],
-    function: cmd!(completion_emit),
+    function: completion_emit,
 };
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::with_parameters("register-completion-source!", &REGISTER_COMPLETION_SOURCE),
     HostNative::with_parameters("completion-emit!", &COMPLETION_EMIT),
-    HostNative::new("completion-top", Arity::Exactly(1), cmd!(completion_top)),
-    HostNative::new(
-        "completion-accept!",
-        Arity::Exactly(1),
-        cmd!(completion_accept),
-    ),
-    HostNative::new(
-        "completion-dismiss!",
-        Arity::Exactly(0),
-        cmd!(completion_dismiss),
-    ),
+    HostNative::new("completion-top", Arity::Exactly(1), completion_top),
+    HostNative::new("completion-accept!", Arity::Exactly(1), completion_accept),
+    HostNative::new("completion-dismiss!", Arity::Exactly(0), completion_dismiss),
     HostNative::new(
         "set-completion-triggers!",
         Arity::Exactly(3),
@@ -63,13 +55,13 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new(
         "set-attachment-completion-triggers!",
         Arity::Exactly(5),
-        cmd!(set_attachment_completion_triggers),
+        set_attachment_completion_triggers,
     ),
     HostNative::new("set-hook-triggers!", Arity::Exactly(3), set_hook_triggers),
     HostNative::new(
         "set-attachment-hook-triggers!",
         Arity::Exactly(5),
-        cmd!(set_attachment_hook_triggers),
+        set_attachment_hook_triggers,
     ),
 ];
 

@@ -13,9 +13,12 @@ use super::{RuntimeFile, ScriptCtx, ScriptEmbedding, convert};
 use crate::procedures::fs::FsError;
 
 /// A native function that refuses, with the text of
-/// [`SessionHost::check_live`](crate::session_host::SessionHost::check_live), where
-/// the session's mode does not admit a `cmd` call, and otherwise runs
-/// `function`. The gate runs before `function` decodes an argument. It is a
+/// [`SessionHost::check_live`](crate::session_host::SessionHost::check_live),
+/// where the session has no live editor state, and otherwise runs
+/// `function`: for a native that reaches no live state through the host and
+/// still acts on the running editor, which a config's top level has none of.
+/// A native that reaches live state needs none, since the host's live gates
+/// refuse it. The check runs before `function` decodes an argument. It is a
 /// [`NativeFn`](hume_scheme::NativeFn) or a [`SpecFn`] as `function` is.
 macro_rules! cmd {
     ($function:path) => {

@@ -180,19 +180,30 @@ fn set_register_prefix_at_init_errors() {
 
 // ── init-mode guards for buffer lifecycle builtins ────────────────────────
 
-/// `(close-buffer! …)` called from init.scm with a malformed `pane` raises
-/// the init gate's error, not a type error: the gate runs before any
-/// argument decodes.
+/// Binds `p` to a pane value, as a command the editor runs is handed one,
+/// so code `init.scm` evaluates afterwards can pass it.
+fn bind_pane(h: &mut SchemeHost, mock: &mut MockHost) {
+    h.eval_source(
+        r#"(define p #f) (define-command! "keep-pane" "" (lambda (pane) (set! p pane)))"#,
+        mock,
+    )
+    .expect("the command defines");
+    let pane = ScriptValue::Pane(PaneHandle::buffer_only(BufferId::default()));
+    h.call_script_cmd_by_name("keep-pane", vec![pane], mock)
+        .expect("the command runs");
+}
+
+/// `(close-buffer! …)` called from init.scm raises the init gate's error:
+/// there is no buffer to close while the config loads.
 #[test]
 fn close_buffer_errors_in_init_mode() {
     let mut h = host();
     let mut mock = MockHost::new();
-    let err = h
-        .eval_source("(close-buffer! (quote ()))", &mut mock)
-        .unwrap_err();
+    bind_pane(&mut h, &mut mock);
+    let err = h.eval_source("(close-buffer! p)", &mut mock).unwrap_err();
     assert_eq!(
         err,
-        "not available during init evaluation\nsource:1:1\n(close-buffer! (quote ()))"
+        "not available during init evaluation\nsource:1:1\n(close-buffer! p)"
     );
 }
 
@@ -201,13 +212,13 @@ fn close_buffer_errors_in_init_mode() {
 fn switch_to_buffer_errors_in_init_mode() {
     let mut h = host();
     let mut mock = MockHost::new();
+    bind_pane(&mut h, &mut mock);
     let err = h
-        .eval_source("(switch-to-buffer! (quote ()) (quote ()))", &mut mock)
+        .eval_source("(switch-to-buffer! p p)", &mut mock)
         .unwrap_err();
     assert_eq!(
         err,
-        "not available during init evaluation\nsource:1:1\n\
-         (switch-to-buffer! (quote ()) (quote ()))"
+        "not available during init evaluation\nsource:1:1\n(switch-to-buffer! p p)"
     );
 }
 

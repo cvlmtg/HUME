@@ -31,8 +31,8 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::with_parameters("bind-key!", &BIND_KEY),
     HostNative::with_parameters("bind-key-extend!", &BIND_KEY_EXTEND),
     HostNative::with_parameters("unbind-key!", &UNBIND_KEY),
-    HostNative::new("attach-keymap!", Arity::Exactly(2), cmd!(attach_keymap)),
-    HostNative::new("detach-keymap!", Arity::Exactly(2), cmd!(detach_keymap)),
+    HostNative::new("attach-keymap!", Arity::Exactly(2), attach_keymap),
+    HostNative::new("detach-keymap!", Arity::Exactly(2), detach_keymap),
     HostNative::new(
         "set-register-prefix!",
         Arity::Exactly(1),

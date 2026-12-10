@@ -33,7 +33,7 @@ const LSP_REQUEST: Keyed<4, 7> = Keyed {
         keyword("require-focus"),
         keyword("tracked"),
     ],
-    function: cmd!(lsp_request),
+    function: lsp_request,
 };
 
 const LSP_REQUEST_ALL: Keyed<4, 6> = Keyed {
@@ -45,7 +45,7 @@ const LSP_REQUEST_ALL: Keyed<4, 6> = Keyed {
         keyword("require-focus"),
         keyword("tracked"),
     ],
-    function: cmd!(lsp_request_all),
+    function: lsp_request_all,
 };
 
 const REGISTER_LSP_SERVER: Keyed<1, 5> = Keyed {
@@ -61,17 +61,17 @@ const REGISTER_LSP_SERVER: Keyed<1, 5> = Keyed {
 
 const LSP_NOTIFY: Keyed<3, 2> = Keyed {
     named: &[keyword("feature"), keyword("to")],
-    function: cmd!(lsp_notify),
+    function: lsp_notify,
 };
 
 const LSP_CAPABILITY: Keyed<1, 2> = Keyed {
     named: &[keyword("feature"), keyword("method")],
-    function: cmd!(lsp_capability),
+    function: lsp_capability,
 };
 
 const LSP_ROUTE: Keyed<1, 2> = Keyed {
     named: &[keyword("feature"), keyword("method")],
-    function: cmd!(lsp_route),
+    function: lsp_route,
 };
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
@@ -98,7 +98,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     ),
     HostNative::new("lsp-stop!", Arity::Exactly(1), cmd!(lsp_stop)),
     HostNative::new("lsp-restart!", Arity::Exactly(1), cmd!(lsp_restart)),
-    HostNative::new("lsp-show-status!", Arity::Exactly(1), cmd!(lsp_show_status)),
+    HostNative::new("lsp-show-status!", Arity::Exactly(1), lsp_show_status),
     HostNative::with_parameters("lsp-request!", &LSP_REQUEST),
     HostNative::with_parameters("lsp-request-all!", &LSP_REQUEST_ALL),
     HostNative::with_parameters("lsp-notify!", &LSP_NOTIFY),
@@ -107,72 +107,60 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(2),
         config!(register_lsp_notification_hook),
     ),
-    HostNative::new(
-        "lsp-capabilities",
-        Arity::Exactly(1),
-        cmd!(lsp_capabilities),
-    ),
+    HostNative::new("lsp-capabilities", Arity::Exactly(1), lsp_capabilities),
     HostNative::with_parameters("lsp-capability", &LSP_CAPABILITY),
-    HostNative::new("lsp-servers", Arity::Exactly(1), cmd!(lsp_servers)),
+    HostNative::new("lsp-servers", Arity::Exactly(1), lsp_servers),
     HostNative::with_parameters("lsp-route", &LSP_ROUTE),
     HostNative::new("lsp-server-name", Arity::Exactly(1), lsp_server_name),
-    HostNative::new(
-        "lsp-server-status",
-        Arity::Exactly(0),
-        cmd!(lsp_server_status),
-    ),
+    HostNative::new("lsp-server-status", Arity::Exactly(0), lsp_server_status),
     HostNative::new(
         "lsp-server-registered?",
         Arity::Exactly(1),
         lsp_server_registered,
     ),
     HostNative::new("lsp-supersede-key", Arity::Exactly(0), lsp_supersede_key),
-    HostNative::new("lsp-cancel!", Arity::Exactly(2), cmd!(lsp_cancel)),
+    HostNative::new("lsp-cancel!", Arity::Exactly(2), lsp_cancel),
     HostNative::new(
         "lsp-document-params",
         Arity::Exactly(1),
-        cmd!(lsp_document_params),
+        lsp_document_params,
     ),
     HostNative::new(
         "lsp-position-params",
         Arity::Exactly(1),
-        cmd!(lsp_position_params),
+        lsp_position_params,
     ),
     HostNative::new(
         "lsp-primary-range-params",
         Arity::Exactly(1),
-        cmd!(lsp_primary_range_params),
+        lsp_primary_range_params,
     ),
     HostNative::new(
         "lsp-linewise-ranges-params",
         Arity::Exactly(1),
-        cmd!(lsp_linewise_ranges_params),
+        lsp_linewise_ranges_params,
     ),
-    HostNative::new("track-position!", Arity::Exactly(1), cmd!(track_position)),
+    HostNative::new("track-position!", Arity::Exactly(1), track_position),
     HostNative::new(
         "tracked-position-params",
         Arity::Exactly(1),
-        cmd!(tracked_position_params),
+        tracked_position_params,
     ),
-    HostNative::new(
-        "untrack-position!",
-        Arity::Exactly(1),
-        cmd!(untrack_position),
-    ),
+    HostNative::new("untrack-position!", Arity::Exactly(1), untrack_position),
     HostNative::new(
         "keep-tracked-position!",
         Arity::Exactly(1),
-        cmd!(keep_tracked_position),
+        keep_tracked_position,
     ),
     HostNative::new(
         "lsp-position->char-offset",
         Arity::Exactly(2),
-        cmd!(lsp_position_to_char_offset),
+        lsp_position_to_char_offset,
     ),
     HostNative::new(
         "lsp-range->char-range",
         Arity::Exactly(2),
-        cmd!(lsp_range_to_char_range),
+        lsp_range_to_char_range,
     ),
     HostNative::new(
         "lsp-label-offsets->text",
@@ -183,12 +171,12 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new(
         "lsp-locations->places",
         Arity::Exactly(1),
-        cmd!(lsp_locations_to_places),
+        lsp_locations_to_places,
     ),
     HostNative::new(
         "lsp-locations->merged-places",
         Arity::Exactly(1),
-        cmd!(lsp_locations_to_merged_places),
+        lsp_locations_to_merged_places,
     ),
 ];
 

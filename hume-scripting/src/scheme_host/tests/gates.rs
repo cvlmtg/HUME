@@ -134,6 +134,16 @@ const CMD: &[&str] = &[
     "word-search-pattern",
 ];
 
+/// The private natives `(hume editor)` acts on editor state through, which
+/// are refused where [`CMD`]'s procedures are.
+const PRIVATE_CMD: &[&str] = &[
+    "%apply-paste!",
+    "%live-picker!",
+    "%paste-event-plugins",
+    "%paste-plan",
+    "%paste-text!",
+];
+
 /// The procedures that change the configuration, which a command body
 /// may not.
 const CONFIG: &[&str] = &[
@@ -155,7 +165,7 @@ enum Kind {
 }
 
 fn kind_of(name: &str) -> Kind {
-    if CMD.contains(&name) {
+    if CMD.contains(&name) || PRIVATE_CMD.contains(&name) {
         Kind::Cmd
     } else if CONFIG.contains(&name) {
         Kind::Config
@@ -196,7 +206,7 @@ fn the_list_calls_each_name_once_and_every_gated_name() {
             "{call} does not call {name}"
         );
     }
-    for gated in CMD.iter().chain(CONFIG) {
+    for gated in CMD.iter().chain(PRIVATE_CMD).chain(CONFIG) {
         assert!(listed.contains(gated), "the list has no call of {gated}");
     }
 }
@@ -212,7 +222,12 @@ enum Mode {
 
 /// The first line of the report `call` ends in, or `None` when it returns,
 /// run in `mode`.
-fn ending(host: &mut SchemeHost, editor: &mut SiteHost, mode: Mode, call: &str) -> Option<String> {
+fn ending(
+    host: &mut SchemeHost,
+    editor: &mut RecordingHost,
+    mode: Mode,
+    call: &str,
+) -> Option<String> {
     let (session, inside) = match mode {
         Mode::Init => (EvalSession::Init, false),
         Mode::PluginLoad => (EvalSession::Init, true),
@@ -239,18 +254,24 @@ fn ending(host: &mut SchemeHost, editor: &mut SiteHost, mode: Mode, call: &str) 
     }
 }
 
+/// A host whose scripts import every library a call of [`CALLS`] needs.
+fn matrix_host() -> SchemeHost {
+    let (mut host, _) = host();
+    run_on(
+        &mut host,
+        &mut RecordingHost::new(),
+        "(import (hume editor) (hume %editor) (hume fs) (hume platform) (hume process) (hume text) (srfi 128))",
+    );
+    host
+}
+
 #[test]
 fn every_call_ends_in_the_gate_of_its_kind_in_each_mode() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut host, _) = host();
-    let mut editor = site(&dir);
-    run_on(
-        &mut host,
-        &mut editor,
-        "(import (hume editor) (hume fs) (hume platform) (hume process) (hume text) (srfi 128))",
-    );
-    run_on(&mut host, &mut editor, "(define p #f) (define k #f)");
+    let mut host = matrix_host();
+    let mut wrong = Vec::new();
     for &(name, call) in CALLS {
+        let mut editor = recording(&mut host, &dir);
         let kind = kind_of(name);
         for mode in [
             Mode::Init,
@@ -264,17 +285,18 @@ fn every_call_ends_in_the_gate_of_its_kind_in_each_mode() {
                 _ => None,
             };
             let ended = ending(&mut host, &mut editor, mode, call);
-            match refusal {
-                Some(text) => assert_eq!(ended.as_deref(), Some(text), "{call} in {mode:?}"),
-                None => assert!(
-                    ended
-                        .as_deref()
-                        .is_none_or(|line| line != CMD_REFUSAL && line != CONFIG_REFUSAL),
-                    "{call} in {mode:?} ends in {ended:?}"
-                ),
+            let as_expected = match refusal {
+                Some(text) => ended.as_deref() == Some(text),
+                None => ended
+                    .as_deref()
+                    .is_none_or(|line| line != CMD_REFUSAL && line != CONFIG_REFUSAL),
+            };
+            if !as_expected {
+                wrong.push(format!("{call} in {mode:?} ends in {ended:?}"));
             }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A write refused inside an `on-paste` handler.
@@ -301,12 +323,7 @@ fn recording(host: &mut SchemeHost, dir: &tempfile::TempDir) -> RecordingHost {
 #[test]
 fn no_call_changes_the_editor_inside_an_on_paste_handler() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut host, _) = host();
-    run_on(
-        &mut host,
-        &mut RecordingHost::new(),
-        "(import (hume editor) (hume %editor) (hume fs) (hume platform) (hume process) (hume text) (srfi 128))",
-    );
+    let mut host = matrix_host();
     for &(_, call) in CALLS {
         let mut editor = recording(&mut host, &dir);
         let free = run_session_on(&mut host, &mut editor, call);

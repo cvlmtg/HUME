@@ -38,13 +38,10 @@ pub(crate) trait RunOutput {
 ///
 /// Errors are text, which a native raises as a Scheme error.
 pub(crate) struct RunState<'a> {
-    /// Access to all live editor state during evaluation, read-only while a
-    /// read-only scope is open (see [`SessionHost`]).
-    ///
-    /// In `EvalSession::Init`, the natives that call `host.buffers()`'s
-    /// methods refuse first (`SessionHost::check_live`), except `cwd` and `set-cwd!`,
-    /// which read and set the working directory init may use; the init-only
-    /// method (`host.settings().set_global_option`) is always safe.
+    /// The editor, reached through the gate of each call's kind (see
+    /// [`SessionHost`]): a live call is refused where the mode has no live
+    /// editor state (`Init`, `PluginLoad`), and a write while a read-only
+    /// scope is open.
     pub(crate) host: SessionHost<'a>,
     /// The persistent registries (`hooks`, `lazy_registry`, `plugin_records`).
     /// Borrowed as a unit, disjoint from the interpreter.
@@ -102,7 +99,7 @@ pub(crate) enum EvalSession {
 /// init-top-level state from the eager-plugin-load-during-init state, which
 /// have different gate outcomes (see the table below).
 ///
-/// | State                              | `check_live` (`cmd` kind) | `require_config` (`config` kind) | `require_top_level` |
+/// | State                              | live host calls (`SessionHost::check_live`) | `require_config` (`config` kind) | `require_top_level` |
 /// |-------------------------------------|:---:|:---:|:---:|
 /// | `Init` (init.scm top level)         | ✗ | ✓ | ✓ |
 /// | `PluginLoad` (eager, during init)   | ✗ | ✓ | ✗ |

@@ -23,58 +23,54 @@ use crate::types::{ConcealOverlaps, ScopedSpans, TextFormatSpec};
 
 const SET_EOL_TEXT: Keyed<3, 1> = Keyed {
     named: &[keyword("hide-on-insert-line")],
-    function: cmd!(set_eol_text),
+    function: set_eol_text,
 };
 
 const SET_CONCEALS: Keyed<3, 1> = Keyed {
     named: &[keyword("overlaps")],
-    function: cmd!(set_conceals),
+    function: set_conceals,
 };
 
 const DIAGNOSTICS_FOR_BUFFER: Keyed<1, 2> = Keyed {
     named: &[keyword("severity"), keyword("range")],
-    function: cmd!(diagnostics_for_buffer),
+    function: diagnostics_for_buffer,
 };
 
 const DIAGNOSTIC_COUNTS: Keyed<1, 1> = Keyed {
     named: &[keyword("severity")],
-    function: cmd!(diagnostic_counts),
+    function: diagnostic_counts,
 };
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
-    HostNative::new("set-inlay-hints!", Arity::Exactly(3), cmd!(set_inlay_hints)),
+    HostNative::new("set-inlay-hints!", Arity::Exactly(3), set_inlay_hints),
     HostNative::new(
         "register-sign-source!",
         Arity::Exactly(3),
-        cmd!(register_sign_source),
+        register_sign_source,
     ),
     HostNative::new(
         "unregister-sign-source!",
         Arity::Exactly(2),
-        cmd!(unregister_sign_source),
+        unregister_sign_source,
     ),
-    HostNative::new("set-signs!", Arity::Exactly(3), cmd!(set_signs)),
-    HostNative::new(
-        "set-virtual-lines!",
-        Arity::Exactly(3),
-        cmd!(set_virtual_lines),
-    ),
+    HostNative::new("set-signs!", Arity::Exactly(3), set_signs),
+    HostNative::new("set-virtual-lines!", Arity::Exactly(3), set_virtual_lines),
     HostNative::with_parameters("set-eol-text!", &SET_EOL_TEXT),
     HostNative::new(
         "set-extra-highlights!",
         Arity::Exactly(3),
-        cmd!(set_extra_highlights),
+        set_extra_highlights,
     ),
     HostNative::with_parameters("set-conceals!", &SET_CONCEALS),
     HostNative::new(
         "set-line-backgrounds!",
         Arity::Exactly(3),
-        cmd!(set_line_backgrounds),
+        set_line_backgrounds,
     ),
     HostNative::new(
         "set-statusline-text!",
         Arity::Exactly(3),
-        cmd!(set_statusline_text),
+        set_statusline_text,
     ),
     HostNative::with_parameters("diagnostics-for-buffer", &DIAGNOSTICS_FOR_BUFFER),
     HostNative::with_parameters("diagnostic-counts", &DIAGNOSTIC_COUNTS),
