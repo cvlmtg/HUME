@@ -1,6 +1,5 @@
 use std::cell::Cell;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use hume_core::OsWait;
@@ -13,33 +12,26 @@ use hume_scheme::Interrupter;
 /// One watchdog thread persists for the lifetime of the host that owns it
 /// and is re-armed per eval: command dispatch runs on the keystroke hot
 /// path, so spawning and joining an OS thread per eval would be pure
-/// overhead.
+/// overhead. Arming and cancelling only update the state the thread waits
+/// on, so an eval never waits for the thread to be scheduled.
 ///
 /// When an armed budget expires the interpreter is interrupted through the
 /// [`Interrupter`] the eval armed with, which ends the run at its next
 /// check. The script stops whatever it is doing, even inside a `guard` that
 /// catches everything.
 ///
-/// The armed wait loops on `recv_timeout`, and fires only on a timeout with
-/// the [`Budget`] spent: a message already waiting, a pause or a cancel sent
-/// before the deadline, is handled first however late the thread wakes, and
-/// an early or spurious wake re-checks the budget.
-///
-/// [`EvalWatchdog::cancel`] is synchronous: it blocks until the thread
-/// acknowledges it is disarmed and answers whether the budget expired, so no
-/// late fire from the previous arm can leak into the next eval.
+/// The thread interrupts while it holds the lock [`EvalWatchdog::cancel`]
+/// takes, and only for the arm still in place, so once `cancel` returns no
+/// fire of that arm can leak into the next eval. An early or spurious wake
+/// re-checks the [`Budget`].
 pub struct EvalWatchdog {
-    /// The only strong handle: an [`OsWait`] holds a weak one, so it cannot
-    /// keep a dropped watchdog's channel open.
-    tx: Arc<Sender<WatchdogMsg>>,
-    ack_rx: Receiver<bool>,
+    /// The only strong handle besides the thread's own: an [`OsWait`] holds
+    /// a weak one, so it cannot keep a dropped watchdog's state alive.
+    shared: Arc<Shared>,
     thread: Option<std::thread::JoinHandle<()>>,
-    /// Caller-side mirror of the thread's armed/idle state, used only to
-    /// `debug_assert` that `arm`/`cancel` calls stay strictly paired. Checked
-    /// here, on the caller's own thread, rather than in `watchdog_loop`, so
-    /// a violation fails at the actual call site instead of unwinding the
-    /// detached watchdog thread (which would otherwise surface later as a
-    /// misleading "watchdog thread alive" panic on an unrelated `send`).
+    /// Caller-side mirror of whether an arm awaits its cancel, used only to
+    /// `debug_assert` that `arm`/`cancel` calls stay strictly paired. The
+    /// thread clears its own state when it fires, so it cannot tell.
     armed: Cell<bool>,
 }
 
@@ -49,77 +41,99 @@ pub(crate) fn interrupted_message(budget_ms: u64) -> String {
     format!("interrupted: ran past its {budget_ms} ms budget")
 }
 
-enum WatchdogMsg {
-    Arm {
-        budget: Budget,
-        target: Interrupter,
-    },
-    Cancel,
-    /// A wait on the OS started at `at`: stop the budget's clock.
-    /// The sender stamps the time, so a late wake of this thread cannot
-    /// move it.
-    Pause {
-        at: Instant,
-    },
+/// What the watchdog thread and its callers share.
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    /// Signalled when the thread has a new deadline to wait for, or must
+    /// exit.
+    wake: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    armed: Option<Armed>,
+    /// Whether the last arm's budget expired, answered by the next cancel.
+    fired: bool,
+    /// The host is dropping its watchdog: the thread exits.
+    shutdown: bool,
+}
+
+struct Armed {
+    budget: Budget,
+    target: Interrupter,
+}
+
+impl Shared {
+    /// The state, whatever a panicking holder left: every update is a
+    /// single assignment, so no holder leaves it half-written.
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A wait on the OS started at `at`: the armed budget's clock stops.
+    fn pause(&self, at: Instant) {
+        if let Some(armed) = &mut self.lock().armed {
+            armed.budget.pause(at);
+        }
+    }
+
     /// The wait ended at `at`: the clock runs again with the budget it had
-    /// left.
-    Resume {
-        at: Instant,
-    },
-    /// The host is dropping its watchdog: the thread exits. Sent rather than
-    /// signalled by disconnecting, since `Drop` cannot close the sender
-    /// before it joins the thread.
-    Shutdown,
+    /// left, which the thread waits on anew.
+    fn resume(&self, at: Instant) {
+        if let Some(armed) = &mut self.lock().armed {
+            armed.budget.resume(at);
+            self.wake.notify_one();
+        }
+    }
 }
 
 /// Stops an armed budget's clock while a builtin waits on the OS (a child
 /// process, a tree delete), so the budget measures the time spent running
 /// Scheme. Ignored while nothing is armed.
 pub(crate) struct BudgetClock<'a> {
-    tx: &'a Sender<WatchdogMsg>,
+    shared: &'a Shared,
 }
 
 impl BudgetClock<'_> {
     /// Runs `wait` with the clock stopped. The clock restarts when `wait`
     /// returns or unwinds.
     pub(crate) fn waiting<R>(&self, wait: impl FnOnce() -> R) -> R {
-        paused(self.tx, wait)
+        paused(self.shared, wait)
     }
 }
 
-/// Runs `wait` with the clock of the watchdog `tx` sends to stopped,
+/// Runs `wait` with the clock of the watchdog of `shared` stopped,
 /// restarting it when `wait` returns or unwinds.
-fn paused<R>(tx: &Sender<WatchdogMsg>, wait: impl FnOnce() -> R) -> R {
-    struct Restart<'a>(&'a Sender<WatchdogMsg>);
+fn paused<R>(shared: &Shared, wait: impl FnOnce() -> R) -> R {
+    struct Restart<'a>(&'a Shared);
     impl Drop for Restart<'_> {
         fn drop(&mut self) {
-            // Never panic in drop; a failed send means the watchdog
-            // thread is gone.
-            let _ = self.0.send(WatchdogMsg::Resume { at: Instant::now() });
+            self.0.resume(Instant::now());
         }
     }
-    tx.send(WatchdogMsg::Pause { at: Instant::now() })
-        .expect("watchdog thread alive while its clock exists");
-    let _restart = Restart(tx);
+    shared.pause(Instant::now());
+    let _restart = Restart(shared);
     wait()
 }
 
 impl EvalWatchdog {
     /// Spawn the persistent watchdog thread (idle until the first [`Self::arm`]).
     pub fn new() -> Self {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let (ack_tx, ack_rx) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || watchdog_loop(rx, ack_tx));
+        let shared = Arc::new(Shared::default());
+        let thread = std::thread::spawn({
+            let shared = Arc::clone(&shared);
+            move || watchdog_loop(&shared)
+        });
         Self {
-            tx: Arc::new(tx),
-            ack_rx,
+            shared,
             thread: Some(thread),
             armed: Cell::new(false),
         }
     }
 
     /// Arm the budget: `target` is interrupted once `budget` elapses, unless
-    /// [`Self::cancel`] arrives first.  Each `arm` must be paired with one
+    /// [`Self::cancel`] comes first. Each `arm` must be paired with one
     /// `cancel` after the eval returns.
     pub(crate) fn arm(&self, target: Interrupter, budget: Duration) {
         let was_armed = self.armed.replace(true);
@@ -127,53 +141,49 @@ impl EvalWatchdog {
             !was_armed,
             "EvalWatchdog::arm called while already armed: missing cancel() after the previous eval"
         );
-        self.send(WatchdogMsg::Arm {
+        self.shared.lock().armed = Some(Armed {
             budget: Budget::new(Instant::now(), budget),
             target,
         });
+        self.shared.wake.notify_one();
     }
 
-    /// Defuse the current arm and wait for the thread to acknowledge:
-    /// `true` when the budget expired and the target was interrupted.
+    /// Defuse the current arm: `true` when the budget expired and the target
+    /// was interrupted. No fire of the arm can follow.
     ///
     /// Always called after eval returns, on both success and error paths.
     pub fn cancel(&self) -> bool {
         self.armed.set(false);
-        self.send(WatchdogMsg::Cancel);
-        self.ack_rx
-            .recv()
-            .expect("watchdog thread alive while EvalWatchdog exists")
+        let mut state = self.shared.lock();
+        state.armed = None;
+        std::mem::take(&mut state.fired)
     }
 
     /// A handle a builtin stops this watchdog's clock with while it waits.
     pub(crate) fn clock(&self) -> BudgetClock<'_> {
-        BudgetClock { tx: &self.tx }
+        BudgetClock {
+            shared: &self.shared,
+        }
     }
 
     /// Connects [`Self::clock`]'s pause to `wait`, for code below the
     /// scripting layer. Once this watchdog is dropped no budget runs, so
     /// `wait` runs each wait as it is.
     pub(crate) fn connect(&self, wait: &OsWait) {
-        let tx = Arc::downgrade(&self.tx);
-        wait.connect(move |wait| match tx.upgrade() {
-            Some(tx) => paused(&tx, wait),
+        let shared = Arc::downgrade(&self.shared);
+        wait.connect(move |wait| match shared.upgrade() {
+            Some(shared) => paused(&shared, wait),
             None => wait(),
         });
-    }
-
-    fn send(&self, msg: WatchdogMsg) {
-        self.tx
-            .send(msg)
-            .expect("watchdog thread alive while EvalWatchdog exists");
     }
 }
 
 impl Drop for EvalWatchdog {
     fn drop(&mut self) {
-        // Ignore a thread that already exited or panicked: never panic
-        // inside Drop.
-        let _ = self.tx.send(WatchdogMsg::Shutdown);
+        self.shared.lock().shutdown = true;
+        self.shared.wake.notify_one();
         if let Some(thread) = self.thread.take() {
+            // Never panic inside Drop: a thread that panicked is gone.
             let _ = thread.join();
         }
     }
@@ -226,69 +236,38 @@ impl Budget {
     }
 }
 
-fn watchdog_loop(rx: Receiver<WatchdogMsg>, ack_tx: Sender<bool>) {
-    // Whether the last arm's budget expired, answered by the next Cancel.
-    let mut fired = false;
+/// Waits for the armed budget to run out and interrupts its target, until
+/// shutdown. The interrupt happens under the lock, for the arm still in
+/// place.
+fn watchdog_loop(shared: &Shared) {
+    let mut state = shared.lock();
     loop {
-        match rx.recv() {
-            // Idle → armed.
-            Ok(WatchdogMsg::Arm {
-                mut budget,
-                mut target,
-            }) => loop {
-                let next = match budget.left(Instant::now()) {
-                    Some(left) => rx.recv_timeout(left),
-                    None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
-                };
-                match next {
-                    Err(RecvTimeoutError::Timeout) => {
-                        if budget.left(Instant::now()) == Some(Duration::ZERO) {
-                            // The run ends at its next check, and the next
-                            // one with it, until its host clears the
-                            // interrupt.
-                            target.interrupt();
-                            fired = true;
-                            // Back to idle. The caller's unconditional
-                            // cancel arrives later and is acknowledged from
-                            // the idle arm below.
-                            break;
-                        }
-                    }
-                    Ok(WatchdogMsg::Pause { at }) => budget.pause(at),
-                    Ok(WatchdogMsg::Resume { at }) => budget.resume(at),
-                    Ok(WatchdogMsg::Cancel) => {
-                        let _ = ack_tx.send(false);
-                        break;
-                    }
-                    // A second Arm while armed cannot happen (arm/cancel are
-                    // strictly paired by the host's run; `EvalWatchdog::arm`
-                    // debug_asserts this on the caller's own thread), but
-                    // re-arming is the sensible recovery if it ever does. Never
-                    // panic here: this thread is detached, so a panic wouldn't
-                    // surface at the call site; it would instead unwind this
-                    // thread and turn the *next* unrelated `send` into a
-                    // misleading "watchdog thread alive" panic.
-                    Ok(WatchdogMsg::Arm {
-                        budget: b,
-                        target: t,
-                    }) => {
-                        budget = b;
-                        target = t;
-                    }
-                    Ok(WatchdogMsg::Shutdown) => return,
-                    Err(RecvTimeoutError::Disconnected) => return,
-                }
-            },
-            // Cancel while idle: the previous arm already fired (or there was
-            // nothing armed), so acknowledge so the caller's cancel() unblocks.
-            Ok(WatchdogMsg::Cancel) => {
-                let _ = ack_tx.send(std::mem::take(&mut fired));
-            }
-            // A wait with no budget armed, or one that outlived its budget's
-            // expiry: there is no clock to stop.
-            Ok(WatchdogMsg::Pause { .. } | WatchdogMsg::Resume { .. }) => {}
-            Ok(WatchdogMsg::Shutdown) | Err(_) => return,
+        if state.shutdown {
+            return;
         }
+        let left = state
+            .armed
+            .as_ref()
+            .and_then(|armed| armed.budget.left(Instant::now()));
+        state = match left {
+            Some(Duration::ZERO) => {
+                if let Some(armed) = state.armed.take() {
+                    // The run ends at its next check, and the next one with
+                    // it, until its host clears the interrupt.
+                    armed.target.interrupt();
+                    state.fired = true;
+                }
+                continue;
+            }
+            Some(left) => shared
+                .wake
+                .wait_timeout(state, left)
+                .map_or_else(|poisoned| poisoned.into_inner().0, |(state, _)| state),
+            None => shared
+                .wake
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner),
+        };
     }
 }
 
