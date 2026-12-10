@@ -392,6 +392,35 @@ fn a_search_finds_text_stored_wider_than_its_characters_need() {
 }
 
 #[test]
+fn a_search_answers_alike_at_every_storage_width() {
+    let mut interpreter = strings();
+    // `x` and `y` stand for two characters of one storage width.
+    let cases = [
+        (r#"(string-contains "xxx" "xx")"#, "0"),
+        (r#"(string-contains-right "xxx" "xx")"#, "1"),
+        (r#"(string-contains "xxyxxy" "xxy")"#, "0"),
+        (r#"(string-contains-right "xxyxxy" "xxy")"#, "3"),
+        (r#"(string-contains "xxxyxxxy" "xxxy" 1)"#, "4"),
+        (r#"(string-contains-right "xxxyxxxy" "xxxy" 0 7)"#, "0"),
+        (r#"(string-contains "xyxyxyxyy" "xyxyy")"#, "4"),
+        (r#"(string-contains-right "xyyxyxyxy" "yyxyx")"#, "1"),
+        (r#"(string-contains "xyxy" "yy")"#, "#f"),
+        (r#"(string-contains-right "xyxy" "yy")"#, "#f"),
+        (r#"(string-split "xxyxxy" "xy")"#, r#"("x" "x" "")"#),
+        (r#"(string-split "xxx" "xx")"#, r#"("" "x")"#),
+    ];
+    for (x, y) in [("a", "b"), ("λ", "μ"), ("😀", "🙂")] {
+        for (source, expected) in cases {
+            let at_width = |text: &str| text.replace('x', x).replace('y', y);
+            assert_values(
+                &mut interpreter,
+                &[(&at_width(source), &at_width(expected))],
+            );
+        }
+    }
+}
+
+#[test]
 fn a_search_makes_a_number_of_comparisons_linear_in_its_inputs() {
     let mut interpreter = strings();
     eval(
