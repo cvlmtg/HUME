@@ -413,17 +413,17 @@ fn call_repeat_last_action_stops_the_script_before_its_next_call() {
 
 // ── Agreement test ────────────────────────────────────────────────────────────
 
-/// Both native-classification sites must agree for every registered command:
-/// `MappableCommand::is_native()` and `command_is_native()` return the same
-/// true/false answer, except that a key-only command is refused by
-/// `command_is_native()`.
+/// `call_target` classifies every registered mappable command as the
+/// registry holds it: a native command is `Native`, a script command or a
+/// lazy stub is not, and only a key-only command is refused.
 ///
 /// The expected answer comes from a hand-written exhaustive match (no `_`)
 /// inside this test, re-stating the four-variant native set from first
 /// principles.
 #[test]
-fn classification_sites_agree() {
+fn call_target_agrees_with_the_registry() {
     use crate::editor::registry::{MappableCommand, NativeCommand};
+    use hume_scripting::host::CallTarget;
 
     let mut ed = editor_from("-[a]>\n");
 
@@ -441,9 +441,9 @@ fn classification_sites_agree() {
         }
     };
 
-    // Collect (name, is_native(), oracle()) under an immutable registry
-    // borrow first; `live_host!` below needs the registry free.
-    let triples: Vec<(String, bool, bool)> = ed
+    // Collect under an immutable registry borrow first; `live_host!` below
+    // needs the registry free.
+    let expected: Vec<(String, bool, bool)> = ed
         .state
         .config
         .registry
@@ -453,39 +453,24 @@ fn classification_sites_agree() {
                 .config
                 .registry
                 .get_mappable(name)
-                .map(|cmd| (name.to_owned(), cmd.is_native(), oracle(cmd)))
+                .map(|cmd| (name.to_owned(), oracle(cmd), cmd.meta().key_only))
         })
         .collect();
-
     assert!(
-        !triples.is_empty(),
+        !expected.is_empty(),
         "registry must have at least one mappable command"
     );
 
-    for (name, is_nat, expected) in &triples {
-        assert_eq!(
-            *is_nat, *expected,
-            "is_native() disagrees with the expected native set for '{name}'"
-        );
-    }
-
-    // command_is_native() through the live host, which refuses a key-only
-    // command as call! does.
-    for (name, _, expected) in &triples {
-        let key_only = ed
-            .state
-            .config
-            .registry
-            .get_mappable(name)
-            .is_some_and(|cmd| cmd.meta().key_only);
+    for (name, native, key_only) in &expected {
         let host = live_host!(ed);
-        match host.command_is_native(name) {
-            Ok(is_native) => assert_eq!(
-                is_native, *expected,
-                "command_is_native() disagrees with the expected native set for '{name}'"
+        match host.call_target(name) {
+            Ok(target) => assert_eq!(
+                matches!(target, CallTarget::Native),
+                *native,
+                "call_target() disagrees with the expected native set for '{name}'"
             ),
             Err(msg) => assert!(
-                key_only && msg.contains("runs only from a key"),
+                *key_only && msg.contains("runs only from a key"),
                 "only a key-only command is refused, '{name}' got: {msg}"
             ),
         }
@@ -1282,7 +1267,7 @@ fn plugin_calls_plugin_cursor_read_is_live() {
 /// `define-command!` stores each proc on the host inline during eval, owned
 /// by the user at init's top level.
 ///
-/// That proc is what `%enter-command!` reads to decide whether to apply
+/// That proc is what `%enter-call-target!` reads to decide whether to apply
 /// a command inline in Scheme, so this is the precondition for all in-script
 /// dispatch tests.
 #[test]

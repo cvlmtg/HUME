@@ -2,7 +2,7 @@
 //! command registration.
 
 use crate::attribution::EntryId;
-use crate::command_procs::CommandProc;
+use crate::command_procs::{CommandProc, MappableProc};
 use crate::types::{ScriptCmdDef, ScriptTypedCmdDef};
 use hume_core::{CommandArg, Count, PaneHandle};
 
@@ -99,20 +99,30 @@ pub fn check_lazy_claim(name: &str, holder: Option<CommandHolder>) -> Result<(),
     check_name_free(name, holder, CommandKind::Mappable, None)
 }
 
+/// What `call!` reaches by a name.
+#[derive(Debug, Clone)]
+pub enum CallTarget {
+    /// A native command, whose only `call!` args are `count`, `extend` and
+    /// an optional trailing [`CommandArg`].
+    Native,
+    /// A mappable script command, applied to any positional args.
+    Script(MappableProc),
+    /// The mappable `Lazy` stub of this entry: `call!` activates it, then
+    /// calls what its body defined.
+    Lazy(EntryId),
+}
+
 /// Command registry queries, synchronous native dispatch, and script command
 /// registration, accessed through [`EditorHost::commands`](super::EditorHost::commands).
 pub trait CommandHost {
-    /// `Ok(true)` if `name` is a native command, whose only `call!` args are
-    /// `count`, `extend` and an optional trailing [`CommandArg`]; `Ok(false)`
-    /// for a Scheme-defined or `Lazy` command, which takes any positional
-    /// args. `Err` with the message `call!` raises for a name `call!` cannot
-    /// reach: unknown, a typed command, or a key-only command. Never runs the
-    /// command. A host without a registry (a test stub) returns `Ok(false)`.
-    fn command_is_native(&self, name: &str) -> Result<bool, String>;
+    /// What `call!` reaches by `name`. `Err` with the message `call!` raises
+    /// for a name it cannot reach: unknown, a typed command, or a key-only
+    /// command. Never runs the command.
+    fn call_target(&self, name: &str) -> Result<CallTarget, String>;
 
     /// Runs the native command `name` synchronously; a later read in the
-    /// same eval sees its effect. A non-native name is an `Err`, so callers
-    /// need not check [`Self::command_is_native`] first.
+    /// same eval sees its effect. A name that is not a native command is an
+    /// `Err`.
     ///
     /// `pane` names the pane and buffer the command acts on. A command that
     /// needs any pane (`delete`, `yank`, …) runs through `pane.pane()`, which
@@ -186,13 +196,6 @@ pub trait CommandHost {
     /// or `None` if `name` is not a pending lazy activation entry (already
     /// activated, never declared, or a non-lazy command).
     fn lazy_command_owner(&self, name: &str) -> Option<EntryId>;
-
-    /// The plugin that owns `name`'s mappable `Lazy` stub, or `None` if it
-    /// has no pending mappable activation, even when a typed stub of that
-    /// name exists. `call!`'s lazy-activation path uses it: `call!` reaches
-    /// only mappable procs, so a typed-only name would load a plugin for an
-    /// activation that cannot succeed.
-    fn lazy_mappable_command_owner(&self, name: &str) -> Option<EntryId>;
 
     /// Removes every remaining `Lazy` stub `plugin` owns, mappable and typed
     /// alike, after its activation either way. On success an unreplaced stub

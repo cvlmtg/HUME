@@ -26,9 +26,9 @@ use crate::attribution::EntryId;
 use crate::command_name::fold;
 use crate::command_procs::CommandProc;
 use crate::host::{
-    BufferHost, Captures, ClaimRefused, CommandHolder, CommandHost, CommandKind, CursorHost,
-    EditorHost, EventHost, EventShape, EventSubject, LanguageHost, LocationPlace, LspHost,
-    OutputHost, PositionParams, RangeParams, RangesParams, SelectionInfo, SettingsHost,
+    BufferHost, CallTarget, Captures, ClaimRefused, CommandHolder, CommandHost, CommandKind,
+    CursorHost, EditorHost, EventHost, EventShape, EventSubject, LanguageHost, LocationPlace,
+    LspHost, OutputHost, PositionParams, RangeParams, RangesParams, SelectionInfo, SettingsHost,
     ShownHandle, StoredLanguage, TrackedHold, check_lazy_claim,
 };
 use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
@@ -261,9 +261,8 @@ impl LanguageHost for NullHost {
 }
 
 impl CommandHost for NullHost {
-    fn command_is_native(&self, _name: &str) -> Result<bool, String> {
-        // No registry: treat every command as Scheme/forward-raw.
-        Ok(false)
+    fn call_target(&self, name: &str) -> Result<CallTarget, String> {
+        Err(format!("unknown command '{name}'"))
     }
     fn run_command_sync(
         &mut self,
@@ -303,9 +302,6 @@ impl CommandHost for NullHost {
         Ok(())
     }
     fn lazy_command_owner(&self, _name: &str) -> Option<EntryId> {
-        None
-    }
-    fn lazy_mappable_command_owner(&self, _name: &str) -> Option<EntryId> {
         None
     }
     fn unregister_lazy_stubs_of(&mut self, _plugin: &EntryId) {}
@@ -532,16 +528,16 @@ impl CommandStoreHost {
 }
 
 impl CommandHost for CommandStoreHost {
-    fn command_is_native(&self, name: &str) -> Result<bool, String> {
+    fn call_target(&self, name: &str) -> Result<CallTarget, String> {
         match self.command_holder(name) {
-            Some(CommandHolder::Native) => Ok(true),
-            Some(
-                CommandHolder::Defined(CommandProc::Mappable(_))
-                | CommandHolder::Lazy {
-                    kind: CommandKind::Mappable,
-                    ..
-                },
-            ) => Ok(false),
+            Some(CommandHolder::Native) => Ok(CallTarget::Native),
+            Some(CommandHolder::Defined(CommandProc::Mappable(proc))) => {
+                Ok(CallTarget::Script(proc))
+            }
+            Some(CommandHolder::Lazy {
+                entry,
+                kind: CommandKind::Mappable,
+            }) => Ok(CallTarget::Lazy(entry)),
             Some(_) => Err(format!("'{name}' is a typed command")),
             None => Err(format!("unknown command '{name}'")),
         }
@@ -615,12 +611,6 @@ impl CommandHost for CommandStoreHost {
     fn lazy_command_owner(&self, name: &str) -> Option<EntryId> {
         self.lazy
             .get(fold(name).as_ref())
-            .map(|(entry, _)| entry.clone())
-    }
-    fn lazy_mappable_command_owner(&self, name: &str) -> Option<EntryId> {
-        self.lazy
-            .get(fold(name).as_ref())
-            .filter(|(_, kind)| *kind == CommandKind::Mappable)
             .map(|(entry, _)| entry.clone())
     }
     fn unregister_lazy_stubs_of(&mut self, plugin: &EntryId) {

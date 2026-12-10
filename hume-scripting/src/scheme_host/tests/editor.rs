@@ -408,6 +408,16 @@ fn command_exists_answers_from_the_registry_and_the_libraries_and_evaluates_noth
     }
 }
 
+#[test]
+fn a_host_without_a_command_registry_has_no_command() {
+    let mut host = editor_host();
+    holds_on(
+        &mut host,
+        &mut NullHost,
+        "(not (command-exists? \"no-such-command\"))",
+    );
+}
+
 /// The text of the test sources of the scheme host, but for the file of the
 /// matrix list, which names every call by definition.
 fn test_sources() -> Vec<String> {

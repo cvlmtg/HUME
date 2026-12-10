@@ -943,8 +943,8 @@ fn budget_stopping_a_body_fails_its_activation_and_closes_it() {
 /// simply unknown. The plugin failed, and the caller
 /// needs to know that, not receive a value indistinguishable from success.
 ///
-/// The `%lazy-command-owner` check after a failed inline activation is what
-/// turns this into an error.
+/// The lazy branch of `call!` raises after a failed inline activation, which
+/// is what turns this into an error.
 #[test]
 fn call_of_command_owned_by_newly_failed_plugin_errors() {
     use crate::host::EditorHost;

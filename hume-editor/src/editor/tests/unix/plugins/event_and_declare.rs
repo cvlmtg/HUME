@@ -731,7 +731,7 @@ fn native_command_survives_failed_shadowing_plugin() {
             .config
             .registry
             .get_mappable("move-left")
-            .is_some_and(MappableCommand::is_native),
+            .is_some_and(|cmd| matches!(cmd, MappableCommand::Native(_))),
         "native move-left must survive the failed plugin rollback"
     );
     assert!(

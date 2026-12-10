@@ -723,28 +723,6 @@ fn report_failed_activations(run: &mut RunState<'_>, failures: &mut Failures) {
     }
 }
 
-/// The owning entry of the *mappable* activation command `name`, as its
-/// plugin, its entry file and its id, or `None` if there is none. Used by
-/// `call!` to decide whether a mappable-proc miss should trigger inline
-/// activation.
-///
-/// Mappable-only: `call!` resolves a name inside the script VM, where only
-/// mappable commands are reachable. Reporting a typed-only stub as
-/// activatable here would load the plugin for a lookup that misses again
-/// right after and errors: a permanent side effect for a call that could
-/// never succeed.
-pub(crate) fn lazy_command_owner(
-    run: &mut RunState<'_>,
-    name: &str,
-) -> Option<(String, String, String)> {
-    let id = run.host.commands().lazy_mappable_command_owner(name)?;
-    Some((
-        id.plugin.to_string(),
-        id.file.as_str().to_owned(),
-        id.to_string(),
-    ))
-}
-
 /// Whether the body of the entry `plugin`/`entry` has been evaluated
 /// successfully.
 pub(crate) fn entry_loaded(

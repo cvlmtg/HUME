@@ -266,24 +266,6 @@ impl CommandRegistry {
         lazy_owner_of(self.entry(name)?)
     }
 
-    /// The plugin owning `name`'s *mappable* `Lazy` stub, or `None` if `name`
-    /// has no pending mappable activation, even when a typed stub of the
-    /// same name exists.
-    ///
-    /// Used only by `%lazy-command-owner` (`call!`'s lazy-activation
-    /// check): `call!` can never reach a typed command, so
-    /// that path must not see a typed-only stub as activatable. Every other
-    /// caller wants [`Self::lazy_owner`]'s kind-agnostic answer.
-    pub(in crate::editor) fn lazy_mappable_owner(
-        &self,
-        name: &str,
-    ) -> Option<&hume_scripting::attribution::EntryId> {
-        match self.entry(name)? {
-            Command::Mappable(MappableCommand::Lazy { plugin, .. }) => Some(plugin),
-            _ => None,
-        }
-    }
-
     /// Every current `Lazy` stub as `(name, owning plugin, is_typed)`,
     /// mappable and typed alike.
     ///

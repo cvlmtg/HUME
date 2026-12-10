@@ -20,10 +20,10 @@ use hume_rope::offset::ExclusiveRange;
 use crate::attribution::{AttributionStack, EntryId, Owner};
 use crate::command_procs::CommandProc;
 use crate::host::{
-    AsyncProcessHost, BufferHost, Captures, CommandHolder, CommandHost, CompletionHost, CursorHost,
-    DecorationHost, DiffHost, EditHost, EditorHost, EventHost, EventShape, LanguageHost, LspHost,
-    RegisterHost, SelectionInfo, SettingsHost, ShownHandle, StoredLanguage, SyntaxHost, TimerHost,
-    UiHost, UndoNode,
+    AsyncProcessHost, BufferHost, CallTarget, Captures, CommandHolder, CommandHost, CompletionHost,
+    CursorHost, DecorationHost, DiffHost, EditHost, EditorHost, EventHost, EventShape,
+    LanguageHost, LspHost, RegisterHost, SelectionInfo, SettingsHost, ShownHandle, StoredLanguage,
+    SyntaxHost, TimerHost, UiHost, UndoNode,
 };
 use crate::procedures::NOT_SUPPORTED;
 use crate::types::{GrammarReg, ScriptCmdDef, ScriptTypedCmdDef};
@@ -353,8 +353,8 @@ impl CursorHost for ReadOnlyHost<'_> {
 }
 
 impl CommandHost for ReadOnlyHost<'_> {
-    fn command_is_native(&self, name: &str) -> Result<bool, String> {
-        self.inner.borrow_mut().commands().command_is_native(name)
+    fn call_target(&self, name: &str) -> Result<CallTarget, String> {
+        self.inner.borrow_mut().commands().call_target(name)
     }
     fn run_command_sync(
         &mut self,
@@ -391,12 +391,6 @@ impl CommandHost for ReadOnlyHost<'_> {
     }
     fn lazy_command_owner(&self, name: &str) -> Option<EntryId> {
         self.inner.borrow_mut().commands().lazy_command_owner(name)
-    }
-    fn lazy_mappable_command_owner(&self, name: &str) -> Option<EntryId> {
-        self.inner
-            .borrow_mut()
-            .commands()
-            .lazy_mappable_command_owner(name)
     }
     fn unregister_lazy_stubs_of(&mut self, _plugin: &EntryId) {
         self.refuse();

@@ -75,11 +75,7 @@ fn lazy_plugin_command_exists_without_activating_the_plugin() {
     );
     assert_eq!(got, [true]);
     assert!(
-        ed.state
-            .config
-            .registry
-            .lazy_mappable_owner("lazy-cmd")
-            .is_some(),
+        ed.state.config.registry.lazy_owner("lazy-cmd").is_some(),
         "probing must leave the lazy stub in place"
     );
 }

@@ -69,25 +69,26 @@
             (lambda () (%leave-command! (cdr entered))))))))
 
   (define (call! name . args)
-    (let ((entered (%enter-command! name)))
-      (if entered
-          (%apply-command! entered name args)
-          (let ((owner (%lazy-command-owner name)))
-            (if owner
-                (let ((plugin (car owner)) (entry (cadr owner)) (label (caddr owner)))
-                  (%activate-plugin-inline! plugin entry)
-                  (let ((entered (%enter-command! name)))
-                    (cond
-                      (entered (%apply-command! entered name args))
-                      ((%entry-loaded? plugin entry)
-                       (error (string-append "'" name "': plugin '" label
-                                             "' loaded but did not define it")))
-                      (else
-                       (error (string-append "'" name "' unavailable: plugin '" label
-                                             "' failed to load"))))))
-                (let ((ran (%call-native! name args)))
-                  (%finish-paste!)
-                  ran))))))
+    (let ((target (%enter-call-target! name)))
+      (case (car target)
+        ((script) (%apply-command! (cdr target) name args))
+        ((lazy)
+         (let* ((owner (cdr target))
+                (plugin (car owner)) (entry (cadr owner)) (label (caddr owner)))
+           (%activate-plugin-inline! plugin entry)
+           (let ((entered (%enter-command! name)))
+             (cond
+               (entered (%apply-command! entered name args))
+               ((%entry-loaded? plugin entry)
+                (error (string-append "'" name "': plugin '" label
+                                      "' loaded but did not define it")))
+               (else
+                (error (string-append "'" name "' unavailable: plugin '" label
+                                      "' failed to load")))))))
+        (else
+         (let ((ran (%call-native! name args)))
+           (%finish-paste!)
+           ran)))))
 
   (define (%call-held-handler handler hold args)
     (apply handler (append args (list (lambda () (%held-done hold))))))

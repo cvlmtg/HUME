@@ -74,6 +74,11 @@ impl MappableProc {
     pub(crate) fn proc(&self) -> &Rooted {
         &self.0.proc
     }
+
+    /// The code that defined the proc, which a `call!` of it runs as.
+    pub(crate) fn owner(&self) -> &Rc<Owner> {
+        &self.0.owner
+    }
 }
 
 /// A `define-typed-command!` proc. It has no `proc`: its value leaves

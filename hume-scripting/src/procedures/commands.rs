@@ -6,9 +6,9 @@ use std::rc::Rc;
 use hume_core::{CommandArg, Count, PaneHandle};
 
 use crate::Rooted;
-use crate::attribution::Owner;
+use crate::attribution::{EntryId, Owner};
 use crate::command_procs::{CommandProc, MappableProc, TypedProc};
-use crate::host::{EditorHost, NativeCall};
+use crate::host::{CallTarget, EditorHost, NativeCall};
 use crate::procedures::plugins::{self, Failures};
 use crate::run_state::RunState;
 use crate::types::{ScriptCmdBody, ScriptCmdDef, ScriptTypedCmdBody, ScriptTypedCmdDef};
@@ -118,12 +118,9 @@ pub(crate) fn call_native(
     run: &mut RunState<'_>,
     name: &str,
     first: FirstArg,
-    rest: &[NativeArg],
+    rest: Vec<NativeArg>,
     shown: impl FnOnce() -> String,
 ) -> Result<bool, String> {
-    if !run.host.commands().command_is_native(name)? {
-        return Err(format!("'{name}' is not a native command"));
-    }
     run.require_cmd().map_err(|_| {
         format!("'{name}' can't run while loading config: bind it to a key or call it from a hook")
     })?;
@@ -169,7 +166,7 @@ pub(crate) fn call_native(
 /// [`Count::typed`], so a huge one is clamped; a negative one is `Err`,
 /// since no keypress makes one.
 pub(crate) fn parse_native_args(
-    args: &[NativeArg],
+    mut args: Vec<NativeArg>,
     shown: impl FnOnce() -> String,
 ) -> Result<(Count, bool, Option<CommandArg>), String> {
     fn decode(n: i64) -> Result<Count, String> {
@@ -179,15 +176,19 @@ pub(crate) fn parse_native_args(
             Err(_) => Err(format!("count must be 0 or more, got {n}")),
         }
     }
-    let (head, arg) = match args.split_last() {
-        Some((NativeArg::Text(s), head)) => (head, Some(CommandArg::Text(s.clone()))),
-        Some((NativeArg::Char(c), head)) => (head, Some(CommandArg::Char(*c))),
-        _ => (args, None),
+    let arg = match args.pop() {
+        Some(NativeArg::Text(text)) => Some(CommandArg::Text(text)),
+        Some(NativeArg::Char(c)) => Some(CommandArg::Char(c)),
+        Some(other) => {
+            args.push(other);
+            None
+        }
+        None => None,
     };
-    let (count, extend) = match head {
+    let (count, extend) = match args[..] {
         [] => (Count::typed(1), false),
-        [NativeArg::Int(n)] => (decode(*n)?, false),
-        [NativeArg::Int(n), NativeArg::Bool(ext)] => (decode(*n)?, *ext),
+        [NativeArg::Int(n)] => (decode(n)?, false),
+        [NativeArg::Int(n), NativeArg::Bool(ext)] => (decode(n)?, ext),
         _ => {
             return Err(format!(
                 "native command args must be [count [extend]] then an optional string or char; got {}",
@@ -224,6 +225,39 @@ pub(crate) fn restore_inline_output(run: &mut RunState<'_>, depth: usize) -> Res
         output.truncate_inline_output(depth);
     }
     claimed
+}
+
+/// What `call!` reaches by a name, with a script command's `call!` frame
+/// already entered.
+pub(crate) enum Called {
+    /// The procedure of the script command, and the depth the matching
+    /// [`leave_command`] restores.
+    Script {
+        proc: Rooted,
+        depth: usize,
+    },
+    /// The entry whose activation defines the command.
+    Lazy(EntryId),
+    Native,
+}
+
+/// What `call!` reaches by `name`, as [`CommandHost::call_target`] answers,
+/// entering a script command's frame as [`enter_command`] does. `Err` is the
+/// message `call!` raises for a name it cannot reach.
+///
+/// [`CommandHost::call_target`]: crate::host::CommandHost::call_target
+pub(crate) fn enter_call_target(run: &mut RunState<'_>, name: &str) -> Result<Called, String> {
+    Ok(match run.host.commands().call_target(name)? {
+        CallTarget::Script(proc) => {
+            let depth = run.host.enter_call(Rc::clone(proc.owner()));
+            Called::Script {
+                proc: proc.proc().clone(),
+                depth,
+            }
+        }
+        CallTarget::Lazy(entry) => Called::Lazy(entry),
+        CallTarget::Native => Called::Native,
+    })
 }
 
 /// Enters the `call!` frame that runs the mappable script command `name` as
@@ -275,7 +309,7 @@ pub(crate) fn command_plugin(run: &mut RunState<'_>, name: &str) -> String {
 /// (native, defined by a script, or a lazy plugin's stub). Read-only: a lazy
 /// stub is reported, not activated.
 pub(crate) fn command_callable(host: &mut dyn EditorHost, name: &str) -> bool {
-    host.commands().command_is_native(name).is_ok()
+    host.commands().call_target(name).is_ok()
 }
 
 #[cfg(test)]

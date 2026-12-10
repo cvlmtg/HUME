@@ -6,10 +6,10 @@ use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use crate::command_name::check_quotable;
 use crate::ids::ScriptPane;
-use crate::procedures::commands::{self, FirstArg, NativeArg};
+use crate::procedures::commands::{self, Called, FirstArg, NativeArg};
 use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::keywords;
-use crate::scheme_host::libraries::{keyword, raise};
+use crate::scheme_host::libraries::{keyword, raise, string_list};
 use crate::scheme_host::{ScriptCtx, convert, decode, keep, report};
 
 const REPEATABLE: NamedParameter = keyword("repeatable");
@@ -33,6 +33,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
 ];
 
 pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
+    HostNative::new("%enter-call-target!", Arity::Exactly(1), enter_call_target),
     HostNative::new("%enter-command!", Arity::Exactly(1), enter_command),
     HostNative::new("%leave-command!", Arity::Exactly(1), leave_command),
     HostNative::new("%arm-inline-output!", Arity::Exactly(1), arm_inline_output),
@@ -99,6 +100,36 @@ fn command_plugin(
     let name = decode::string(heap, arguments[0], "name")?;
     let owner = commands::command_plugin(ctx, &name);
     Ok(convert::string(heap, owner))
+}
+
+/// `(%enter-call-target! name)`: what `call!` reaches by `name`, as one of
+/// `(script proc . depth)`, with the command's `call!` frame entered and the
+/// depth the matching `%leave-command!` restores, `(lazy plugin entry
+/// label)` for the entry whose activation defines it, or `(native)`. Raises
+/// the message `call!` raises for a name it cannot reach. See
+/// [`commands::enter_call_target`].
+fn enter_call_target(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let name = decode::string(heap, arguments[0], "name")?;
+    let called = commands::enter_call_target(ctx, &name).map_err(raise)?;
+    let (kind, rest) = match called {
+        Called::Script { proc, depth } => ("script", convert::entered_command(heap, &proc, depth)),
+        Called::Lazy(entry) => {
+            let label = entry.to_string();
+            let owner = vec![
+                entry.plugin.to_string(),
+                entry.file.as_str().to_owned(),
+                label,
+            ];
+            ("lazy", string_list(heap, owner))
+        }
+        Called::Native => ("native", Value::EmptyList),
+    };
+    let kind = Value::Symbol(heap.intern(kind));
+    Ok(Value::Pair(heap.alloc_pair(kind, rest)))
 }
 
 /// `(%enter-command! name)`: `#f` when no mappable script command is defined
@@ -188,7 +219,7 @@ fn call_native(
         let items: Vec<String> = rest.iter().map(|&arg| report::written(heap, arg)).collect();
         format!("({})", items.join(" "))
     };
-    commands::call_native(ctx, &name, first, &native, shown)
+    commands::call_native(ctx, &name, first, native, shown)
         .map(Value::Bool)
         .map_err(raise)
 }

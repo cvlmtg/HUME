@@ -13,7 +13,6 @@ use crate::scheme_host::libraries::{
     Layers, keyword, named_or, raise, string_list, string_or_absent, supplied, text_or_absent,
 };
 use crate::scheme_host::{EnvironmentOwner, ScriptCtx, convert, decode, keep};
-use crate::value::ScriptValue;
 
 const ENTRY: NamedParameter = keyword("entry");
 
@@ -64,7 +63,6 @@ pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
         Arity::Exactly(2),
         finish_manifest_load,
     ),
-    HostNative::new("%lazy-command-owner", Arity::Exactly(1), lazy_command_owner),
     HostNative::new("%entry-loaded?", Arity::Exactly(2), entry_loaded),
     HostNative::new("%environment", Arity::Exactly(1), environment),
     HostNative::new("%keep-environment!", Arity::Exactly(2), keep_environment),
@@ -221,21 +219,6 @@ fn finish_manifest_load(
     let (run, failures) = ctx.run_and_failures();
     plugins::finish_manifest_load(run, failures, &name, failure).map_err(raise)?;
     Ok(Value::Unspecified)
-}
-
-/// `(%lazy-command-owner name)`: the `(plugin entry label)` strings of the
-/// entry that owns the lazy command `name`, `#f` for none. See
-/// [`plugins::lazy_command_owner`].
-fn lazy_command_owner(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let name = decode::string(heap, arguments[0], "name")?;
-    Ok(match plugins::lazy_command_owner(ctx, &name) {
-        Some((plugin, entry, label)) => string_list(heap, vec![plugin, entry, label]),
-        None => convert::script_value(heap, ScriptValue::ABSENT),
-    })
 }
 
 /// `(%entry-loaded? plugin entry)`: see [`plugins::entry_loaded`].

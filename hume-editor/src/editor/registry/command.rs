@@ -332,15 +332,6 @@ impl MappableCommand {
         }
     }
 
-    /// Whether this command runs synchronously in Rust rather than through
-    /// the script dispatch queue.
-    pub(in crate::editor) fn is_native(&self) -> bool {
-        match self {
-            Self::Native(_) => true,
-            Self::ScriptBacked(_) | Self::Lazy { .. } => false,
-        }
-    }
-
     /// Whether a Ctrl-key may run this command as a one-shot extend. A Scheme
     /// command always may: its lambda receives `extend` as its third
     /// argument, after pane and count.

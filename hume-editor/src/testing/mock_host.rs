@@ -39,9 +39,8 @@ pub struct MockHost {
     pub registered_cmds: Vec<hume_scripting::ScriptCmdDef>,
     /// Typed commands registered via `(define-typed-command! …)` during evals.
     pub registered_typed_cmds: Vec<hume_scripting::ScriptTypedCmdDef>,
-    /// Names treated as native by `command_is_native`.  Empty by default
-    /// (all commands return `Ok(false)`).  Tests populate this to exercise
-    /// the `run_command_sync` path.
+    /// Names `call_target` answers as native commands. Empty by default;
+    /// tests populate it to exercise the `run_command_sync` path.
     pub native_names: hume_scripting::command_name::CommandNameSet,
     /// Record of every `run_command_sync` call. `count` is
     /// `Count::UNTYPED` when the script side passed `0` ("no count typed"). Unlike
@@ -336,8 +335,20 @@ impl LanguageHost for MockHost {
 }
 
 impl CommandHost for MockHost {
-    fn command_is_native(&self, name: &str) -> Result<bool, String> {
-        Ok(self.native_names.contains(name))
+    fn call_target(&self, name: &str) -> Result<hume_scripting::host::CallTarget, String> {
+        use hume_scripting::host::{CallTarget, CommandKind};
+        match self.command_holder(name) {
+            Some(CommandHolder::Native) => Ok(CallTarget::Native),
+            Some(CommandHolder::Defined(hume_scripting::CommandProc::Mappable(proc))) => {
+                Ok(CallTarget::Script(proc))
+            }
+            Some(CommandHolder::Lazy {
+                entry,
+                kind: CommandKind::Mappable,
+            }) => Ok(CallTarget::Lazy(entry)),
+            Some(_) => Err(format!("'{name}' is a typed command")),
+            None => Err(format!("unknown command '{name}'")),
+        }
     }
     fn run_command_sync(
         &mut self,
@@ -434,15 +445,6 @@ impl CommandHost for MockHost {
     fn lazy_command_owner(&self, name: &str) -> Option<hume_scripting::attribution::EntryId> {
         self.lazy_cmds
             .get(fold(name).as_ref())
-            .map(|(entry, _)| entry.clone())
-    }
-    fn lazy_mappable_command_owner(
-        &self,
-        name: &str,
-    ) -> Option<hume_scripting::attribution::EntryId> {
-        self.lazy_cmds
-            .get(fold(name).as_ref())
-            .filter(|(_, kind)| *kind == hume_scripting::host::CommandKind::Mappable)
             .map(|(entry, _)| entry.clone())
     }
     fn unregister_lazy_stubs_of(&mut self, plugin: &hume_scripting::attribution::EntryId) {

@@ -7,7 +7,7 @@ use crate::editor::registry::{
 
 use super::EditorHostImpl;
 use hume_scripting::CommandProc;
-use hume_scripting::host::{CommandHolder, CommandHost, check_lazy_claim};
+use hume_scripting::host::{CallTarget, CommandHolder, CommandHost, check_lazy_claim};
 
 impl<'a> CommandHost for EditorHostImpl<'a> {
     fn command_holder(&self, name: &str) -> Option<CommandHolder> {
@@ -108,29 +108,16 @@ impl<'a> CommandHost for EditorHostImpl<'a> {
         self.state.config.registry.lazy_owner(name).cloned()
     }
 
-    /// The plugin owning `name`'s *mappable* `Lazy` stub only.
-    /// See [`crate::editor::registry::CommandRegistry::lazy_mappable_owner`].
-    fn lazy_mappable_command_owner(
-        &self,
-        name: &str,
-    ) -> Option<hume_scripting::attribution::EntryId> {
-        self.state
-            .config
-            .registry
-            .lazy_mappable_owner(name)
-            .cloned()
-    }
-
     fn unregister_lazy_stubs_of(&mut self, plugin: &hume_scripting::attribution::EntryId) {
         self.state.config.registry.unregister_lazy_stubs_of(plugin);
     }
 
-    fn command_is_native(&self, name: &str) -> Result<bool, String> {
-        self.state
-            .config
-            .registry
-            .callable_by_script(name)
-            .map(MappableCommand::is_native)
+    fn call_target(&self, name: &str) -> Result<CallTarget, String> {
+        Ok(match self.state.config.registry.callable_by_script(name)? {
+            MappableCommand::Native(_) => CallTarget::Native,
+            MappableCommand::ScriptBacked(cmd) => CallTarget::Script(cmd.body.proc.clone()),
+            MappableCommand::Lazy { plugin, .. } => CallTarget::Lazy(plugin.clone()),
+        })
     }
 
     fn open_dispatch_group(&mut self) {

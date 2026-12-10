@@ -31,14 +31,14 @@ use super::null_host::{CommandStoreHost, EmptyLspHost, NullHost};
 use crate::GrammarReg;
 use crate::attribution::EntryId;
 use crate::host::{
-    BufferHost, Captures, CharTextEdit, CommandHost, CompletionHost, CursorHost, DecorationHost,
-    DiagnosticCounts, DiagnosticEntry, DiagnosticRange, DiffHost, DrawerItems, EditHost,
-    EditorHost, EmittedWord, EventHost, FocusedHandle, LanguageHost, LivePickerOpts, LocationPlace,
-    LspHost, MarkedLines, PasteAudience, PasteQuestion, PickerBinding, PickerCommonOpts,
-    PickerFeedMode, PickerOpts, PickerSourceOpts, PickerStep, PopupKind, PositionParams,
-    RangeParams, RangesParams, RegisterHost, RowDisplay, SelectionInfo, SetError, SettingsHost,
-    ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost, TimerHost, TrackedHold, UiHost,
-    UndoNode, ViewportLines, WireTextEdit,
+    BufferHost, CallTarget, Captures, CharTextEdit, CommandHost, CompletionHost, CursorHost,
+    DecorationHost, DiagnosticCounts, DiagnosticEntry, DiagnosticRange, DiffHost, DrawerItems,
+    EditHost, EditorHost, EmittedWord, EventHost, FocusedHandle, LanguageHost, LivePickerOpts,
+    LocationPlace, LspHost, MarkedLines, PasteAudience, PasteQuestion, PickerBinding,
+    PickerCommonOpts, PickerFeedMode, PickerOpts, PickerSourceOpts, PickerStep, PopupKind,
+    PositionParams, RangeParams, RangesParams, RegisterHost, RowDisplay, SelectionInfo, SetError,
+    SettingsHost, ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost, TimerHost, TrackedHold,
+    UiHost, UndoNode, ViewportLines, WireTextEdit,
 };
 use crate::json::JsonHandle;
 use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
@@ -1157,8 +1157,8 @@ impl DiffHost for RecordingHost {
 }
 
 impl CommandHost for RecordingHost {
-    fn command_is_native(&self, name: &str) -> Result<bool, String> {
-        self.commands.command_is_native(name)
+    fn call_target(&self, name: &str) -> Result<CallTarget, String> {
+        self.commands.call_target(name)
     }
     fn run_command_sync(
         &mut self,
@@ -1207,9 +1207,6 @@ impl CommandHost for RecordingHost {
     }
     fn lazy_command_owner(&self, name: &str) -> Option<EntryId> {
         self.commands.lazy_command_owner(name)
-    }
-    fn lazy_mappable_command_owner(&self, name: &str) -> Option<EntryId> {
-        self.commands.lazy_mappable_command_owner(name)
     }
     fn unregister_lazy_stubs_of(&mut self, plugin: &EntryId) {
         self.commands.unregister_lazy_stubs_of(plugin);

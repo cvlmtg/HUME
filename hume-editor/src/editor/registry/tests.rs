@@ -667,7 +667,7 @@ fn unregister_registered_in_removes_only_the_entrys_script_commands() {
     }
     assert!(
         reg.get_mappable("move-left")
-            .is_some_and(MappableCommand::is_native)
+            .is_some_and(|cmd| matches!(cmd, MappableCommand::Native(_)))
     );
 }
 
