@@ -3,7 +3,7 @@
 //! A [`SchemeHost`] owns an interpreter, a watchdog for its runs' budgets,
 //! HUME's directories, the held output (the text the scripts wrote to their
 //! ports and the messages the natives log), and the state that outlives a
-//! run: the registries and the attribution frames. Every
+//! run: the registries, the plugins' environments and the layers. Every
 //! run goes through [`SchemeHost::run`]. It lends the natives a
 //! [`ScriptCtx`] holding the [`RunState`] of a session of the kind the run
 //! is: the budget, the editor host passed in, the output, the directories,
