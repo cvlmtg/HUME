@@ -324,17 +324,21 @@ fn buffer_path(
     ))
 }
 
-/// `(buffer-display-path pane #:relative base)`: see
-/// [`buffers::buffer_display_path`].
+/// `(buffer-display-path pane #:relative base)`: the buffer's path ready to
+/// print, `#f` for an unsaved buffer. With `base`, resolved against the
+/// editor's working directory, the path relative to it when the file is
+/// inside it.
 fn buffer_display_path(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, arguments[0], "pane")?;
-    let relative = decode::optional(arguments[1], |base| decode::path(heap, base, "#:relative"))?;
-    let shown =
-        buffers::buffer_display_path(ctx.editor(), buffer, relative.as_deref()).map_err(raise)?;
+    let relative = ctx.optional_path_arg(heap, arguments[1], "#:relative")?;
+    let shown = ctx
+        .editor()
+        .buffers()
+        .buffer_display_path(buffer, relative.as_ref());
     Ok(string_or_absent(heap, shown))
 }
 

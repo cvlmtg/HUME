@@ -118,7 +118,7 @@ fn to_display(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
-    let base = decode::optional(arguments[1], |base| ctx.path_arg(heap, base, "#:relative"))?;
+    let base = ctx.optional_path_arg(heap, arguments[1], "#:relative")?;
     let shown = path_to_display(&path, base.as_ref());
     Ok(convert::string(heap, shown))
 }

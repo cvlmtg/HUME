@@ -3,14 +3,15 @@
 //! captures in a syntax tree.
 
 use hume_core::{
-    BlockCommentTokens, LanguageField, LanguageFields, LineCommentTokens, OptionalQuery,
+    BlockCommentTokens, GrammarSource, LanguageField, LanguageFields, LineCommentTokens,
+    OptionalQuery, QueryFiles,
 };
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Parameters, Value};
 
 use crate::host::Captures;
 use crate::ids::ParsedText;
 use crate::procedures::shapes::{END_LINE, START_LINE};
-use crate::procedures::syntax::{self, GrammarPaths};
+use crate::procedures::syntax;
 use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::keywords;
 use crate::scheme_host::libraries::{
@@ -221,26 +222,32 @@ pub(in crate::scheme_host) fn bundled_language_fields(
     })
 }
 
-/// The name, files and symbol the arguments of [`GRAMMAR`] give.
-fn grammar(heap: &Heap, arguments: &[Value]) -> Result<(String, GrammarPaths), Error> {
+/// The name and the grammar source the arguments of [`GRAMMAR`] give, each
+/// file made absolute against the editor's working directory.
+fn grammar(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &Heap,
+    arguments: &[Value],
+) -> Result<(String, GrammarSource), Error> {
     let name = decode::string(heap, arguments[0], "name")?.into_owned();
-    let grammar = decode::path(heap, arguments[1], "grammar-path")?;
+    let path = ctx
+        .path_arg(heap, arguments[1], "grammar-path")?
+        .to_path_buf();
     let symbol = decode::string(heap, arguments[2], "symbol")?.into_owned();
-    let highlights = decode::path(heap, arguments[3], "highlights-path")?;
-    let mut queries = Vec::new();
+    let highlights = ctx.path_arg(heap, arguments[3], "highlights-path")?;
+    let mut queries = QueryFiles::new(highlights.to_path_buf());
     for (index, kind) in OptionalQuery::ALL.into_iter().enumerate() {
-        let path = decode::optional(arguments[4 + 2 * index], |path| {
-            decode::path(heap, path, &format!("#:{}", kind.name()))
-        })?;
-        queries.extend(path.map(|path| (kind, path)));
+        let label = format!("#:{}", kind.name());
+        if let Some(file) = ctx.optional_path_arg(heap, arguments[4 + 2 * index], &label)? {
+            queries = queries.with(kind, file.to_path_buf());
+        }
     }
-    let paths = GrammarPaths {
-        grammar,
+    let source = GrammarSource {
+        path,
         symbol,
-        highlights,
         queries,
     };
-    Ok((name, paths))
+    Ok((name, source))
 }
 
 /// `(register-grammar! name grammar-path symbol highlights-path #:injections
@@ -251,8 +258,8 @@ fn register_grammar(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let (name, paths) = grammar(heap, arguments)?;
-    syntax::register_grammar(ctx, name, paths).map_err(raise)?;
+    let (name, source) = grammar(ctx, heap, arguments)?;
+    syntax::register_grammar(ctx, name, source).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
@@ -263,8 +270,8 @@ fn check_grammar(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let (name, paths) = grammar(heap, arguments)?;
-    syntax::check_grammar(ctx, &name, paths).map_err(raise)?;
+    let (name, source) = grammar(ctx, heap, arguments)?;
+    syntax::check_grammar(ctx, &name, source).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

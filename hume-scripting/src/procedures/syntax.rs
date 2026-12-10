@@ -2,31 +2,18 @@
 //! configuring languages, registering grammars, and reading what a query
 //! captures in a syntax tree.
 
-use std::path::PathBuf;
-
 use hume_core::{
     BufferId, FileExtension, FileGlob, GrammarSource, HostToken, LanguageFields, LanguageIdentity,
-    OptionalQuery, QueryFiles, ShebangInterpreter,
+    OptionalQuery, ShebangInterpreter,
 };
 
 use hume_platform::path::AbsolutePath;
 
 use crate::host::{Captures, ShownHandle};
 use crate::procedures::buffers::{content_line_arg, every_line, line_range_bounds, live_text};
-use crate::procedures::fs::{FsError, data_file_names, under_cwd};
-use crate::procedures::label::KeyLabel;
+use crate::procedures::fs::{FsError, data_file_names};
 use crate::run_state::{EvalSession, RunState};
 use crate::{Effect, GrammarReg, PendingLanguageReg};
-
-/// The files a grammar loads from, as a script wrote them: relative ones
-/// are under the working directory.
-pub(crate) struct GrammarPaths {
-    pub(crate) grammar: PathBuf,
-    pub(crate) symbol: String,
-    pub(crate) highlights: PathBuf,
-    /// The optional queries the script gave a file for.
-    pub(crate) queries: Vec<(OptionalQuery, PathBuf)>,
-}
 
 /// Queues the identity of language `name`: its file extensions, globs and
 /// shebang interpreters, ranked by the origin of the code that made it.
@@ -83,29 +70,8 @@ pub(crate) fn configure_language(
     }))
 }
 
-/// `paths` as the grammar source they name, each joined onto the working
-/// directory.
-fn grammar_source(run: &mut RunState<'_>, paths: GrammarPaths) -> Result<GrammarSource, String> {
-    let cwd = run.host.buffers().cwd();
-    let mut queries =
-        QueryFiles::new(under_cwd(&paths.highlights, &cwd, "highlights-path")?.to_path_buf());
-    for (kind, path) in paths.queries {
-        let label = KeyLabel {
-            ctx_name: "optional-queries",
-            key: kind.name(),
-        }
-        .to_string();
-        queries = queries.with(kind, under_cwd(&path, &cwd, &label)?.to_path_buf());
-    }
-    Ok(GrammarSource {
-        path: under_cwd(&paths.grammar, &cwd, "grammar-path")?.to_path_buf(),
-        symbol: paths.symbol,
-        queries,
-    })
-}
-
-/// Registers the grammar `paths` name as `name`'s, ranked by the origin of
-/// the code that made it.
+/// Registers the grammar `source` as `name`'s, ranked by the origin of the
+/// code that made it.
 ///
 /// While `init.scm` loads it queues the registration, and the grammar loads
 /// the first time a buffer or an injection needs it. Otherwise it loads at
@@ -114,11 +80,11 @@ fn grammar_source(run: &mut RunState<'_>, paths: GrammarPaths) -> Result<Grammar
 pub(crate) fn register_grammar(
     run: &mut RunState<'_>,
     name: String,
-    paths: GrammarPaths,
+    source: GrammarSource,
 ) -> Result<(), String> {
     let reg = GrammarReg {
         name,
-        source: grammar_source(run, paths)?,
+        source,
         origin: run.registration_origin(),
     };
     if run.session == EvalSession::Init {
@@ -130,16 +96,15 @@ pub(crate) fn register_grammar(
     Ok(())
 }
 
-/// Loads the grammar `paths` name as `name`'s would load, registering
+/// Loads the grammar `source` as `name`'s would load, registering
 /// nothing. `Err` when it cannot load: its library does not open, its ABI is
 /// out of range, or its `highlights.scm` cannot be read or does not compile.
 /// The same in every session, and whatever origin holds `name`'s grammar.
 pub(crate) fn check_grammar(
     run: &mut RunState<'_>,
     name: &str,
-    paths: GrammarPaths,
+    source: GrammarSource,
 ) -> Result<(), String> {
-    let source = grammar_source(run, paths)?;
     run.host.language().check_grammar(name, &source)
 }
 

@@ -1,7 +1,5 @@
 //! The buffer, pane, selection and view procedures.
 
-use std::path::Path;
-
 use hume_core::{BufferId, OnUnsaved, PaneHandle};
 use hume_editing::text::BufferText;
 use hume_ops::search::{SearchDirection, find_next_match};
@@ -14,7 +12,6 @@ use regex_cursor::engines::meta::Regex;
 use crate::ScriptValue;
 use crate::host::{EditorHost, SelectionInfo, ShownHandle};
 use crate::ids::BufferGeneration;
-use crate::procedures::fs::under_cwd;
 use crate::procedures::panes::not_live;
 use crate::run_state::RunState;
 
@@ -69,21 +66,6 @@ pub(crate) fn buffer_path(editor: &mut dyn EditorHost, bid: BufferId) -> Option<
         .buffers()
         .buffer_path(bid)
         .map(|path| path.to_string_lossy().into_owned())
-}
-
-/// `bid`'s path ready to print, `None` for an unsaved buffer. With `relative`,
-/// resolved against the editor's working directory when it is relative, the
-/// path relative to it when the file is inside it.
-pub(crate) fn buffer_display_path(
-    editor: &mut dyn EditorHost,
-    bid: BufferId,
-    relative: Option<&Path>,
-) -> Result<Option<String>, String> {
-    let buffers = editor.buffers();
-    let base = relative
-        .map(|base| under_cwd(base, &buffers.cwd(), "#:relative"))
-        .transpose()?;
-    Ok(buffers.buffer_display_path(bid, base.as_ref()))
 }
 
 /// `bid`'s display name. The buffer was checked live when its pane argument

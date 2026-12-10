@@ -359,6 +359,15 @@ fn register_grammar_refuses_a_path_that_is_no_string_and_an_undeclared_keyword()
         init_refusal("(register-grammar! \"g\" 1 \"s\" \"h\")"),
         "grammar-path: expected a string path 1"
     );
+    let unresolvable = if cfg!(windows) { "Q:x" } else { "missing/../x" };
+    let refused = init_refusal(&format!(
+        "(register-grammar! {})",
+        files.args(&format!("#:injections \"{unresolvable}\""))
+    ));
+    assert!(
+        refused.starts_with(&format!("#:injections: {unresolvable}: ")),
+        "{refused}"
+    );
     for source in [
         format!("(register-grammar! {})", files.args("#:nope \"x\"")),
         format!("(%check-grammar! {})", files.args("#:nope \"x\"")),

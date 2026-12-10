@@ -365,14 +365,13 @@ fn picker_source_spawn(
     let token = decode::token_or_none(arguments[0], "token")?;
     let cmd = decode::string(heap, arguments[1], "cmd")?.into_owned();
     let args = decode::strings(heap, arguments[2], "args")?;
-    let cwd = decode::optional(arguments[3], |cwd| decode::path(heap, cwd, "#:cwd"))?;
+    let cwd = ctx.optional_path_arg(heap, arguments[3], "#:cwd")?;
     let nul = decode::boolean(arguments[5], "#:nul")?;
     let ok_exit_codes = named_or(arguments, 7, vec![0], |codes| {
         decode::i32s(heap, codes, "#:ok-exit-codes")
     })?;
     let applied =
-        ui::picker_source_spawn(ctx, token, cmd, args, cwd.as_deref(), nul, ok_exit_codes)
-            .map_err(raise)?;
+        ui::picker_source_spawn(ctx, token, cmd, args, cwd, nul, ok_exit_codes).map_err(raise)?;
     Ok(Value::Bool(applied))
 }
 

@@ -39,8 +39,8 @@ fn run_capture(
 ) -> Result<Value, Error> {
     let cmd = decode::string(heap, arguments[0], "cmd")?;
     let args = decode::strings(heap, arguments[1], "args")?;
-    let cwd = decode::optional(arguments[2], |dir| decode::path(heap, dir, "cwd"))?;
-    let result = process::run_capture(ctx, &cmd, &args, cwd.as_deref()).map_err(raise)?;
+    let cwd = ctx.optional_path_arg(heap, arguments[2], "#:cwd")?;
+    let result = process::run_capture(ctx, &cmd, &args, cwd);
     Ok(convert::script_value(heap, process_value(result)))
 }
 
@@ -54,8 +54,8 @@ fn spawn_async(
     let cmd = decode::string(heap, arguments[0], "cmd")?;
     let args = decode::strings(heap, arguments[1], "args")?;
     let callback = decode::callback(heap, arguments[2], "callback", 1, ctx)?;
-    let cwd = decode::optional(arguments[3], |dir| decode::path(heap, dir, "cwd"))?;
-    let job = process::spawn_async(ctx, &cmd, args, cwd.as_deref(), callback).map_err(raise)?;
+    let cwd = ctx.optional_path_arg(heap, arguments[3], "#:cwd")?;
+    let job = process::spawn_async(ctx, &cmd, args, cwd, callback).map_err(raise)?;
     Ok(heap.alloc_opaque(job))
 }
 
@@ -80,11 +80,11 @@ fn run_inline_output(
 ) -> Result<Value, Error> {
     let cmd = decode::string(heap, arguments[0], "cmd")?;
     let args = decode::strings(heap, arguments[1], "args")?;
-    let cwd = decode::optional(arguments[2], |dir| decode::path(heap, dir, "cwd"))?;
+    let cwd = ctx.optional_path_arg(heap, arguments[2], "#:cwd")?;
     let env = named_or(arguments, 4, Vec::new(), |env| {
-        decode::string_pairs(heap, env, "env", ENV_PAIR_SHAPE)
+        decode::string_pairs(heap, env, "#:env", ENV_PAIR_SHAPE)
     })?;
-    process::run_inline_output(ctx, &cmd, &args, cwd.as_deref(), &env).map_err(raise)?;
+    process::run_inline_output(ctx, &cmd, &args, cwd, &env).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

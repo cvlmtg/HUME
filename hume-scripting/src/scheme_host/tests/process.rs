@@ -292,6 +292,33 @@ fn a_failed_write_of_held_text_is_an_error_and_ends_the_writing() {
 }
 
 #[test]
+fn a_cwd_is_named_by_its_keyword() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (process_host(), site(&dir));
+    for source in [
+        "(run-capture! \"x\" '() #:cwd 5)",
+        "(spawn-async! \"x\" '() (lambda (result) #t) #:cwd 5)",
+        "(run-inline-output! \"x\" '() #:cwd 5)",
+    ] {
+        assert_eq!(
+            refusal_on(&mut host, &mut editor, source),
+            "#:cwd: expected a string path 5",
+            "{source}"
+        );
+    }
+    let unresolvable = if cfg!(windows) { "Q:x" } else { "missing/../x" };
+    let refused = refusal_on(
+        &mut host,
+        &mut editor,
+        &format!("(run-capture! \"x\" '() #:cwd \"{unresolvable}\")"),
+    );
+    assert!(
+        refused.starts_with(&format!("#:cwd: {unresolvable}: ")),
+        "{refused}"
+    );
+}
+
+#[test]
 fn an_env_entry_that_is_no_pair_of_strings_is_refused_naming_its_shape() {
     let dir = tempfile::tempdir().unwrap();
     let (mut host, mut editor) = (process_host(), site(&dir));
@@ -300,7 +327,7 @@ fn an_env_entry_that_is_no_pair_of_strings_is_refused_naming_its_shape() {
         "(run-inline-output! \"x\" '() #:env '((\"A\" . 1)))",
     ] {
         let refused = refusal_on(&mut host, &mut editor, source);
-        assert!(refused.starts_with("env: expected "), "{refused}");
+        assert!(refused.starts_with("#:env: expected "), "{refused}");
     }
     let refused = refusal_on(
         &mut host,

@@ -1,14 +1,13 @@
 //! The procedures that run programs, and where a script's program runs.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use hume_core::Severity;
 use hume_platform::path::AbsolutePath;
 use hume_platform::process::job::JobResult;
 use hume_platform::process::{Launch, decode_lossy};
 
-use super::fs::under_cwd;
 use crate::Callback;
 use crate::host::{ClaimRefused, EditorHost, JobHandle};
 use crate::run_state::RunState;
@@ -32,15 +31,11 @@ impl ProgramSite {
 
     /// The site of a program a script runs in `cwd`, as [`program_cwd`] takes
     /// it, on the editor's search path.
-    pub(crate) fn new(
-        host: &mut dyn EditorHost,
-        cwd: Option<&Path>,
-        parameter: &str,
-    ) -> Result<Self, String> {
-        Ok(Self {
-            cwd: program_cwd(host, cwd, parameter)?,
+    pub(crate) fn new(host: &mut dyn EditorHost, cwd: Option<AbsolutePath>) -> Self {
+        Self {
+            cwd: program_cwd(host, cwd),
             search_path: host.buffers().search_path(),
-        })
+        }
     }
 
     /// The [`Launch`] of a program a procedure runs and waits on. A
@@ -54,18 +49,9 @@ impl ProgramSite {
 }
 
 /// The working directory of a program a script runs in `cwd`: the editor's
-/// own for `None`, else `cwd` made absolute against the editor's, `Err`
-/// naming `parameter` when it cannot be.
-pub(crate) fn program_cwd(
-    host: &mut dyn EditorHost,
-    cwd: Option<&Path>,
-    parameter: &str,
-) -> Result<AbsolutePath, String> {
-    let editor = host.buffers().cwd();
-    match cwd {
-        None => Ok(editor),
-        Some(dir) => under_cwd(dir, &editor, parameter),
-    }
+/// own for `None`.
+pub(crate) fn program_cwd(host: &mut dyn EditorHost, cwd: Option<AbsolutePath>) -> AbsolutePath {
+    cwd.unwrap_or_else(|| host.buffers().cwd())
 }
 
 /// Claims the terminal for what writes to it: only an `#:inline-output`
@@ -78,10 +64,9 @@ pub(crate) fn claim_terminal(host: &mut dyn EditorHost) -> Result<(), ClaimRefus
 }
 
 /// Runs `cmd` with `args` (direct argv, no shell) in `cwd` (the editor's cwd
-/// for `None`, a relative path joins onto it), blocking until it exits: the
-/// small-output shape `run-capture!` is for, where `spawn_async` serves
-/// anything that must not stall typing. `Err` only for a `cwd` that cannot be
-/// made absolute.
+/// for `None`), blocking until it exits: the small-output shape
+/// `run-capture!` is for, where `spawn_async` serves anything that must not
+/// stall typing.
 ///
 /// The result's `status` has no code (a script sees `#f`) for a failure to
 /// run `cmd` (not found, a missing `cwd`), which also leaves `stdout` empty
@@ -93,23 +78,23 @@ pub(crate) fn run_capture(
     ctx: &mut RunState<'_>,
     cmd: &str,
     args: &[String],
-    cwd: Option<&Path>,
-) -> Result<JobResult, String> {
-    let site = ProgramSite::new(ctx.editor(), cwd, "cwd")?;
+    cwd: Option<AbsolutePath>,
+) -> JobResult {
+    let site = ProgramSite::new(ctx.editor(), cwd);
     ctx.log(
         Severity::Trace,
         format!("run-capture!: running {cmd} {args:?}"),
     );
     let captured =
         ctx.while_waiting(|| hume_platform::process::run_capture(cmd, args, site.launch()));
-    Ok(match captured {
+    match captured {
         Ok(output) => JobResult {
             stdout: output.stdout,
             stderr: decode_lossy(output.stderr),
             status: Some(output.status),
         },
         Err(e) => JobResult::failed(e.to_string()),
-    })
+    }
 }
 
 /// Runs `cmd` with `args` and inherited stdio in `cwd` as [`run_capture`]
@@ -120,17 +105,16 @@ pub(crate) fn run_capture(
 /// child writes. No sandbox checks: plugins are trusted code (see
 /// `user-manual/docs/writing-plugins/files-and-processes.md`).
 ///
-/// `Err` when `cwd` cannot be made absolute, the terminal cannot be claimed,
-/// `cmd` cannot be spawned (not found on `PATH`, say), or it exited non-zero
-/// or was killed by a signal.
+/// `Err` when the terminal cannot be claimed, `cmd` cannot be spawned (not
+/// found on `PATH`, say), or it exited non-zero or was killed by a signal.
 pub(crate) fn run_inline_output(
     ctx: &mut RunState<'_>,
     cmd: &str,
     args: &[String],
-    cwd: Option<&Path>,
+    cwd: Option<AbsolutePath>,
     env: &[(String, String)],
 ) -> Result<(), String> {
-    let site = ProgramSite::new(ctx.editor(), cwd, "cwd")?;
+    let site = ProgramSite::new(ctx.editor(), cwd);
     ctx.claim_terminal()?;
     let status = ctx
         .while_waiting(|| hume_platform::process::run_inline_output(cmd, args, site.launch(), env))
@@ -150,16 +134,15 @@ pub(crate) fn run_inline_output(
 /// thread, and hands `callback` its result once, after the child exits. A
 /// failure to run `cmd` does not fail the call: the callback still fires,
 /// with the failed result [`run_capture`] describes, so a script never
-/// handles failure in two places. `Err` for a `cwd` that cannot be made
-/// absolute, or a run with no background work.
+/// handles failure in two places. `Err` for a run with no background work.
 pub(crate) fn spawn_async(
     ctx: &mut RunState<'_>,
     cmd: &str,
     args: Vec<String>,
-    cwd: Option<&Path>,
+    cwd: Option<AbsolutePath>,
     callback: Callback,
 ) -> Result<JobHandle, String> {
-    let cwd = program_cwd(ctx.editor(), cwd, "cwd")?;
+    let cwd = program_cwd(ctx.editor(), cwd);
     Ok(ctx
         .async_process()?
         .spawn_async(cmd, args, cwd.to_path_buf(), callback))

@@ -294,6 +294,16 @@ impl ScriptCtx<'_> {
         under_cwd(&path, &cwd, parameter).map_err(libraries::raise)
     }
 
+    /// [`Self::path_arg`] where `#f` is no path.
+    pub(crate) fn optional_path_arg(
+        &mut self,
+        heap: &Heap,
+        value: Value,
+        parameter: &str,
+    ) -> Result<Option<AbsolutePath>, Error> {
+        decode::optional(value, |path| self.path_arg(heap, path, parameter))
+    }
+
     /// The procedure of those `(hume editor)` handed over that `pick` names.
     ///
     /// # Panics
