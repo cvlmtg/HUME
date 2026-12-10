@@ -1,7 +1,7 @@
 //! Activating a lazily declared plugin when one of its commands, events or
 //! languages is first used.
 
-use crate::editor::{Editor, host_impl::EditorHostImpl};
+use crate::editor::Editor;
 use hume_core::Severity;
 use hume_scripting::PluginStatus;
 use hume_treesitter::registry::LanguageId;
@@ -19,15 +19,9 @@ impl Editor {
     fn activate_and_register(&mut self, plugin: &hume_scripting::attribution::EntryId) {
         let init_budget = self.state.settings.script_init_budget_ms as u64;
         let result = {
-            let Some(host) = self.scripting.as_mut() else {
+            let Some((host, mut ih)) = self.scripting_with_host() else {
                 return;
             };
-            let mut ih = EditorHostImpl::init(
-                &mut self.state,
-                &mut self.view,
-                self.tui.clone(),
-                self.kitty_enabled,
-            );
             host.activate_plugin_inline(plugin, init_budget, &mut ih)
         };
         self.apply_script_result(result);

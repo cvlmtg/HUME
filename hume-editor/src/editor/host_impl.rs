@@ -50,8 +50,9 @@ mod workspace;
 pub(in crate::editor) struct EditorHostImpl<'a> {
     state: &'a mut EditorState,
     view: &'a mut EngineView,
-    /// `Some` only at the three call sites that can reach a timer builtin
-    /// (command dispatch, hook fire, queued-call drain), for `(after …)` /
+    /// `Some` only for a [`Self::full`] host, the one every run that can
+    /// reach a timer builtin is given (command dispatch, hook fire,
+    /// queued-call drain, lazy plugin activation), for `(after! …)` /
     /// `(cancel-timer! …)`.
     timers: Option<&'a mut Timers>,
     /// This host's inline-output authority: `None` for [`Self::new`]'s
@@ -82,19 +83,14 @@ pub(in crate::editor) struct EditorHostImpl<'a> {
 }
 
 impl<'a> EditorHostImpl<'a> {
-    /// Constructor for the three init/activation call sites: `init_scripting`
-    /// (init.scm + runtime scheme evals), `typed_reload_config`'s re-eval,
-    /// and `Editor::activate_and_register`'s runtime lazy-plugin activation.
-    /// Unlike `full`, holds no timer wheel: `after!` raises "no timer wheel
-    /// in this context" and `cancel-timer!` does nothing. The init evals
-    /// never reach either, since the session's live gate refuses them
-    /// during init; a runtime lazy activation's body can.
+    /// Constructor for the init evals of `init_scripting`: init.scm and the
+    /// runtime scheme files, at startup and on `:reload-config`. Unlike
+    /// `full`, holds no timer wheel, which these evals never reach: the
+    /// session's live gate refuses `after!` and `cancel-timer!` during init.
     ///
     /// Takes `tui`/`kitty_enabled` explicitly rather than hardcoding them:
-    /// unlike init.scm's own two evals (never a live alt-screen), runtime
-    /// lazy activation can run with `Editor::run` already owning the
-    /// terminal, so a hardcoded `Tui::Off` here would silently let a
-    /// `call!`-armed nested command corrupt a live screen.
+    /// `:reload-config` runs these evals while `Editor::run` owns the
+    /// terminal, so a hardcoded `Tui::Off` would misdescribe a live screen.
     pub(in crate::editor) fn init(
         state: &'a mut EditorState,
         view: &'a mut EngineView,

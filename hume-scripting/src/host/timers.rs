@@ -26,9 +26,8 @@ impl TimerHandle {
 pub trait TimerHost {
     /// Schedules `thunk` (opaque to this trait, a Scheme closure) to
     /// fire after `ms` milliseconds. Returns the new timer, or `None` if
-    /// this host has no timer wheel to schedule onto right now (`EditorHostImpl`
-    /// only carries one at three call sites: command dispatch, hook fire,
-    /// queued-call drain; not during init).
+    /// this host has no timer wheel to schedule onto right now (the editor's
+    /// host for init evals carries none).
     fn schedule_timer(&mut self, ms: u64, thunk: crate::Callback) -> Option<TimerId>;
 
     /// Cancels `timer` from [`Self::schedule_timer`]: its thunk never

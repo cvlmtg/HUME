@@ -123,6 +123,39 @@ fn event_trigger_idempotent_on_second_fire() {
     );
 }
 
+/// A body activated by its event schedules a timer, and the timer fires.
+#[test]
+fn event_activated_body_schedules_a_timer() {
+    use hume_scripting::attribution::{EntryId, PluginId};
+
+    let (mut ed, _dir) = setup_lazy_editor(
+        r#"(declare-plugin! "user/tp" #:events '(on-buffer-save))"#,
+        r#"(after! 0 (lambda () (call! "move-right" (focused-pane))))"#,
+    );
+    let id = EntryId::main(PluginId::User {
+        user: "user".to_string(),
+        repo: "tp".to_string(),
+    });
+
+    let bid = ed.focused_buffer_id();
+    ed.queue_buffer_save(bid);
+    ed.settle();
+    let status = ed.scripting.as_ref().unwrap().plugin_status(&id);
+    assert!(
+        matches!(status, Some(PluginStatus::Loaded)),
+        "the body must load, got {status:?}: {:?}",
+        ed.state
+            .message_log
+            .entries()
+            .map(|e| &e.text)
+            .collect::<Vec<_>>()
+    );
+
+    ed.drain_async_sources();
+    ed.settle();
+    assert_eq!(state(&ed), "a-[b]>\n", "the body's timer must fire");
+}
+
 /// 1:many: two plugins both declare `#:events '(on-buffer-save)`; a single
 /// fire activates both.
 #[test]

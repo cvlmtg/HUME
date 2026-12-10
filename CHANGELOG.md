@@ -67,6 +67,9 @@ A configuration or plugin written for Steel needs the changes below. [Scripting 
 - `remove-dir!` treats a missing directory as already removed.
 - `core:colorizer` paints a full screen of longer lines: `'max-render-chars` defaults to 12,000 characters, up from 7,100.
 
+### Fixes
+- A plugin loaded on first use, by a key, an event or a language, can start a timer with `after!` while it loads.
+
 ## [0.23.0] - 2026-11-30
 
 ### Breaking changes
