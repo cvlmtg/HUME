@@ -23,7 +23,7 @@ dropped.
 | `'enabled` | bool | `#t` | Whether painting starts on for each buffer |
 | `'mode` | `'background` or `'foreground` | `'background` | `'background` paints the literal's background with the color and its text black or white, whichever reads; `'foreground` paints its text |
 | `'named-languages` | list of strings | `'("css" "scss" "less")` | Languages whose buffers also paint color names, and paint a 3- or 4-digit literal with no `a`-`f` digit |
-| `'max-render-chars` | integer ≥ 1 | `12000` | The chars one render may walk; a line that does not fit what is left is not painted |
+| `'max-render-chars` | integer ≥ 1 | `8000` | The chars one render may walk; a line that does not fit what is left is not painted |
 
 ## Commands
 
@@ -46,10 +46,11 @@ tables grow through.
 
 ### Scanning
 
-A render reads `(buffer-viewport-ranges pane)`, the lines every pane on the buffer shows:
-its `'ranges`, already sorted and with overlapping or touching ranges joined, and its
-`'headers`, the lines scope header rows show in ranges of the same shape, sorted in among
-them. Each range is read with one `buffer-lines #:range`. The char offset of each line is
+A render reads the lines every pane on the buffer shows: the `viewport-range` of each pane
+`(buffer-panes pane)` lists, in that order, then the `'headers` of
+`(buffer-viewport-ranges pane)`, the lines scope header rows show. Each range keeps only the
+lines no earlier range holds, so it becomes zero or more disjoint ranges and no line is read
+twice. Each range is read with one `buffer-lines #:range`. The char offset of each line is
 the previous line's plus its `string-length` plus one, starting at `line->char-offset` of
 the range's first line.
 
@@ -70,7 +71,8 @@ next candidates.
 ### Render budget
 
 One render walks at most `'max-render-chars` chars, one budget for all its ranges, and walks
-its lines in buffer order. A line claims its `string-length` when that is at most what
+its ranges in the order above: the focused pane's lines first, then the rest of its tab, then
+the other tabs, then the header lines, each range from its top. A line claims its `string-length` when that is at most what
 remains and is walked; a longer one is skipped and gives no piece, and a later line that fits
 still claims.
 
@@ -192,15 +194,15 @@ so every render styles colors new to the session and the next frame re-bakes the
 its `wheel_render_then_frame` rows scroll one wheel notch with wrapping off, so a render
 shows mostly lines the last one painted.
 
-The default of `'max-render-chars`, 12,000, bounds what dense text costs: it is the largest
-round budget whose `long_lines` render and the frame after it fit one 16 ms frame on the
-efficiency cores (`taskpolicy -c background cargo bench -p hume-editor --bench colorizer`),
-where they take about 15 ms, and 16.5 ms at 13,000. Prose costs little per char, since only
+The default of `'max-render-chars`, 8,000, bounds what dense text costs: its `long_lines`
+render takes about 9 ms on the efficiency cores
+(`taskpolicy -c background cargo bench -p hume-editor --bench colorizer`), and 11.5 ms with the
+frame after it, which leaves a 16 ms frame room for the rest of the editor's work. Prose costs little per char, since only
 its candidates are read in Scheme: every `screen_<n>` render at 200x60 takes under 0.2 ms
 there, and a Scheme walk of every char in place of `string-matches` measured 8 to 24 times as
 long. Minified CSS has a candidate every few chars: one minified line takes 4.4 ms at 4,000
-chars and 8.1 ms at 8,000. At the default, a 200x60 screen of lines up to 200 chars
-(12,000) paints whole, and a screen of longer lines loses its last lines.
+chars and 8.1 ms at 8,000. At the default, a 200x60 screen of lines up to 133 chars
+(7,980) paints whole, and a screen of longer lines loses its last lines.
 
 A render's cost grows with the candidates it reads in Scheme. A call costs more than a literal,
 and an out-of-gamut `oklch()` the most, for its chroma search: about 2 µs per char of a line
@@ -218,6 +220,9 @@ of such calls already converted, against about 1 µs for minified CSS.
 - **Every render walks its lines:** a table of the lines a render walked, for a later
   render of the same text, would cost every render an insert per line and save time only on
   a wheel scroll over short lines.
+- **One budget per render, not per pane:** the budget bounds what one render costs, and a
+  render covers every pane on the buffer, so a budget per pane would let a buffer shown in
+  three panes take three times as long.
 - **Names table, not palette names:** names map to hex through `lib/names.scm`, so a
   theme's own palette entry named `red` never changes what `red` paints.
 
@@ -227,9 +232,10 @@ of such calls already converted, against about 1 µs for minified CSS.
   arguments need `var()`, `env()`, `attr()`, `calc()` or a relative color (`rgb(from …)`).
 - A call written across several lines is not painted.
 - A line that does not fit what remains of the render budget is not painted, so a 200x60
-  screen of lines longer than 200 chars, minified CSS among them, loses its last lines.
-- The panes showing a buffer share one budget, claimed from the buffer's top, so the lower of
-  two panes on a buffer of long lines can stay unpainted.
+  screen of lines longer than 133 chars, minified CSS among them, loses its last lines.
+- The panes showing a buffer share one budget. When their lines need more, as on a terminal
+  larger than 200x60 or with wrapping off over long lines, the panes after the focused one
+  lose their lines first.
 - The budget is sized on minified CSS. Text dense with out-of-gamut `oklch()` calls costs
   about twice as much per char, so a full budget of them takes more than one frame.
 - Each color is a scope name, and the session holds a fixed number of them, about 65,000,

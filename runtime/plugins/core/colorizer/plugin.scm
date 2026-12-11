@@ -15,7 +15,7 @@
            '(background foreground))
     (call! "stdlib/config-list" "core:colorizer" colorizer/cfg 'named-languages
            '("css" "scss" "less"))
-    (call! "stdlib/config-integer" "core:colorizer" colorizer/cfg 'max-render-chars 12000 1)))
+    (call! "stdlib/config-integer" "core:colorizer" colorizer/cfg 'max-render-chars 8000 1)))
 
 ;; ── Rendering ─────────────────────────────────────────────────────────────────
 

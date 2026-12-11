@@ -65,10 +65,11 @@ A configuration or plugin written for Steel needs the changes below. [Scripting 
 - `log!` shows the values passed after its message, as an error shows its irritants.
 - `error-text` gives an error's message followed by its irritants, and any other raised value as `display` shows it.
 - `remove-dir!` treats a missing directory as already removed.
-- `core:colorizer` paints a full screen of longer lines: `'max-render-chars` defaults to 12,000 characters, up from 7,100.
+- `core:colorizer` paints a full screen of longer lines: `'max-render-chars` defaults to 8,000 characters, up from 7,100.
 
 ### Fixes
 - A plugin loaded on first use, by a key, an event or a language, can start a timer with `after!` while it loads.
+- `core:colorizer` paints the pane you are in first, so a file also shown above it, or in another tab, no longer leaves it unpainted.
 
 ## [0.23.0] - 2026-11-30
 

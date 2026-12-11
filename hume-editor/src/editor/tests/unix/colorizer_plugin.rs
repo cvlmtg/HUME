@@ -9,6 +9,7 @@ use super::*;
 
 use hume_engine::types::{ResolvedStyle, Scope};
 use hume_grid::{Position, Rect, Rgb};
+use hume_scripting::host::{CommandDispatch, NativeCall};
 use test_fixtures::require_grammars;
 
 const SOURCE: &str = "colorizer";
@@ -344,6 +345,64 @@ fn overlapping_panes_paint_each_line_once() {
     assert_eq!(c.spans(bid), expected);
 }
 
+/// Lines of `#ff0000`, 7 chars each, and a budget of 70: the first 10
+/// lines the focused pane shows claim it all, though another pane on the
+/// buffer shows lines above them.
+const TEN_LINES: &str = "(hashmap (make-default-comparator) 'max-render-chars 70)";
+
+/// The spans of the 10 lines from `start`, at 8 chars a line.
+fn ten_lines_from(start: usize) -> Vec<(usize, usize, String)> {
+    (start..start + 10)
+        .map(|line| span(8 * line, 8 * line + 7, "colorizer.bg.ff0000"))
+        .collect()
+}
+
+#[test]
+fn the_focused_pane_claims_the_budget_first() {
+    let mut c = colorizer_with(Some(TEN_LINES));
+    let bid = c.open("a.rs", &"#ff0000\n".repeat(200));
+    let first = c.ed.view.focused_pane();
+    let second = vsplit_focused(&mut c.ed);
+    seek_to_line(&mut c.ed, 150);
+    c.render();
+
+    let visible = |pid: PaneId| {
+        let range = c.ed.last_shown_lines[&pid].1.visible;
+        range.start.index()..range.end.index()
+    };
+    let (top, focused) = (visible(first), visible(second));
+    assert!(
+        top.end < focused.start && focused.len() > 10,
+        "premise: {top:?} is above {focused:?}, which shows more than 10 lines"
+    );
+    assert_eq!(c.spans(bid), ten_lines_from(focused.start));
+}
+
+#[test]
+fn a_pane_in_another_tab_claims_after_the_shown_one() {
+    let mut c = colorizer_with(Some(TEN_LINES));
+    let bid = c.open("a.rs", &"#ff0000\n".repeat(200));
+    let hidden = c.ed.view.focused_pane();
+    let ed = &mut c.ed;
+    let pane = focused_pane(ed);
+    let ran = live_host!(ed)
+        .run_command_sync("tab-new", pane, NativeCall::default())
+        .expect("tab-new on the focused pane");
+    assert!(ran, "premise: tab-new ran");
+    seek_to_line(&mut c.ed, 150);
+    c.render();
+
+    let shown = c.ed.view.focused_pane();
+    assert_ne!(shown, hidden, "premise: the new tab has its own pane");
+    let range = c.ed.last_shown_lines[&shown].1.visible;
+    let range = range.start.index()..range.end.index();
+    assert!(
+        range.start > 0 && range.len() > 10,
+        "premise: {range:?} is below the hidden tab's top and shows more than 10 lines"
+    );
+    assert_eq!(c.spans(bid), ten_lines_from(range.start));
+}
+
 #[test]
 fn a_render_of_the_painted_text_and_view_sets_nothing() {
     let mut c = colorizer();
@@ -569,14 +628,14 @@ fn the_render_budget_skips_and_continues() {
     );
 }
 
-/// The default budget is 12,000 chars: a first line of 12,000 claims all of
+/// The default budget is 8,000 chars: a first line of 8,000 claims all of
 /// it, and the 7 chars of the second line, shown below it with wrapping
 /// off, do not fit what is left.
 #[test]
-fn the_default_budget_is_12000_chars() {
+fn the_default_budget_is_8000_chars() {
     let mut c = colorizer();
-    let first = format!("#ff0000 {}", "x".repeat(12_000 - 8));
-    assert_eq!(first.chars().count(), 12_000, "premise: the first line");
+    let first = format!("#ff0000 {}", "x".repeat(8_000 - 8));
+    assert_eq!(first.chars().count(), 8_000, "premise: the first line");
     let bid = c.open("a.rs", &format!("{first}\n#00ff00\n"));
     run_set(&mut c.ed, "global wrap-mode=none").expect(":set global wrap-mode=none");
     c.render();

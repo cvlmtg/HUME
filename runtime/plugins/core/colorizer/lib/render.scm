@@ -122,9 +122,30 @@
                       (cons (hash 'start-char (car piece) 'end-char (cadr piece) 'scope scope) spans)
                       (if known fresh (hashmap-set fresh hex scope)))))))))
 
+(define (colorizer/line-ranges start end)
+  (if (< start end)
+      (list (hash 'start-line start 'end-line end))
+      '()))
+
+(define (colorizer/minus range taken)
+  (let ([start (hashmap-ref range 'start-line)]
+        [end (hashmap-ref range 'end-line)])
+    (append (colorizer/line-ranges start (min end (hashmap-ref taken 'start-line)))
+            (colorizer/line-ranges (max start (hashmap-ref taken 'end-line)) end))))
+
+(define (colorizer/untaken range taken)
+  (fold (lambda (t pieces) (append-map (lambda (piece) (colorizer/minus piece t)) pieces))
+        (colorizer/line-ranges (hashmap-ref range 'start-line) (hashmap-ref range 'end-line))
+        taken))
+
+;; Claim order: README.md, "Render budget".
 (define (colorizer/shown-ranges pane)
-  (let ([shown (buffer-viewport-ranges pane)])
-    (list-sort (lambda (a b) (< (hashmap-ref a 'start-line) (hashmap-ref b 'start-line))) (append (hashmap-ref shown 'ranges) (hashmap-ref shown 'headers)))))
+  (let loop ([ranges (append (map viewport-range (buffer-panes pane))
+                             (hashmap-ref (buffer-viewport-ranges pane) 'headers))]
+             [taken '()])
+    (if (null? ranges)
+        (reverse taken)
+        (loop (cdr ranges) (append-reverse (colorizer/untaken (car ranges) taken) taken)))))
 
 (define (colorizer/render-buffer! pane options)
   (when (buffer-live? pane)
