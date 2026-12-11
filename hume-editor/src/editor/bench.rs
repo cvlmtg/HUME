@@ -930,37 +930,40 @@ impl OnPasteBench {
     }
 }
 
-/// An ordered list for a [`MarkdownBench`] to open, one `<number>. item <k>`
-/// line per item.
+/// A list for a [`MarkdownBench`] to open, one `<marker> item <k>` line per
+/// item.
 #[derive(Clone, Copy, Debug)]
 pub enum ListSample {
     /// This many items, numbered from 1 on.
     Ordered(usize),
     /// This many items, each numbered 1.
     Uniform(usize),
+    /// This many items, each marked `-`.
+    Bullet(usize),
 }
 
 impl ListSample {
     /// How many items the list holds.
     pub fn items(self) -> usize {
         match self {
-            Self::Ordered(n) | Self::Uniform(n) => n,
+            Self::Ordered(n) | Self::Uniform(n) | Self::Bullet(n) => n,
         }
     }
 
-    /// The number the item at `index`, from 0, carries in a list numbered as
+    /// The marker the item at `index`, from 0, carries in a list marked as
     /// this sample is.
-    pub fn number(self, index: usize) -> usize {
+    pub fn marker(self, index: usize) -> String {
         match self {
-            Self::Ordered(_) => index + 1,
-            Self::Uniform(_) => 1,
+            Self::Ordered(_) => format!("{}.", index + 1),
+            Self::Uniform(_) => "1.".to_owned(),
+            Self::Bullet(_) => "-".to_owned(),
         }
     }
 
     /// The list's text.
     pub fn text(self) -> String {
         (0..self.items())
-            .map(|k| format!("{}. item {k}\n", self.number(k)))
+            .map(|k| format!("{} item {k}\n", self.marker(k)))
             .collect()
     }
 }
@@ -1110,8 +1113,17 @@ impl UndotreeBench {
     }
 }
 
+/// The severities of a [`DiagnosticsBench`]'s diagnostics, one per line.
+#[derive(Clone, Copy)]
+pub enum DiagnosticsMix {
+    /// An error on every line.
+    Errors,
+    /// Error, warning, info and hint on consecutive lines, in turn.
+    AllSeverities,
+}
+
 /// An editor with `core:lsp` loaded on a buffer whose diagnostics store
-/// holds one error per line, stored as a server's publish leaves them.
+/// holds one diagnostic per line, stored as a server's publish leaves them.
 pub struct DiagnosticsBench {
     editor: Editor,
     bid: hume_core::BufferId,
@@ -1125,14 +1137,14 @@ const LSP_DIAGNOSTICS: &str = "lsp-diagnostics";
 const READ_DIAGNOSTICS: &str = "bench/read-diagnostics";
 
 impl DiagnosticsBench {
-    /// Opens a Rust file of `count` lines, which loads `core:lsp`, stores an
-    /// error on each line, and runs `on-diagnostics-changed` and the read
-    /// command once.
+    /// Opens a Rust file of `count` lines, which loads `core:lsp`, stores a
+    /// diagnostic of the severity `mix` gives on each line, and runs
+    /// `on-diagnostics-changed` and the read command once.
     ///
     /// # Panics
     /// Panics if the editor cannot start, the hook sets no sign, or the
     /// setup logs an error.
-    pub fn new(root: &Path, count: usize) -> Self {
+    pub fn new(root: &Path, count: usize, mix: DiagnosticsMix) -> Self {
         let text: String = (0..count)
             .map(|n| format!("let value_{n} = {n};\n"))
             .collect();
@@ -1153,16 +1165,20 @@ impl DiagnosticsBench {
             .map(|n| {
                 let start = lines.start(ContentLine::new(n)).offset();
                 let message = format!("value_{n} is never read");
+                let severity = match mix {
+                    DiagnosticsMix::Errors => DiagSeverity::Error,
+                    DiagnosticsMix::AllSeverities => DiagSeverity::ALL[n % DiagSeverity::ALL.len()],
+                };
                 StoredDiag {
                     start,
                     end: start.shift(3),
-                    severity: DiagSeverity::Error,
+                    severity,
                     raw: Arc::new(serde_json::json!({
                         "range": {
                             "start": {"line": n, "character": 0},
                             "end": {"line": n, "character": 3},
                         },
-                        "severity": 1,
+                        "severity": severity.rank() + 1,
                         "message": message,
                     })),
                     message,

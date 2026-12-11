@@ -1,7 +1,8 @@
-//! What `core:markdown`'s list renumbering costs: Enter at the end of an
-//! ordered list's first and last item, and the undo of the first, each with
-//! every settle the run loop gives the key. The `floor` rows press the same
-//! keys with `'continue-lists` off, the editor's own Enter and undo.
+//! What `core:markdown`'s list continuation and renumbering cost: Enter at
+//! the end of a list's first and last item, and the undo of the first, each
+//! with every settle the run loop gives the key, on ordered lists and on a
+//! bullet list, which has nothing to renumber. The `floor` rows press the
+//! same keys with `'continue-lists` off, the editor's own Enter and undo.
 //! Lists of 50 and 200 items give the cost per item.
 
 use std::time::{Duration, Instant};
@@ -35,19 +36,18 @@ fn timed_between(
 }
 
 /// The list's lines once Enter has added an item after `index` and the list
-/// has been renumbered.
+/// has been renumbered: every item after the new one takes the marker of the
+/// place it moved to.
 fn entered_lines(sample: ListSample, index: usize) -> Vec<String> {
     let n = sample.items();
-    let ordered = matches!(sample, ListSample::Ordered(_));
     let mut lines = Vec::with_capacity(n + 1);
     for k in 0..n {
-        let shifted = ordered && k > index;
         lines.push(format!(
-            "{}. item {k}",
-            sample.number(k) + usize::from(shifted)
+            "{} item {k}",
+            sample.marker(k + usize::from(k > index))
         ));
         if k == index {
-            lines.push(format!("{}. ", sample.number(k) + usize::from(ordered)));
+            lines.push(format!("{} ", sample.marker(index + 1)));
         }
     }
     lines
@@ -87,6 +87,7 @@ fn bench_markdown_lists(c: &mut Criterion) {
         for (sample_name, sample) in [
             ("ordered", ListSample::Ordered(n)),
             ("uniform", ListSample::Uniform(n)),
+            ("bullet", ListSample::Bullet(n)),
         ] {
             let id = format!("{sample_name}/{n}");
             let mut bench = MarkdownBench::new(root.path(), &sample.text(), true);

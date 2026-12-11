@@ -17,10 +17,10 @@
 
 mod mock_host;
 pub use crate::editor::bench::{
-    BufferWordsBench, ColorizerSample, ConcealBench, DiagnosticsBench, Keys, ListSample,
-    MarkdownBench, OnPasteBench, PasteHandlers, PluginRenderBench, PreviewSample, SHELL_DIALECTS,
-    SelectionHistoryBench, ShellWordBench, StoreSize, UndotreeBench, colorizer_bench,
-    markdown_preview_bench,
+    BufferWordsBench, ColorizerSample, ConcealBench, DiagnosticsBench, DiagnosticsMix, Keys,
+    ListSample, MarkdownBench, OnPasteBench, PasteHandlers, PluginRenderBench, PreviewSample,
+    SHELL_DIALECTS, SelectionHistoryBench, ShellWordBench, StoreSize, UndotreeBench,
+    colorizer_bench, markdown_preview_bench,
 };
 pub use crate::editor::script_host;
 pub use mock_host::MockHost;
