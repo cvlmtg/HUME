@@ -62,8 +62,8 @@ fn rendered_rows_after(earlier: &[&[UndoNode]], nodes: &[UndoNode]) -> String {
   (lambda (pane)
     {}
     (let ([rendered (undotree/render {})])
-      (show-drawer-list! pane (hashmap-ref rendered 'nodes) (lambda (i tok) (if #f #f))
-                         #:render (hashmap-ref rendered 'render)))))"#,
+      (show-drawer-list! pane (undotree/rendered-nodes rendered) (lambda (i tok) (if #f #f))
+                         #:render (undotree/rendered-render rendered)))))"#,
         earlier.join("\n    "),
         scheme_nodes(nodes)
     );
@@ -189,7 +189,7 @@ fn next_change_secs(ages: &[u64]) -> String {
         r#"(include "render.scm")
 (define-command! "undotree-probe" "Trace the seconds to the next age label change."
   (lambda (pane)
-    (log! 'trace (number->string (hashmap-ref (undotree/render {}) 'next-change-secs)))))"#,
+    (log! 'trace (number->string (undotree/rendered-next-change-secs (undotree/render {}))))))"#,
         scheme_nodes(&nodes)
     );
     write_core_plugin(&guard, "undotree-probe", &probe);

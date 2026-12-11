@@ -40,16 +40,17 @@ shows what the current revision changed.
 `undotree/render` takes the list `(buffer-undo-tree pane)` returns: one hashmap of `'id`,
 `'parent`, `'age-secs`, `'current?` and `'saved?` per revision, ascending by id, never
 empty. A revision's parent always has a smaller id, so walking the list newest first
-visits every child before its parent. It returns a hashmap of these keys:
+visits every child before its parent. It returns an `undotree/rendered` record of these
+fields:
 
-| Key | Holds |
+| Field | Holds |
 |---|---|
-| `'nodes` | The input hashmaps newest first, one per row. The plugin hands them to the drawer as its row keys |
-| `'render` | A `(render nodes budget)` procedure that formats the rows of those hashmaps, each at the graph row its id names. The plugin hands it to the drawer as its `#:render`, so only the rows the drawer shows are formatted |
-| `'row-of` | A procedure from a revision id to the index of its row, `#f` for an id the tree does not hold. A refresh uses it to keep the highlight on the same revision |
-| `'current` | The index of the current revision's row |
-| `'current-node` | That revision's input hashmap |
-| `'next-change-secs` | Seconds until the first age label changes, which arms the age timer (see [Refresh](#refresh)) |
+| `nodes` | The input hashmaps newest first, one per row. The plugin hands them to the drawer as its row keys |
+| `render` | A `(render nodes budget)` procedure that formats the rows of those hashmaps, each at the graph row its id names. The plugin hands it to the drawer as its `#:render`, so only the rows the drawer shows are formatted |
+| `row-of` | A procedure from a revision id to the index of its row, `#f` for an id the tree does not hold. A refresh uses it to keep the highlight on the same revision |
+| `current` | The index of the current revision's row |
+| `current-node` | That revision's input hashmap |
+| `next-change-secs` | Seconds until the first age label changes, which arms the age timer (see [Refresh](#refresh)) |
 
 The renderer keeps a list of lanes. A lane is the id of the parent a column of the graph is
 waiting to reach, or `#f` when the column is free. For each revision, newest first:
@@ -134,9 +135,9 @@ minute, `Nm` under an hour, `Nh` under a day, else `Nd`. These are the units `:e
 
 ### Session
 
-One session at a time, since the drawer is one slot: a hashmap of the drawer token, the pane
-the tree was last read from, the revision diff last drawn, and the age timer. Every refresh
-reads the focused pane and replaces the hashmap in one step, before it draws the diff, so an
+One session at a time, since the drawer is one slot: an `undotree/session` record of the
+drawer token, the pane the tree was last read from, the revision diff last drawn, and the age
+timer. Every refresh reads the focused pane and replaces the record in one step, before it draws the diff, so an
 error from the diff renderer leaves a session that matches the drawer.
 
 Esc, or another feature opening its own drawer, delivers `#f` to the callback, along with

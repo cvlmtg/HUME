@@ -16,6 +16,15 @@
   (let ([divisor (car (undotree/age-unit secs))])
     (- divisor (remainder secs divisor))))
 
+;;; 1 is the least `secs-to-label-change` returns, so the walk stops at the first 1.
+(define (undotree/next-change-secs newest-first)
+  (let loop ([nodes (cdr newest-first)]
+             [soonest (undotree/secs-to-label-change (hashmap-ref (car newest-first) 'age-secs))])
+    (if (or (null? nodes) (= soonest 1))
+        soonest
+        (loop (cdr nodes)
+              (min soonest (undotree/secs-to-label-change (hashmap-ref (car nodes) 'age-secs)))))))
+
 ;; ── Lanes ────────────────────────────────────────────────────────────────────
 
 (define (undotree/lanes-waiting-for lanes id)
@@ -77,9 +86,26 @@
 ;;; See README.md's "Graph".
 (define undotree/*layout-memo* (box #f))
 
-(define (undotree/appends-child? key previous-key)
-  (and (equal? (cdr (car key)) (car (car previous-key)))
-       (equal? (cdr key) previous-key)))
+(define-record-type <undotree/graph-layout>
+  (undotree/graph-layout graphs width position)
+  undotree/graph-layout?
+  (graphs undotree/graph-layout-graphs)
+  (width undotree/graph-layout-width)
+  (position undotree/graph-layout-position))
+
+(define (undotree/shape-key node)
+  (cons (hashmap-ref node 'id) (hashmap-ref node 'parent)))
+
+;;; Whether `nodes` have the ids and parents of `key`'s pairs, in order.
+(define (undotree/same-shape? nodes key)
+  (let loop ([nodes nodes] [key key])
+    (cond
+      [(null? nodes) (null? key)]
+      [(null? key) #f]
+      [(and (eqv? (hashmap-ref (car nodes) 'id) (car (car key)))
+            (eqv? (hashmap-ref (car nodes) 'parent) (cdr (car key))))
+       (loop (cdr nodes) (cdr key))]
+      [else #f])))
 
 (define (undotree/positions oldest-first)
   (let loop ([nodes oldest-first] [i 0] [acc (hash)])
@@ -88,26 +114,31 @@
         (loop (cdr nodes) (+ i 1) (hashmap-set acc (hashmap-ref (car nodes) 'id) i)))))
 
 (define (undotree/graphs oldest-first newest-first)
-  (let* ([key (map (lambda (node) (cons (hashmap-ref node 'id) (hashmap-ref node 'parent)))
-                   newest-first)]
-         [memo (unbox undotree/*layout-memo*)]
-         [layout
-          (cond
-            [(and memo (equal? (car memo) key)) (cdr memo)]
-            [(and memo (undotree/appends-child? key (car memo)))
-             (let* ([previous (cdr memo)]
-                    [graphs (hashmap-ref previous 'graphs)])
-               (hash 'graphs (vector-append graphs (vector "o"))
-                     'width (hashmap-ref previous 'width)
-                     'position (hashmap-set (hashmap-ref previous 'position)
-                                            (car (car key)) (vector-length graphs))))]
-            [else
-             (let ([graphs (undotree/layout newest-first '() '())])
-               (hash 'graphs (list->vector (reverse graphs))
-                     'width (apply max (map string-length graphs))
-                     'position (undotree/positions oldest-first)))])])
-    (set-box! undotree/*layout-memo* (cons key layout))
-    layout))
+  (let ([memo (unbox undotree/*layout-memo*)]
+        [newest (car newest-first)])
+    (cond
+      [(and memo (undotree/same-shape? newest-first (car memo))) (cdr memo)]
+      [(and memo
+            (eqv? (hashmap-ref newest 'parent) (car (car (car memo))))
+            (undotree/same-shape? (cdr newest-first) (car memo)))
+       (let* ([previous (cdr memo)]
+              [graphs (undotree/graph-layout-graphs previous)]
+              [layout (undotree/graph-layout
+                       (vector-append graphs (vector "o"))
+                       (undotree/graph-layout-width previous)
+                       (hashmap-set (undotree/graph-layout-position previous)
+                                    (hashmap-ref newest 'id) (vector-length graphs)))])
+         (set-box! undotree/*layout-memo*
+                   (cons (cons (undotree/shape-key newest) (car memo)) layout))
+         layout)]
+      [else
+       (let* ([graphs (undotree/layout newest-first '() '())]
+              [layout (undotree/graph-layout (list->vector (reverse graphs))
+                                             (apply max (map string-length graphs))
+                                             (undotree/positions oldest-first))])
+         (set-box! undotree/*layout-memo*
+                   (cons (map undotree/shape-key newest-first) layout))
+         layout)])))
 
 ;; ── Rows ─────────────────────────────────────────────────────────────────────
 
@@ -148,13 +179,23 @@
       [saved? (hashmap-set row 'selected-scope undotree/saved-scope)]
       [else row])))
 
+(define-record-type <undotree/rendered>
+  (undotree/rendered nodes render row-of current current-node next-change-secs)
+  undotree/rendered?
+  (nodes undotree/rendered-nodes)
+  (render undotree/rendered-render)
+  (row-of undotree/rendered-row-of)
+  (current undotree/rendered-current)
+  (current-node undotree/rendered-current-node)
+  (next-change-secs undotree/rendered-next-change-secs))
+
 ;;; See README.md's "Graph" for the input and result shapes.
 (define (undotree/render nodes)
   (let* ([newest-first (reverse nodes)]
          [layout (undotree/graphs nodes newest-first)]
-         [graphs (hashmap-ref layout 'graphs)]
-         [position (hashmap-ref layout 'position)]
-         [graph-width (hashmap-ref layout 'width)]
+         [graphs (undotree/graph-layout-graphs layout)]
+         [position (undotree/graph-layout-position layout)]
+         [graph-width (undotree/graph-layout-width layout)]
          [newest (- (vector-length graphs) 1)]
          [row-of (lambda (id)
                    (let ([i (hashmap-ref/default position id #f)])
@@ -162,18 +203,16 @@
          [age-width (max 3 (string-length
                             (undotree/format-age (hashmap-ref (car nodes) 'age-secs))))]
          [current-node (find (lambda (node) (hashmap-ref node 'current?)) newest-first)])
-    (hash 'nodes newest-first
-          'render (lambda (rows budget)
-                    (map (lambda (node)
-                           (undotree/format-row
-                            node (vector-ref graphs (hashmap-ref position (hashmap-ref node 'id)))
-                            (undotree/format-age (hashmap-ref node 'age-secs))
-                            graph-width age-width))
-                         rows))
-          'row-of row-of
-          'current (row-of (hashmap-ref current-node 'id))
-          'current-node current-node
-          'next-change-secs (apply min (map (lambda (node)
-                                              (undotree/secs-to-label-change
-                                               (hashmap-ref node 'age-secs)))
-                                            nodes)))))
+    (undotree/rendered
+     newest-first
+     (lambda (rows budget)
+       (map (lambda (node)
+              (undotree/format-row
+               node (vector-ref graphs (hashmap-ref position (hashmap-ref node 'id)))
+               (undotree/format-age (hashmap-ref node 'age-secs))
+               graph-width age-width))
+            rows))
+     row-of
+     (row-of (hashmap-ref current-node 'id))
+     current-node
+     (undotree/next-change-secs newest-first))))

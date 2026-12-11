@@ -5,6 +5,14 @@
 ;; ── Session ──────────────────────────────────────────────────────────────────
 ;; See README.md's "Session".
 
+(define-record-type <undotree/session>
+  (undotree/session drawer pane drawn timer)
+  undotree/session?
+  (drawer undotree/session-drawer)
+  (pane undotree/session-pane)
+  (drawn undotree/session-drawn)
+  (timer undotree/session-timer))
+
 (define undotree/*session* #f)
 
 ;; ── Revision diff ────────────────────────────────────────────────────────────
@@ -23,43 +31,43 @@
            (if parent (hashmap-ref (buffer-revision-diff pane parent) 'hunks) '()))))
 
 (define (undotree/clear-diff! session)
-  (let ([pane (hashmap-ref session 'pane)])
-    (when (and (hashmap-ref session 'drawn) (buffer-live? pane))
+  (let ([pane (undotree/session-pane session)])
+    (when (and (undotree/session-drawn session) (buffer-live? pane))
       (call! undotree/release-command pane undotree/*source*))))
 
 (define (undotree/end-session!)
   (let ([session undotree/*session*])
     (set! undotree/*session* #f)
     (when session
-      (cancel-timer! (hashmap-ref session 'timer))
+      (cancel-timer! (undotree/session-timer session))
       (undotree/clear-diff! session))))
 
 (define (undotree/session-drawer? drawer)
-  (and undotree/*session* (equal? (hashmap-ref undotree/*session* 'drawer) drawer)))
+  (and undotree/*session* (equal? (undotree/session-drawer undotree/*session*) drawer)))
 
 (define (undotree/shows-buffer? session pane)
-  (and session (equal? (buffer-key pane) (buffer-key (hashmap-ref session 'pane)))))
+  (and session (equal? (buffer-key pane) (buffer-key (undotree/session-pane session)))))
 
 ;;; Makes `drawer`, which shows `pane`'s freshly rendered tree, the session.
 ;;; The session is stored before the diff is drawn, so a raising renderer
 ;;; leaves it matching the drawer.
 (define (undotree/commit! drawer pane rendered)
   (let* ([previous undotree/*session*]
-         [node (hashmap-ref rendered 'current-node)]
+         [node (undotree/rendered-current-node rendered)]
          [revision (and (undotree/diff-available?) (hashmap-ref node 'id))]
          [same-buffer? (undotree/shows-buffer? previous pane)]
-         [timer (after! (* (hashmap-ref rendered 'next-change-secs) 1000)
+         [timer (after! (* (undotree/rendered-next-change-secs rendered) 1000)
                         (lambda ()
                           (when (undotree/session-drawer? drawer)
                             (undotree/show!))))])
     (set! undotree/*session*
-          (hash 'drawer drawer 'pane pane 'drawn revision 'timer timer))
+          (undotree/session drawer pane revision timer))
     (when previous
-      (cancel-timer! (hashmap-ref previous 'timer)))
+      (cancel-timer! (undotree/session-timer previous)))
     (when (and previous (not same-buffer?))
       (undotree/clear-diff! previous))
     (when (and revision
-               (not (and same-buffer? (equal? revision (hashmap-ref previous 'drawn)))))
+               (not (and same-buffer? (equal? revision (undotree/session-drawn previous)))))
       (undotree/draw-diff! pane node))))
 
 ;; ── Drawer ───────────────────────────────────────────────────────────────────
@@ -74,16 +82,16 @@
 (define (undotree/show!)
   (let* ([session undotree/*session*]
          [pane (focused-pane)]
-         [drawer (hashmap-ref session 'drawer)]
+         [drawer (undotree/session-drawer session)]
          [selection (drawer-selection drawer)])
     (if (not selection)
         (undotree/end-session!)
         (let* ([rendered (undotree/render (buffer-undo-tree pane))]
                [kept (and (undotree/shows-buffer? session pane)
-                          ((hashmap-ref rendered 'row-of) (hashmap-ref (car selection) 'id)))]
-               [highlight (or kept (hashmap-ref rendered 'current))])
-          (if (update-drawer-list! drawer (hashmap-ref rendered 'nodes) undotree/on-select highlight
-                                   #:render (hashmap-ref rendered 'render))
+                          ((undotree/rendered-row-of rendered) (hashmap-ref (car selection) 'id)))]
+               [highlight (or kept (undotree/rendered-current rendered))])
+          (if (update-drawer-list! drawer (undotree/rendered-nodes rendered) undotree/on-select highlight
+                                   #:render (undotree/rendered-render rendered))
               (undotree/commit! drawer pane rendered)
               (undotree/end-session!))))))
 
@@ -96,10 +104,10 @@
 (define (undotree/open! pane)
   (undotree/end-session!)
   (let* ([rendered (undotree/render (buffer-undo-tree pane))]
-         [drawer (show-drawer-list! (focused-pane) (hashmap-ref rendered 'nodes)
+         [drawer (show-drawer-list! (focused-pane) (undotree/rendered-nodes rendered)
                                     undotree/on-select
-                                    #:selected (hashmap-ref rendered 'current)
-                                    #:render (hashmap-ref rendered 'render))])
+                                    #:selected (undotree/rendered-current rendered)
+                                    #:render (undotree/rendered-render rendered))])
     (when drawer
       (undotree/commit! drawer pane rendered)
       (unless (undotree/diff-available?)
@@ -107,9 +115,9 @@
 
 (define (undotree/toggle! pane)
   (let ([session undotree/*session*])
-    (if (and session (drawer-selection (hashmap-ref session 'drawer)))
+    (if (and session (drawer-selection (undotree/session-drawer session)))
         (begin
-          (close-drawer! (hashmap-ref session 'drawer))
+          (close-drawer! (undotree/session-drawer session))
           (undotree/end-session!))
         (undotree/open! pane))))
 
