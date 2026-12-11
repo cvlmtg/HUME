@@ -37,9 +37,6 @@ numbers directly.
   actually segments text before stating it as fact.
 - **L11** — A lock guarding process-global state binds implicit *readers* too;
   a subprocess spawned by unqualified name reads `PATH`.
-- **L12** — Steel 0.8.2 miscompiled nested keyword-arg calls; fixed as of 0.8.3,
-  verified with a real build. Don't trust a source-diff inference over an
-  actual test run when re-checking a third-party interpreter bug.
 - **L13** — A subagent's *placement* recommendation is a design decision, not
   research — re-derive it against the project's ownership rules.
 - **L14** — Check a crate's latest release before writing, and especially before
@@ -449,26 +446,21 @@ at the time.)
 
 ---
 
-## L8 — Diffing a live `Engine` against a fresh baseline still leaked non-deterministic internals (2026-07-30)
+## L8 — Diffing a live instance against a fresh baseline still leaked non-deterministic internals (2026-07-30)
 
-**Root cause:** Generating a list of "every Steel identifier HUME adds" by
-diffing a fully-built `ScriptingHost`'s engine against a bare `Engine::new()`
-baseline assumed the diff would cleanly separate "ours" from "upstream's".
-It didn't: steel-core mints anonymous wrapper names (`###ctx-funcN`) for each
-context-aware builtin registration, drawn from a `thread_local!` `AtomicUsize`
-counter (`GENSYM` in `steel_vm/builtin.rs`) shared by *every* `Engine`
-constructed on that OS thread — not reset per `Engine::new()`. Since
-`cargo test` reuses worker threads across many tests, the baseline engine
-(constructed *after* the real one, later in the same test) drew a
-*different, non-overlapping* range of counter values than the real one — so
-the diff never cancelled them out, and the generated file's `###ctx-func*`
-entries changed on every run depending on test scheduling.
+**Root cause:** A generated list of "every identifier HUME adds" was built by
+diffing a fully set-up interpreter against a freshly constructed one, on the
+assumption that the diff would cleanly separate "ours" from "upstream's". It
+didn't: the interpreter named some internal entries from a counter shared by
+every instance on the same OS thread, not reset per instance. `cargo test`
+reuses worker threads, so the baseline drew a different range of numbers than
+the subject, the diff never cancelled them, and the generated file changed on
+every run depending on test scheduling.
 
-**Concrete instance:** the first generated
-`runtime/plugins/core/steel-server/lsp-home/hume-globals.scm` differed
-between two consecutive `HUME_WRITE_STEEL_GLOBALS=1` runs purely from
-`###ctx-func0`..`###ctx-func106`-style entries; a regenerate-then-immediately-
-recheck cycle failed the drift test it was meant to satisfy.
+**Concrete instance:** two consecutive regenerations of the file differed only
+in those numbered entries, and a regenerate-then-recheck cycle failed the drift
+test it was meant to satisfy. The generator was removed with the Steel host;
+the rules below still apply.
 
 **Prevention rules:**
 
@@ -486,9 +478,6 @@ recheck cycle failed the drift test it was meant to satisfy.
    — the nondeterminism here only showed up because other tests on the same
    worker thread had already advanced the shared counter; running the new
    test alone in isolation looked stable.
-
-**Files:** `hume-scripting/src/lib.rs` (`ScriptingHost::host_global_names`'s
-`!n.starts_with('#')` filter).
 
 ---
 
@@ -630,113 +619,6 @@ process-global state tests still share.
 
 ---
 
-## L12 — Steel 0.8.2 miscompiles a keyword-arg call nested inside another keyword-arg call (2026-09-02)
-
-**Root cause:** Steel's `(define (f a #:kw [b default]) ...)` sugar desugars
-each definition *and each call site that omits a keyword* through a
-generated `####%list-argsN` dispatcher. When one such omitting call sits as
-a sub-expression of another omitting call (e.g. `(outer-kw-fn (lambda ()
-(inner-kw-fn positional-args-only)))`, both `outer-kw-fn` and `inner-kw-fn`
-defined with `#:kw [x default]` sugar), the compiler emits the inner
-dispatcher's reference before its own definition in the compiled unit,
-raising `FreeIdentifier: Cannot reference an identifier before its
-definition: ####%list-argsN` — a compile-time failure with no runtime
-component. Confirmed with a minimal reproduction directly against
-`steel_core::steel_vm::engine::Engine` (bypassing HUME entirely): two
-top-level `#:kw`-sugared definitions, called from an unrelated top-level
-`define`, compile and run fine; the same two definitions, with the second
-called from inside a lambda passed as an argument to a third `#:kw`-sugared
-function (mirroring `define-command!`), fail identically. Supplying every
-keyword explicitly at the *inner* call site avoids the bug outright — the
-miscompilation is specific to keyword *omission* at a nested call site, not
-to keyword-arg sugar in general.
-
-**Concrete instance:** `register-grammar!` (`runtime/scheme/prelude.scm`)
-moved from a `define-syntax` macro (positional-only, expanded away before
-Steel ever needed keyword dispatch) to a `#:kw`-sugared `define` when
-`#:textobjects` joined `#:injections`. Two tests
-(`register_grammar_command_mode_attaches_and_sweeps`,
-`install_real_json_grammar_e2e` in
-`hume-editor/src/editor/tests/unix/scripting_grammar.rs`) build an init.scm
-containing `(define-command! "attach-json" ... (lambda () (register-grammar!
-"json" ... )))` — `register-grammar!`'s call omits both keywords, nested
-inside `define-command!`'s own `#:repeatable`/`#:inline-output`-omitting
-call. Both failed to compile with the exact `####%list-args2` error, even
-though every *production* call site (`runtime/scheme/grammars.scm`,
-`runtime/plugins/core/plum/grammars.scm`) already supplies both keywords
-explicitly and was unaffected.
-
-**A second, independent trigger** surfaced while fixing the above: a plain
-`define` with a `. rest` parameter (no `#:kw` sugar at all) that scans `rest`
-at runtime for keyword markers *also* miscompiles — not on nesting, but when
-two or more differently-shaped keyword calls to the same function appear in
-one compiled program (`FreeIdentifier: ... ##restN`, confirmed the same way,
-directly against `Engine`). `hume-scripting`'s `init_scripting`
-(`hume-editor/src/editor/scripting/init.rs`) compiles `prelude.scm`,
-`languages.scm`, `grammars.scm`, and a user's `init.scm` as *separate*
-programs, so this specific trigger is scoped to keyword calls within a
-single file — but nothing stops a user's own `init.scm` from registering two
-grammars with different keyword combinations in one file and hitting it with
-no warning. This means the prevention rule below (spell out every keyword at
-a nested call site) is not a complete safety net for `#:kw`-style call syntax
-in general — it covers only the first trigger.
-
-**Original resolution (2026-09-02):** `register-grammar!` was reverted to a
-pure positional `define-syntax` macro (three arms, extending the
-pre-`cafc071a` two-arm form by one more optional trailing argument for the
-textobjects path) — no `#:kw` sugar and no bare `#:keyword val` tokens in
-its call syntax at all, which is immune to both triggers simultaneously
-rather than working around either one.
-
-**Original prevention rule:** a `#:kw`-sugared Steel function's call site
-should spell out every keyword explicitly when the call itself is nested
-inside another keyword-arg call's argument position (a lambda passed to
-`define-command!`, `debounce`, a picker callback, etc.) — omission is safe
-at a top-level or otherwise unnested call site, *for that one trigger only*.
-This is a workaround for a third-party interpreter limitation, not a HUME
-style rule to apply blindly.
-
-**Revised resolution (2026-09-26), superseding the above:** `register-grammar!`
-is back to a `#:kw`-sugared `define` (`cafc071a`'s shape), verified for real
-rather than by source-diff inference — reverted in the actual repo, then
-built and tested against real steel-core 0.8.3, not a synthetic
-reconstruction. Two things made this safe to re-check:
-
-1. Trigger 2 (a plain `. rest` function, no `#:kw` sugar at all, that scans
-   `rest` at runtime for keyword markers) was found in an *intermediate
-   candidate* that was never shipped (`0a7bd62d`'s own message calls it
-   "candidate B," tried and rejected before landing on the positional macro).
-   Reverting to the `#:kw`-sugared form goes back to *candidate A* — which
-   only ever hit trigger 1 — so trigger 2, as originally described, doesn't
-   even apply to the shape being restored.
-2. `register_grammar_command_mode_attaches_and_sweeps` and
-   `install_real_json_grammar_e2e`
-   (`hume-editor/src/editor/tests/unix/scripting_grammar.rs`) are trigger 1's
-   exact real shape unchanged — nested inside `define-typed-command!`'s
-   (itself `#:kw`-sugared) lambda, keywords omitted — and a new test,
-   `register_grammar_two_differently_shaped_keyword_calls_in_one_file_compiles`,
-   covers the closest real-code equivalent of trigger 2 for the restored
-   shape (two `register-grammar!` calls with different keyword-omission
-   shapes in one compiled `init.scm`). All three passed, along with the real
-   production call sites in `runtime/scheme/grammars.scm` and
-   `runtime/plugins/core/plum/grammars.scm` (the latter exercised end-to-end
-   by `plum_install_grammar_recovers_from_stale_source_dir_on_first_try`,
-   `hume-editor/src/editor/tests/unix/injections_editor.rs`).
-
-The prevention rule above is retired for `register-grammar!` specifically —
-it's `#:kw`-sugared again, call sites omit keywords freely, see
-`runtime/scheme/prelude.scm` and `user-manual/docs/syntax-highlighting.md`.
-The general caution (nested keyword omission was a real steel-core 0.8.2 bug
-class) stays here as history; re-verify empirically, the way this revision
-did, before relying on it being fixed in some future steel-core version too.
-
-**Files:** `hume-editor/src/editor/tests/unix/scripting_grammar.rs`,
-`hume-editor/src/editor/tests/unix/injections_editor.rs`,
-`runtime/scheme/prelude.scm`, `runtime/scheme/grammars.scm`,
-`runtime/plugins/core/plum/grammars.scm`.
-
----
-
 ## L13 — A subagent's *placement* proposal was carried into a plan unchecked (2026-09-05)
 
 **Root cause:** Two `LineStore`s had to be merged into one, and the question
@@ -809,10 +691,7 @@ changelog for a fix first. If one exists, upgrade and delete the workaround
 instead of building on it. This applies with extra force the second time: a
 workaround already in the tree is a standing invitation to keep patching it
 locally rather than to ask whether it's still needed, and every hour spent
-hardening one that's since been fixed upstream is doubly wasted. Cf. L12,
-which is this same rule applied correctly on a later pass — the register-grammar!
-workaround got re-checked against 0.8.3 with a real build rather than
-assumed still necessary, and turned out to be removable.
+hardening one that's since been fixed upstream is doubly wasted.
 
 **Files:** `hume-platform/src/unix.rs`, `hume-platform/src/lib.rs`,
 `hume-editor/src/lib.rs`, `hume-platform/Cargo.toml` (and the other three
@@ -1180,7 +1059,7 @@ non-repeatable file picker bound in Insert mode.
 4. Whether an input records is the opener's declaration, never what its
    callback did: only repeatable code records (a repeatable command's body,
    its inputs' callbacks, an Insert-key binding whose command is
-   repeatable), built-in or `#:repeatable` Steel alike. Any
+   repeatable), built-in or `#:repeatable` Scheme alike. Any
    other input opened while a change records ends the change there. The
    editor cannot tell a pick that edited from one that navigated, and must
    not try.
@@ -1404,8 +1283,8 @@ to remove. The user asked why the keyword was still there.
 
 **Prevention rule:** When a plan moves a property to its owner, list every
 field, keyword and merge step that carried it before, and remove each one in
-the same plan. A consumer that needs the property (`core:steel-server`'s
-`cog.scm`) then supplies it through the owner.
+the same plan. A consumer that needs the property then supplies it through
+the owner.
 
 ## L36 — A command that ran after its own dispatch returned (2026-10-11)
 
