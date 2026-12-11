@@ -295,6 +295,25 @@ fn hash_pairs_each_key_with_the_value_after_it() {
 }
 
 #[test]
+fn hash_keeps_every_pair_of_any_count() {
+    let mut host = editor_host();
+    for pairs in 1..=7 {
+        let args: String = (0..pairs).map(|i| format!(" 'k{i} {i}")).collect();
+        let last = pairs - 1;
+        assert_eq!(
+            fixnum(&mut host, &format!("(hashmap-size (hash{args}))")),
+            pairs,
+            "{pairs} pairs"
+        );
+        assert_eq!(
+            fixnum(&mut host, &format!("(hashmap-ref (hash{args}) 'k{last})")),
+            last,
+            "{pairs} pairs"
+        );
+    }
+}
+
+#[test]
 fn the_error_text_of_an_error_object_is_its_message_then_its_irritants_as_written() {
     let mut host = editor_host();
     assert_eq!(

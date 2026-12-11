@@ -1,10 +1,21 @@
 ;;; (hume editor) declarations; see libraries/editor.rs.
-(import (scheme base) (scheme eval) (scheme load) (srfi 1) (srfi 128) (srfi 146 hash) (hume fs))
+(import (scheme base) (scheme case-lambda) (scheme eval) (scheme load) (srfi 1) (srfi 128) (srfi 146 hash) (hume fs))
 (export hash debounce debounce-by call! load-plugin! paste-text! live-picker!
         picker-command-source)
 (begin
-  (define (hash . keys-and-values)
-    (apply hashmap (make-default-comparator) keys-and-values))
+  (define hash
+    (case-lambda
+      (() (hashmap (make-default-comparator)))
+      ((k1 v1) (hashmap (make-default-comparator) k1 v1))
+      ((k1 v1 k2 v2) (hashmap (make-default-comparator) k1 v1 k2 v2))
+      ((k1 v1 k2 v2 k3 v3) (hashmap (make-default-comparator) k1 v1 k2 v2 k3 v3))
+      ((k1 v1 k2 v2 k3 v3 k4 v4)
+       (hashmap (make-default-comparator) k1 v1 k2 v2 k3 v3 k4 v4))
+      ((k1 v1 k2 v2 k3 v3 k4 v4 k5 v5)
+       (hashmap (make-default-comparator) k1 v1 k2 v2 k3 v3 k4 v4 k5 v5))
+      ((k1 v1 k2 v2 k3 v3 k4 v4 k5 v5 k6 v6)
+       (hashmap (make-default-comparator) k1 v1 k2 v2 k3 v3 k4 v4 k5 v5 k6 v6))
+      (keys-and-values (apply hashmap (make-default-comparator) keys-and-values))))
 
   (define (debounce ms proc)
     (let ((pending #f))
