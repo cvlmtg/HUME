@@ -2,10 +2,15 @@
 
 (define md-preview/table-scope "punctuation.special")
 
-(define (md-preview/cell-span cell slice)
-  (let ([start (md-preview/capture-start cell)])
-    (cons start
-          (+ start (string-length (string-trim-right (slice start (md-preview/capture-end cell))))))))
+;;; A cell's `(start . end)` chars, its trailing whitespace left out; `info` is its line's.
+(define (md-preview/cell-span cell info)
+  (let ([line-start (car info)]
+        [text (cdr info)]
+        [start (md-preview/capture-start cell)])
+    (let loop ([end (md-preview/capture-end cell)])
+      (if (and (> end start) (char-whitespace? (string-ref text (- end line-start 1))))
+          (loop (- end 1))
+          (cons start end)))))
 
 ;;; A cell's `[start, end)` chars and the width its shown text takes.
 (define-record-type <md-preview/measured>
@@ -18,7 +23,7 @@
 (define (md-preview/measure-row row cells conceals line-of line-info)
   (let* ([info (md-preview/capture-line row line-of line-info)]
          [slice (md-preview/line-slicer info)]
-         [spans (map (lambda (c) (md-preview/cell-span c slice)) cells)]
+         [spans (map (lambda (c) (md-preview/cell-span c info)) cells)]
          [owned (md-preview/bucket (map (lambda (s) (cons (car s) (- (cdr s) 1))) spans)
                                    conceals
                                    md-preview/conceal-start)])
@@ -88,9 +93,16 @@
                                                 reveal)
                       out))))))
 
-(define (md-preview/layout table rows delimiters conceals line-of line-info)
-  (let* ([reveal (md-preview/line-span line-of table)]
-         [measured (map (lambda (r cs) (md-preview/measure-row (car r) (cdr r) cs line-of line-info))
+(define-record-type <md-preview/table-layout>
+  (md-preview/table-layout reveal widths indent conceals)
+  md-preview/table-layout?
+  (reveal md-preview/table-layout-reveal)
+  (widths md-preview/table-layout-widths)
+  (indent md-preview/table-layout-indent)
+  (conceals md-preview/table-layout-conceals))
+
+(define (md-preview/layout table reveal rows delimiters conceals line-of line-info)
+  (let* ([measured (map (lambda (r cs) (md-preview/measure-row (car r) (cdr r) cs line-of line-info))
                         rows
                         (md-preview/bucket (map (lambda (r) (md-preview/extent (car r))) rows)
                                            conceals
@@ -114,18 +126,19 @@
                                                  (md-preview/rule "├" "┼" "┤" widths)
                                                  reveal))
                      delimiters)])
-    (hash 'reveal reveal 'widths widths 'indent indent
-          'conceals (let loop ([rows measured] [rules rules] [out '()])
-                      (cond
-                        [(and (pair? rules)
-                              (or (null? rows)
-                                  (< (md-preview/conceal-start (car rules)) (md-preview/capture-start (car (car rows))))))
-                         (loop rows (cdr rules) (cons (car rules) out))]
-                        [(pair? rows)
-                         (loop (cdr rows)
-                               rules
-                               (md-preview/row-conceals (car (car rows)) (cdr (car rows)) columns reveal out))]
-                        [else (reverse out)])))))
+    (md-preview/table-layout
+     reveal widths indent
+     (let loop ([rows measured] [rules rules] [out '()])
+       (cond
+         [(and (pair? rules)
+               (or (null? rows)
+                   (< (md-preview/conceal-start (car rules)) (md-preview/capture-start (car (car rows))))))
+          (loop rows (cdr rules) (cons (car rules) out))]
+         [(pair? rows)
+          (loop (cdr rows)
+                rules
+                (md-preview/row-conceals (car (car rows)) (cdr (car rows)) columns reveal out))]
+         [else (reverse out)])))))
 
 (define (md-preview/empty-line? line line-info)
   (string-null? (cdr (line-info line))))
@@ -135,9 +148,9 @@
       (let ([at (car (line-info line))])
         (list (md-preview/table-conceal
                 at at
-                (string-append (hashmap-ref layout 'indent)
-                               (md-preview/rule left middle right (hashmap-ref layout 'widths)))
-                (hashmap-ref layout 'reveal))))
+                (string-append (md-preview/table-layout-indent layout)
+                               (md-preview/rule left middle right (md-preview/table-layout-widths layout)))
+                (md-preview/table-layout-reveal layout))))
       '()))
 
 (define (md-preview/in-ranges? line ranges)
@@ -146,11 +159,11 @@
 ;;; Each layout's conceals between the edges drawn above and below it, in position order.
 (define (md-preview/framed layouts ranges line-info line-count)
   (let* ([bottoms (map (lambda (t)
-                         (let ([below (hashmap-ref (hashmap-ref t 'reveal) 'end-line)])
+                         (let ([below (hashmap-ref (md-preview/table-layout-reveal t) 'end-line)])
                            (and (< below line-count) (md-preview/empty-line? below line-info) below)))
                        layouts)]
          [tops (map (lambda (t)
-                      (let ([above (- (hashmap-ref (hashmap-ref t 'reveal) 'start-line) 1)])
+                      (let ([above (- (hashmap-ref (md-preview/table-layout-reveal t) 'start-line) 1)])
                         (and (or (= above 0) (md-preview/in-ranges? (- above 1) ranges))
                              (md-preview/empty-line? above line-info)
                              (not (member above bottoms))
@@ -158,36 +171,23 @@
                     layouts)])
     (append-map (lambda (t top bottom)
                   (append (md-preview/edge t top "┌" "┬" "┐" line-info)
-                          (hashmap-ref t 'conceals)
+                          (md-preview/table-layout-conceals t)
                           (md-preview/edge t bottom "└" "┴" "┘" line-info)))
                 layouts tops bottoms)))
 
-(define (md-preview/within-tables spans reveals conceals)
-  (let loop ([spans spans] [reveals reveals] [cs conceals] [out '()])
-    (cond
-      [(null? cs) (reverse out)]
-      [(and (pair? spans) (> (md-preview/conceal-start (car cs)) (cdr (car spans))))
-       (loop (cdr spans) (cdr reveals) cs out)]
-      [(and (pair? spans) (>= (md-preview/conceal-start (car cs)) (car (car spans))))
-       (let ([c (car cs)])
-         (loop spans reveals (cdr cs)
-               (cons (md-preview/conceal (md-preview/conceal-start c) (md-preview/conceal-end c) (md-preview/conceal-text c)
-                                         (md-preview/conceal-scope c) (car reveals))
-                     out)))]
-      [else (loop spans reveals (cdr cs) (cons (car cs) out))])))
-
-(define (md-preview/table-elements runs inline ranges line-of line-info line-count)
+(define (md-preview/table-elements runs spans reveals inline ranges line-of line-info line-count)
   (if (null? runs)
-      (hash 'conceals '() 'inline inline)
-      (let* ([spans (map (lambda (run) (md-preview/extent (car run))) runs)]
-             [layouts (map (lambda (run conceals)
-                             (let* ([kinds (md-preview/group (cdr run))]
-                                    [rows (lambda (name)
-                                            (map (lambda (row) (cons (car row) (md-preview/children row)))
-                                                 (md-preview/runs-of kinds name)))])
-                               (md-preview/layout (car run) (rows "table-row") (rows "table-delimiter-row")
-                                                  conceals line-of line-info)))
+      '()
+      (let* ([layouts (map (lambda (run reveal conceals)
+                             (let-values ([(rows delimiters)
+                                           (partition (lambda (row) (equal? (car (car row)) "table-row"))
+                                                      (md-preview/runs (cdr run)))])
+                               (let ([cells (lambda (rows)
+                                              (map (lambda (row) (cons (car row) (md-preview/children row)))
+                                                   rows))])
+                                 (md-preview/layout (car run) reveal (cells rows) (cells delimiters)
+                                                    conceals line-of line-info))))
                            runs
+                           reveals
                            (md-preview/bucket spans inline md-preview/conceal-start))])
-        (hash 'conceals (md-preview/framed layouts ranges line-info line-count)
-              'inline (md-preview/within-tables spans (map (lambda (t) (hashmap-ref t 'reveal)) layouts) inline)))))
+        (md-preview/framed layouts ranges line-info line-count))))

@@ -9,7 +9,7 @@ runs.
 
 ## Prefixes
 
-`md-lists/item` reads a line's prefix:
+`md-lists/line-item` reads a line's prefix into an `md-lists/item` record:
 
 - **Item line:** a list marker starts on it. The prefix runs past the last marker, a task
   box right after it, and the blanks that follow. The box comes from
@@ -76,7 +76,7 @@ the edited text on the spot. It skips a read-only buffer and an event whose hunk
 
 **Which hunks.** `md-lists/edited-hunks` keeps a hunk when, at some column, its old and
 new lines hold different ordered-marker numbers, so typing in an item's text drops the
-hunk before the tree is read. Both sides go through `md-lists/line-markers`, the prefix
+hunk before the tree is read. Both sides go through `md-lists/container-of`, the prefix
 reader the table commands use, so a line it misreads counts the same on both. Edits on
 adjacent lines arrive as one hunk, as Enter at two adjacent items gives, so a kept hunk is
 split by `diff-lines` into the lines it changed, and the item between two new ones counts
@@ -134,7 +134,7 @@ edit, which runs while the command's Insert session is open and so joins its und
 
 ## Task boxes
 
-`markdown/toggle-task` reads every line a selection touches as `md-lists/item` does. A
+`markdown/toggle-task` reads every line a selection touches as `md-lists/line-item` does. A
 line's box is its item's `'task`, the box right after its last marker, so `1. - [ ] a`
 toggles the inner item's box. The edit replaces only the character between the brackets,
 so a cursor or selection end on the box stays put.

@@ -136,14 +136,27 @@
                   (md-preview/hidden-revealing (md-preview/children run) span))))
     (md-preview/runs-of groups "fence")))
 
+(define-record-type <md-preview/found>
+  (md-preview/found conceals bands highlights)
+  md-preview/found?
+  (conceals md-preview/found-conceals)
+  (bands md-preview/found-bands)
+  (highlights md-preview/found-highlights))
+
 (define (md-preview/block-elements groups ranges line-of line-info rule-width)
-  (let* ([found (box (hash 'conceals '() 'bands '() 'highlights '()))]
+  (let* ([conceals '()]
+         [bands '()]
+         [highlights '()]
          [emit! (lambda (kind item)
-                  (md-preview/box-insert! found kind (cons item (hashmap-ref (unbox found) kind))))])
+                  (case kind
+                    [(conceals) (set! conceals (cons item conceals))]
+                    [(bands) (set! bands (cons item bands))]
+                    [(highlights) (set! highlights (cons item highlights))]
+                    [else (error "md-preview/block-elements: unknown element kind" kind)]))])
     (md-preview/atx-headings! groups line-of line-info emit!)
     (md-preview/setext-headings! groups line-of line-info emit!)
     (md-preview/lists! groups line-of line-info emit!)
     (md-preview/quotes! groups ranges line-of line-info emit!)
     (md-preview/rules! groups rule-width emit!)
     (md-preview/fences! groups line-of emit!)
-    (unbox found)))
+    (md-preview/found conceals bands highlights)))

@@ -27,9 +27,10 @@
                   (list (hash 'start-line 0 'end-line line-count))
                   (md-preview/text-line-of lines)
                   (lambda (line) (vector-ref lines line))
+                  (lambda (range) #f)
                   line-count
                   rule-width)])
-    (hash 'conceals (hashmap-ref found 'conceals)
+    (hash 'conceals (md-preview/found-conceals found)
           'overlaps 'drop
-          'line-backgrounds (hashmap-ref found 'bands)
-          'highlights (hashmap-ref found 'highlights))))
+          'line-backgrounds (md-preview/found-bands found)
+          'highlights (md-preview/found-highlights found))))

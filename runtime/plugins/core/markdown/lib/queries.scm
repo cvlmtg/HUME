@@ -145,7 +145,8 @@
     (let loop ([cs conceals] [at (car span)] [out '()])
       (let ([from (and (pair? cs) (md-preview/conceal-start (car cs)))])
         (cond
-          [(or (not from) (>= from end)) (string-concatenate-reverse (cons (slice at end) out))]
+          [(or (not from) (>= from end))
+           (if (null? out) (slice at end) (string-concatenate-reverse (cons (slice at end) out)))]
           [(< from at) (loop (cdr cs) at out)]
           [else (loop (cdr cs)
                       (min end (md-preview/conceal-end (car cs)))
@@ -153,11 +154,11 @@
 
 ;;; `items` in a hashmap by `(key item)`, each key's items in order.
 (define (md-preview/group-by key items)
-  (fold (lambda (item groups)
-           (let ([k (key item)])
-             (hashmap-set groups k (cons item (or (hashmap-ref/default groups k #f) '())))))
-         (hash)
-         (reverse items)))
+  (fold-right (lambda (item groups)
+                (let ([k (key item)])
+                  (hashmap-set groups k (cons item (or (hashmap-ref/default groups k #f) '())))))
+              (hash)
+              items))
 
 (define (md-preview/group matches)
   (md-preview/group-by (lambda (run) (car (car run))) (md-preview/runs matches)))
@@ -167,12 +168,12 @@
 
 ;;; Per run of adjacent matches with one first entry, `(head . tails)`: that entry, and each match's other entries.
 (define (md-preview/runs matches)
-  (fold (lambda (m runs)
-           (if (and (pair? runs) (equal? (car (car runs)) (car m)))
-               (cons (cons (car m) (cons (cdr m) (cdr (car runs)))) (cdr runs))
-               (cons (list (car m) (cdr m)) runs)))
-         '()
-         (reverse matches)))
+  (fold-right (lambda (m runs)
+                (if (and (pair? runs) (equal? (car (car runs)) (car m)))
+                    (cons (cons (car m) (cons (cdr m) (cdr (car runs)))) (cdr runs))
+                    (cons (list (car m) (cdr m)) runs)))
+              '()
+              matches))
 
 ;;; The second entry of each match in `run`.
 (define (md-preview/children run) (map car (cdr run)))

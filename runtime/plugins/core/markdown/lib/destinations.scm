@@ -12,18 +12,23 @@
   (let ([file (buffer-path pane)])
     (and file (path-join (path-parent file) path))))
 
+(define md-destinations/plain (regex "^[^\\s()]*$"))
+
 ;;; See docs/links.md's "Destinations".
 (define (md-destinations/bare-depth text)
-  (and (not (string-prefix? "<" text))
-       (let ([end (string-length text)])
-         (let loop ([i 0] [depth 0])
-           (if (= i end)
-               depth
-               (let ([c (string-ref text i)])
-                 (cond [(char-whitespace? c) #f]
-                       [(char=? c #\() (loop (+ i 1) (+ depth 1))]
-                       [(char=? c #\)) (and (> depth 0) (loop (+ i 1) (- depth 1)))]
-                       [else (loop (+ i 1) depth)])))))))
+  (cond
+    [(string-prefix? "<" text) #f]
+    [(pair? (string-matches text md-destinations/plain)) 0]
+    [else
+     (let ([end (string-length text)])
+       (let loop ([i 0] [depth 0])
+         (if (= i end)
+             depth
+             (let ([c (string-ref text i)])
+               (cond [(char-whitespace? c) #f]
+                     [(char=? c #\() (loop (+ i 1) (+ depth 1))]
+                     [(char=? c #\)) (and (> depth 0) (loop (+ i 1) (- depth 1)))]
+                     [else (loop (+ i 1) depth)])))))]))
 
 (define (md-destinations/bare? text)
   (and (not (equal? text ""))

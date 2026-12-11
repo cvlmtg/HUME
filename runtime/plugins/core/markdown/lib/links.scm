@@ -43,6 +43,14 @@
 
 (define md-links/slug-chars (regex "[\\p{L}\\p{N}_ -]+"))
 
+(define-record-type <md-links/wait>
+  (md-links/wait pane fragment generation timer)
+  md-links/wait?
+  (pane md-links/wait-pane)
+  (fragment md-links/wait-fragment)
+  (generation md-links/wait-generation)
+  (timer md-links/wait-timer))
+
 ;;; The follow waiting for its buffer's tree, or `#f`. See docs/links.md's "Following links".
 (define md-links/*waiting* (box #f))
 (define md-links/parse-wait-ms 1000)
@@ -60,7 +68,7 @@
       (md-preview/inline-elements
         (md-preview/captures target "markdown.inline" md-preview/inline-query
                              (map (lambda (c) (md-preview/line-span line-of c)) captures))
-        line-of line-info))))
+        line-of line-info (lambda (start) #f)))))
 
 ;;; `text`, the buffer's text from offset `start`, as the preview shows it once `conceals` apply.
 (define (md-links/shown-text text start conceals)
@@ -180,21 +188,23 @@
 (define (md-links/stop-waiting!)
   (let ([waiting (unbox md-links/*waiting*)])
     (when waiting
-      (let ([timer (hashmap-ref waiting 'timer)])
+      (let ([timer (md-links/wait-timer waiting)])
         (when timer (cancel-timer! timer)))
       (set-box! md-links/*waiting* #f))))
 
 (define (md-links/warn-waiting!)
   (let ([waiting (unbox md-links/*waiting*)])
-    (md-links/warn-missed (hashmap-ref waiting 'fragment))
-    (set-box! md-links/*waiting* (hashmap-set waiting 'timer #f))))
+    (md-links/warn-missed (md-links/wait-fragment waiting))
+    (set-box! md-links/*waiting*
+              (md-links/wait (md-links/wait-pane waiting) (md-links/wait-fragment waiting)
+                             (md-links/wait-generation waiting) #f))))
 
 ;;; Whether a parse of `target` may still bring the heading. See docs/links.md's "Following links".
 (define (md-links/may-parse? target)
   (let ([entry (md-preview/entry target)])
     (and (language-has-grammar? "markdown")
          (member (get-buffer-option target 'language) '("markdown" ""))
-         (not (and entry (equal? (hashmap-ref entry 'generation) (buffer-generation target)))))))
+         (not (and entry (equal? (md-preview/buffer-state-generation entry) (buffer-generation target)))))))
 
 ;;; Shows `target` at the heading `encoded` names, or at its start. See docs/links.md's "Following links".
 (define (md-links/show! pane target encoded)
@@ -205,8 +215,8 @@
       [(and fragment (md-links/may-parse? target))
        (let ([shown (md-links/goto! pane target 0)])
          (set-box! md-links/*waiting*
-                   (hash 'pane shown 'fragment fragment 'generation (buffer-generation shown)
-                         'timer (after! md-links/parse-wait-ms md-links/warn-waiting!))))]
+                   (md-links/wait shown fragment (buffer-generation shown)
+                                   (after! md-links/parse-wait-ms md-links/warn-waiting!))))]
       [else
        (when fragment (md-links/warn-missed fragment))
        (md-links/goto! pane target 0)])
@@ -214,17 +224,17 @@
 
 (define (md-links/follow-waiting! buffer)
   (let ([waiting (unbox md-links/*waiting*)])
-    (when (and waiting (equal? (buffer-key (hashmap-ref waiting 'pane)) (buffer-key buffer)))
+    (when (and waiting (equal? (buffer-key (md-links/wait-pane waiting)) (buffer-key buffer)))
       (md-links/stop-waiting!)
-      (let ([pane (hashmap-ref waiting 'pane)]
-            [fragment (hashmap-ref waiting 'fragment)])
+      (let ([pane (md-links/wait-pane waiting)]
+            [fragment (md-links/wait-fragment waiting)])
         (when (and (pane-live? pane)
-                   (equal? (buffer-generation pane) (hashmap-ref waiting 'generation))
+                   (equal? (buffer-generation pane) (md-links/wait-generation waiting))
                    (= 0 (call! "stdlib/cursor-char-offset" (buffer-selections pane))))
           (let ([offset (md-links/heading-at pane fragment)])
             (cond
               [offset (md-links/goto! pane pane offset)]
-              [(hashmap-ref waiting 'timer) (md-links/warn-missed fragment)])))))))
+              [(md-links/wait-timer waiting) (md-links/warn-missed fragment)])))))))
 
 (define (md-links/follow-target! pane target image?)
   (let ([parts (md-destinations/split target)])

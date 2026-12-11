@@ -151,9 +151,11 @@ The widening keeps borders stable at the view's edges:
 
 ### Growing tables
 
-The per-buffer state, a render's line memo, the tables the block elements fill and the
-numbers a renumbering hands out are hashmaps held in boxes, and grow through
-`md-preview/box-insert!`.
+The table of per-buffer states, a render's line memo and the numbers a renumbering hands
+out are hashmaps held in boxes, and grow through `md-preview/box-insert!`. A buffer's state
+is an `md-preview/buffer-state` record, replaced whole when it changes. A render fills its
+line memo with one `buffer-lines` call per range and per table, so a line it reads is
+seldom a host call of its own.
 
 ### Conceals
 
