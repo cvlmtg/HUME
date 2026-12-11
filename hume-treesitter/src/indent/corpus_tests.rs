@@ -36,7 +36,7 @@ const CORPORA: [Corpus; 4] = [
         name: "rust",
         ext: "rs",
         unit: 4,
-        opaque_lines: &[276, 277, 279, 280],
+        opaque_lines: &[284, 285, 287, 288],
         injections: true,
     },
     Corpus {

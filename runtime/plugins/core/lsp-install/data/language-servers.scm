@@ -1,6 +1,6 @@
 ;;; runtime/plugins/core/lsp-install/data/language-servers.scm — each language's ordered LSP server list.
 ;;; Generated — do not hand-edit. Record format: docs/catalogs.md, plugin directory.
-;;; Source: cvlmtg/treesitter.hume v0.5.1
+;;; Source: cvlmtg/treesitter.hume v0.6.0
 
 (
  ("ada" (servers ("ada-language-server")))
@@ -148,6 +148,7 @@
  ("ruby" (servers ("ruby-lsp") ("solargraph")))
  ("rust" (servers ("rust-analyzer")))
  ("scala" (servers ("metals")))
+ ("scheme" (servers ("llsp")))
  ("scss" (servers ("vscode-css-language-server")))
  ("slang" (servers ("slangd")))
  ("slint" (servers ("slint-lsp")))

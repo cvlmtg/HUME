@@ -10,7 +10,7 @@ A configuration or plugin written for Steel needs the changes below. [Scripting 
 
 **Commands and plugin files**
 - Run a built-in command through `call!`: `(delete-selection pane)` becomes `(call! "delete-selection" pane)`.
-- Drop the `load-plugin!` line for `core:steel-server`, which is removed.
+- Drop the `load-plugin!` line for `core:steel-server`, which is removed. `:lsp-install scheme` installs a Scheme language server in its place.
 - Replace `require` and `provide` with `include`: a plugin's entry file brings in the files beside it with `(include "lib/file.scm")`, and all of a plugin's files share its definitions.
 - Find a plugin's own files with `(plugin-dir)` instead of `resolve-plugin-path`.
 
@@ -69,6 +69,9 @@ A configuration or plugin written for Steel needs the changes below. [Scripting 
 - `error-text` gives an error's message followed by its irritants, and any other raised value as `display` shows it.
 - `remove-dir!` treats a missing directory as already removed.
 - `core:colorizer` paints a full screen of longer lines: `'max-render-chars` defaults to 8,000 characters, up from 7,100.
+
+### Language servers
+- `:lsp-install scheme` installs [llsp](https://github.com/victorzhuk/llsp), a language server for Scheme files.
 
 ### Fixes
 - A plugin loaded on first use, by a key, an event or a language, can start a timer with `after!` while it loads.
