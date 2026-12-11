@@ -48,6 +48,12 @@
                  (lsp/diag-origin d) ": "
                  (lsp/first-line (hashmap-ref d 'message))))
 
+(define-record-type <lsp/diag-drawer>
+  (lsp/diag-drawer key token)
+  lsp/diag-drawer?
+  (key lsp/diag-drawer-key)
+  (token lsp/diag-drawer-token))
+
 (define lsp/*diag-drawer* #f)
 
 (define (lsp/diag-select-callback pane)
@@ -63,7 +69,7 @@
           (let ((token (show-drawer-list! pane (lsp/payload-rows lsp/diag-row diags)
                                           (lsp/diag-select-callback pane))))
             (when token
-              (set! lsp/*diag-drawer* (hash 'key (buffer-key pane) 'token token))))))))
+              (set! lsp/*diag-drawer* (lsp/diag-drawer (buffer-key pane) token))))))))
 
 (define (lsp/diag-best-match old new-diags)
   (let ((old-msg (hashmap-ref old 'message))
@@ -82,8 +88,8 @@
 
 (define (lsp/refresh-diagnostics-drawer! pane diags)
   (let ((drawer lsp/*diag-drawer*))
-    (when (and drawer (equal? (buffer-key pane) (hashmap-ref drawer 'key)))
-      (let ((token (hashmap-ref drawer 'token)))
+    (when (and drawer (equal? (buffer-key pane) (lsp/diag-drawer-key drawer)))
+      (let ((token (lsp/diag-drawer-token drawer)))
         (cond
           ((null? diags) (close-drawer! token) (set! lsp/*diag-drawer* #f))
           ((not (lsp/refresh-drawer-list! token lsp/diag-row diags (lsp/diag-select-callback pane)
@@ -104,43 +110,65 @@
 (define (lsp/more-severe? a b)
   (< (hashmap-ref a 'severity-rank) (hashmap-ref b 'severity-rank)))
 
-(define (lsp/most-severe line-diags)
-  (reduce (lambda (d best) (if (lsp/more-severe? d best) d best)) #f line-diags))
+(define lsp/*inline-scopes* (make-vector 4 #f))
 
-(define (lsp/group-by-line diags)
+(define lsp/*sign-scopes* (make-vector 4 #f))
+
+;; The scope `scope-of` makes of the severity of `d`, a diagnostic of `rank`, kept in `scopes`.
+(define (lsp/rank-scope scopes rank d scope-of)
+  (or (vector-ref scopes rank)
+      (let ((scope (scope-of (hashmap-ref d 'severity))))
+        (vector-set! scopes rank scope)
+        scope)))
+
+(define (lsp/eol-entry first count worst)
+  (let ((msg (lsp/first-line (hashmap-ref first 'message))))
+    (hash 'line (hashmap-ref first 'start-line)
+          'text (if (> count 1)
+                    (string-append " [" (number->string count) "] " msg)
+                    (string-append " " msg))
+          'scope (lsp/rank-scope lsp/*inline-scopes* (hashmap-ref worst 'severity-rank) worst
+                                 lsp/severity-scope))))
+
+;; One entry per line of `diags`, which are start-ascending.
+(define (lsp/eol-entries diags)
   (if (null? diags)
       '()
       (let loop ((rest (cdr diags))
-                 (group (list (car diags)))
-                 (groups '()))
+                 (first (car diags))
+                 (line (hashmap-ref (car diags) 'start-line))
+                 (count 1)
+                 (worst (car diags))
+                 (out '()))
         (cond
-          ((null? rest)
-           (reverse (cons (reverse group) groups)))
-          ((equal? (hashmap-ref (car rest) 'start-line) (hashmap-ref (car group) 'start-line))
-           (loop (cdr rest) (cons (car rest) group) groups))
+          ((null? rest) (reverse (cons (lsp/eol-entry first count worst) out)))
+          ((= (hashmap-ref (car rest) 'start-line) line)
+           (loop (cdr rest) first line (+ count 1)
+                 (if (lsp/more-severe? (car rest) worst) (car rest) worst)
+                 out))
           (else
-           (loop (cdr rest) (list (car rest)) (cons (reverse group) groups)))))))
-
-(define (lsp/line-group->entry group)
-  (let* ((leftmost (car group))
-         (n (length group))
-         (msg (lsp/first-line (hashmap-ref leftmost 'message)))
-         (body (if (> n 1) (string-append "[" (number->string n) "] " msg) msg))
-         (text (string-append " " body))
-         (scope (lsp/severity-scope (hashmap-ref (lsp/most-severe group) 'severity))))
-    (hash 'line (hashmap-ref leftmost 'start-line) 'text text 'scope scope)))
+           (let ((d (car rest)))
+             (loop (cdr rest) d (hashmap-ref d 'start-line) 1 d
+                   (cons (lsp/eol-entry first count worst) out))))))))
 
 ;; Most severe first: `set-signs!` gives a shared line to the first entry.
 (define (lsp/diagnostic-signs diags)
-  (map (lambda (d)
-         (hash 'line (hashmap-ref d 'start-line) 'end-line (hashmap-ref d 'end-line)
-               'text "●" 'scope (symbol->string (hashmap-ref d 'severity))))
-       (list-sort lsp/more-severe? diags)))
+  (let ((by-rank (make-vector 4 '())))
+    (for-each
+      (lambda (d)
+        (let ((rank (hashmap-ref d 'severity-rank)))
+          (vector-set! by-rank rank
+                       (cons (hash 'line (hashmap-ref d 'start-line) 'end-line (hashmap-ref d 'end-line)
+                                   'text "●"
+                                   'scope (lsp/rank-scope lsp/*sign-scopes* rank d symbol->string))
+                             (vector-ref by-rank rank)))))
+      diags)
+    (append-map reverse (vector->list by-rank))))
 
 (define (lsp/refresh-diagnostic-decorations! pane diags)
   (register-sign-source! pane lsp/diagnostics-source lsp/*sign-priority*)
   (set-eol-text! pane lsp/diagnostics-source
-    (map lsp/line-group->entry (lsp/group-by-line diags))
+    (lsp/eol-entries diags)
     #:hide-on-insert-line (not (get-option "lsp-diagnostics-on-insert-line")))
   (set-signs! pane lsp/diagnostics-source (lsp/diagnostic-signs diags)))
 

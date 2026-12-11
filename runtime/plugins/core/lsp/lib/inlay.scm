@@ -12,10 +12,7 @@
 (define lsp/inlay-batch (call! "stdlib/lsp-batch-key"))
 
 (define (lsp/inlay-on? pane)
-  (let ((key (buffer-key pane)))
-    (if (hashmap-contains? lsp/*inlay-overrides* key)
-        (hashmap-ref lsp/*inlay-overrides* key)
-        lsp/inlay-default)))
+  (hashmap-ref/default lsp/*inlay-overrides* (buffer-key pane) lsp/inlay-default))
 
 (define (lsp/inlay-hint-text hint)
   (let ((label (json-ref hint "label")))
@@ -33,10 +30,6 @@
          (text (if pad-right (string-append text " ") text))
          (offset (lsp-position->char-offset pane (json-ref hint "position"))))
     (and offset (hash 'char-offset offset 'text text 'side 'before))))
-
-(define (lsp/hint-in-range? hint range)
-  (let ((line (json-ref hint "position" "line")))
-    (and (<= (hashmap-ref range 'start-line) line) (< line (hashmap-ref range 'end-line)))))
 
 (define (lsp/inlay-hint-params pane range)
   (hashmap-set (lsp-document-params pane) "range"
@@ -56,9 +49,13 @@
               (find (lambda (a) (lsp/none-answered? (cdr a))) answers))
     (set-inlay-hints! pane lsp/inlay-source
       (append-map (lambda (a)
-                    (filter-map (lambda (h) (lsp/hint->store-entry pane h))
-                                (filter (lambda (h) (lsp/hint-in-range? h (car a)))
-                                        (lsp/answer-items (cdr a)))))
+                    (let ((first (hashmap-ref (car a) 'start-line))
+                          (end (hashmap-ref (car a) 'end-line)))
+                      (filter-map (lambda (h)
+                                    (let ((line (json-ref h "position" "line")))
+                                      (and (<= first line) (< line end)
+                                           (lsp/hint->store-entry pane h))))
+                                  (lsp/answer-items (cdr a)))))
                   answers))))
 
 (define (lsp/request-round! pane ranges)

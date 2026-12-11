@@ -98,13 +98,14 @@
 
 ;; One row per symbol with a range and a location HUME can jump to.
 (define (lsp/workspace-rows syms)
-  (let* ((placed (filter (lambda (sym) (json-contains? (json-ref sym "location") "range")) syms))
+  (let* ((working-dir (cwd))
+         (placed (filter (lambda (sym) (json-contains? (json-ref sym "location") "range")) syms))
          (places (lsp-locations->places
                   (map (lambda (sym) (json-ref sym "location")) placed))))
     (filter-map (lambda (sym place)
                   (and place
                        (lsp/symbol-item (json-ref sym "name") (json-ref sym "kind")
-                                        (lsp/place-display place)
+                                        (lsp/place-display place working-dir)
                                         (hashmap-ref place 'location))))
                 placed places)))
 

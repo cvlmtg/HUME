@@ -20,48 +20,65 @@
 (define (lsp/answer-locations results)
   (append-map lsp/response-locations (lsp/answers results)))
 
-(define (lsp/place-display place)
-  (string-append (path->display (hashmap-ref place 'path) #:relative (cwd)) ":"
+(define (lsp/place-display place working-dir)
+  (string-append (path->display (hashmap-ref place 'path) #:relative working-dir) ":"
                  (lsp/format-position (hashmap-ref place 'line)
                                       (hashmap-ref place 'grapheme-col-or-wire))))
 
 ;; The drawer row: `lsp/place-display`, all of it scoped when its column is a wire count.
 (define (lsp/place-row place)
-  (let ((text (lsp/place-display place)))
+  (let ((text (lsp/place-display place (cwd))))
     (if (hashmap-ref place 'buffer)
         text
         (hash 'text text
               'spans (list (hash 'start-char 0 'end-char (string-length text)
                                  'scope "markup.italic"))))))
 
+;; `counts` and `lines` are keyed by `buffer-key`; `lsp/set-places!` fills them.
+(define-record-type <lsp/locations-session>
+  (lsp/locations-session drawer tracked pane method shape not-found seq counts lines stale)
+  lsp/locations-session?
+  (drawer lsp/locations-session-drawer)
+  (tracked lsp/locations-session-tracked)
+  (pane lsp/locations-session-pane)
+  (method lsp/locations-session-method)
+  (shape lsp/locations-session-shape)
+  (not-found lsp/locations-session-not-found)
+  (seq lsp/locations-session-seq set-lsp/locations-session-seq!)
+  (counts lsp/locations-session-counts set-lsp/locations-session-counts!)
+  (lines lsp/locations-session-lines set-lsp/locations-session-lines!)
+  (stale lsp/locations-session-stale set-lsp/locations-session-stale!))
+
 ;; The open list's session, or #f: one at a time, since the drawer is one slot.
 (define lsp/*locations* #f)
 
 (define (lsp/end-locations-session!)
   (when lsp/*locations*
-    (untrack-position! (hashmap-ref lsp/*locations* 'tracked))
+    (untrack-position! (lsp/locations-session-tracked lsp/*locations*))
     (set! lsp/*locations* #f)))
 
 (define (lsp/close-locations!)
   (when lsp/*locations*
-    (close-drawer! (hashmap-ref lsp/*locations* 'drawer))
+    (close-drawer! (lsp/locations-session-drawer lsp/*locations*))
     (lsp/end-locations-session!)))
 
 (define (lsp/locations-on-select place drawer)
   (cond
     (place (lsp/jump-to! (hashmap-ref place 'location)))
-    ((and lsp/*locations* (equal? (hashmap-ref lsp/*locations* 'drawer) drawer))
+    ((and lsp/*locations* (equal? (lsp/locations-session-drawer lsp/*locations*) drawer))
      (lsp/end-locations-session!))))
 
-;; `session` listing `places`: each listed buffer's line count and the lines
+;; Makes `session` list `places`: each listed buffer's line count and the lines
 ;; of its rows, keyed by `buffer-key`, with the rows current.
-(define (lsp/with-places session pane places)
+(define (lsp/set-places! session pane places)
   (let loop ((places places)
              (counts (hash (buffer-key pane) (buffer-line-count pane)))
              (lines (hash)))
     (if (null? places)
-        (hashmap-set (hashmap-set (hashmap-set session 'counts counts) 'lines lines)
-                     'stale #f)
+        (begin
+          (set-lsp/locations-session-counts! session counts)
+          (set-lsp/locations-session-lines! session lines)
+          (set-lsp/locations-session-stale! session #f))
         (let ((buffer (hashmap-ref (car places) 'buffer)))
           (if buffer
               (let ((key (buffer-key buffer)))
@@ -81,23 +98,23 @@
                                    lsp/locations-on-select)))
     (when drawer
       (keep-tracked-position! tracked)
-      (set! lsp/*locations*
-            (lsp/with-places
-              (hash 'drawer drawer 'tracked tracked 'pane pane
-                    'method method 'shape shape 'not-found not-found 'seq 0)
-              pane places)))))
+      (let ((session (lsp/locations-session drawer tracked pane method shape not-found 0
+                                            #f #f #f)))
+        (lsp/set-places! session pane places)
+        (set! lsp/*locations* session)))))
 
 ;; ── Refresh ──
 
 (define (lsp/swap-locations! session places)
-  (if (lsp/refresh-drawer-list! (hashmap-ref session 'drawer) lsp/place-row places
+  (if (lsp/refresh-drawer-list! (lsp/locations-session-drawer session) lsp/place-row places
                                 lsp/locations-on-select cdr)
-      (set! lsp/*locations* (lsp/with-places session (hashmap-ref session 'pane) places))
+      (lsp/set-places! session (lsp/locations-session-pane session) places)
       (lsp/end-locations-session!)))
 
 (define (lsp/apply-locations! drawer seq err results)
   (let ((session lsp/*locations*))
-    (when (and session (equal? (hashmap-ref session 'drawer) drawer) (= (hashmap-ref session 'seq) seq))
+    (when (and session (equal? (lsp/locations-session-drawer session) drawer)
+               (= (lsp/locations-session-seq session) seq))
       ((lsp/on-answers "locations"
          (lambda (results)
            ;; No server answered: the rows shown are still the best known.
@@ -109,7 +126,7 @@
                    (begin
                      (lsp/close-locations!)
                      (lsp/report-skipped! "locations" (hashmap-ref merged 'skipped))
-                     (lsp/report-not-found! locations (hashmap-ref session 'not-found)))
+                     (lsp/report-not-found! locations (lsp/locations-session-not-found session)))
                    (lsp/swap-locations! session places))))))
        err results))))
 
@@ -118,15 +135,15 @@
 (define (lsp/refresh-locations!)
   (when lsp/*locations*
     (let* ((session lsp/*locations*)
-           (params (and (drawer-selection (hashmap-ref session 'drawer))
-                        (tracked-position-params (hashmap-ref session 'tracked)))))
+           (params (and (drawer-selection (lsp/locations-session-drawer session))
+                        (tracked-position-params (lsp/locations-session-tracked session)))))
       (if (not params)
           (lsp/end-locations-session!)
-          (let ((seq (+ 1 (hashmap-ref session 'seq)))
-                (drawer (hashmap-ref session 'drawer)))
-            (set! lsp/*locations* (hashmap-set session 'seq seq))
-            (lsp-request-all! (hashmap-ref session 'pane) (hashmap-ref session 'method)
-                          ((hashmap-ref session 'shape) params)
+          (let ((seq (+ 1 (lsp/locations-session-seq session)))
+                (drawer (lsp/locations-session-drawer session)))
+            (set-lsp/locations-session-seq! session seq)
+            (lsp-request-all! (lsp/locations-session-pane session) (lsp/locations-session-method session)
+                          ((lsp/locations-session-shape session) params)
                           (lambda (err results) (lsp/apply-locations! drawer seq err results))
                           #:allow-stale #t #:supersede lsp/locations-key))))))
 
@@ -146,15 +163,15 @@
 (define (lsp/locations-text-changed pane changes)
   (when lsp/*locations*
     (let* ((session lsp/*locations*)
-           (counts (hashmap-ref session 'counts))
+           (counts (lsp/locations-session-counts session))
            (key (buffer-key pane)))
       (when (and (hashmap-contains? counts key)
-                 (or (hashmap-ref session 'stale)
+                 (or (lsp/locations-session-stale session)
                      (not changes)
                      (not (= (buffer-line-count pane) (hashmap-ref counts key)))
                      (lsp/hunks-move-rows?
-                       changes (or (hashmap-ref/default (hashmap-ref session 'lines) key #f) '()))))
-        (set! lsp/*locations* (hashmap-set session 'stale #t))
+                       changes (or (hashmap-ref/default (lsp/locations-session-lines session) key #f) '()))))
+        (set-lsp/locations-session-stale! session #t)
         (lsp/refresh-locations)))))
 
 (register-hook! 'on-text-changed lsp/locations-text-changed)

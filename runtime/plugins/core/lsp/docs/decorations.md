@@ -66,12 +66,15 @@ the result for both the decorations and the drawer:
 - **Severity.** Each diagnostic carries a `'severity-rank` field, authored once in Rust
   (`0` for error up to `3` for hint). The worst diagnostic is the one with the lowest
   rank, which `lsp/more-severe?` compares.
-- **EOL grouping.** `lsp/group-by-line` groups adjacent diagnostics on the same line,
-  relying on the store returning diagnostics start-ascending so same-line entries are
-  contiguous, and `lsp/most-severe` picks each line's worst.
+- **EOL grouping.** `lsp/eol-entries` walks the diagnostics once, relying on the store
+  returning them start-ascending so same-line entries are contiguous, and keeps each line's
+  first diagnostic, count and worst.
 - **Sign lines.** One sign entry per diagnostic, spanning its lines with `'end-line`, in
   order of severity: `set-signs!` gives a line two entries share to the first, so the
-  most severe diagnostic on a line wins it.
+  most severe diagnostic on a line wins it. The entries are bucketed by rank, each bucket
+  in position order, so no comparison sort runs.
+- **Scopes.** A rank's scope names are built from the first diagnostic of that rank and
+  kept, so a publish builds no scope string per diagnostic.
 
 ## End-of-line summary
 
