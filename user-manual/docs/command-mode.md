@@ -19,7 +19,7 @@ For running HUME from a shell instead, see [Command-line Flags](cli.md).
 
 | Command | Effect |
 |---------|--------|
-| `:q`, `:quit` | Close the focused pane, or its tab, or the buffer; quit HUME when there is nothing left to return to. See [Quitting](files-and-buffers.md#quitting) |
+| `:q`, `:quit` | Go back from a read-only or unedited scratch buffer; otherwise close the focused pane, or its tab, or the buffer; quit HUME when there is nothing left to return to. See [Quitting](files-and-buffers.md#quitting) |
 | `:q!` | Same, discarding unsaved changes |
 | `:qa`, `:quit-all` | Quit everything. Refuses if any buffer has unsaved changes, and shows the first one: in a pane or tab already showing it, or else in the focused pane |
 | `:qa!` | Quit everything, discarding unsaved changes |

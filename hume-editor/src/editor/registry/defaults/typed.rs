@@ -9,7 +9,7 @@ impl CommandRegistry {
         // ── Typed commands (`:` command line) ─────────────────────────────────
         typed(
             "quit",
-            "Close the editor.",
+            "Go back from a read-only or unedited scratch buffer; otherwise close the pane, tab or buffer, or quit.",
             &["q"],
             NativeTyped::Force(typed_quit),
         )

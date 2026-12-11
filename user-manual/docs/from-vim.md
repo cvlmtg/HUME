@@ -66,6 +66,7 @@ A few more keys you'll want early:
 
 `:q` closes:
 
+- **A read-only buffer** such as `[messages]`, or an unedited scratch: the pane goes back to the buffer it showed before and stays open.
 - **The focused pane**, when the tab has several.
 - **The tab**, when other tabs are open.
 - **The current buffer**, not the editor, on the last pane. If another file is still open you land on it, and HUME quits only when no other file or unsaved buffer is left.

@@ -275,22 +275,14 @@ fn close_buffer(state: &mut EditorState, ev: &mut EngineView, id: BufferId) {
 /// (within the script evaluation that opened it, or by a plugin during startup)
 /// announces no close either.
 ///
-/// Refused, with nothing changed, when `id` has unsaved changes and
-/// `on_unsaved` does not consent to dropping them, and while a pipe runs in
-/// `id`: closing it would stop the run. A caller that means to stop it calls
-/// `EditorState::cancel_pipe_run` first.
+/// Refused, with nothing changed, as [`check_closable`] refuses.
 pub(in crate::editor) fn close_buffer_and_notify(
     ev: &mut EngineView,
     state: &mut EditorState,
     id: BufferId,
     on_unsaved: OnUnsaved,
 ) -> Result<(), CloseBufferRefused> {
-    state
-        .refuse_unsaved(id, on_unsaved)
-        .map_err(CloseBufferRefused::Unsaved)?;
-    if state.buffers.get(id).is_busy() {
-        return Err(CloseBufferRefused::PipeRunning(PipeRunning(id)));
-    }
+    check_closable(state, id, on_unsaved)?;
     // Must run before the slot is freed below: `didClose` names the
     // buffer's URI.
     state.lsp_buffer_closing(ev, id);
@@ -304,6 +296,24 @@ pub(in crate::editor) fn close_buffer_and_notify(
             buffer: id,
             language,
         });
+    }
+    Ok(())
+}
+
+/// Whether [`close_buffer_and_notify`] would close `id`: refused when `id`
+/// has unsaved changes and `on_unsaved` does not consent to dropping them,
+/// and while a pipe runs in `id`, since closing it would stop the run. A
+/// caller that means to stop it calls `EditorState::cancel_pipe_run` first.
+pub(in crate::editor) fn check_closable(
+    state: &EditorState,
+    id: BufferId,
+    on_unsaved: OnUnsaved,
+) -> Result<(), CloseBufferRefused> {
+    state
+        .refuse_unsaved(id, on_unsaved)
+        .map_err(CloseBufferRefused::Unsaved)?;
+    if state.buffers.get(id).is_busy() {
+        return Err(CloseBufferRefused::PipeRunning(PipeRunning(id)));
     }
     Ok(())
 }

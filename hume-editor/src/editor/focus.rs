@@ -74,7 +74,8 @@ pub(in crate::editor) fn end_focus_sessions(state: &mut EditorState, view: &Engi
 /// frame would settle it (`frame::settle_pane`), restores `target`'s saved scroll
 /// (zero on first visit), and seeds the pane's state for `target` if it has
 /// never shown `target` before. The first pane to show `target` owns its
-/// restored selection history.
+/// restored selection history. Records `target` as the pane's most recently
+/// shown buffer, focused or not.
 pub(in crate::editor) fn switch_pane_to_buffer(
     state: &mut EditorState,
     ev: &mut EngineView,
@@ -102,6 +103,7 @@ pub(in crate::editor) fn switch_pane_to_buffer(
         pid,
         target,
     );
+    state.panes.entries[pid].record_shown(target);
 }
 
 /// Move focus to `pid`, a pane of the active layout, ending any open session

@@ -57,6 +57,9 @@ A configuration or plugin written for Steel needs the changes below. [Scripting 
 | `stdlib/list-entries` | `dir-entries` |
 | `stdlib/path-absolute?` | `path-absolute?` |
 
+### Panes & interface
+- `:q` on `[messages]`, another read-only buffer or an unedited scratch goes back to the buffer the pane showed before, keeping the pane and tab open. Closing a buffer lands on a file before a read-only buffer.
+
 ### Plugins & scripting
 - New libraries: SRFI 1 lists, SRFI 132 sorting, SRFI 152 strings, SRFI 111 boxes, SRFI 113 sets and bags, SRFI 146 maps, and file procedures such as `read-file`, `write-file!`, `make-dir!`, `dir-entries` and `rename-file!`.
 - `define` and `lambda` take keyword and optional arguments, as in `(define (pad s #:width (width 8)) ...)`.

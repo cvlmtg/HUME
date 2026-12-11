@@ -1435,10 +1435,12 @@ argument), then ``Enter``. Many have short aliases.
 | :qa       | quit the editor (refuses if any buffer is unsaved; use :qa!)    |
 +-----------+-----------------------------------------------------------------+
 
-``:q`` closes the smallest thing that is open: the focused pane when
-the tab has several, the tab when only one pane is left and other
-tabs are open, and otherwise the buffer. When no other file, and no
-other buffer with unsaved changes, is open, it quits HUME instead.
+On a read-only buffer such as ``[messages]``, ``:q`` takes the pane
+back to the buffer it showed before. Otherwise it closes the smallest
+thing that is open: the focused pane when the tab has several, the
+tab when only one pane is left and other tabs are open, and otherwise
+the buffer. When no other file, and no other buffer with unsaved
+changes, is open, it quits HUME instead.
 
 The tutor is opened as a sandboxed copy in a temporary directory
 (something like ``/tmp/hume-1234/tutor.rst``), so ``:w`` saves only to

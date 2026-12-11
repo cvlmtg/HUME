@@ -848,6 +848,29 @@ fn q_bang_in_a_split_closes_the_pane_and_cancels() {
     assert!(!busy(&ed, bid));
 }
 
+/// `:q` on an untouched scratch goes back to the file the pane showed before
+/// and closes the scratch, so a run in it refuses until `:q!` stops it.
+#[test]
+fn q_on_a_busy_scratch_in_a_split_refuses_and_q_bang_returns_to_the_file() {
+    let (mut ed, _file) = editor_with_file("-[a]>\n", "a\n");
+    let a = ed.focused_buffer_id();
+    ed.execute_keymap_command("pane-vsplit", Count::UNTYPED, false);
+    let right = ed.view.focused_pane();
+    let scratch = ed.open_scratch(hume_editing::text::BufferText::from("b\n"));
+    ed.enter_buffer(FocusedPane::current(&ed.view), scratch);
+    start_sort(&mut ed);
+
+    type_cmd(&mut ed, ":q");
+    assert_eq!(status(&ed), pipe_running(&ed, scratch, ":q!"));
+    assert_eq!(ed.view.panes[right].buffer_id(), scratch);
+    assert!(busy(&ed, scratch));
+
+    type_cmd(&mut ed, ":q!");
+    assert_eq!(ed.view.active_pane_ids().len(), 2, "the split stays");
+    assert_eq!(ed.view.panes[right].buffer_id(), a);
+    assert!(ed.state.buffers.try_get(scratch).is_none());
+}
+
 #[test]
 fn q_in_a_split_closes_a_pane_whose_buffer_runs_a_pipe_started_elsewhere() {
     let mut ed = editor_from("-[a]>\n");

@@ -88,11 +88,13 @@ HUME has one working directory, which `:pwd` shows and `:cd` changes. Relative p
 
 ## Quitting
 
-`:q` closes the smallest thing that is open:
+On a read-only buffer such as `[messages]`, or a scratch buffer you haven't edited, `:q` takes the pane back to the buffer it showed before, and keeps the pane and tab open. The read-only or scratch buffer closes once no pane shows it. When the pane showed no file or buffer with unsaved changes before, it goes back to the one you viewed last.
+
+On any other buffer, or when there is nothing to go back to, `:q` closes the smallest thing that is open:
 
 - With several panes in the tab, it closes the focused pane. The buffer stays open.
 - On a tab's last pane, with other tabs open, it closes the tab. Its buffers stay open.
-- On the last pane of the last tab, it closes the buffer and shows another one. When no other file, and no other buffer with unsaved changes, is open, it quits HUME instead.
+- On the last pane of the last tab, it closes the buffer and shows the file or unsaved buffer you viewed last. When no other file, and no other buffer with unsaved changes, is open, it quits HUME instead.
 
 Unsaved changes block closing a buffer or quitting. So does a running shell command (started with `|`) that closing would stop. `:q!` discards the changes and stops the command. `:qa` quits everything at once. See [Quitting and saving](command-mode.md#quitting-and-saving).
 

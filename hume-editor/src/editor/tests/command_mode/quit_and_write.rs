@@ -300,6 +300,178 @@ fn colon_bd_lands_on_a_file_buffer_before_a_view() {
     assert_eq!(ed.focused_buffer_id(), a);
 }
 
+// ── :q on a view or untouched scratch ────────────────────────────────────────
+
+fn shows(ed: &Editor, pid: PaneId) -> BufferId {
+    ed.view.panes[pid].buffer_id()
+}
+
+fn focus(ed: &mut Editor, pid: PaneId) {
+    crate::editor::focus::focus_pane(&mut ed.state, &mut ed.view, pid);
+}
+
+#[test]
+fn colon_q_on_messages_in_a_second_tab_returns_to_the_tab_s_buffer() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    ed.execute_typed("tabnew", None).unwrap();
+    let b = open_second_file_buffer(&mut ed);
+    ed.enter_buffer(FocusedPane::current(&ed.view), b);
+    let messages = show_messages(&mut ed);
+
+    type_cmd(&mut ed, ":q");
+
+    assert!(!ed.state.should_quit);
+    assert_eq!(ed.state.tabs.len(), 2, "the tab stays open");
+    assert_eq!(ed.focused_buffer_id(), b);
+    assert!(ed.state.buffers.try_get(messages).is_none());
+}
+
+#[test]
+fn colon_q_on_messages_in_a_split_keeps_the_split() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let a = ed.focused_buffer_id();
+    let left = ed.view.focused_pane();
+    ed.execute_typed("vsplit", None).unwrap();
+    let right = ed.view.focused_pane();
+    let messages = show_messages(&mut ed);
+
+    type_cmd(&mut ed, ":q");
+
+    assert_eq!(ed.view.active_pane_ids().len(), 2, "the split stays");
+    assert_eq!((shows(&ed, left), shows(&ed, right)), (a, a));
+    assert!(ed.state.buffers.try_get(messages).is_none());
+}
+
+#[test]
+fn colon_q_on_messages_shown_twice_switches_only_the_focused_pane() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let a = ed.focused_buffer_id();
+    let left = ed.view.focused_pane();
+    ed.execute_typed("vsplit", None).unwrap();
+    let right = ed.view.focused_pane();
+    let messages = show_messages(&mut ed);
+    focus(&mut ed, left);
+    show_messages(&mut ed);
+
+    type_cmd(&mut ed, ":q");
+
+    assert_eq!((shows(&ed, left), shows(&ed, right)), (a, messages));
+    assert!(ed.state.buffers.try_get(messages).is_some());
+}
+
+/// The left pane moves to B after the right one opened `[messages]`, so B is
+/// the most recently viewed buffer; the right pane still goes back to A, the
+/// buffer it showed before.
+#[test]
+fn colon_q_on_messages_returns_to_the_pane_s_own_previous_buffer() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let a = ed.focused_buffer_id();
+    let b = open_second_file_buffer(&mut ed);
+    let left = ed.view.focused_pane();
+    ed.execute_typed("vsplit", None).unwrap();
+    let right = ed.view.focused_pane();
+    show_messages(&mut ed);
+    focus(&mut ed, left);
+    ed.enter_buffer(FocusedPane::current(&ed.view), b);
+    focus(&mut ed, right);
+
+    type_cmd(&mut ed, ":q");
+
+    assert_eq!((shows(&ed, left), shows(&ed, right)), (b, a));
+}
+
+#[test]
+fn colon_q_on_a_view_opened_from_messages_returns_to_the_file() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let a = ed.focused_buffer_id();
+    ed.execute_typed("vsplit", None).unwrap();
+    show_messages(&mut ed);
+    ed.open_read_only_view(
+        FocusedPane::current(&ed.view),
+        &view_label("test-view"),
+        "log line\n",
+        None,
+    );
+    let view = ed.focused_buffer_id();
+
+    type_cmd(&mut ed, ":q");
+
+    assert_eq!(ed.view.active_pane_ids().len(), 2, "the split stays");
+    assert_eq!(ed.focused_buffer_id(), a);
+    assert!(ed.state.buffers.try_get(view).is_none());
+}
+
+#[test]
+fn colon_q_on_messages_skips_an_untouched_scratch() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let a = ed.focused_buffer_id();
+    ed.execute_typed("vsplit", None).unwrap();
+    ed.execute_typed("new", None).unwrap();
+    assert_ne!(ed.focused_buffer_id(), a, "setup: the scratch is shown");
+    show_messages(&mut ed);
+
+    type_cmd(&mut ed, ":q");
+
+    assert_eq!(ed.view.active_pane_ids().len(), 2, "the split stays");
+    assert_eq!(ed.focused_buffer_id(), a);
+}
+
+/// `:bd` in the left pane closes A, the only file the right pane showed, so
+/// the right pane goes to the most recently viewed file instead.
+#[test]
+fn colon_q_on_messages_falls_back_to_the_most_recent_file() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let b = open_second_file_buffer(&mut ed);
+    let left = ed.view.focused_pane();
+    ed.execute_typed("vsplit", None).unwrap();
+    let right = ed.view.focused_pane();
+    let messages = show_messages(&mut ed);
+    focus(&mut ed, left);
+    type_cmd(&mut ed, ":bd");
+    assert_eq!(shows(&ed, left), b, "setup: A closed, the left pane on B");
+    focus(&mut ed, right);
+
+    type_cmd(&mut ed, ":q");
+
+    assert_eq!((shows(&ed, left), shows(&ed, right)), (b, b));
+    assert!(ed.state.buffers.try_get(messages).is_none());
+}
+
+#[test]
+fn colon_q_on_messages_after_it_followed_the_log_returns_to_the_file() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let a = ed.focused_buffer_id();
+    ed.execute_typed("vsplit", None).unwrap();
+    let messages = show_messages(&mut ed);
+    ed.report(Severity::Warning, "later");
+    ed.follow_message_log();
+    assert!(
+        ed.state
+            .buffers
+            .get(messages)
+            .text()
+            .to_string()
+            .contains("later"),
+        "setup: the view shows the new message"
+    );
+
+    type_cmd(&mut ed, ":q");
+
+    assert!(!ed.state.should_quit);
+    assert_eq!(ed.view.active_pane_ids().len(), 2, "the split stays");
+    assert_eq!(ed.focused_buffer_id(), a);
+}
+
+#[test]
+fn colon_q_on_messages_with_only_a_scratch_quits() {
+    let mut ed = editor_from("-[h]>ello\n");
+    show_messages(&mut ed);
+
+    type_cmd(&mut ed, ":q");
+
+    assert!(ed.state.should_quit);
+}
+
 // ── :qa quit-all behavior ─────────────────────────────────────────────────────
 
 #[test]

@@ -399,6 +399,9 @@ pub(in crate::editor) struct PaneEntry {
     /// [`PaneEntries::shown`] for the buffer the pane shows, and
     /// [`PaneEntries::seeded`] for a recorded `(pane, buffer)` pair.
     buffers: SecondaryMap<BufferId, PaneBufferState>,
+    /// The open buffers the pane has shown, each once, least recently shown
+    /// first. The buffer it shows now is last.
+    shown: Vec<BufferId>,
     /// The pane's cursor history.
     pub(in crate::editor) jumps: JumpList,
     /// The handles feeding the pane's highlight, sign, inlay-hint and
@@ -429,6 +432,18 @@ impl PaneEntry {
     /// Drop the pane's state for the closed buffer `bid`.
     pub(in crate::editor) fn forget_buffer(&mut self, bid: BufferId) {
         self.buffers.remove(bid);
+        self.shown.retain(|&shown| shown != bid);
+    }
+
+    /// Record that the pane now shows `bid`.
+    pub(in crate::editor) fn record_shown(&mut self, bid: BufferId) {
+        self.shown.retain(|&shown| shown != bid);
+        self.shown.push(bid);
+    }
+
+    /// The open buffers the pane has shown, most recently shown first.
+    pub(in crate::editor) fn recently_shown(&self) -> impl Iterator<Item = BufferId> + '_ {
+        self.shown.iter().rev().copied()
     }
 }
 
@@ -577,6 +592,7 @@ impl PaneView {
             unattached.pane_id(),
             PaneEntry {
                 buffers: per_buffer,
+                shown: vec![bid],
                 jumps: JumpList::new(jump_list_capacity),
                 render,
                 fold_lane,

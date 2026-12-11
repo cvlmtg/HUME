@@ -46,6 +46,45 @@ pub(in crate::editor) fn typed_quit(
     fp: FocusedPane,
     force: bool,
 ) -> Result<(), CommandError> {
+    // A synthetic buffer is one looked at for a moment: `:q` takes the pane
+    // back to the last buffer worth returning to that it showed, else to the
+    // most recently viewed one, and closes the synthetic buffer once no pane
+    // shows it. No pane or tab closes while there is such a buffer.
+    let current = fp.bid(&ed.view);
+    let return_to = if ed.state.is_synthetic(current) {
+        ed.state.panes.entries[fp.pid()]
+            .recently_shown()
+            .find(|&bid| bid != current && !ed.state.is_synthetic(bid))
+            .or_else(|| ed.state.return_target(current))
+    } else {
+        None
+    };
+    if let Some(target) = return_to {
+        let on_unsaved = OnUnsaved::from_force(force);
+        return ed
+            .run_stopping_pipes(force, |ed| {
+                let closes = !ed
+                    .view
+                    .panes
+                    .every_pane_across_all_tabs()
+                    .any(|(pid, pane)| pid != fp.pid() && pane.buffer_id() == current);
+                if closes {
+                    lifecycle::check_closable(&ed.state, current, on_unsaved)?;
+                }
+                lifecycle::enter_buffer(&mut ed.state, &mut ed.view, fp.pid(), target);
+                if closes {
+                    lifecycle::close_buffer_and_notify(
+                        &mut ed.view,
+                        &mut ed.state,
+                        current,
+                        on_unsaved,
+                    )?;
+                }
+                Ok(())
+            })
+            .map_err(|refused| super::close_refusal(&ed.state, &ed.view, refused, ":q!"));
+    }
+
     // When the active tab has more than one pane, `:q` closes the focused
     // pane, not the tab or the editor. On the tab's last pane, with other
     // tabs open, it closes the tab (Vim's `:q` on a window closes it; the
@@ -70,7 +109,6 @@ pub(in crate::editor) fn typed_quit(
         Err(CloseRefused::Last) => {}
     }
 
-    let current = fp.bid(&ed.view);
     // Stay only for a buffer worth returning to: a synthetic one (an empty
     // scratch, a view such as [messages]) is disposable, so :q exits rather
     // than parking on it.
