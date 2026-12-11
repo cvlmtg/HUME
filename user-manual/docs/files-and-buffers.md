@@ -94,7 +94,7 @@ On any other buffer, or when the pane showed no file or unsaved buffer before, `
 
 - With several panes in the tab, it closes the focused pane. The buffer stays open.
 - On a tab's last pane, with other tabs open, it closes the tab. Its buffers stay open.
-- On the last pane of the last tab, it closes the buffer and shows the file or unsaved buffer you viewed last. When no other file, and no other buffer with unsaved changes, is open, it quits HUME instead.
+- On the last pane of the last tab, it closes the buffer and shows the file or unsaved buffer the pane showed before, or else the one you viewed last. When no other file, and no other buffer with unsaved changes, is open, it quits HUME instead.
 
 Unsaved changes block closing a buffer or quitting. So does a running shell command (started with `|`) that closing would stop. `:q!` discards the changes and stops the command. `:qa` quits everything at once. See [Quitting and saving](command-mode.md#quitting-and-saving).
 

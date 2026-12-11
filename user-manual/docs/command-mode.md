@@ -56,7 +56,7 @@ See [Files & Buffers](files-and-buffers.md#external-changes) for what happens wh
 | `:bn`, `:bnext` | Next buffer |
 | `:bp`, `:bprev` | Previous buffer |
 | `:n`, `:new` | Open a new empty scratch buffer in the current pane |
-| `:bd`, `:buffer-delete` | Close the buffer. Refuses if there are unsaved changes; closing the last one leaves a scratch buffer |
+| `:bd`, `:buffer-delete` | Close the buffer; each pane showing it goes back to the file it showed before. Refuses if there are unsaved changes; closing the last one leaves a scratch buffer |
 | `:bd!` | Close the buffer, discarding unsaved changes |
 
 To switch buffers from a key, bind the editor commands `goto-prev-buffer`, `goto-next-buffer` and `goto-alternate-buffer` in `init.scm`; `core:vim-keybind` binds `goto-alternate-buffer` to `Ctrl-6`. `buffer-new` opens a new scratch buffer, as `:new` does.

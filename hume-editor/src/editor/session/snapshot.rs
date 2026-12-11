@@ -130,11 +130,8 @@ impl SessionSnapshot {
         // Restore makes this file the alternate.
         let alternate = state
             .buffers
-            .mru()
-            .iter()
-            .rev()
-            .copied()
-            .find(|&bid| bid != focused && state.buffers.get(bid).file().is_some());
+            .recent_excluding(focused)
+            .find(|&bid| state.buffers.get(bid).file().is_some());
         let kept: HashSet<BufferId> = view
             .panes
             .every_pane_across_all_tabs()

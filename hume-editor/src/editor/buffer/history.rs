@@ -197,19 +197,39 @@ impl EditorState {
     }
 
     /// Whether `bid` has no file and no unsaved changes, as a view or an
-    /// untouched scratch has: closing it loses nothing, and no close or quit
-    /// lands on it while a file or a buffer with unsaved changes is open.
+    /// untouched scratch has: closing it loses nothing.
     pub(in crate::editor) fn is_synthetic(&self, bid: BufferId) -> bool {
         self.buffers.get(bid).path().is_none() && !self.has_unsaved_changes(bid)
     }
 
     /// The most recently viewed buffer other than `excluding` that is not
-    /// synthetic: where a pane goes when its buffer closes or `:q` leaves a
-    /// synthetic one.
+    /// synthetic.
     pub(in crate::editor) fn return_target(&self, excluding: BufferId) -> Option<BufferId> {
         self.buffers
             .recent_excluding(excluding)
             .find(|&bid| !self.is_synthetic(bid))
+    }
+
+    /// The buffer other than `excluding` that pane `pid` showed most
+    /// recently and that is not synthetic.
+    pub(in crate::editor) fn pane_return_target(
+        &self,
+        pid: PaneId,
+        excluding: BufferId,
+    ) -> Option<BufferId> {
+        self.panes.entries[pid]
+            .recently_shown()
+            .find(|&bid| bid != excluding && !self.is_synthetic(bid))
+    }
+
+    /// Where pane `pid` goes when it leaves `excluding`: its
+    /// [`Self::pane_return_target`], else [`Self::return_target`], else the
+    /// most recently viewed other buffer. `None` when no other buffer is
+    /// open.
+    pub(in crate::editor) fn landing(&self, pid: PaneId, excluding: BufferId) -> Option<BufferId> {
+        self.pane_return_target(pid, excluding)
+            .or_else(|| self.return_target(excluding))
+            .or_else(|| self.buffers.recent_excluding(excluding).next())
     }
 }
 

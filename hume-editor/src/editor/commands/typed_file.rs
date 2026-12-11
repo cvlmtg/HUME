@@ -52,9 +52,7 @@ pub(in crate::editor) fn typed_quit(
     // as it would on any other buffer.
     let current = fp.bid(&ed.view);
     let return_to = if ed.state.is_synthetic(current) {
-        ed.state.panes.entries[fp.pid()]
-            .recently_shown()
-            .find(|&bid| bid != current && !ed.state.is_synthetic(bid))
+        ed.state.pane_return_target(fp.pid(), current)
     } else {
         None
     };
@@ -62,24 +60,7 @@ pub(in crate::editor) fn typed_quit(
         let on_unsaved = OnUnsaved::from_force(force);
         return ed
             .run_stopping_pipes(force, |ed| {
-                let closes = !ed
-                    .view
-                    .panes
-                    .every_pane_across_all_tabs()
-                    .any(|(pid, pane)| pid != fp.pid() && pane.buffer_id() == current);
-                if closes {
-                    lifecycle::check_closable(&ed.state, current, on_unsaved)?;
-                }
-                lifecycle::enter_buffer(&mut ed.state, &mut ed.view, fp.pid(), target);
-                if closes {
-                    lifecycle::close_buffer_and_notify(
-                        &mut ed.view,
-                        &mut ed.state,
-                        current,
-                        on_unsaved,
-                    )?;
-                }
-                Ok(())
+                lifecycle::leave_buffer(&mut ed.state, &mut ed.view, fp.pid(), target, on_unsaved)
             })
             .map_err(|refused| super::close_refusal(&ed.state, &ed.view, refused, ":q!"));
     }

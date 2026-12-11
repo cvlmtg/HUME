@@ -856,8 +856,7 @@ fn q_on_a_busy_scratch_in_a_split_refuses_and_q_bang_returns_to_the_file() {
     let a = ed.focused_buffer_id();
     ed.execute_keymap_command("pane-vsplit", Count::UNTYPED, false);
     let right = ed.view.focused_pane();
-    let scratch = ed.open_scratch(hume_editing::text::BufferText::from("b\n"));
-    ed.enter_buffer(FocusedPane::current(&ed.view), scratch);
+    let scratch = open_other_buffer(&mut ed, "b\n");
     start_sort(&mut ed);
 
     type_cmd(&mut ed, ":q");

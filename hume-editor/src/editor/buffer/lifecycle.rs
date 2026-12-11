@@ -8,7 +8,8 @@
 //!
 //! The `impl Editor` choke-points (`enter_buffer`, `open_read_only_view`)
 //! are thin delegators; all logic lives here.
-//! Production closes call [`close_buffer_and_notify`] directly.
+//! Production closes call [`close_buffer_and_notify`] or [`leave_buffer`]
+//! directly.
 
 use hume_core::{BufferId, OnUnsaved, PaneId};
 use hume_editing::text::BufferText;
@@ -223,13 +224,12 @@ pub(in crate::editor) fn present_view(
 }
 
 /// Remove buffer `id`. Every pane showing it (active tab or not) redirects
-/// to [`EditorState::return_target`], else to the most recently viewed
-/// other buffer, or, when `id` was the only buffer, to a new empty scratch
-/// buffer opened through [`open_and_notify`] like any other open. `id`'s
-/// own slot is always freed: a versioned key is never reused for different
-/// content, so a captured `id` never comes to name the replacement; a
-/// same-slot in-place replace would leave that failure mode open for any
-/// pane-taking builtin whose bid outlived the close.
+/// to its [`EditorState::landing`], or, when `id` was the only buffer, to a
+/// new empty scratch buffer opened through [`open_and_notify`] like any
+/// other open. `id`'s own slot is always freed: a versioned key is never
+/// reused for different content, so a captured `id` never comes to name the
+/// replacement; a same-slot in-place replace would leave that failure mode
+/// open for any pane-taking builtin whose bid outlived the close.
 ///
 /// # Panics
 /// Panics when `id` is busy: [`close_buffer_and_notify`] refuses that.
@@ -238,10 +238,6 @@ fn close_buffer(state: &mut EditorState, ev: &mut EngineView, id: BufferId) {
         !state.buffers.get(id).is_busy(),
         "close_buffer: a busy buffer's run would stop"
     );
-    let next = state
-        .return_target(id)
-        .or_else(|| state.buffers.recent_excluding(id).next())
-        .unwrap_or_else(|| open_and_notify(ev, state, NewBuffer::Scratch(BufferText::empty())));
     // Collect before mutating (borrow checker); n≈1 in the single-pane case.
     // Every pane showing `id` must redirect, active tab or not. In the
     // last-buffer case this is *every* pane, since `id` was the only buffer
@@ -253,6 +249,11 @@ fn close_buffer(state: &mut EditorState, ev: &mut EngineView, id: BufferId) {
         .map(|(pid, _)| pid)
         .collect();
     for pid in panes_to_redirect {
+        // In the last-buffer case the first pane opens the scratch, and the
+        // others land on it as the only other buffer.
+        let next = state
+            .landing(pid, id)
+            .unwrap_or_else(|| open_and_notify(ev, state, NewBuffer::Scratch(BufferText::empty())));
         switch_pane_to_buffer(state, ev, pid, next);
     }
     state.buffers.close(id);
@@ -260,10 +261,11 @@ fn close_buffer(state: &mut EditorState, ev: &mut EngineView, id: BufferId) {
     forget_closed_buffer(state, ev, id);
 }
 
-/// Close buffer `id`, the chokepoint every close goes through:
-/// [`close_buffer`] plus the pre-close LSP sync and post-close cleanup,
-/// which are the `didClose` notification, diagnostics clear, decoration
-/// clear, and the `OnBufferClose` hook enqueue.
+/// Close buffer `id`: [`close_buffer`] plus the pre-close LSP sync and
+/// post-close cleanup, which are the `didClose` notification, diagnostics
+/// clear, decoration clear, and the `OnBufferClose` hook enqueue. Every close
+/// goes through here, or through [`leave_buffer`] when a pane moves first;
+/// both share the refusal and the cleanup.
 ///
 /// Unlike buffer open, none of this needs script evaluation (`didClose` is pure
 /// protocol, diagnostics/decorations are plain state), so, unlike
@@ -284,6 +286,36 @@ pub(in crate::editor) fn close_buffer_and_notify(
     on_unsaved: OnUnsaved,
 ) -> Result<(), CloseBufferRefused> {
     check_closable(state, id, on_unsaved)?;
+    close_checked_buffer(ev, state, id);
+    Ok(())
+}
+
+/// Move pane `pid` from its buffer to `target`, closing the buffer it
+/// leaves when no other pane shows it. Refused, with nothing changed, as
+/// [`close_buffer_and_notify`] refuses that close.
+pub(in crate::editor) fn leave_buffer(
+    state: &mut EditorState,
+    ev: &mut EngineView,
+    pid: PaneId,
+    target: BufferId,
+    on_unsaved: OnUnsaved,
+) -> Result<(), CloseBufferRefused> {
+    let left = ev.panes[pid].buffer_id();
+    let closes = state
+        .buffer_panes(ev, left)
+        .all(|(_, shown_in)| shown_in == pid);
+    if closes {
+        check_closable(state, left, on_unsaved)?;
+    }
+    enter_buffer(state, ev, pid, target);
+    if closes {
+        close_checked_buffer(ev, state, left);
+    }
+    Ok(())
+}
+
+/// [`close_buffer_and_notify`] once [`check_closable`] has passed for `id`.
+fn close_checked_buffer(ev: &mut EngineView, state: &mut EditorState, id: BufferId) {
     // Must run before the slot is freed below: `didClose` names the
     // buffer's URI.
     state.lsp_buffer_closing(ev, id);
@@ -298,14 +330,13 @@ pub(in crate::editor) fn close_buffer_and_notify(
             language,
         });
     }
-    Ok(())
 }
 
 /// Whether [`close_buffer_and_notify`] would close `id`: refused when `id`
 /// has unsaved changes and `on_unsaved` does not consent to dropping them,
 /// and while a pipe runs in `id`, since closing it would stop the run. A
 /// caller that means to stop it calls `EditorState::cancel_pipe_run` first.
-pub(in crate::editor) fn check_closable(
+fn check_closable(
     state: &EditorState,
     id: BufferId,
     on_unsaved: OnUnsaved,

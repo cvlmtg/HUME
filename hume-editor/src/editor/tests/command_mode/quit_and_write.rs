@@ -380,6 +380,49 @@ fn colon_q_on_messages_returns_to_the_pane_s_own_previous_buffer() {
     assert_eq!((shows(&ed, left), shows(&ed, right)), (b, a));
 }
 
+/// As with `:q`, the right pane goes back to A, the buffer it showed before,
+/// though B is the most recently viewed buffer.
+#[test]
+fn colon_bd_on_messages_returns_to_the_pane_s_own_previous_buffer() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let a = ed.focused_buffer_id();
+    let b = open_second_file_buffer(&mut ed);
+    let left = ed.view.focused_pane();
+    ed.execute_typed("vsplit", None).unwrap();
+    let right = ed.view.focused_pane();
+    let messages = show_messages(&mut ed);
+    focus(&mut ed, left);
+    ed.enter_buffer(FocusedPane::current(&ed.view), b);
+    focus(&mut ed, right);
+
+    type_cmd(&mut ed, ":bd");
+
+    assert_eq!((shows(&ed, left), shows(&ed, right)), (b, a));
+    assert!(ed.state.buffers.try_get(messages).is_none());
+}
+
+/// The left pane showed A before B, the right pane showed C before B: each
+/// goes back to its own buffer.
+#[test]
+fn colon_bd_on_a_buffer_shown_twice_sends_each_pane_to_its_own_previous_buffer() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let a = ed.focused_buffer_id();
+    let b = open_second_file_buffer(&mut ed);
+    let c = open_second_file_buffer(&mut ed);
+    let left = ed.view.focused_pane();
+    ed.execute_typed("vsplit", None).unwrap();
+    let right = ed.view.focused_pane();
+    ed.enter_buffer(FocusedPane::current(&ed.view), c);
+    ed.enter_buffer(FocusedPane::current(&ed.view), b);
+    focus(&mut ed, left);
+    ed.enter_buffer(FocusedPane::current(&ed.view), b);
+
+    type_cmd(&mut ed, ":bd");
+
+    assert!(ed.state.buffers.try_get(b).is_none(), "B is closed");
+    assert_eq!((shows(&ed, left), shows(&ed, right)), (a, c));
+}
+
 #[test]
 fn colon_q_on_a_view_opened_from_messages_returns_to_the_file() {
     let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
