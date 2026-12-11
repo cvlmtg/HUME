@@ -146,7 +146,7 @@ pub(crate) fn syntax_captures(
     let ranges = match ranges {
         Some(ranges) => ranges
             .into_iter()
-            .map(|(start, end)| line_range_bounds(start, end, "#:ranges", line_count))
+            .map(|(start, end)| line_range_bounds(start, end, &"#:ranges", line_count))
             .collect::<Result<Vec<_>, _>>()?,
         None => vec![every_line(line_count)],
     };

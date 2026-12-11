@@ -135,7 +135,7 @@ fn completion_emit(
         AnswerEnd::Final
     };
     let span = decode::optional(or_false(span), |span| {
-        decode::char_range(heap, span, "#:span")
+        decode::char_range(heap, span, &"#:span")
     })?
     .map(|(start, end)| start..end);
     let prefix = prefix.map_or(Ok(FirstTab::Common), |prefix| {

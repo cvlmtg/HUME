@@ -367,7 +367,7 @@ fn syntax_captures(
         decode::entries(
             heap,
             ranges,
-            "#:ranges",
+            &"#:ranges",
             &[START_LINE, END_LINE],
             |[start, end]| Ok((start.non_negative()?, end.non_negative()?)),
         )

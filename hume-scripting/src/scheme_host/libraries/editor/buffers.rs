@@ -405,7 +405,7 @@ fn buffer_text(
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
     let range = decode::optional(or_false(range), |range| {
-        decode::char_range(heap, range, "#:range")
+        decode::char_range(heap, range, &"#:range")
     })?;
     let text = buffers::buffer_text(ctx.host.live().map_err(raise)?.buffers(), buffer, range)
         .map_err(raise)?;
@@ -448,7 +448,7 @@ fn buffer_lines(
 ) -> Result<Value, Error> {
     let buffer = decode::live_pane_buffer(heap, ctx, pane, "pane")?;
     let range = decode::optional(or_false(range), |range| {
-        decode::line_range(heap, range, "#:range")
+        decode::line_range(heap, range, &"#:range")
     })?;
     let lines = buffers::buffer_lines(ctx.host.live().map_err(raise)?.buffers(), buffer, range)
         .map_err(raise)?;

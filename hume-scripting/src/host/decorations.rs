@@ -74,13 +74,16 @@ impl std::fmt::Display for SetError {
 impl SetError {
     /// The message with an entry named by its place in the list `list`
     /// labels, as an error about that list's decoded items names it.
-    pub fn labeled(&self, list: &str) -> String {
+    pub fn labeled(&self, list: &dyn std::fmt::Display) -> String {
         match self {
             Self::Call(message) => message.clone(),
             Self::Entry { index, message } => {
                 format!(
                     "{}: {message}",
-                    crate::procedures::label::item_label(list, *index)
+                    crate::procedures::label::ItemLabel {
+                        list,
+                        index: *index
+                    }
                 )
             }
         }

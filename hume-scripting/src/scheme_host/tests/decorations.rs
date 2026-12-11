@@ -359,6 +359,24 @@ fn set_extra_highlights_names_each_scope_once() {
 }
 
 #[test]
+fn set_extra_highlights_refuses_a_scope_that_is_no_string_under_its_label() {
+    let (mut host, mut editor) = host_decorating();
+    assert_eq!(
+        refusal_on(
+            &mut host,
+            &mut editor,
+            &format!(
+                "(set-extra-highlights! (open-pane) \"match\" (list {} {}))",
+                hash("'start-char 0 'end-char 1 'scope \"a\""),
+                hash("'start-char 2 'end-char 3 'scope 5")
+            )
+        ),
+        "spans 1 'scope: expected a string 5"
+    );
+    assert!(editor.calls.is_empty());
+}
+
+#[test]
 fn set_conceals_picks_each_entrys_variant_and_defaults_overlaps_to_error() {
     let (mut host, mut editor) = host_decorating();
     let entries = format!(

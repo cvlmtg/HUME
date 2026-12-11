@@ -3,6 +3,8 @@
 //! text, extra highlights, conceals, line backgrounds, statusline text) and
 //! the diagnostics pull API.
 
+use std::fmt;
+
 use hume_core::{BufferId, DiagSeverity, Side};
 use hume_rope::line::ContentLineCount;
 use rustc_hash::FxHashMap;
@@ -13,7 +15,7 @@ use crate::json::WireOrigin;
 use crate::procedures::buffers::{
     content_line_arg, content_line_bound, line_range_bounds, live_text,
 };
-use crate::procedures::label::{key_label, spanned_text};
+use crate::procedures::label::{ItemLabel, KeyLabel, key_label, spanned_text};
 use crate::procedures::shapes::{
     CHAR_OFFSET, END_CHAR, END_CHAR_COL, END_LINE, START_CHAR, START_CHAR_COL, START_LINE,
 };
@@ -155,7 +157,7 @@ pub(crate) fn set_inlay_hints(
 ) -> Result<(), String> {
     decorations(run)?
         .set_inlay_hints(source, bid, hints)
-        .map_err(|e| e.labeled(HINTS))
+        .map_err(|e| e.labeled(&HINTS))
 }
 
 /// Declares `source` a sign channel for `bid` at `priority`: its gutter slot
@@ -198,16 +200,16 @@ pub(crate) fn set_signs(
     signs: Vec<SignEntry>,
 ) -> Result<(), String> {
     for (index, (_, text, _)) in signs.iter().enumerate() {
-        cell_text(text, || key_label(SIGNS, index, "text"))?;
+        cell_text(text, || key_label(&SIGNS, index, "text"))?;
     }
     let line_count = decorated_line_count(run, bid)?;
     let signs = each_entry(signs, |(lines, text, scope)| {
         Ok((marked_lines(lines, line_count)?, text, scope))
     })
-    .map_err(|e| e.labeled(SIGNS))?;
+    .map_err(|e| e.labeled(&SIGNS))?;
     decorations(run)?
         .set_signs(source, bid, signs)
-        .map_err(|e| e.labeled(SIGNS))
+        .map_err(|e| e.labeled(&SIGNS))
 }
 
 /// Replaces `source`'s virtual lines for `bid` with `entries`, built by
@@ -223,10 +225,10 @@ pub(crate) fn set_virtual_lines(
     let lines = each_entry(lines, |(line, spec)| {
         Ok((content_line_arg(line, line_count)?, spec))
     })
-    .map_err(|e| e.labeled(VIRTUAL_LINES))?;
+    .map_err(|e| e.labeled(&VIRTUAL_LINES))?;
     decorations(run)?
         .set_virtual_lines(source, bid, lines)
-        .map_err(|e| e.labeled(VIRTUAL_LINES))
+        .map_err(|e| e.labeled(&VIRTUAL_LINES))
 }
 
 /// Each of `entries`, from the list [`VIRTUAL_LINES`] labels, as its anchor
@@ -260,7 +262,13 @@ pub(crate) fn virtual_line_specs(
             let content = spanned_text(
                 text,
                 segments,
-                &format_args!("{VIRTUAL_LINES} {index} 'segments"),
+                &KeyLabel {
+                    ctx_name: &ItemLabel {
+                        list: &VIRTUAL_LINES,
+                        index,
+                    },
+                    key: "segments",
+                },
             )?;
             Ok((
                 line,
@@ -284,10 +292,10 @@ pub(crate) fn set_conceals(
     overlaps: ConcealOverlaps,
 ) -> Result<(), String> {
     let line_count = decorated_line_count(run, bid)?;
-    let entries = conceal_specs(entries, CONCEALS, line_count)?;
+    let entries = conceal_specs(entries, &CONCEALS, line_count)?;
     decorations(run)?
         .set_conceals(source, bid, entries, overlaps)
-        .map_err(|e| e.labeled(CONCEALS))
+        .map_err(|e| e.labeled(&CONCEALS))
 }
 
 /// Each of `entries`, from the list `list` labels, as a [`ConcealSpec`] for a
@@ -296,7 +304,7 @@ pub(crate) fn set_conceals(
 /// and every other combination of range, text and scope is refused.
 pub(crate) fn conceal_specs(
     entries: Vec<ConcealEntry>,
-    list: &str,
+    list: &dyn fmt::Display,
     line_count: ContentLineCount,
 ) -> Result<Vec<ConcealSpec>, String> {
     entries
@@ -308,7 +316,7 @@ pub(crate) fn conceal_specs(
 
 fn conceal_spec(
     entry: ConcealEntry,
-    list: &str,
+    list: &dyn fmt::Display,
     index: usize,
     line_count: ContentLineCount,
 ) -> Result<ConcealSpec, String> {
@@ -343,7 +351,11 @@ fn conceal_spec(
     };
     let reveal = reveal
         .map(|(first, last)| {
-            let label = key_label(list, index, "reveal");
+            let item = ItemLabel { list, index };
+            let label = KeyLabel {
+                ctx_name: &item,
+                key: "reveal",
+            };
             let range = line_range_bounds(first, last, &label, line_count)?;
             MarkedLines::run(range.start, range.end).ok_or_else(|| {
                 format!(
@@ -382,10 +394,10 @@ pub(crate) fn set_eol_text(
     let lines = each_entry(lines, |(line, text, scope)| {
         Ok((content_line_arg(line, line_count)?, text, scope))
     })
-    .map_err(|e| e.labeled(EOL_LINES))?;
+    .map_err(|e| e.labeled(&EOL_LINES))?;
     decorations(run)?
         .set_eol_text(source, bid, lines, hide_on_insert_line)
-        .map_err(|e| e.labeled(EOL_LINES))
+        .map_err(|e| e.labeled(&EOL_LINES))
 }
 
 /// Replaces `source`'s extra highlights for `bid` with `spans`, char offsets.
@@ -397,7 +409,7 @@ pub(crate) fn set_extra_highlights(
 ) -> Result<(), String> {
     decorations(run)?
         .set_extra_highlights(source, bid, spans)
-        .map_err(|e| e.labeled(HIGHLIGHTS))
+        .map_err(|e| e.labeled(&HIGHLIGHTS))
 }
 
 /// Replaces `source`'s full-row background tints for `bid` with `entries`.
@@ -410,17 +422,17 @@ pub(crate) fn set_line_backgrounds(
     entries: Vec<LineBackgroundEntry>,
 ) -> Result<(), String> {
     let line_count = decorated_line_count(run, bid)?;
-    let entries = line_backgrounds_within(entries, LINE_BACKGROUNDS, line_count)?;
+    let entries = line_backgrounds_within(entries, &LINE_BACKGROUNDS, line_count)?;
     decorations(run)?
         .set_line_backgrounds(source, bid, entries)
-        .map_err(|e| e.labeled(LINE_BACKGROUNDS))
+        .map_err(|e| e.labeled(&LINE_BACKGROUNDS))
 }
 
 /// `entries`, from the list `list` labels, each checked against a text of
 /// `line_count` content lines.
 pub(crate) fn line_backgrounds_within(
     entries: Vec<LineBackgroundEntry>,
-    list: &str,
+    list: &dyn fmt::Display,
     line_count: ContentLineCount,
 ) -> Result<Vec<(MarkedLines, String)>, String> {
     each_entry(entries, |(lines, scope)| {

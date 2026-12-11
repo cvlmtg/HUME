@@ -24,7 +24,7 @@ use crate::ids::ScriptPane;
 use crate::json::{DOC_SPAN_NOT_JSON, JsonHandle, Seg};
 use crate::keys::single_key;
 use crate::procedures::completion::named_prefix;
-use crate::procedures::label::{KeyLabel, write_item_label};
+use crate::procedures::label::{ItemLabel, KeyLabel};
 use crate::procedures::lsp::{SERVER_ENTRY_KEYS, list_entry, server_name as parse_server_name};
 use crate::procedures::panes::{
     focused_pane as resolve_focused, live as resolve_requester, live_buffer,
@@ -441,7 +441,7 @@ pub(super) fn hashmap<'h>(
 }
 
 /// The refusal of `key`, a string key of the hashmap read for `parameter`.
-fn not_symbol_key(key: Value, parameter: &str) -> Error {
+fn not_symbol_key(key: Value, parameter: &(impl fmt::Display + ?Sized)) -> Error {
     Error::new(format!("{parameter}: hashmap key must be a symbol"), [key])
 }
 
@@ -713,7 +713,7 @@ fn server_list_entry(heap: &Heap, item: Value, parameter: &str) -> Result<ListEn
         return list_entry(server_name(heap, item, parameter)?, None, None)
             .map_err(libraries::raise);
     }
-    let [name, only, except] = entry(heap, item, parameter, SERVER_ENTRY_KEYS)?;
+    let [name, only, except] = entry(heap, item, &parameter, SERVER_ENTRY_KEYS)?;
     let name = server_name(heap, name.required()?, parameter)?;
     let features = |slot: Slot<'_>| -> Result<Option<LspFeatureSet>, Error> {
         slot.optional()
@@ -791,7 +791,7 @@ pub(super) fn selection(
 /// value by, and the value when the hashmap has one.
 #[derive(Clone, Copy)]
 pub(super) struct Slot<'a> {
-    entry: &'a str,
+    entry: &'a dyn fmt::Display,
     key: &'a str,
     // scheme-value-transient: a value of the hashmap a native is decoding, dropped before the native returns.
     value: Option<Value>,
@@ -837,7 +837,7 @@ impl<'a> Slot<'a> {
 pub(super) fn entry<'a, const N: usize>(
     heap: &Heap,
     value: Value,
-    label: &'a str,
+    label: &'a dyn fmt::Display,
     keys: &[&'a str; N],
 ) -> Result<[Slot<'a>; N], Error> {
     if !matches!(value, Value::Hashmap(_)) {
@@ -887,15 +887,17 @@ fn quoted_keys(keys: &[&str]) -> String {
 pub(super) fn entries<T, const N: usize>(
     heap: &Heap,
     value: Value,
-    list_label: &str,
+    list_label: &dyn fmt::Display,
     keys: &[&str; N],
     mut row: impl FnMut([Slot<'_>; N]) -> Result<T, Error>,
 ) -> Result<Vec<T>, Error> {
     let items = list(heap, value, list_label)?;
     let mut rows = Vec::with_capacity(items.len());
-    let mut label = String::new();
     for (index, item) in items.into_iter().enumerate() {
-        write_item_label(&mut label, list_label, index);
+        let label = ItemLabel {
+            list: list_label,
+            index,
+        };
         rows.push(row(entry(heap, item, &label, keys)?)?);
     }
     Ok(rows)
@@ -903,14 +905,19 @@ pub(super) fn entries<T, const N: usize>(
 
 /// The `(start, end)` of the range hashmap `value` that an error names
 /// `label`, each under the key given and a non-negative exact integer.
-fn range(heap: &Heap, value: Value, label: &str, keys: [&str; 2]) -> Result<(usize, usize), Error> {
+fn range(
+    heap: &Heap,
+    value: Value,
+    label: &dyn fmt::Display,
+    keys: [&str; 2],
+) -> Result<(usize, usize), Error> {
     let [start, end] = entry(heap, value, label, &keys)?;
     Ok((start.non_negative()?, end.non_negative()?))
 }
 
 /// What a menu, drawer or picker row hands its callback: anything but `#f`,
 /// which the callback gets for no row.
-fn row_payload(heap: &Heap, value: Value, label: &str) -> Result<Rooted, Error> {
+fn row_payload(heap: &Heap, value: Value, label: &dyn fmt::Display) -> Result<Rooted, Error> {
     if matches!(value, Value::Bool(false)) {
         return Err(libraries::raise(false_payload(label)));
     }
@@ -921,7 +928,11 @@ fn row_payload(heap: &Heap, value: Value, label: &str) -> Result<Rooted, Error> 
 /// hashmap with the keys `text`, `spans` and `selected-scope`, each span a
 /// hashmap with the keys `start-char`, `end-char` and `scope`, and
 /// `selected-scope` when given.
-pub(super) fn row_display(heap: &Heap, value: Value, label: &str) -> Result<RowDisplay, Error> {
+pub(super) fn row_display(
+    heap: &Heap,
+    value: Value,
+    label: &dyn fmt::Display,
+) -> Result<RowDisplay, Error> {
     match value {
         Value::String(_) | Value::Symbol(_) => Ok(RowDisplay {
             content: SpannedText::plain(string(heap, value, label)?.into_owned()),
@@ -934,7 +945,7 @@ pub(super) fn row_display(heap: &Heap, value: Value, label: &str) -> Result<RowD
                 Some(list) => entries(
                     heap,
                     list,
-                    &spans.label().to_string(),
+                    &spans.label(),
                     ROW_SPAN_KEYS,
                     |[start, end, scope, selected]| {
                         let scopes = RowSpanScopes {
@@ -965,14 +976,16 @@ pub(super) fn row_display(heap: &Heap, value: Value, label: &str) -> Result<RowD
 pub(super) fn display_items<D>(
     heap: &Heap,
     value: Value,
-    list_label: &str,
-    display: impl Fn(&Heap, Value, &str) -> Result<D, Error>,
+    list_label: &dyn fmt::Display,
+    display: impl Fn(&Heap, Value, &dyn fmt::Display) -> Result<D, Error>,
 ) -> Result<Vec<(D, Rooted)>, Error> {
     let items = list(heap, value, list_label)?;
     let mut rows = Vec::with_capacity(items.len());
-    let mut label = String::new();
     for (index, item) in items.into_iter().enumerate() {
-        write_item_label(&mut label, list_label, index);
+        let label = ItemLabel {
+            list: list_label,
+            index,
+        };
         let Value::Pair(pair) = item else {
             return Err(refuse(&label, "(display . payload)", item));
         };
@@ -986,7 +999,7 @@ pub(super) fn display_items<D>(
 
 /// The items of a picker: `(text . payload)` pairs.
 pub(super) fn picker_items(heap: &Heap, value: Value) -> Result<Vec<(String, Rooted)>, Error> {
-    display_items(heap, value, ITEMS, |heap, text, label| {
+    display_items(heap, value, &ITEMS, |heap, text, label| {
         string(heap, text, label).map(Cow::into_owned)
     })
 }
@@ -1000,11 +1013,11 @@ pub(super) fn drawer_rows(
     render: Option<Callback>,
 ) -> Result<DrawerRows, Error> {
     Ok(match render {
-        None => DrawerRows::Rows(display_items(heap, items, ITEMS, row_display)?),
+        None => DrawerRows::Rows(display_items(heap, items, &ITEMS, row_display)?),
         Some(render) => DrawerRows::Keys {
             keys: list(heap, items, ITEMS)?
                 .into_iter()
-                .map(|key| row_payload(heap, key, ITEMS))
+                .map(|key| row_payload(heap, key, &ITEMS))
                 .collect::<Result<_, _>>()?,
             render,
         },
@@ -1033,12 +1046,20 @@ pub(super) fn picker_keymap(
 }
 
 /// The `(start, end)` char offsets of a `start-char`/`end-char` hashmap.
-pub(super) fn char_range(heap: &Heap, value: Value, label: &str) -> Result<(usize, usize), Error> {
+pub(super) fn char_range(
+    heap: &Heap,
+    value: Value,
+    label: &dyn fmt::Display,
+) -> Result<(usize, usize), Error> {
     range(heap, value, label, [START_CHAR, END_CHAR])
 }
 
 /// The `(start, end)` lines of a `start-line`/`end-line` hashmap.
-pub(super) fn line_range(heap: &Heap, value: Value, label: &str) -> Result<(usize, usize), Error> {
+pub(super) fn line_range(
+    heap: &Heap,
+    value: Value,
+    label: &dyn fmt::Display,
+) -> Result<(usize, usize), Error> {
     range(heap, value, label, [START_LINE, END_LINE])
 }
 
@@ -1075,7 +1096,7 @@ pub(super) fn option_input(heap: &Heap, value: Value) -> OptionInput {
 /// The statusline's sections: each of `left`, `center` and `right` a list of
 /// element names.
 fn option_sections(heap: &Heap, value: Value) -> Result<StatuslineSections, Error> {
-    let [left, center, right] = entry(heap, value, "sections", SECTION_KEYS)?;
+    let [left, center, right] = entry(heap, value, &"sections", SECTION_KEYS)?;
     let section = |slot: Slot<'_>| option_strings(heap, slot.required()?, &slot.label());
     Ok(StatuslineSections {
         left: section(left)?,

@@ -1,5 +1,7 @@
 //! The buffer, pane, selection and view procedures.
 
+use std::fmt;
+
 use hume_core::{BufferId, OnUnsaved, PaneHandle};
 use hume_editing::text::BufferText;
 use hume_ops::search::{SearchDirection, find_next_match};
@@ -234,7 +236,7 @@ pub(crate) fn buffer_lines(
     let text = live_text(buffers, bid)?;
     let line_count = text.content_line_count();
     let range = match range {
-        Some((start, end)) => line_range_bounds(start, end, "#:range", line_count)?,
+        Some((start, end)) => line_range_bounds(start, end, &"#:range", line_count)?,
         None => every_line(line_count),
     };
     Ok(text
@@ -255,7 +257,7 @@ pub(crate) fn every_line(line_count: ContentLineCount) -> ExclusiveRange<Content
 pub(crate) fn line_range_bounds(
     start: usize,
     end: usize,
-    label: &str,
+    label: &dyn fmt::Display,
     line_count: ContentLineCount,
 ) -> Result<ExclusiveRange<ContentLine>, String> {
     match (

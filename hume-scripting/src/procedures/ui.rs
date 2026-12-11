@@ -48,7 +48,7 @@ pub(crate) fn row_display(
 /// The refusal of `#f` as the payload of the row `label` names: `#f` is what
 /// a menu, drawer or picker callback gets for no row, so a row holding it
 /// would be indistinguishable from none.
-pub(crate) fn false_payload(label: &str) -> String {
+pub(crate) fn false_payload(label: &dyn fmt::Display) -> String {
     format!("{label}: item payload must not be #f (#f is reserved for no item)")
 }
 
@@ -111,7 +111,7 @@ pub(crate) fn show_menu(
     let items = non_empty(items)?;
     ui(run)?
         .show_menu(pane, items, on_select)
-        .map_err(|e| e.labeled(ITEMS))
+        .map_err(|e| e.labeled(&ITEMS))
 }
 
 /// Dismisses the menu `token` names without calling its callback.
@@ -132,7 +132,7 @@ pub(crate) fn show_drawer_list(
     let items = items.into_items()?;
     ui(run)?
         .show_drawer_list(pane, items, on_select, selected, truncate)
-        .map_err(|e| e.labeled(ITEMS))
+        .map_err(|e| e.labeled(&ITEMS))
 }
 
 /// Dismisses the drawer `token` names without calling its callback.
@@ -152,7 +152,7 @@ pub(crate) fn update_drawer_list(
     let items = items.into_items()?;
     ui(run)?
         .update_drawer_list(token, items, on_select, selected)
-        .map_err(|e| e.labeled(ITEMS))
+        .map_err(|e| e.labeled(&ITEMS))
 }
 
 /// The open drawer's selected row's payload and index, `None` when no drawer

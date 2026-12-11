@@ -61,7 +61,7 @@ use crate::host::{EditorHost, RowDisplay};
 use crate::ids::ParsedText;
 use crate::lazy::{PluginState, PluginStatus};
 use crate::procedures::fs::under_cwd;
-use crate::procedures::label::write_item_label;
+use crate::procedures::label::ItemLabel;
 use crate::procedures::plugins::{OpenActivations, end_session, path_exists};
 use crate::rooted::Held;
 use crate::run_state::{EvalSession, RunState};
@@ -818,11 +818,13 @@ impl SchemeHost {
         if rows.len() != places.len() {
             return Err(expected());
         }
-        let mut label = String::new();
         rows.into_iter()
             .zip(&places)
             .map(|(row, &place)| {
-                write_item_label(&mut label, "row", place);
+                let label = ItemLabel {
+                    list: &"row",
+                    index: place,
+                };
                 decode::row_display(heap, row, &label)
                     .map(|display| (place, display))
                     .map_err(|e| report::error_line(heap, &e))

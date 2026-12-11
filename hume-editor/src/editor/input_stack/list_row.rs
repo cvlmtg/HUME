@@ -175,7 +175,7 @@ impl Editor {
                         index: place,
                         message,
                     }
-                    .labeled("row")
+                    .labeled(&"row")
                 })?;
                 Ok((place, row.fit(budget, cut)))
             })

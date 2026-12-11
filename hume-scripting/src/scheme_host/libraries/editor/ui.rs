@@ -163,7 +163,7 @@ fn show_menu(
     let pane = decode::pane(heap, arguments[0], "pane")?;
     let on_select = decode::callback(heap, arguments[2], "on-select", 1, ctx)?;
     let pane = decode::focused_handle(ctx, pane, "pane")?;
-    let items = decode::display_items(heap, arguments[1], ui::ITEMS, decode::row_display)?;
+    let items = decode::display_items(heap, arguments[1], &ui::ITEMS, decode::row_display)?;
     let token = ui::show_menu(ctx, pane, items, on_select).map_err(raise)?;
     Ok(token_or_absent(heap, token))
 }

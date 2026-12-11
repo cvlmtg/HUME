@@ -134,7 +134,7 @@ fn edit_text(
     }: Arguments<2, 0, 1>,
 ) -> Result<Value, Error> {
     let pane = decode::requester(heap, ctx, pane, "pane")?;
-    let parsed = decode::entries(heap, edits, EDITS, EDIT_TEXT_KEYS, |[start, end, text]| {
+    let parsed = decode::entries(heap, edits, &EDITS, EDIT_TEXT_KEYS, |[start, end, text]| {
         Ok(CharTextEdit {
             start: start.non_negative()?,
             end: end.non_negative()?,
@@ -172,7 +172,7 @@ fn goto_location(
     let target = match loc {
         Value::Hashmap(_) if holds_target(heap, loc) => {
             let [target, line, char_col, char_offset] =
-                decode::entry(heap, loc, "loc", LOCATION_KEYS)?;
+                decode::entry(heap, loc, &"loc", LOCATION_KEYS)?;
             let target = target.required()?;
             let buffer_target = heap.opaque::<ScriptPane>(target).map(|pane| pane.0);
             let keys = PlaceKeys {

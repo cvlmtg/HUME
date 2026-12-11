@@ -79,7 +79,7 @@ fn set_scope_styles(
     let styles = decode::entries(
         heap,
         arguments[0],
-        SCOPE_STYLES,
+        &SCOPE_STYLES,
         SCOPE_STYLE_KEYS,
         |slots| scope_style(heap, slots),
     )?;
@@ -95,7 +95,7 @@ fn scope_style(
     let (underline_style, underline_color) = match underline.optional() {
         None => (None, None),
         Some(value) => {
-            let label = underline.label().to_string();
+            let label = underline.label();
             let [style, color] = decode::entry(heap, value, &label, UNDERLINE_KEYS)?;
             let style_name = style
                 .optional()

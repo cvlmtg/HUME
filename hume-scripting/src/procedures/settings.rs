@@ -46,7 +46,7 @@ pub(crate) fn set_scope_styles(
     if let Some(i) = styles.iter().position(|style| style.scope.is_empty()) {
         return Err(format!(
             "{}: must not be empty",
-            key_label(SCOPE_STYLES, i, "scope")
+            key_label(&SCOPE_STYLES, i, "scope")
         ));
     }
     let mut seen = rustc_hash::FxHashSet::default();
