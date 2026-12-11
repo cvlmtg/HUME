@@ -398,8 +398,8 @@ fn type_next(
 }
 
 /// Hashes the value on top of the stack as no registered comparator is
-/// asked about it: a compound by its content, any other value by its
-/// identity.
+/// asked about it: a compound by its content, any other value as
+/// [`atom_hash`] does, an opaque value by its type's hash.
 fn unregistered(machine: &mut Machine<'_>, walk: HashWalk) -> Result<Next, Error> {
     let value = machine.peek(0);
     if compound(value) {
@@ -407,7 +407,7 @@ fn unregistered(machine: &mut Machine<'_>, walk: HashWalk) -> Result<Next, Error
         let walk = enter(machine, walk, value);
         return examine(machine, walk);
     }
-    let hash = identity_hash(machine.heap, value);
+    let hash = atom_hash(machine.heap, value);
     examined(machine, walk, hash)
 }
 

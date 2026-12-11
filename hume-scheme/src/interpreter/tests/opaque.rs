@@ -119,6 +119,27 @@ fn an_equal_opaque_value_finds_its_key_in_a_hashmap() {
 }
 
 #[test]
+fn an_opaque_value_no_registered_comparator_accepts_hashes_by_its_type() {
+    let mut interpreter = host_interpreter();
+    eval(
+        &mut interpreter,
+        "(define-record-type <point> (point x) point? (x point-x)) \
+         (comparator-register-default! (make-comparator point? eq? #f #f))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            ("(= (default-hash (pane 7)) (default-hash (pane 7)))", "#t"),
+            (
+                "(hashmap-ref/default (hashmap (make-default-comparator) (pane 1) 'one) \
+                   (pane 1) 'none)",
+                "one",
+            ),
+        ],
+    );
+}
+
+#[test]
 fn the_default_comparator_ranks_opaque_values_but_orders_none_of_them() {
     let mut interpreter = host_interpreter();
     eval(&mut interpreter, "(define c (make-default-comparator))");
