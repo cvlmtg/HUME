@@ -22,18 +22,18 @@ call, versus virtual lines, word spans and a line tint.
 ## State (`state.scm`)
 
 One box holding a hashmap keyed by `(buffer-key pane)`, the shape under the core plugins index's
-[Per-buffer state](../../README.md#per-buffer-state). Each entry is built from one
-`fresh-entry` and holds:
+[Per-buffer state](../../README.md#per-buffer-state). Each entry is a `git-diff/entry` record,
+built by `fresh-entry` and changed in place through its setters. Its fields:
 
 | Field | Holds |
 |---|---|
-| `"signs?"` / `"inline?"` | The two independent enable flags |
-| `"ref-text"` | The fetch/diff cache (see the table below) |
-| `"ref-path"` | The path the last fetch was for; a cache for another path is not used (see `docs/pipeline.md`'s "Hooks") |
-| `"signs-painted"` / `"inline-painted"` | What each rendering last painted (the sign records, the hunks); `'()` when it shows nothing |
-| `"jobs"` | The in-flight `spawn-async!` id of each job slot (`"diff"`, `"branch"`), keyed by slot; a slot with no job in flight has no key |
-| `"ref"` | `#f` (use the config default) or a runtime override string set via `:toggle-git-signs <ref>`/`:toggle-inline-diff <ref>` |
-| `"covered-by"` | The other plugins' decoration sources drawing through `git-diff/render-diff`, which hide the inline rendering (see `docs/rendering.md`) |
+| `signs?` / `inline?` | The two independent enable flags |
+| `ref-text` | The fetch/diff cache (see the table below) |
+| `ref-path` | The path the last fetch was for; a cache for another path is not used (see `docs/pipeline.md`'s "Hooks") |
+| `signs-painted` / `inline-painted` | What each rendering last painted (the sign records, the hunks); `'()` when it shows nothing |
+| `jobs` | The in-flight `spawn-async!` id of each job slot (`"diff"`, `"branch"`), keyed by slot; a slot with no job in flight has no key |
+| `ref` | `#f` (use the config default) or a runtime override string set via `:toggle-git-signs <ref>`/`:toggle-inline-diff <ref>` |
+| `covered-by` | The other plugins' decoration sources drawing through `git-diff/render-diff`, which hide the inline rendering (see `docs/rendering.md`) |
 
 ### One hunk set
 
@@ -43,7 +43,7 @@ its target differs from its `*-painted` field (see
 [Applying hunks](pipeline.md#applying-hunks)). A new rendering is one function, one setter
 call and one `*-painted` field.
 
-### `"ref-text"` states
+### `ref-text` states
 
 | Value | Meaning |
 |---|---|
@@ -75,19 +75,19 @@ so a result queued before a cancel or a replacement, or arriving after the buffe
 is dropped. `cancel-job!` cancels a slot's job without firing its callback.
 
 `diff.scm` and `branch.scm` both go through these two, differing only in the key.
-`remove-buffer!` cancels every job in `"jobs"` before it drops the entry.
+`remove-buffer!` cancels every job in `jobs` before it drops the entry.
 
 ## Ref handling
 
 ### Per-buffer ref
 
-Both commands share one per-buffer `"ref"` override. `buffer-ref` (`state.scm`) resolves
+Both commands share one per-buffer `ref` override. `buffer-ref` (`state.scm`) resolves
 it: the per-buffer override when set, else the config `'ref` default. A refresh resolves it
 when it runs, not when a hook scheduled it. The shared body `run-toggle!` handles both
 commands:
 
 - With a ref argument it ensures the entry exists, turns that rendering on, stores the
-  ref, drops `"ref-text"` and any fetch in flight (`drop-ref-text!`) and force-refreshes.
+  ref, drops `ref-text` and any fetch in flight (`drop-ref-text!`) and force-refreshes.
   A ref always turns the rendering on and always re-fetches, even if it is already on at
   the same ref.
 - With no argument it flips the flag. Turning it on force-refreshes; turning it off

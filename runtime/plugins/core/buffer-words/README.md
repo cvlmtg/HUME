@@ -78,8 +78,8 @@ line from its start, and the backward side starts at the line before it.
 
 ### Updating after an edit
 
-The entry's `"seen"` is the `buffer-generation` its sets and walk positions match. Every
-walk tick and every update advance it. On an edit, `buffer-changes-since` from `"seen"`
+The entry's `seen` is the `buffer-generation` its sets and walk positions match. Every
+walk tick and every update advance it. On an edit, `buffer-changes-since` from `seen`
 gives everything since as hunks, which two places apply with the same update
 (`bw/updated-set`):
 
@@ -92,7 +92,7 @@ gives everything since as hunks, which two places apply with the same update
 - **A finished index.** `on-text-changed` schedules `bw/refresh!`, debounced 150ms with
   `debounce-by` keyed by `buffer-key` (the index's [Debouncing](../README.md#debouncing)).
   A debounced call sees only the last of several fires, so it ignores the hook's hunks and
-  asks for everything since `"seen"`. While a walk runs, the refresh does nothing, since
+  asks for everything since `seen`. While a walk runs, the refresh does nothing, since
   the walk's next tick catches up.
 
 The update itself:
@@ -123,7 +123,7 @@ would block for too long:
 ### Staleness
 
 Every restart (`bw/reindex!`) cancels the pending tick and empties the in-progress set,
-which a restart exists to replace. The entry's `"timer"` is the walk's only pending tick,
+which a restart exists to replace. The entry's `timer` is the walk's only pending tick,
 and cancelling stops it even once it is due, so a replaced walk never runs again (the
 index's [Stale async work](../README.md#stale-async-work)).
 
@@ -134,9 +134,9 @@ that outlives a close does not recreate state for a closed buffer.
 
 ### Double-buffered cache
 
-Each entry keeps two sets: `"set"`, the last complete index, and `"building"`, the walk in
+Each entry keeps two sets: `set`, the last complete index, and `building`, the walk in
 progress. When a walk finishes, its set becomes the complete index, kept both as a set for
-later updates and as the word list `"words"` that a trigger passes straight to
+later updates and as the word list `words` that a trigger passes straight to
 `completion-emit!`. Until then the previous complete index keeps answering, so a deleted
 word can linger for up to one refresh cycle. Before the first walk completes, a trigger
 answers from the in-progress set, so the first `Ctrl-Space` after a buffer opens is not
@@ -180,7 +180,7 @@ equal to the live token for every source, recomputed on each keystroke.
 A trigger is not told of later events, so a `Ctrl-Space` on a large buffer whose walk is
 still partial would leave the menu at that partial answer. While a walk runs, the source
 answers with `#:more #t`, which keeps the request open, and stashes the request id in
-`"live-id"`. When the walk finishes, `bw/push-finished-answer!` emits the full list on that
+`live-id`. When the walk finishes, `bw/push-finished-answer!` emits the full list on that
 id without `#:more`, which closes the request. A request made after the walk finished gets
 its whole answer at once and stashes no id, so a later reindex leaves that menu alone. A
 stale id, from a menu dismissed or replaced since, is dropped without effect.

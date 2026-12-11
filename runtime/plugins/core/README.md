@@ -98,10 +98,11 @@ A plugin tracking state per buffer keeps one box holding a hashmap, keyed by
 `(buffer-key pane)`, never by a raw pane value. A command's own pane and a hook's pane-less
 value for the same buffer must resolve to the same table entry, and only `buffer-key`
 guarantees that. A hashmap is persistent (`hashmap-set` returns a new map rather than
-changing the one it is given), so updating an entry means read-modify-write the whole box,
-not mutating a captured reference to the old map.
+changing the one it is given), so adding or dropping a buffer means read-modify-write the
+whole box. Each entry is a record: one whose fields have setters changes in place, and one
+without is replaced in the box.
 
-`git-diff` and `buffer-words` use this shape.
+`git-diff` and `buffer-words` use this shape with records that change in place.
 
 ### Pane values vs. pane-less values
 

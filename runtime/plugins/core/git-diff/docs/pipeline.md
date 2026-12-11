@@ -34,7 +34,7 @@ handle-fetch-result! ──▶ diff-buffer-lines                       │
 | Hook | Action |
 |---|---|
 | `on-buffer-open` | Track the buffer, schedule a refresh |
-| `on-buffer-enter` | Cancel any in-flight fetch, clear `"ref-text"`, schedule a refresh and a branch refresh |
+| `on-buffer-enter` | Cancel any in-flight fetch, clear `ref-text`, schedule a refresh and a branch refresh |
 | `on-focus-gained` | The same for every buffer a pane shows, with the branch refresh for the focused one when the plugin works in it |
 | `on-text-changed` | Schedule a refresh when the buffer can diff |
 | `on-buffer-save` | Schedule a refresh and a branch refresh |
@@ -42,9 +42,9 @@ handle-fetch-result! ──▶ diff-buffer-lines                       │
 
 A commit or checkout in another terminal moves the ref without any event, so
 `on-buffer-enter` and `on-focus-gained` refetch through `invalidate-ref!`: it clears the
-cached `"ref-text"` and cancels any fetch already in flight before it schedules the refresh.
+cached `ref-text` and cancels any fetch already in flight before it schedules the refresh.
 Without the cancel, a fetch spawned just before could land inside the debounce window and
-repopulate `"ref-text"` with the stale blob, which `refresh!` would treat as a valid cache
+repopulate `ref-text` with the stale blob, which `refresh!` would treat as a valid cache
 and never re-fetch.
 
 `on-focus-gained` fires when the terminal regains focus and when an inline shell command
@@ -53,7 +53,7 @@ focus (tmux without `focus-events on`), or a commit made by a background process
 keeps focus, is seen at the next buffer enter.
 
 A save does not change the blob at `<ref>:./<name>`, so `on-buffer-save` keeps the cache.
-The cache belongs to the path it was fetched for (`"ref-path"`, recorded when the fetch
+The cache belongs to the path it was fetched for (`ref-path`, recorded when the fetch
 starts): a save to a new path (`:w <path>`) changes the buffer's path, and the refresh the
 save schedules finds the cache belongs to another path and fetches again.
 
@@ -70,8 +70,8 @@ from being read as an option.
 `handle-fetch-result!` is the `spawn-job!` callback, so it runs only for the fetch that
 still owns the `"diff"` slot. It trusts `stdout` only on exit code `0`.
 
-- On success it stores the blob in `"ref-text"` and applies the diff.
-- On failure it sets `"ref-text"` to `'unavailable` and applies `'()`, which clears the
+- On success it stores the blob in `ref-text` and applies the diff.
+- On failure it sets `ref-text` to `'unavailable` and applies `'()`, which clears the
   painted hunks.
 
 A buffer can close, or a save can cancel the fetch, while its completion is already queued
@@ -90,10 +90,10 @@ takes it and passes it to `handle-fetch-result!`.
 | any other nonzero | a toggle, with a runtime ref override set | `'warning` | A direct answer to a command the user just typed |
 | any other nonzero | anything else | `'trace` | Untracked file, brand-new file, buffer outside any repo, bad `ref` config, or a background refetch against an override already reported. These cannot be told apart without parsing `stderr` further; the line is visible in `:messages` for diagnosis when `messages-min-severity` is `trace`, and otherwise quiet |
 
-Either way `"ref-text"` becomes `'unavailable`, not `#f`: with `#f` ("not fetched yet"),
+Either way `ref-text` becomes `'unavailable`, not `#f`: with `#f` ("not fetched yet"),
 `refresh!` would respawn a `git cat-file` that fails the same way on every debounced
 keystroke. `drop-ref-text!` or `force-refresh!` clears it (see
-[`"ref-text"` states](architecture.md#ref-text-states)).
+[`ref-text` states](architecture.md#ref-text-states)).
 
 ### Refresh entry points
 
@@ -113,29 +113,29 @@ changes on every log line:
 - one that shows no rendering (both off, or inline covered with signs off);
 - a pathless buffer (`:messages`), which has nothing to diff against.
 
-The `"ref-text"` value decides the rest:
+The `ref-text` value decides the rest:
 
-| `"ref-text"` | `refresh!` does |
+| `ref-text` | `refresh!` does |
 |---|---|
 | a string | A local diff, no git process |
 | `#f`, no fetch in flight | Fetches |
 | `#f`, a fetch in flight | Nothing: the fetch's callback diffs the live text when it lands |
 | `'unavailable` | Nothing |
 
-`force-refresh!` clears `"ref-text"` unless it is a string, then calls `refresh!`, so a
+`force-refresh!` clears `ref-text` unless it is a string, then calls `refresh!`, so a
 failed earlier fetch is retried and a cached blob gives a local diff. Both toggle commands
 call it, so turning a rendering back on retries and does not stay empty because a previous
 fetch failed. Turning a rendering on paints nothing itself: it waits for the refresh's
 fresh diff.
 
 `drop-ref-text!` cancels any in-flight fetch for a buffer without firing its callback and
-clears `"ref-text"`. It is called from `invalidate-ref!`, the explicit-ref toggle, and
+clears `ref-text`. It is called from `invalidate-ref!`, the explicit-ref toggle, and
 `refresh!` when the cache belongs to another path.
 
 ### Applying hunks
 
 `apply-hunks!` takes the fresh hunks and compares each rendering's target with what it last
-painted (`"signs-painted"`/`"inline-painted"`), painting only on a difference. A rendering's
+painted (`signs-painted`/`inline-painted`), painting only on a difference. A rendering's
 target is what it draws when its flag is on (for inline, also when no other plugin's source
 covers the buffer), else `'()`:
 

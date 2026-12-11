@@ -16,9 +16,19 @@
 
 (define bw/*buffers* (box (hash)))
 
+(define-record-type <bw/state>
+  (bw/state words set seen building timer live-id)
+  bw/state?
+  (words bw/state-words set-bw/state-words!)
+  (set bw/state-set set-bw/state-set!)
+  (seen bw/state-seen set-bw/state-seen!)
+  (building bw/state-building set-bw/state-building!)
+  (timer bw/state-timer set-bw/state-timer!)
+  (live-id bw/state-live-id set-bw/state-live-id!))
+
 ;;; SSOT for a buffer's starting shape — see README.md's "Double-buffered cache".
 (define (bw/fresh-entry)
-  (hash "words" #f "set" #f "seen" #f "building" #f "timer" #f "live-id" #f))
+  (bw/state #f #f #f #f #f #f))
 
 (define (bw/entry pane)
   (hashmap-ref/default (unbox bw/*buffers*) (buffer-key pane) #f))
@@ -28,7 +38,7 @@
 
 ;;; Cancels `entry`'s pending tick, if any — see README.md's "Staleness".
 (define (bw/cancel-timer! entry)
-  (let ([timer (hashmap-ref entry "timer")])
+  (let ([timer (bw/state-timer entry)])
     (when timer (cancel-timer! timer))))
 
 (define (bw/forget! pane)
@@ -130,23 +140,20 @@
 
 ;; ── Walking ───────────────────────────────────────────────────────────────────
 
-;;; Pure — see README.md's "Double-buffered cache"; `bw/walk!` installs and pushes.
-(define (bw/finish-entry entry building)
-  (hashmap-set
-    (hashmap-set
-      (hashmap-set
-        (hashmap-set entry "words" (set->list building))
-        "set" building)
-      "building" #f)
-    "timer" #f))
+;;; See README.md's "Double-buffered cache"; `bw/walk!` pushes the answer.
+(define (bw/finish! entry building)
+  (set-bw/state-words! entry (set->list building))
+  (set-bw/state-set! entry building)
+  (set-bw/state-building! entry #f)
+  (set-bw/state-timer! entry #f))
 
 ;;; Pushes `entry`'s finished word list to the open menu, if any — see README.md's
 ;;; "Answering a trigger".
-(define (bw/push-finished-answer! pane entry)
-  (let ([id (hashmap-ref entry "live-id")])
+(define (bw/push-finished-answer! entry)
+  (let ([id (bw/state-live-id entry)])
     (when id
-      (completion-emit! id (hashmap-ref entry "words"))
-      (bw/install! pane (hashmap-set entry "live-id" #f)))))
+      (completion-emit! id (bw/state-words entry))
+      (set-bw/state-live-id! entry #f))))
 
 ;;; End line (exclusive) of the forward window from `line` — see README.md's "Character budget".
 (define (bw/forward-end pane line total len)
@@ -171,8 +178,8 @@
 (define (bw/walk! pane fwd-from bwd-from)
   (let* ([entry (bw/entry pane)]
          [now (buffer-generation pane)]
-         [changes (buffer-changes-since pane (hashmap-ref entry "seen"))]
-         [caught-up (and changes (bw/updated-set (hashmap-ref entry "building") pane changes))])
+         [changes (buffer-changes-since pane (bw/state-seen entry))]
+         [caught-up (and changes (bw/updated-set (bw/state-building entry) pane changes))])
     (if (not caught-up)
         (bw/reindex! pane)
         (let* ([fwd-line (bw/shift-line changes fwd-from 'forward)]
@@ -182,16 +189,16 @@
                [bwd-hi (min (bw/shift-line changes bwd-from 'backward) total)]
                [bwd-lo (bw/backward-start pane bwd-hi total len)]
                [building (bw/add-words (bw/add-words caught-up (bw/window-words pane fwd-line fwd-hi))
-                                       (bw/window-words pane bwd-lo bwd-hi))]
-               [current (hashmap-set entry "seen" now)])
+                                       (bw/window-words pane bwd-lo bwd-hi))])
+          (set-bw/state-seen! entry now)
           (if (and (>= fwd-hi total) (<= bwd-lo 0))
-              (let ([finished (bw/finish-entry current building)])
-                (bw/install! pane finished)
-                (bw/push-finished-answer! pane finished))
-              (bw/install! pane
-                (hashmap-set (hashmap-set current "building" building)
-                             "timer" (after! bw/tick-delay-ms
-                                       (lambda () (bw/walk! pane fwd-hi bwd-lo))))))))))
+              (begin
+                (bw/finish! entry building)
+                (bw/push-finished-answer! entry))
+              (begin
+                (set-bw/state-building! entry building)
+                (set-bw/state-timer! entry (after! bw/tick-delay-ms
+                                             (lambda () (bw/walk! pane fwd-hi bwd-lo))))))))))
 
 ;;; Cancels any in-flight walk and restarts it fresh — see README.md's
 ;;; "Staleness".
@@ -200,22 +207,25 @@
     (when entry
       (bw/cancel-timer! entry)
       (let ([anchor (bw/anchor-line pane)])
-        (bw/install! pane
-          (hashmap-set (hashmap-set entry "building" (set (make-default-comparator))) "seen" (buffer-generation pane)))
+        (set-bw/state-building! entry (set (make-default-comparator)))
+        (set-bw/state-seen! entry (buffer-generation pane))
+        (bw/install! pane entry)
         (bw/walk! pane anchor anchor)))))
 
 ;;; Brings `pane`'s complete index up to date after edits; a running walk
 ;;; catches up on its own — see README.md's "Updating after an edit".
 (define (bw/refresh! pane)
   (let ([entry (bw/entry pane)])
-    (unless (and entry (hashmap-ref entry "building"))
-      (let* ([changes (and entry (buffer-changes-since pane (hashmap-ref entry "seen")))]
-             [set (and changes (hashmap-ref entry "set"))]
+    (unless (and entry (bw/state-building entry))
+      (let* ([changes (and entry (buffer-changes-since pane (bw/state-seen entry)))]
+             [set (and changes (bw/state-set entry))]
              [updated (and changes (bw/updated-set set pane changes))])
         (if (not updated)
             (bw/reindex! pane)
-            (let ([current (hashmap-set entry "seen" (buffer-generation pane))])
-              (bw/install! pane (if (eq? updated set) current (bw/finish-entry current updated)))))))))
+            (begin
+              (set-bw/state-seen! entry (buffer-generation pane))
+              (unless (eq? updated set)
+                (bw/finish! entry updated))))))))
 
 ;; ── Lifecycle ─────────────────────────────────────────────────────────────────
 
@@ -247,11 +257,11 @@
 (register-completion-source! "buffer-words"
   (lambda (id pane prefix)
     (let* ([entry (bw/entry pane)]
-           [building (and entry (hashmap-ref entry "building"))])
+           [building (and entry (bw/state-building entry))])
       (when entry
-        (bw/install! pane (hashmap-set entry "live-id" (and building id))))
+        (set-bw/state-live-id! entry (and building id)))
       (completion-emit! id
-                        (or (and entry (hashmap-ref entry "words"))
+                        (or (and entry (bw/state-words entry))
                             (and building (set->list building))
                             '())
                         #:more (and building #t))))

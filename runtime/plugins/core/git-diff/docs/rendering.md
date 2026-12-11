@@ -17,8 +17,8 @@ with its renderer:
 
 | Flag | Renderer |
 |---|---|
-| `"signs?"` | `render-signs!` |
-| `"inline?"` | `render-diff!` under the `"git-diff"` source, with no hunks while another plugin's source covers the buffer (see [Rendering another plugin's hunks](#rendering-another-plugins-hunks)) |
+| `signs?` | `render-signs!` |
+| `inline?` | `render-diff!` under the `"git-diff"` source, with no hunks while another plugin's source covers the buffer (see [Rendering another plugin's hunks](#rendering-another-plugins-hunks)) |
 
 Every caller that paints or clears a rendering goes through one of them: `apply-hunks!` on
 a live refresh, `hide-renderings!` for the toggle command on disable and the `render-diff`
@@ -45,7 +45,7 @@ covers its new lines, and the editor marks each line.
 
 The gutter slot comes from registering `"git-diff"` as a sign source for the buffer,
 idempotently, right before every `set-signs!` call, and not from anything in the call
-itself. A buffer whose signs never render, because it is untracked or `"signs?"` was never
+itself. A buffer whose signs never render, because it is untracked or `signs?` was never
 turned on, never reserves the slot.
 
 The source's priority is `0`, ranked against every other source registered for the buffer
@@ -98,7 +98,7 @@ nothing. Signs are not part of it.
 
 Two inline diffs of the same lines would draw every changed line twice, so a drawing from
 another source covers the buffer's own inline rendering; the gutter signs stay. The command
-adds `source` to the entry's `"covered-by"` list, and the inline rendering draws the
+adds `source` to the entry's `covered-by` list, and the inline rendering draws the
 `"git-diff"` source with no hunks while that list is not empty. Every refresh and toggle
 goes through the [flag → renderer dispatch](#flag--renderer-dispatch), so an edit, such as
 the one a caller's own revision jump makes, cannot paint the own diff back over the
