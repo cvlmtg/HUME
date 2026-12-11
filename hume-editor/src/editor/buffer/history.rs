@@ -195,6 +195,22 @@ impl EditorState {
                 .open_session()
                 .is_some_and(|s| s.buffer() == bid && s.has_edits())
     }
+
+    /// Whether `bid` has no file and no unsaved changes, as a view or an
+    /// untouched scratch has: closing it loses nothing, and no close or quit
+    /// lands on it while another buffer is open.
+    pub(in crate::editor) fn is_synthetic(&self, bid: BufferId) -> bool {
+        self.buffers.get(bid).path().is_none() && !self.has_unsaved_changes(bid)
+    }
+
+    /// The most recently viewed buffer other than `excluding` that is not
+    /// synthetic: where a pane goes when its buffer closes or `:q` leaves a
+    /// synthetic one.
+    pub(in crate::editor) fn return_target(&self, excluding: BufferId) -> Option<BufferId> {
+        self.buffers
+            .recent_excluding(excluding)
+            .find(|&bid| !self.is_synthetic(bid))
+    }
 }
 
 /// A close, reload or quit refused because it would drop `bid`'s unsaved

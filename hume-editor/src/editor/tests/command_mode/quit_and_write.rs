@@ -250,6 +250,56 @@ fn colon_q_bang_on_dirty_buffer_with_other_real_buffer_closes_not_quits() {
     assert_eq!(ed.state.buffers.len(), 1, "dirty buffer must be removed");
 }
 
+/// Show `[messages]` in the focused pane, logging a message first so the log
+/// has something to show, and return its buffer.
+fn show_messages(ed: &mut Editor) -> BufferId {
+    ed.report(Severity::Warning, "logged");
+    ed.execute_typed("messages", None).unwrap();
+    let bid = ed.focused_buffer_id();
+    assert_eq!(
+        ed.state.buffers.get(bid).label(),
+        Some(&ViewLabel::editor(
+            crate::editor::buffer::EditorView::Messages
+        )),
+    );
+    bid
+}
+
+/// File A, file B, then `[messages]` viewed last before B: the buffer list's
+/// most recent other buffer is the view, and the closed buffer's pane lands
+/// on A instead.
+fn file_b_after_messages(ed: &mut Editor) -> (BufferId, BufferId) {
+    let a = ed.focused_buffer_id();
+    let b = open_second_file_buffer(ed);
+    ed.enter_buffer(FocusedPane::current(&ed.view), b);
+    show_messages(ed);
+    ed.enter_buffer(FocusedPane::current(&ed.view), b);
+    (a, b)
+}
+
+#[test]
+fn colon_q_lands_on_a_file_buffer_before_a_view() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let (a, b) = file_b_after_messages(&mut ed);
+
+    type_cmd(&mut ed, ":q");
+
+    assert!(!ed.state.should_quit);
+    assert!(ed.state.buffers.try_get(b).is_none(), "B is closed");
+    assert_eq!(ed.focused_buffer_id(), a);
+}
+
+#[test]
+fn colon_bd_lands_on_a_file_buffer_before_a_view() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let (a, b) = file_b_after_messages(&mut ed);
+
+    type_cmd(&mut ed, ":bd");
+
+    assert!(ed.state.buffers.try_get(b).is_none(), "B is closed");
+    assert_eq!(ed.focused_buffer_id(), a);
+}
+
 // ── :qa quit-all behavior ─────────────────────────────────────────────────────
 
 #[test]

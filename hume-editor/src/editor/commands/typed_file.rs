@@ -71,17 +71,10 @@ pub(in crate::editor) fn typed_quit(
     }
 
     let current = fp.bid(&ed.view);
-    // Stay only for a buffer worth returning to: a file, or any buffer with
-    // unsaved edits (rescues a scratch the user has typed into). Empty
-    // scratch buffers and views (e.g. [messages]), which have no file, are
-    // disposable: :q exits rather than parking on them.
-    let stays = ed
-        .state
-        .buffers
-        .iter()
-        .filter(|(id, _)| *id != current)
-        .any(|(id, buf)| buf.path().is_some() || ed.state.has_unsaved_changes(id));
-    let closed = if stays {
+    // Stay only for a buffer worth returning to: a synthetic one (an empty
+    // scratch, a view such as [messages]) is disposable, so :q exits rather
+    // than parking on it.
+    let closed = if ed.state.return_target(current).is_some() {
         let on_unsaved = OnUnsaved::from_force(force);
         ed.run_stopping_pipes(force, |ed| {
             lifecycle::close_buffer_and_notify(&mut ed.view, &mut ed.state, current, on_unsaved)

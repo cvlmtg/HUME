@@ -76,13 +76,13 @@ impl BufferStore {
     ///
     /// Seeds `mru` too, ahead of any focus it may never receive: a buffer
     /// opened in a background pane and never focused still needs a valid
-    /// `close_buffer` replacement target (`mru_excluding`), and an absent
+    /// `close_buffer` replacement target (`recent_excluding`), and an absent
     /// entry there would wrongly fall into the "last buffer" scratch-replace
     /// branch instead. Seeded at the *head*, not via `touch_mru` (which
     /// would put it at the tail): the tail is "most recently viewed," and a
     /// background open (a workspace edit opening files it never shows, a
     /// plugin priming a buffer) has never been viewed at all. `second_most_
-    /// recent`/`mru_excluding` (`Ctrl-6`, `:b#`, `close`'s replacement
+    /// recent`/`recent_excluding` (`Ctrl-6`, `:b#`, `close`'s replacement
     /// target) would otherwise treat it as the most-recent "other" buffer,
     /// ahead of whatever the user actually last looked at.
     ///
@@ -322,9 +322,12 @@ impl BufferStore {
         self.mru.push(id);
     }
 
-    /// The most-recently-used buffer that is not `id`.
-    pub(in crate::editor) fn mru_excluding(&self, id: BufferId) -> Option<BufferId> {
-        self.mru.iter().rev().find(|&&x| x != id).copied()
+    /// Every buffer but `id`, most recently viewed first.
+    pub(in crate::editor) fn recent_excluding(
+        &self,
+        id: BufferId,
+    ) -> impl Iterator<Item = BufferId> + '_ {
+        self.mru.iter().rev().copied().filter(move |&x| x != id)
     }
 
     /// The buffer just before the most-recently-viewed one: `Ctrl-6`'s own
@@ -335,7 +338,7 @@ impl BufferStore {
     /// right before it is always "the previous one," regardless of which
     /// pane is asking. `None` when fewer than two buffers are open (`mru`
     /// is seeded at open, so this needs no buffer to have actually been
-    /// *viewed*; see `open`'s own doc). Distinct from `mru_excluding`: that
+    /// *viewed*; see `open`'s own doc). Distinct from `recent_excluding`: that
     /// skips *by value*, useful
     /// when the caller already knows which specific buffer to exclude; this
     /// is a pure positional read, since here the "current" buffer is

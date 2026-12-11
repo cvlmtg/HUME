@@ -37,16 +37,16 @@ fn close_removes_from_mru() {
     // Closing b must drop it from `mru` too, leaving a as the sole entry.
     store.close(b);
     assert_eq!(store.len(), 1);
-    assert_eq!(store.mru_excluding(b), Some(a));
+    assert_eq!(store.recent_excluding(b).collect::<Vec<_>>(), [a]);
     assert_eq!(store.second_most_recent(), None);
 }
 
 #[test]
-fn mru_excluding_none_with_single_buffer() {
+fn recent_excluding_is_empty_with_single_buffer() {
     let (mut store, mut ev) = store_with_engine();
     let a = make_id(&mut ev);
     store.open(a, make_buf());
-    assert_eq!(store.mru_excluding(a), None);
+    assert_eq!(store.recent_excluding(a).next(), None);
 }
 
 #[test]

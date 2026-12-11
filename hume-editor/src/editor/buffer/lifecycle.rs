@@ -223,9 +223,9 @@ pub(in crate::editor) fn present_view(
 }
 
 /// Remove buffer `id`. Every pane showing it (active tab or not) redirects
-/// to the MRU replacement buffer, or, when `id` was the only buffer, to a
-/// new empty scratch buffer opened through [`open_and_notify`] like any
-/// other open. `id`'s own slot is always freed: a versioned key is never
+/// to [`EditorState::return_target`], else to the most recently viewed
+/// other buffer, or, when `id` was the only buffer, to a new empty scratch
+/// buffer opened through [`open_and_notify`] like any other open. `id`'s own slot is always freed: a versioned key is never
 /// reused for different content, so a captured `id` never comes to name the
 /// replacement; a same-slot in-place replace would leave that failure mode
 /// open for any pane-taking builtin whose bid outlived the close.
@@ -238,8 +238,8 @@ fn close_buffer(state: &mut EditorState, ev: &mut EngineView, id: BufferId) {
         "close_buffer: a busy buffer's run would stop"
     );
     let next = state
-        .buffers
-        .mru_excluding(id)
+        .return_target(id)
+        .or_else(|| state.buffers.recent_excluding(id).next())
         .unwrap_or_else(|| open_and_notify(ev, state, NewBuffer::Scratch(BufferText::empty())));
     // Collect before mutating (borrow checker); n≈1 in the single-pane case.
     // Every pane showing `id` must redirect, active tab or not. In the
