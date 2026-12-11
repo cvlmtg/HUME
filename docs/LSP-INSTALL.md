@@ -28,11 +28,15 @@ inside the editor.
 |---|---|---|
 | Registration: servers per language, command, args, config | Helix's `languages.toml`, as `cvlmtg/treesitter.hume` keeps it | `core:plum`'s `treesitter-hume-pin.scm` |
 | Installation: where to download, per platform | `mason-org/mason-registry` | `mason-pin.scm` |
+| Installation of a server Mason does not carry | The server's own release | Its `EXTRA_PACKAGES` entry in the sync script |
 
 - **Each pin has its own generated files**, so every diff traces to one upstream.
 - **The join key is the server name, through an explicit Helix→Mason table** in the sync
   script, since the two namespaces differ. The sync reports every Helix server left
   unmatched.
+- **A server Mason lacks is an extra package in Mason's own schema**, so the record builders,
+  hashing and hash cache stay one implementation. Each entry pins one release, and the sync
+  stops once Mason carries the name, so an entry never shadows the registry.
 - **One script per pin.** The Mason sync downloads every asset to hash it; a routine Helix
   bump must not pay that.
 - **Languages come from the Helix data only.** Mason's `languages:` field uses other names

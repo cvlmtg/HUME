@@ -2,7 +2,8 @@
 """Regenerate runtime/plugins/core/lsp-install/data/sources/ and requirements/ from mason-org/mason-registry.
 
 Reads the pinned release tag from runtime/plugins/core/lsp-install/data/mason-pin.scm, downloads
-that release's compiled registry.json.zip, joins it against the checked-in
+that release's compiled registry.json.zip, adds the EXTRA_PACKAGES table of packages Mason
+does not carry, joins them against the checked-in
 runtime/plugins/core/lsp-install/data/registrations/ (server names Helix actually wires) through
 an explicit name-mapping table, and rewrites sources/<server>.scm with each server's
 install record, then derives requirements/<server>.scm from the sources it wrote: per
@@ -65,7 +66,7 @@ LSP_REQUIREMENTS_DIR = LSP_INSTALL_DIR / "requirements"
 LSP_SOURCE_HEADER = """\
 ;;; runtime/plugins/core/lsp-install/data/sources/{name}.scm — one LSP server's install source.
 ;;; Generated — do not hand-edit. Record format: docs/catalogs.md, plugin directory.
-;;; Source: mason-org/mason-registry @ {tag}
+;;; Source: {source}
 """
 
 LSP_REQUIREMENT_HEADER = """\
@@ -135,6 +136,42 @@ MASON_NOT_HELIX_SERVER = {
     "cuelsp": "Helix runs `cue lsp serve`; Mason's cuelsp is a different program",
 }
 
+# Packages for seeded servers Mason does not carry, in Mason's package schema,
+# so they go through the same record builders. Each pins a release; a name
+# Mason starts carrying is an error until its entry here is removed.
+EXTRA_PACKAGES = {
+    "llsp": {
+        "name": "llsp",
+        "categories": ["LSP"],
+        "source": {
+            "id": "pkg:github/victorzhuk/llsp@v0.3.1",
+            "asset": [
+                {
+                    "target": "darwin_arm64",
+                    "file": "llsp-aarch64-apple-darwin.tar.gz",
+                    "bin": "llsp-aarch64-apple-darwin/llsp",
+                },
+                {
+                    "target": "darwin_x64",
+                    "file": "llsp-x86_64-apple-darwin.tar.gz",
+                    "bin": "llsp-x86_64-apple-darwin/llsp",
+                },
+                {
+                    "target": "linux_x64_musl",
+                    "file": "llsp-x86_64-unknown-linux-musl.tar.gz",
+                    "bin": "llsp-x86_64-unknown-linux-musl/llsp",
+                },
+                {
+                    "target": "win_x64",
+                    "file": "llsp-x86_64-pc-windows-msvc.zip",
+                    "bin": "llsp-x86_64-pc-windows-msvc/llsp.exe",
+                },
+            ],
+        },
+        "bin": {"llsp": "{{source.asset.bin}}"},
+    },
+}
+
 # A generic package whose download lists several files names the one that is
 # the server; the others (e.g. jdtls's lombok.jar) are not fetched.
 GENERIC_PRIMARY_FILE = {"jdtls": "jdtls.tar.gz"}
@@ -166,6 +203,18 @@ def fetch_registry(tag: str) -> list:
     with zipfile.ZipFile(io.BytesIO(blob)) as zf:
         with zf.open("registry.json") as f:
             return json.loads(f.read().decode())
+
+
+def lsp_packages(registry: list, extra: dict, seeded: set[str]) -> dict:
+    """Return the registry's LSP packages and `extra`'s, keyed by package name.
+    Fatal when an extra package shadows a registry one or has no seeded server."""
+    packages = {p["name"]: p for p in registry if "LSP" in p.get("categories", [])}
+    for name in extra:
+        if name in packages:
+            sys.exit(f"error: mason-registry now carries '{name}': remove it from EXTRA_PACKAGES")
+        if name not in seeded:
+            sys.exit(f"error: EXTRA_PACKAGES entry '{name}' has no registrations/ file")
+    return packages | extra
 
 
 def parse_purl(purl: str) -> tuple[str, str, str]:
@@ -904,8 +953,7 @@ def main() -> None:
     }
     helix_names = sorted(commands)
 
-    mason_pkgs = fetch_registry(tag)
-    mason_lsp = {p["name"]: p for p in mason_pkgs if "LSP" in p.get("categories", [])}
+    mason_lsp = lsp_packages(fetch_registry(tag), EXTRA_PACKAGES, set(helix_names))
 
     # The cache is keyed by version+asset-file, so it cannot serve a stale
     # hash across a version bump — but it also means a GitHub tag re-push
@@ -1023,8 +1071,16 @@ def main() -> None:
     source_bodies = {name: emit_lsp_source(records[name]) for name in sorted(records)}
     assert_no_unresolved_templates([row for rows in source_bodies.values() for row in rows])
 
+    def source(name: str) -> str:
+        if name not in EXTRA_PACKAGES:
+            return f"mason-org/mason-registry @ {tag}"
+        _kind, subject, version = parse_purl(EXTRA_PACKAGES[name]["source"]["id"])
+        return f"{subject} @ {version}, EXTRA_PACKAGES in scripts/sync-lsp-sources.py"
+
     write_named_files(
-        LSP_SOURCES_DIR, lambda name: LSP_SOURCE_HEADER.format(name=name, tag=tag), source_bodies
+        LSP_SOURCES_DIR,
+        lambda name: LSP_SOURCE_HEADER.format(name=name, source=source(name)),
+        source_bodies,
     )
 
     write_requirements(LSP_SOURCES_DIR, LSP_REQUIREMENTS_DIR, check=False)

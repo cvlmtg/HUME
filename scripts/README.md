@@ -7,7 +7,7 @@ formats at runtime. Design rationale for the LSP parts: `docs/LSP-INSTALL.md`.
 | Script | Pin | Fetches | Emits |
 |---|---|---|---|
 | `sync-grammars.py` | `runtime/plugins/core/plum/data/treesitter-hume-pin.scm` | that `cvlmtg/treesitter.hume` tag's source archive, for its `languages/<name>/language.toml` files and `language-servers.toml`: Helix's `languages.toml` settings with treesitter.hume's corrections | `runtime/scheme/languages.scm`, one `runtime/scheme/languages/<name>.scm` per language, one `runtime/plugins/core/lsp-install/data/registrations/<server>.scm` per server, and `data/language-servers.scm` |
-| `sync-lsp-sources.py` | `runtime/plugins/core/lsp-install/data/mason-pin.scm` | `mason-org/mason-registry` `registry.json.zip` + every release asset (for sha256) | one `runtime/plugins/core/lsp-install/data/sources/<server>.scm` and one `data/requirements/<server>.scm` per server |
+| `sync-lsp-sources.py` | `runtime/plugins/core/lsp-install/data/mason-pin.scm` | `mason-org/mason-registry` `registry.json.zip` + every release asset (for sha256), Mason's and those of the script's `EXTRA_PACKAGES` | one `runtime/plugins/core/lsp-install/data/sources/<server>.scm` and one `data/requirements/<server>.scm` per server |
 
 Each one-file-per-name directory (`runtime/scheme/languages/`, and `registrations/`,
 `sources/` and `requirements/` under `lsp-install/data/`) is owned by the script that writes
@@ -29,7 +29,8 @@ Each script runs alone after its own pin bump:
   in treesitter.hume: an upstream snapshot merged into its main, a release, then this pin
   bump, so the language data and the grammars' queries always come from one release. A
   correction to Helix's language settings belongs in treesitter.hume too.
-- bump `lsp-install/data/mason-pin.scm` → run `sync-lsp-sources.py`
+- bump `lsp-install/data/mason-pin.scm`, or an `EXTRA_PACKAGES` entry's release → run
+  `sync-lsp-sources.py`
 
 One exception: `sync-lsp-sources.py` reads the checked-in `registrations/` to filter
 Mason to the servers Helix actually wires — through an explicit Helix→Mason name-mapping

@@ -9,8 +9,8 @@ The catalogs are generated literal sexprs in the plugin's `data/` directory, rea
 |---|---|---|---|
 | Registrations | `registrations/<name>.scm` | What a server is registered with: command, args and config, each omitted when it is the default | Registration |
 | Language lists | `language-servers.scm` | Each language's ordered servers; a server's languages are derived from it | Registration |
-| Requirements | `requirements/<name>.scm` | What installing a server needs on each platform | Mason |
-| Sources | `sources/<name>.scm` | How to get it: kind, version, download targets | Mason |
+| Requirements | `requirements/<name>.scm` | What installing a server needs on each platform | Mason, extra packages |
+| Sources | `sources/<name>.scm` | How to get it: kind, version, download targets | Mason, extra packages |
 
 `language-servers.scm` is one file, because `catalog.scm` reads all of it at load. Every
 other catalog is a directory holding one file per server, so a server's data is read only
@@ -31,9 +31,10 @@ that one up.
 
 `registrations/` and `language-servers.scm` come from the registration pin: the language
 settings of the treesitter.hume release `core:plum` pins, read by `scripts/sync-grammars.py`.
-`sources/` comes from the Mason pin, and `requirements/` from `sources/`, both written by
-`scripts/sync-lsp-sources.py`. The two pins come from different upstreams, so their
-catalogs stay apart. `scripts/README.md` has the run order.
+`sources/` comes from the Mason pin and from the script's `EXTRA_PACKAGES`, and
+`requirements/` from `sources/`, both written by `scripts/sync-lsp-sources.py`. The two
+pins come from different upstreams, so their catalogs stay apart. `scripts/README.md` has
+the run order.
 
 The generator classifies every download once, so the runtime does no format or tool
 guessing. A name ending in a tar suffix (`.tar.gz`, `.tgz`, `.tar.xz`, `.txz`, `.tar.bz2`)
@@ -106,7 +107,8 @@ Install data for the server its file is named after.
 - Any other kind is a stub and not installable: an unsupported purl kind, a cargo crate
   pinned to a git tag rather than a crates.io version (`cargo-git`), or a source-only
   `github-build` or `generic-build` package.
-- A server with no Mason equivalent has no file.
+- A server with no Mason equivalent has no file unless it has an
+  [extra package](#extra-packages).
 
 ## Mason pin
 
@@ -116,3 +118,12 @@ Install data for the server its file is named after.
 package names through its `HELIX_TO_MASON` table and reports every Helix server left
 unmatched, so a server Mason renamed is fixed in that table. It downloads every asset to
 record its sha256, so a run takes a while; `scripts/README.md` describes the hash cache.
+
+## Extra packages
+
+`EXTRA_PACKAGES` in `scripts/sync-lsp-sources.py` lists seeded servers that Mason does not
+carry, each pinned to one release and written in Mason's package schema, so the same
+builders turn it into a `sources/` record. The sync stops when an entry has no
+`registrations/` file, or when Mason starts carrying its name: the entry is then removed
+and the server follows the Mason pin. To move an entry to a newer release, change its
+version and assets and run `python3 scripts/sync-lsp-sources.py`.
