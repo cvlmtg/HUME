@@ -25,12 +25,12 @@ use super::range::{self, Cut, Side};
 use super::relate;
 use super::search;
 use super::{
-    Collection, Kind, Trie, UNREAD, alist_entries, alternating, counts, slot_mapping, take, tree,
-    trie,
+    Collection, Kind, RepeatedKey, Trie, UNREAD, alist_entries, alternating, counts, slot_mapping,
+    take, tree, trie,
 };
 use crate::builtin::{self, Builtin};
 use crate::comparators::hash::stored_hash;
-use crate::comparators::{self, Question, ask, holds};
+use crate::comparators::{self, ComparatorKind, Question, ask, holds};
 use crate::error::Error;
 use crate::heap::{ComparatorHandle, Heap, MappingHandle, MappingSlot, TreeNode, TreeNodeHandle};
 use crate::lists;
@@ -644,6 +644,9 @@ pub(crate) fn start(machine: &mut Machine<'_>, update: &'static Update) -> Resul
     let start = match update.origin {
         Origin::Comparator => {
             let comparator = update.kind.comparator(machine.heap, machine.slot(0))?;
+            if let Some(built) = of_atom_keys(machine, update, comparator) {
+                return Ok(machine.give(built));
+            }
             update.kind.empty(machine.heap, comparator)
         }
         Origin::Collection => {
@@ -660,6 +663,36 @@ pub(crate) fn start(machine: &mut Machine<'_>, update: &'static Update) -> Resul
         return Ok(finish(machine, update));
     }
     begin(machine, update, 0)
+}
+
+/// The hashmap `(hashmap comparator key value ...)` builds, made in one pass
+/// when no key needs a question: the comparator is the default one and every
+/// key is a symbol or a string. `None` for any other call of an updater.
+fn of_atom_keys(
+    machine: &mut Machine<'_>,
+    update: &Update,
+    comparator: ComparatorHandle,
+) -> Option<Value> {
+    if update.kind != Kind::Hashmap
+        || update.rule != Rule::Adjoin
+        || !matches!(update.entries, Entries::Pairs)
+        || !matches!(
+            machine.heap.comparator(comparator).kind,
+            ComparatorKind::Default
+        )
+    {
+        return None;
+    }
+    let (heap, slots) = machine.heap_and_slots();
+    let (entries, _) = slots[1..].as_chunks::<2>();
+    if !entries
+        .iter()
+        .all(|[key, _]| matches!(key, Value::Symbol(_) | Value::String(_)))
+    {
+        return None;
+    }
+    let entries: Vec<(Value, Value)> = entries.iter().map(|&[key, value]| (key, value)).collect();
+    Some(super::of_atom_keys(heap, &entries, RepeatedKey::FirstValue))
 }
 
 /// Where the keys of an updater, each followed by its value when it has

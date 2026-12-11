@@ -49,6 +49,65 @@ fn the_earlier_of_two_equal_keys_stays() {
     );
 }
 
+#[test]
+fn a_constructor_of_symbol_and_string_keys_keeps_the_earlier_value_of_equal_keys() {
+    let mut interpreter = importing();
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(hashmap->alist (hashmap d \"k\" 1 'a 2 (string #\\k) 3 'a 4))",
+                "((\"k\" . 1) (a . 2))",
+            ),
+            (
+                "(let* ((k (string #\\k)) (m (hashmap d k 1 \"k\" 2))) \
+                   (eq? (car (car (hashmap->alist m))) k))",
+                "#t",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_constructor_under_the_default_comparator_equals_the_same_entries_set_one_at_a_time() {
+    let mut interpreter = importing();
+    eval(
+        &mut interpreter,
+        "(define (one-at-a-time . kv)
+           (let loop ((kv kv) (m (hashmap d)))
+             (if (null? kv) m (loop (cddr kv) (hashmap-adjoin m (car kv) (cadr kv))))))
+         (define atoms '(start-char 0 end-char 4 \"scope\" ui.text reveal #f text \"x\"))
+         (define mixed '(start-char 0 7 seven \"scope\" ui.text (1 2) pair start-char 9))",
+    );
+    assert_values(
+        &mut interpreter,
+        &[
+            (
+                "(equal? (apply hashmap d atoms) (apply one-at-a-time atoms))",
+                "#t",
+            ),
+            (
+                "(equal? (hashmap->alist (apply hashmap d atoms)) \
+                         (hashmap->alist (apply one-at-a-time atoms)))",
+                "#t",
+            ),
+            (
+                "(equal? (apply hashmap d mixed) (apply one-at-a-time mixed))",
+                "#t",
+            ),
+            (
+                "(equal? (hashmap->alist (apply hashmap d mixed)) \
+                         (hashmap->alist (apply one-at-a-time mixed)))",
+                "#t",
+            ),
+            (
+                "(eq? (hashmap-key-comparator (apply hashmap d atoms)) d)",
+                "#t",
+            ),
+        ],
+    );
+}
+
 /// Asserts that every read of the hashmap `hashmap` names gives what the
 /// hashmap of 1, 2 and 3 to `one`, `two` and `three` gives.
 fn assert_reads_of_three(interpreter: &mut Interpreter, hashmap: &str) {

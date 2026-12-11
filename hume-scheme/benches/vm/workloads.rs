@@ -1029,6 +1029,32 @@ pub const WORKLOADS: &[Workload] = &[
         run: Run::Expression("(hashmap-rounds 20)"),
     },
     Workload {
+        name: "hashmap constructor, 5 symbol keys x100k",
+        imports: "(srfi 128) (srfi 146 hash)",
+        definitions: "
+(define comparator (make-default-comparator))
+(define (build-rounds n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n)
+        acc
+        (loop (+ i 1)
+              (+ acc (hashmap-ref (hashmap comparator 'start-char i 'end-char (+ i 4)
+                                           'scope \"ui.text\" 'reveal #f 'text \"x\")
+                                  'end-char))))))",
+        steel: Some(
+            "
+(define (build-rounds n)
+  (let loop ((i 0) (acc 0))
+    (if (= i n)
+        acc
+        (loop (+ i 1)
+              (+ acc (hash-ref (hash 'start-char i 'end-char (+ i 4)
+                                     'scope \"ui.text\" 'reveal #f 'text \"x\")
+                               'end-char))))))",
+        ),
+        run: Run::Expression("(build-rounds 100000)"),
+    },
+    Workload {
         name: "set, string keys",
         imports: "(srfi 128) (srfi 113)",
         definitions: set_row!(

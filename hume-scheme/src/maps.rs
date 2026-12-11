@@ -800,12 +800,26 @@ fn mapping(heap: &Heap, value: Value) -> Result<MappingHandle, Error> {
     }
 }
 
+/// Which value a key that occurs twice among a new hashmap's entries keeps.
+/// The key object kept is the earlier one either way.
+#[derive(Clone, Copy)]
+pub(crate) enum RepeatedKey {
+    /// The earlier entry's, as SRFI 146's constructors keep it.
+    FirstValue,
+    /// The later entry's.
+    LastValue,
+}
+
 /// A new hashmap of `entries`, each a key and its value, under the default
 /// comparator, built without asking it: each key is a symbol or a string,
 /// whose hash and equality that comparator gives without a call. Of two
-/// entries with equal keys the later's value stays. Panics for a key of
-/// another kind.
-pub(crate) fn of_atom_keys(heap: &mut Heap, entries: &[(Value, Value)]) -> Value {
+/// entries with equal keys, `repeated` says whose value stays. Panics for a
+/// key of another kind.
+pub(crate) fn of_atom_keys(
+    heap: &mut Heap,
+    entries: &[(Value, Value)],
+    repeated: RepeatedKey,
+) -> Value {
     let mut hashed: Vec<(u32, Entry)> = entries
         .iter()
         .map(|&(key, value)| {
@@ -824,9 +838,10 @@ pub(crate) fn of_atom_keys(heap: &mut Heap, entries: &[(Value, Value)]) -> Value
             .rev()
             .take_while(|(other, _)| *other == hash)
             .find(|(_, other)| equal(heap, other.key, entry.key));
-        match twin {
-            Some((_, other)) => other.value = entry.value,
-            None => kept.push((hash, entry)),
+        match (twin, repeated) {
+            (Some((_, other)), RepeatedKey::LastValue) => other.value = entry.value,
+            (Some(_), RepeatedKey::FirstValue) => {}
+            (None, _) => kept.push((hash, entry)),
         }
     }
     let root = trie::build(heap, &kept);

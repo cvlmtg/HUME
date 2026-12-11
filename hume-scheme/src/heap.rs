@@ -2254,7 +2254,7 @@ impl Heap {
             self.admit(key);
             self.admit(value);
         }
-        maps::of_atom_keys(self, entries)
+        maps::of_atom_keys(self, entries, maps::RepeatedKey::LastValue)
     }
 
     /// The key and the value of each entry of `hashmap`, whatever its
