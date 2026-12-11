@@ -2254,7 +2254,14 @@ impl Heap {
             self.admit(key);
             self.admit(value);
         }
-        maps::of_atom_keys(self, entries, maps::RepeatedKey::LastValue)
+        let comparator = self.default_comparator();
+        maps::of_atom_keys(
+            self,
+            comparator,
+            entries.iter().copied(),
+            maps::RepeatedKey::LastValue,
+        )
+        .expect("a native builds a hashmap with a key that is no symbol or string")
     }
 
     /// The key and the value of each entry of `hashmap`, whatever its

@@ -60,7 +60,7 @@ use std::convert::Infallible;
 
 use crate::builtin::Builtin;
 use crate::code::Relation;
-use crate::comparators::{self, Question, ask, hash, holds};
+use crate::comparators::{self, ComparatorKind, Question, ask, hash, holds};
 use crate::equivalence::equal;
 use crate::error::Error;
 use crate::heap::{
@@ -810,26 +810,29 @@ pub(crate) enum RepeatedKey {
     LastValue,
 }
 
-/// A new hashmap of `entries`, each a key and its value, under the default
-/// comparator, built without asking it: each key is a symbol or a string,
-/// whose hash and equality that comparator gives without a call. Of two
-/// entries with equal keys, `repeated` says whose value stays. Panics for a
-/// key of another kind.
+/// A new hashmap of `entries`, each a key and its value, under
+/// `comparator`, built without asking it, or `None` when that would take a
+/// question: a comparator of another kind than the default one's, or a key
+/// that is no symbol or string. The default comparator gives the hash and
+/// equality of those two kinds without a call. Of two entries with equal
+/// keys, `repeated` says whose value stays.
 pub(crate) fn of_atom_keys(
     heap: &mut Heap,
-    entries: &[(Value, Value)],
+    comparator: ComparatorHandle,
+    entries: impl IntoIterator<Item = (Value, Value), IntoIter: ExactSizeIterator>,
     repeated: RepeatedKey,
-) -> Value {
-    let mut hashed: Vec<(u32, Entry)> = entries
-        .iter()
-        .map(|&(key, value)| {
-            assert!(
-                matches!(key, Value::Symbol(_) | Value::String(_)),
-                "a native builds a hashmap with a key that is no symbol or string"
-            );
-            (hash::atom_hash(heap, key), Entry { key, value })
-        })
-        .collect();
+) -> Option<Value> {
+    if !matches!(heap.comparator(comparator).kind, ComparatorKind::Default) {
+        return None;
+    }
+    let entries = entries.into_iter();
+    let mut hashed: Vec<(u32, Entry)> = Vec::with_capacity(entries.len());
+    for (key, value) in entries {
+        if !matches!(key, Value::Symbol(_) | Value::String(_)) {
+            return None;
+        }
+        hashed.push((hash::atom_hash(heap, key), Entry { key, value }));
+    }
     trie::order(&mut hashed);
     let mut kept: Vec<(u32, Entry)> = Vec::with_capacity(hashed.len());
     for (hash, entry) in hashed {
@@ -845,8 +848,7 @@ pub(crate) fn of_atom_keys(
         }
     }
     let root = trie::build(heap, &kept);
-    let comparator = heap.default_comparator();
-    trie_header(heap, Kind::Hashmap, comparator, root)
+    Some(trie_header(heap, Kind::Hashmap, comparator, root))
 }
 
 /// The key and the value of each entry of the hashmap `value`, in the

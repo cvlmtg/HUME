@@ -77,7 +77,8 @@ fn a_constructor_under_the_default_comparator_equals_the_same_entries_set_one_at
            (let loop ((kv kv) (m (hashmap d)))
              (if (null? kv) m (loop (cddr kv) (hashmap-adjoin m (car kv) (cadr kv))))))
          (define atoms '(start-char 0 end-char 4 \"scope\" ui.text reveal #f text \"x\"))
-         (define mixed '(start-char 0 7 seven \"scope\" ui.text (1 2) pair start-char 9))",
+         (define mixed '(start-char 0 7 seven \"scope\" ui.text (1 2) pair start-char 9))
+         (define repeated '(k 1 \"k\" 2 a 3 k 4 \"k\" 5 a 6))",
     );
     assert_values(
         &mut interpreter,
@@ -89,6 +90,15 @@ fn a_constructor_under_the_default_comparator_equals_the_same_entries_set_one_at
             (
                 "(equal? (hashmap->alist (apply hashmap d atoms)) \
                          (hashmap->alist (apply one-at-a-time atoms)))",
+                "#t",
+            ),
+            (
+                "(equal? (apply hashmap d repeated) (apply one-at-a-time repeated))",
+                "#t",
+            ),
+            (
+                "(equal? (hashmap->alist (apply hashmap d repeated)) \
+                         (hashmap->alist (apply one-at-a-time repeated)))",
                 "#t",
             ),
             (
