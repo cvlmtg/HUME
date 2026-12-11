@@ -312,19 +312,20 @@
             (colorizer/scan-hits (cdr hits) text offset names? (- (cadr piece) offset) (cons piece acc))
             (colorizer/scan-hits (cdr hits) text offset names? resume acc)))))
 
-(define (colorizer/line-pieces text offset names?)
+(define (colorizer/line-pieces text offset names? acc)
   (set-box! colorizer/*unclosed* #f)
   (colorizer/scan-hits (string-matches text (if names?
                                                 colorizer/candidates-with-names
                                                 colorizer/candidates))
-                       text offset names? 0 '()))
+                       text offset names? 0 acc))
 
 ;; ── Render budget ─────────────────────────────────────────────────────────────
 
+;;; The pieces of `groups`, last first.
 (define (colorizer/scan groups budget names?)
   (let loop ([groups groups] [left budget] [acc '()])
     (if (null? groups)
-        (reverse acc)
+        acc
         (let lines ([texts (colorizer/group-lines (car groups))]
                     [offset (colorizer/group-offset (car groups))]
                     [left left]
@@ -335,5 +336,5 @@
                      [len (string-length text)])
                 (if (<= len left)
                     (lines (cdr texts) (+ offset len 1) (- left len)
-                           (append (colorizer/line-pieces text offset names?) acc))
+                           (colorizer/line-pieces text offset names? acc))
                     (lines (cdr texts) (+ offset len 1) left acc))))))))

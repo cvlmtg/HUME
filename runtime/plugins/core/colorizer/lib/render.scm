@@ -97,8 +97,7 @@
                [spans '()]
                [fresh (hash)])
       (if (null? ps)
-          (let ([hexes (hashmap-keys fresh)]
-                [spans (reverse spans)])
+          (let ([hexes (hashmap-keys fresh)])
             (unless (null? hexes)
               (set-scope-styles!
                 (map (lambda (hex) (colorizer/style (hashmap-ref fresh hex) hex background?)) hexes)))

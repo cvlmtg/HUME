@@ -18,9 +18,12 @@
 
 ;; ── Bytes ─────────────────────────────────────────────────────────────────────
 
+(define colorizer/byte-hexes
+  (list->vector (map (lambda (byte) (string-pad (number->string byte 16) 2 #\0)) (iota 256))))
+
 (define (colorizer/byte-hex v)
-  (let ([byte (exact (floor (+ (* (colorizer/clamp v 0.0 1.0) 255.0) 0.5)))])
-    (string-pad (number->string byte 16) 2 #\0)))
+  (vector-ref colorizer/byte-hexes
+              (exact (floor (+ (* (colorizer/clamp v 0.0 1.0) 255.0) 0.5)))))
 
 (define (colorizer/rgb->hex r g b)
   (string-append (colorizer/byte-hex r) (colorizer/byte-hex g) (colorizer/byte-hex b)))
