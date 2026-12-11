@@ -286,7 +286,9 @@ pub(crate) fn start(machine: &mut Machine<'_>, kind: Kind, relate: Relate) -> Re
 /// Starts `mapping=?` and its siblings, whose slots are the comparator of
 /// the values, when the collections have values, and the collections.
 /// Collections of distinct comparators are not equal, where `kind` says so,
-/// and no other relation holds between them.
+/// and no other relation holds between them. One collection stands in every
+/// relation, so `set=?` and its siblings take one set as `mapping=?` takes
+/// one mapping.
 fn subsets(machine: &mut Machine<'_>, kind: Kind, relation: Relation) -> Result<Next, Error> {
     let first_collection = usize::from(kind.has_values());
     if kind.has_values() {

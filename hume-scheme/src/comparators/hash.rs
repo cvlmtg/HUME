@@ -4,7 +4,9 @@
 //! Every hash lies below 2^32. All but the identity hash of a heap object
 //! are functions of content, so the same value hashes alike in every run
 //! and interpreter; a heap object's is a function of its slot, which its
-//! allocation order fixes.
+//! allocation order fixes. A hashed collection whose keys hash by content
+//! therefore reads and prints in one order in every run, and one keyed by
+//! identity in the order its allocations give it.
 
 use super::default::{Candidates, asks_registered};
 use super::{KeyHash, ask_hash, hash_of, holds};
@@ -136,7 +138,9 @@ pub(crate) const PROCEDURES: &[Builtin] = &[
 /// The hash a hashed collection uses for the keys of a comparator its maker
 /// gave no hash function, when `equality`, the equality procedure it gave,
 /// is the native function of a standard equivalence, which the native's
-/// name says: the name of the builtin it was made of.
+/// name says: the name of the builtin it was made of. Only a hashed
+/// collection uses it: `comparator-hashable?` stays `#f` for the
+/// comparator, and its hash function still raises.
 pub(super) fn implied(heap: &Heap, equality: Value) -> Option<KeyHash> {
     let Value::Native(native) = equality else {
         return None;
@@ -198,10 +202,14 @@ pub(crate) fn identity_hash(heap: &Heap, value: Value) -> u32 {
 /// their entries were added in; a bag's counts are not mixed in. A value of
 /// no named kind, a collection included, hashes by the hash of the first
 /// registered comparator whose type test accepts it, as the default
-/// comparator compares it, unless that hash is `default-hash` itself; a
-/// collection hashed by no registered comparator hashes by its content,
-/// an opaque value by its type's hash, any other value by its identity. A
-/// NaN hashes by its bits. The answer is the hash.
+/// comparator compares it, so two values that comparator calls equal are
+/// one key of a hashed collection; the walk raises what that type test or
+/// hash raises. A registered comparator that keys a hashed collection by
+/// this walk itself (a set, bag or hashmap comparator, or a made one whose
+/// hash is `default-hash` or whose equality is `equal?` with no hash) is
+/// not asked. A collection hashed by no registered comparator hashes by
+/// its content, an opaque value by its type's hash, any other value by its
+/// identity. A NaN hashes by its bits. The answer is the hash.
 ///
 /// It is the default comparator's hash walk: the values it has yet to
 /// examine lie above the slots, the first on top, and its entry carries

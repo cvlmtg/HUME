@@ -1574,7 +1574,9 @@ enum FormalKind {
 /// environment where all the previous formal parameters have been bound",
 /// so the variables from the first with a default on are bound by the
 /// `let*` around the body, each optional one to its default when the call
-/// did not supply it.
+/// did not supply it. A call binds the sections in the order the formals
+/// write them, so an optional positional parameter before a named section
+/// takes the next argument even when it is a keyword object.
 pub(super) fn extended_lambda(
     expander: &mut Expander<'_>,
     site: &Site,

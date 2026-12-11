@@ -9,8 +9,9 @@
 //! native is one the source library's Scheme calls and the library does not
 //! export.
 //!
-//! `editor.scm` holds `hash` and the procedures that call back into the
-//! script or keep state across calls:
+//! A native runs no Scheme code, so a procedure that calls one back is
+//! written in Scheme. `editor.scm` holds `hash` and the procedures that call
+//! back into the script or keep state across calls:
 //!
 //! - `hash` builds a hashmap with the default comparator from keys and
 //!   values in turn: the shape of the structured values the editor's
@@ -44,7 +45,9 @@
 //! - `load-plugin!` loads a plugin: its manifest, or its main entry when it
 //!   has no manifest. Each entry loads, with `load`, into the environment
 //!   `%environment` makes for its plugin, so a plugin's definitions
-//!   are in no other plugin's environment and not in the caller's. An entry
+//!   are in no other plugin's environment and not in the caller's. A file
+//!   the plugin's code loads joins that environment too, since an
+//!   interaction environment's own `load` loads into it. An entry
 //!   that raises is contained: its failure is recorded for the run to
 //!   report, with the place of the error in the plugin's code, and the run
 //!   goes on.

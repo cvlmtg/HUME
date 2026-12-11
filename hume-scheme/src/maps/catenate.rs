@@ -5,8 +5,11 @@
 //! Under the comparator the two mappings share, their keys already ascend,
 //! so only the new key is checked: it passes the type test and falls
 //! between the greatest key of the first mapping and the least of the
-//! second. Under another comparator every key is checked, as the keys of an
-//! ordered construction are.
+//! second. Under another comparator every key is checked, the first
+//! mapping's, the new one and the second's, as the keys of an ordered
+//! construction are. The two mappings must share one comparator object.
+//! `mapping-catenate!` takes the four arguments SRFI 146's text gives it,
+//! with no comparator, and orders by the one the mappings share.
 
 use super::{End, Ending, Kind, admit, header, ordered_comparator, slot_mapping, take_all, tree};
 use crate::builtin::Builtin;

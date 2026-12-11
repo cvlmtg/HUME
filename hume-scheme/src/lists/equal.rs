@@ -1,5 +1,6 @@
 //! `list=`: whether lists have the elements an equality holds of, pair by
-//! pair.
+//! pair. A circular list raises once its walk comes back to a pair, unless
+//! a `#f` answer or a shorter list decided first.
 //!
 //! The operation keeps a saved walk of each of the two lists it compares,
 //! then the count of pairs of lists it has compared, above its slots.

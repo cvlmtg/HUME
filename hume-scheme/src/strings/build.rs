@@ -1,6 +1,8 @@
 //! The strings SRFI 152 builds from the values a procedure returns:
 //! `string-tabulate`, `string-unfold` and `string-unfold-right`, and the
-//! rule `string-map` shares with them for what a returned value adds.
+//! rule `string-map` shares with them for what a returned value adds. The
+//! standard `string-map` follows SRFI 152 there, so an R7RS program whose
+//! `proc` returns a string by mistake gets a longer string and no error.
 //!
 //! A builder grows a new string kept above the slots, written at each resume
 //! through a [`Writable`] minted from its handle. An unfold's seed lives in

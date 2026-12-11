@@ -1,5 +1,9 @@
 //! A [`ScriptValue`] as the interpreter's value, and external JSON as
 //! Scheme data.
+//!
+//! A value with named parts that a script receives is a hashmap over the
+//! default comparator, with symbol keys, or string keys where it mirrors a
+//! JSON object.
 
 use hume_core::OptionValue;
 use hume_editing::hunk::{ChangeHunk, LineSpan, WordSpans};

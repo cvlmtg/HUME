@@ -8,6 +8,11 @@
 //! never a value. A walk calls a procedure by returning the call to the
 //! operation and asks a comparator through [`ask`], so it never recurses on
 //! the Rust stack.
+//!
+//! A vector comparator orders a shorter vector first, and two of one length
+//! by the first pair of elements its element equality tells apart. SRFI 128
+//! calls one vector less "if any pair of elements returns #t", which is not
+//! antisymmetric.
 
 use super::default;
 use super::hash::{SEED as HASH_SEED, combine, default_hash};

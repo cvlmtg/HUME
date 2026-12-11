@@ -2,7 +2,10 @@
 //! `mapping-unfold/ordered`: a collection built from a seed. SRFI 146: while
 //! `stop?` is false of the seed, `mapper` returns a key and a value, which
 //! are added to the collection, and `successor` makes the next seed. SRFI
-//! 113: the `mapper` of a set or a bag returns the element.
+//! 113: the `mapper` of a set or a bag returns the element. `set-unfold` and
+//! `bag-unfold` take SRFI 146's argument order, with the comparator last,
+//! which SRFI 113's post-finalization note 2 encourages, in place of the
+//! comparator first of SRFI 113's text, so a call in that order raises.
 //!
 //! The seed lives in its slot, which each round replaces, so the pair
 //! `mapper` made is the only thing the unfold keeps on the stack besides what

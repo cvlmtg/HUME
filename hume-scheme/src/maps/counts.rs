@@ -1,11 +1,14 @@
 //! The arithmetic of a bag's counts: what an updater does to the number of
 //! occurrences of one element.
 //!
-//! A bag stores each element once, with its count, a positive fixnum. An
+//! A bag stores each element once, with its count, a positive fixnum: of
+//! the elements its comparator calls equal, the first one added. `bag-delete`
+//! and `bag-delete-all` remove it with every occurrence. An
 //! updater of a bag locates an element, then [`change`] says from the count
 //! the bag holds for it, if any, and the count the updater brings, what the
-//! bag stores in its place. Every sum is checked, and a count that falls to
-//! zero removes the element.
+//! bag stores in its place. Every sum is checked, and one past the fixnums
+//! raises `exact integer overflow`. A count that falls to zero removes the
+//! element.
 
 use super::update::Rule;
 use crate::value::Value;

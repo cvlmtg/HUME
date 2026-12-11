@@ -733,7 +733,9 @@ impl Vm {
     /// unspecified value takes the place of the call when the print has
     /// ended, as a native's value does, and the print frame for the rounds
     /// left otherwise. A print the ceiling refuses writes nothing, however
-    /// short.
+    /// short. None of the four prints is a direct call, so each runs here,
+    /// and the safe point and the interrupt check run between two rounds of
+    /// one that goes on.
     pub(super) fn print(
         &mut self,
         heap: &mut Heap,

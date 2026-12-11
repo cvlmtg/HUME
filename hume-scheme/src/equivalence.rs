@@ -32,8 +32,20 @@ const PLAIN_STRETCH: usize = 800;
 /// Whether `a` and `b` are `equal?`: whether their unfoldings into possibly
 /// infinite trees are equal, pairs and vectors compared element by element,
 /// strings by text, bytevectors by bytes, mappings by their comparator and
-/// their entries in key order, hashmaps and sets by their comparator and
-/// their entries in hash order, and every other value by `eqv?`.
+/// their entries in key order, hashmaps, sets and bags by their comparator
+/// and their entries in hash order, opaque values of one type by that
+/// type's equality, and every other value by `eqv?`.
+///
+/// SRFI 113 and 146 leave `equal?` on their collections unspecified. Two
+/// collections of one kind are equal when they are one object, or when they
+/// have the same comparator object, one size, and entries that agree in
+/// that order, keys, values and a bag's counts compared by `equal?`. The
+/// entries of one hash are matched as a run, each taking the first entry of
+/// the other run whose key is `equal?` to its own. No comparator is called:
+/// sets built under two comparators `make-comparator` made are never
+/// equal, and the stored hashes decide which keys pair up. Under a
+/// case-insensitive comparator the sets of `"a"` and of `"A"` are not
+/// `equal?` though `set=?` calls them equal.
 ///
 /// The value pairs still to compare wait on a stack, so a deep structure
 /// costs no Rust stack. The first [`PRECHECK_STEPS`] comparisons keep that

@@ -19,10 +19,13 @@
 //! mutate an imported binding with a definition or with set!, or to refer
 //! to an identifier before it is imported. However, a REPL should permit
 //! these actions." The interaction environment permits the import and the
-//! definition: a later import rebinds the name, and a definition binds it
-//! to a location that is unbound until the definition has run. The name
-//! means that location at once, as a name no definition bound does, so the
-//! definition's own expression and the rest of its form refer to it.
+//! definition. A later import rebinds the name, and code compiled before
+//! it keeps the binding it was compiled against. A definition binds the
+//! name to a location that is unbound until the definition has run. The
+//! name means that location at once, as a name no definition bound does, so
+//! the definition's own expression and the rest of its form refer to it: a
+//! redefinition that calls itself recurses, and `(define car car)` raises
+//! `unbound variable`.
 //!
 //! A procedure compiled before the definition follows it when it can. The
 //! first procedure of an interaction environment that reads an imported
@@ -39,9 +42,10 @@
 //! An open environment, which a program's or a library's forms are compiled
 //! in, refuses both: an import of a name that another import bound
 //! differently, or that a definition or a reference bound first, stops the
-//! import, and a definition of an imported name is refused. A sealed
-//! environment, which the standard environment and the ones `environment`
-//! returns are, refuses every definition and binds no new name.
+//! import, and a definition of an imported name, a keyword included, is
+//! refused. A sealed environment, which the standard environment and the
+//! ones `environment` returns are, refuses every definition and binds no
+//! new name.
 //!
 //! A top-level form's expansion binds names in its environment through
 //! [`Effects`], which the environment takes once the form has expanded, so

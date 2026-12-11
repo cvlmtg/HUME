@@ -6,6 +6,11 @@
 //! declarations are in `fs.scm`, whose own `export` names what it defines.
 //! The re-exports are built from the native table, so the two cannot name
 //! different procedures.
+//!
+//! `fs.scm` defines `read-data-file`, which answers the one datum a file
+//! holds, read with `read`. It raises an error that names the file when the
+//! file cannot be opened, when its text does not read, and when it holds
+//! no datum or more than one.
 
 use std::path::Path;
 

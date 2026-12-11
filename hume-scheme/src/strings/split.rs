@@ -43,7 +43,8 @@ fn limit(argument: Option<&Value>) -> Result<Option<usize>, Error> {
 
 /// The ranges of `text`, which starts at `offset` in its string, between
 /// its first `limit` occurrences of `delimiter` that do not overlap, and
-/// the last range after them.
+/// the last range after them. An empty delimiter splits between every two
+/// characters, and each of those splits counts against `limit`.
 fn pieces(
     text: StringText<'_>,
     delimiter: StringText<'_>,

@@ -17,7 +17,7 @@ To run a program, pick the call by what you need from it:
 
 All four start the program in HUME's working directory unless given `#:cwd`, and look it up on the `PATH` HUME started with; `find-program` does the same lookup. They deny git a credential prompt, so a private repository fails instead of hanging HUME.
 
-These four are the only way to run a program, and none of them writes to a program's input.
+These four are the only way to run a program, and none of them writes to a program's input. A program `run-inline-output!` runs reads what the user types in the terminal; the others find their input already at its end.
 
 `run-inline-output!` also takes `#:env`, a list of `("KEY" . "VALUE")` pairs added to the child's environment. It raises an error if the command exits non-zero, so wrap it in a handler if a failure is expected.
 

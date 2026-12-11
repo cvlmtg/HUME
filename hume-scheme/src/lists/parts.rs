@@ -1,5 +1,8 @@
 //! The procedures of SRFI 1 that select a part of a list: the nth element,
-//! a prefix, a suffix, the last pair.
+//! a prefix, a suffix, the last pair. A part shares pairs with its list
+//! only where the text requires it: `take` and `drop-right` of a non-empty
+//! list return new pairs, and `drop` and `take-right` a tail of their
+//! argument.
 
 use super::{Builder, Step, Walk, element, list_tail};
 use crate::builtin::{Builtin, index};

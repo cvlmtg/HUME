@@ -7,10 +7,16 @@
 //! An operation copies the elements it works on above its slots, so a list
 //! that is no proper list and a bad range raise before any call of the
 //! procedure, and the garbage collector finds every element it moves. Every
-//! sort is the stable merge sort of [`sort`] and every merge the one merge of
-//! [`merge`], and every selection and median the one selection of
-//! [`select`], which ask the ordering about two elements at a time and take
-//! the answers one by one.
+//! sort is the stable merge sort of [`sort`], `vector-find-median!`'s
+//! included, every merge the one merge of [`merge`], and every other
+//! selection and median the one selection of [`select`], which ask the
+//! ordering about two elements at a time and take the answers one by one.
+//!
+//! Every case the text calls an error raises, a `vector-merge!` target that
+//! overlaps a source among them, except an ordering or equality that breaks
+//! SRFI 128's requirements, which no check can find. Whatever such a
+//! procedure answers, an operation acts on its answers, terminates, and
+//! returns a permutation of its input where it sorts or selects.
 
 mod check;
 mod medians;

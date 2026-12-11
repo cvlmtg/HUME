@@ -6,6 +6,13 @@
 //! a header. A bag's entry stores the element with the number of times it
 //! occurs, a positive fixnum, in the place of a value.
 //!
+//! A key or element changed while a collection holds it is not checked.
+//! SRFI 113 and 146 make that an error only while the object is contained,
+//! which for a persistent collection only a garbage collection could tell.
+//! A change the comparator reads leaves the collection's order or hashing
+//! stale, so a lookup can miss. `equal?`, `write` and `default-hash` still
+//! return on a key that comes to reach its own collection.
+//!
 //! The procedures here narrow their mapping argument through [`mapping`],
 //! their hashmap argument through [`hashmap`], their set argument through
 //! [`set`] and their bag argument through [`bag`], the one way a procedure
@@ -680,7 +687,9 @@ impl Collection {
 
     /// Marks the collection spent, as a linear update of SRFI 146 does the
     /// collection it takes. A set or a bag stays as it was: SRFI 113 lets a
-    /// linear update leave its argument usable.
+    /// linear update leave its argument usable. Only a procedure that
+    /// narrows a spent collection raises: `mapping?`, `hashmap?`, `equal?`,
+    /// `default-hash` and `write` still read it.
     fn spend(self, heap: &mut Heap) {
         match self {
             Self::Ordered(mapping) => heap.spend_mapping(mapping),
@@ -1176,7 +1185,8 @@ pub(crate) fn extreme(machine: &mut Machine<'_>, end: End) -> Result<Next, Error
 /// comparator and what `source` says. SRFI 146: they are "the same as
 /// `mapping`" and "`alist->mapping`, except that it is an error if the keys
 /// are not in order". In order is strictly ascending, so an equal adjacent
-/// key raises.
+/// key raises, as SRFI 146 says "strictly monotone" of `mapping-catenate`
+/// and `mapping-map/monotone`.
 ///
 /// The entries move to the stack above the slots, key then value, where a
 /// collection finds them while a comparator's procedure runs. Each key is

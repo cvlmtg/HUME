@@ -1212,7 +1212,8 @@ impl<T: Object> Slot<T> {
 struct Live<T> {
     generation: u32,
     /// Whether the object is a literal constant, which a program must not
-    /// change. Set by [`Heap::freeze`], never cleared.
+    /// change. Set by [`Heap::freeze`], never cleared. It costs a slot no
+    /// memory: it fills the padding beside `generation`.
     immutable: bool,
     object: T,
 }
@@ -2001,7 +2002,9 @@ impl Heap {
     /// already marked is not entered again, so a cycle ends the walk and an
     /// object costs one entry in its life. Only a container entered queues
     /// what it holds, so marking a string or a marked object allocates
-    /// nothing. No other kind is entered.
+    /// nothing. No other kind is entered: no source text holds a mapping,
+    /// hashmap, set or bag, so none is a literal constant, and a key or
+    /// element one stores keeps its mutability.
     pub(crate) fn freeze(&mut self, value: Value) {
         let mut pending = Vec::new();
         let mut next = Some(value);
@@ -2247,7 +2250,8 @@ impl Heap {
     /// A new hashmap of `entries`, each a key and its value, under the
     /// comparator `make-default-comparator` returns. Of two entries with
     /// equal keys the later's value stays. Panics for a key that is no
-    /// symbol or string: the heap alone hashes and equates those two kinds
+    /// symbol or string: a native asks no comparator, since asking may call
+    /// a procedure, and the heap alone hashes and equates those two kinds
     /// as that comparator does.
     pub fn alloc_hashmap(&mut self, entries: &[(Value, Value)]) -> Value {
         for &(key, value) in entries {

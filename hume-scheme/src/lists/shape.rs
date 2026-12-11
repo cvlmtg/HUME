@@ -43,7 +43,8 @@ fn is_not_pair(_: &mut Heap, value: Value) -> Result<Value, Error> {
 }
 
 /// `()` is #t and a pair #f, whatever its tail: the answer comes from the
-/// argument alone.
+/// argument alone, since a walk per call to find a dotted tail would make
+/// the loop that ends on `null-list?` quadratic.
 fn is_null_list(_: &mut Heap, value: Value) -> Result<Value, Error> {
     match value {
         Value::EmptyList => Ok(Value::Bool(true)),

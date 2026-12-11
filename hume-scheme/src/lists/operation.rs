@@ -3,6 +3,11 @@
 //! it starts, and those that call a procedure back, folds, counts, unfolds
 //! and tabulations, maps, filters and partitions, which go on from each
 //! answer.
+//!
+//! An operation keeps its state in values above its slots and the VM drives
+//! it one answer at a time, so an interrupt stops it between two answers and
+//! the length of a list never meets the recursion limit, a right fold's or
+//! an unfold's included.
 
 use super::build::unzipped;
 use super::delete::{self, Delete};

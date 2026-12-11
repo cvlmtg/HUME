@@ -1,5 +1,12 @@
 //! What the host gives the interpreter's `Host`: the streams behind the
 //! current ports, the clock, the command line and the environment.
+//!
+//! What a script writes to the current output port is held as `Trace`
+//! lines, and what it writes to the current error port as `Error` lines. A
+//! write never fails. Inside an `#:inline-output` command the held text
+//! reaches the terminal before a program the command runs takes it over,
+//! and when the command ends, so it keeps its order with the program's
+//! output. Anywhere else the editor reports each line as a message.
 
 use std::cell::RefCell;
 use std::io::{self, Read, Write};

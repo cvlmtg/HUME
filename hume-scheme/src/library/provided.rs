@@ -284,7 +284,8 @@ const LIBRARIES: &[ProvidedLibrary] = &[
 ];
 
 /// The name of each library the crate provides besides the standard ones,
-/// in the order of the table that lists them.
+/// in the order of the table that lists them, for an embedder that imports
+/// them all.
 pub fn provided_libraries() -> impl Iterator<Item = Box<[LibraryNamePart]>> {
     LIBRARIES
         .iter()

@@ -6,6 +6,7 @@
 //! Basic Multilingual Plane is a `u16` per character, and any other text a
 //! `char` per character. A `char` is never a surrogate, so every `u16` unit
 //! decodes to a `char`, and units order as their characters do.
+//! `docs/learning/scheme-data.md` explains the widths.
 //!
 //! A write of a character wider than the text converts the whole text to the
 //! wider width first. A text never narrows: narrowing after a write removed

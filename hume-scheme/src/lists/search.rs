@@ -1,6 +1,8 @@
 //! The searches of SRFI 1 that call a predicate on the elements of lists:
 //! `find`, `find-tail`, `take-while`, `drop-while`, `span` and `break` over
-//! one list, and `any`, `every` and `list-index` over one or more.
+//! one list, and `any`, `every` and `list-index` over one or more. A search
+//! that finds its element before the tail of a dotted list succeeds, and
+//! one that reaches the tail raises.
 //!
 //! A [`Scan`] keeps a [`Builder`] of the prefix it collects, if it collects
 //! one, then the pair the predicate is called on, then a saved walk of the

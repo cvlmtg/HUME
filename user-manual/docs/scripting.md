@@ -125,7 +125,7 @@ A plugin splits its code the same way: its entry file, `plugin.scm` or a file it
   An editor function also takes a hashmap built with another comparator. The parameters a language server request is built from mirror the server's JSON, so their keys are strings.
 - **Names from a fixed set**, such as a mode, a hook name or a severity, are symbols. A symbol the editor hands you is `eq?` to the same symbol in your code.
 - **Handles**, such as panes, timers, jobs and widget tokens, are opaque values. Compare two with `equal?`.
-- **JSON** from a language server stays a handle you read with `json-ref` (see [JSON handles](lsp-api.md#json-handles)). JSON `null` reads as the symbol `null`, and the symbol `null` writes it.
+- **JSON** from a language server stays a handle you read with `json-ref` (see [JSON handles](lsp-api.md#json-handles)). JSON `null` reads as the symbol `null`, and the symbol `null` writes it. Any other symbol in a request's parameters is sent as its name, a JSON string.
 
 ## Errors
 

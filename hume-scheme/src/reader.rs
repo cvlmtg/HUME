@@ -6,10 +6,13 @@
 //! Allocation never collects, so the values a read holds need no rooting
 //! while it runs.
 //!
-//! `[` and `]` read as `(` and `)` and are delimiters. A list closes with the
-//! kind of bracket that opened it, and a closing bracket of the other kind is
-//! `MismatchedClose`, also in a vector or bytevector, which open with a
-//! parenthesis only. `{` and `}` are reserved and are not delimiters.
+//! R7RS §7.1.1 reserves `[ ] { }` "for future extensions to the language".
+//! `[` and `]` read as `(` and `)` and are delimiters, as R6RS §4.2 has
+//! them, since HUME's runtime and plugins write `(let ([x 1]) x)`. A list
+//! closes with the kind of bracket that opened it, and a closing bracket of
+//! the other kind is `MismatchedClose`, also in a vector or bytevector,
+//! which open with a parenthesis only. `{` and `}` stay reserved, as in
+//! R6RS, and are not delimiters.
 //!
 //! Inside `#u8(`, a token other than a closing bracket, a datum comment or
 //! number syntax is a `NotAByte` error at its start, and a datum there must
@@ -1227,7 +1230,8 @@ impl<'src> Reader<'src> {
     }
 
     /// Lexes the `#:` token at the reader's position: a keyword object
-    /// named by an identifier of either form.
+    /// named by an identifier of either form, folded as that identifier
+    /// would be.
     fn keyword_token(&mut self, heap: &mut Heap) -> Result<Token, ReadError> {
         let start = self.state.position;
         let name = start + 2;

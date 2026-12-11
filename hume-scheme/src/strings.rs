@@ -4,6 +4,11 @@
 //! character index is a unit index: `string-length`, `string-ref` and
 //! `string-set!` take constant time, and a range of characters is a range of
 //! units.
+//!
+//! Every non-empty string a procedure of SRFI 152 returns is newly
+//! allocated, never one of its arguments. A `pred` with side effects, or
+//! one that is not functional, is not signaled, as no check can find it;
+//! every other case the text calls an error raises.
 
 use std::cmp::Ordering;
 use std::ops::Range;

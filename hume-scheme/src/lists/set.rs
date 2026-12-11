@@ -8,6 +8,12 @@
 //! operation, then the builders of the lists it makes. The comparison loop
 //! is a trampoline, so a scan that calls nothing does not recurse once per
 //! probe.
+//!
+//! `lset-union` conses each new element onto the front of the result, in
+//! the order of the list it comes from, as the text's algorithm does.
+//! `lset-xor` follows the text's two-sided definition and assumes no
+//! symmetry of the equality: an element of either side is kept by calls
+//! that pass it first.
 
 use super::forward::{finished, keep, next_of, push_builder, push_kept, set_walk};
 use super::operation::{ListOperation, ListPending};

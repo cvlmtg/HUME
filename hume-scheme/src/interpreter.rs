@@ -74,10 +74,13 @@ impl<E: Embedding> Interpreter<E> {
         }
     }
 
-    /// Evaluates the forms of `source` in the interaction environment, in
-    /// order, reading, compiling and running one before reading the next,
-    /// and returns the last one's value, or the unspecified value when there
-    /// is none or the last one is an import declaration. While the
+    /// Evaluates the forms of `source` in the interaction environment, as a
+    /// REPL does (R7RS §5.7), in order, reading, compiling and running one
+    /// before reading the next, and returns the last one's value, or the
+    /// unspecified value when there is none or the last one is an import
+    /// declaration. The interaction environment imports every standard
+    /// binding, so `source` is no program (§5.1): it needs no import
+    /// declaration and may hold one anywhere among its forms. While the
     /// interaction environment binds no `import`, a form headed by the
     /// symbol `import` is an import declaration, `(import ⟨import set⟩
     /// ...)`, which binds each name its import sets yield in the
@@ -111,7 +114,8 @@ impl<E: Embedding> Interpreter<E> {
 
     /// Evaluates `source` as a program, R7RS §5.1: one or more import
     /// declarations, then commands and definitions, in a new environment
-    /// that binds nothing but what the imports bind. Its forms are
+    /// that binds nothing but what the imports bind, so even a core form's
+    /// keyword means nothing until an import binds it. Its forms are
     /// evaluated as [`Interpreter::eval`] evaluates its, and the value is
     /// the last form's, or the unspecified value when the program has
     /// imports alone. A program with no import declaration, or with one
@@ -121,8 +125,11 @@ impl<E: Embedding> Interpreter<E> {
     /// definition of a name bound to an import is an error too, and so is
     /// importing one name with two different bindings. A program's
     /// definitions are not visible to the interaction environment or to
-    /// another program. An error, a call of `exit` or `emergency-exit`, or
-    /// an interrupt ends it as it ends [`Interpreter::eval`].
+    /// another program. The program's environment lives for the run, and
+    /// its variables outlive the run only while a reachable procedure names
+    /// them, such as one the program returned that the embedder roots. An
+    /// error, a call of `exit` or `emergency-exit`, or an interrupt ends it
+    /// as it ends [`Interpreter::eval`].
     pub fn run_program(
         &mut self,
         context: &mut E::Context<'_>,

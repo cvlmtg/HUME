@@ -8,14 +8,16 @@
 //! comparator has no hash. It orders two mappings of one key comparator by
 //! their keys, compared as sequences in key order with a proper prefix
 //! first, and, when the keys are the same sequence, by their values in that
-//! order under the value comparator. A hashmap comparator has no ordering.
+//! order under the value comparator; two mappings of distinct key
+//! comparators raise. A hashmap comparator has no ordering.
 //! Its hash is `default-hash`'s, which reads a hashmap's size and the hashes
 //! its comparator gave its keys, in hash order: two hashmaps that
 //! `hashmap=?` calls equal share one comparator, so they share that hash
 //! whatever comparator their values have. A set comparator is a hashmap
 //! comparator with no values to compare: two sets of distinct element
 //! comparators raise where two hashmaps are not equal. A bag comparator is a
-//! set comparator for bags.
+//! set comparator for bags. None of these comparators is registered with
+//! the default comparator.
 
 use super::tree::{self, Direction};
 use super::{Collection, Kind, answer_truth, comparable, narrow, relate, shared_comparator};

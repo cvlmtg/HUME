@@ -3,6 +3,16 @@
 //! name, and the walk along a list that every procedure following cdrs to
 //! an end it does not know takes. The procedures only SRFI 1 names are in
 //! the submodules.
+//!
+//! The linear-update procedures of SRFI 1 are their pure twins: they change
+//! no argument, so they accept a literal constant. Where SRFI 1 leaves the
+//! order open, a procedure it applies to each element is called left to
+//! right, once per element. Every case the text calls an error raises, a
+//! dotted or circular list where a procedure takes none among them, except
+//! those no check can find: a procedure argument with side effects or that
+//! is not functional, an equality not consistent with `eq?` (`list=`, the
+//! `lset` procedures), and a `ridentity` that is no right identity
+//! (`reduce`).
 
 use std::ops::Range;
 

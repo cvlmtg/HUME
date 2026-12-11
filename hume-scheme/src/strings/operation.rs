@@ -1,4 +1,8 @@
 //! The procedures of SRFI 152 that call a predicate back, as operations.
+//! An operation keeps its state in values above its slots and the VM drives
+//! it one answer at a time, so an interrupt stops it between two answers and
+//! the length of a string never meets the recursion limit, an unfold's
+//! included.
 
 use super::build::{self, Stage};
 use super::scan::{self, Check, Direction, Filter, Seek, Walk};

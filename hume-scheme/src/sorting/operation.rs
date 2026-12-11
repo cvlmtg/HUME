@@ -1,4 +1,6 @@
-//! The procedures of SRFI 132 as operations.
+//! The procedures of SRFI 132 as operations. The VM drives each one answer
+//! at a time, so an interrupt stops it between two answers and no length of
+//! list or vector meets the recursion limit.
 
 use super::medians::{self, Finding};
 use super::merges::{self, Merging};
@@ -16,7 +18,8 @@ pub(crate) enum SortOperation {
     /// one before it.
     Sorted(Sequence),
     /// A sort, or the twin `!` names: the linear twin of a list sort is the
-    /// sort, and the linear twin of a vector sort stores the result in the
+    /// sort, which changes no pair and so accepts a literal constant, and
+    /// the linear twin of a vector sort stores the result in the
     /// vector. Every sort keeps equal elements in their order, so a stable
     /// sort is the same operation.
     Sort(Sequence, Twin),

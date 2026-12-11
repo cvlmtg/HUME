@@ -445,7 +445,10 @@ pub(super) type SpecFn<const R: usize, const O: usize, const N: usize> =
 
 /// A native that takes `R` required arguments, `O` optional ones and the
 /// named ones `named` declares, and its function, which reads them as one
-/// [`Arguments`] of the same counts.
+/// [`Arguments`] of the same counts. The interpreter binds a call's
+/// keywords as it binds a closure's, so an editor function that takes
+/// keyword arguments is defined in Scheme only when it calls a procedure
+/// back.
 pub(super) struct Spec<const R: usize, const O: usize, const N: usize> {
     pub(super) named: &'static [NamedParameter; N],
     pub(super) function: SpecFn<R, O, N>,

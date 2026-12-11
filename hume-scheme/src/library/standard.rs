@@ -1,6 +1,6 @@
 //! The standard libraries this crate provides, each by the names it
-//! exports, the one place each list is written. R7RS Appendix A lists
-//! them.
+//! exports, the one place each list is written: every library R7RS
+//! Appendix A lists but `(scheme complex)`.
 
 use super::LibraryNamePart;
 

@@ -47,8 +47,10 @@
 //! A call of `eval` starts a frame whose slots are the datum and the
 //! environment. Its one round compiles the datum there and calls the
 //! procedure that runs it in the frame's place, so the datum's values are
-//! the call's. In the interaction environment a datum that is an import
-//! declaration makes the frame an import frame instead.
+//! the call's. The datum's last expression is in a tail context, so an
+//! `eval` in a tail context takes no frame. In the interaction environment
+//! a datum that is an import declaration makes the frame an import frame
+//! instead.
 //!
 //! A call of `load` starts a frame whose slots are the file name and the
 //! environment, the one the call passes or, when it passes none, the one

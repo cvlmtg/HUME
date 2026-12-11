@@ -1,4 +1,10 @@
 //! The boxes of SRFI 111: `box`, `box?`, `unbox` and `set-box!`.
+//!
+//! A box is a type of its own, which `eqv?`, `eq?` and `equal?` all compare
+//! by identity. It prints as `#<box 42>`, with datum labels where it reaches
+//! itself, and a box in a datum evaluates to itself. `freeze` does not enter
+//! a box, so a box inside a literal constant stays mutable. There is no `#&`
+//! syntax, no `immutable-box` and no autoboxing.
 
 use crate::builtin::Builtin;
 use crate::error::Error;

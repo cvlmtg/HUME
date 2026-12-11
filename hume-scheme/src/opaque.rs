@@ -12,10 +12,15 @@ use rustc_hash::FxHasher;
 ///
 /// `eqv?` and `eq?` take an opaque value for itself alone. `equal?` takes two
 /// for equal when they are of one type and `Eq` says so, and `default-hash`
-/// hashes one by `Hash`, so a hashed collection finds a key by an equal
-/// value. An opaque value holds no Scheme value: a [`Value`](crate::Value) in
-/// it would be freed by the next collection, as the collector does not
-/// look inside it.
+/// hashes one by `Hash`, through a hasher that gives the same hash in every
+/// run, so a hashed collection finds a key by an equal value. The default
+/// comparator orders two opaque values only through a registered comparator
+/// that accepts them, and raises for two that none does: an order by
+/// identity would contradict their equality. An opaque value holds no
+/// Scheme value: a [`Value`](crate::Value) in it would be freed by the next
+/// collection, as the collector does not look inside it. One made between
+/// runs, for an argument of a later call, is built with
+/// [`Interpreter::make_rooted`](crate::Interpreter::make_rooted).
 pub trait Opaque: Any + Eq + Hash {
     /// Appends the text `write` and `display` print for the value, such as
     /// `#<pane 1>`.

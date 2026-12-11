@@ -12,10 +12,12 @@
 //!
 //! One walk serves them all, and the [`Visit`] says what to do with the
 //! value of each call. The walk takes the collection as it was when the
-//! call started, whatever the procedure does to it, and reads entry `at` of
-//! the visit order by its place in the order the collection reads in. What a
-//! visit accumulates lies above the slots, so a collection during a call
-//! finds it: the fold's accumulator, the values of `mapping-map->list`, the
+//! call started, whatever the procedure does to it: a procedure that adjoins
+//! to the set it walks, or spends the mapping it walks, changes nothing the
+//! walk visits. A mapping is walked in key order, and the hashed kinds in
+//! hash order. The walk reads entry `at` of the visit order by its place in
+//! the order the collection reads in. What a visit accumulates lies above
+//! the slots, so a collection during a call finds it: the fold's accumulator, the values of `mapping-map->list`, the
 //! places of the entries a filter keeps, or what a [`Sink`] keeps of the
 //! pairs `mapping-map` and `mapping-map/monotone` make.
 
@@ -132,7 +134,10 @@ pub(crate) enum Visit {
 #[derive(Clone, Copy)]
 pub(crate) enum Pairs {
     /// `mapping-map proc comparator mapping`: the pairs are stored under
-    /// `comparator`.
+    /// `comparator`. `set-map` and `bag-map` take SRFI 125's order too,
+    /// which SRFI 113's post-finalization note 2 encourages, in place of
+    /// the `(set-map comparator proc set)` of SRFI 113's text, so a call in
+    /// that order raises.
     Map,
     /// `mapping-map/monotone proc comparator mapping`, or its linear twin:
     /// the keys `proc` returns must ascend under `comparator`.

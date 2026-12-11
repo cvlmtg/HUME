@@ -7,6 +7,10 @@
 //! [`default`]. A comparator of mappings answers by the walks of
 //! [`crate::maps::comparator`]. Every question any operation asks goes
 //! through [`ask`].
+//!
+//! Nothing checks a made comparator's procedures. One with a side effect,
+//! or whose ordering is no total order or disagrees with its equality,
+//! leaves a collection answering by what they returned when it asked.
 
 pub(crate) mod default;
 pub(crate) mod hash;
@@ -34,7 +38,9 @@ pub(crate) struct ComparatorSlot {
 
 /// How a hashed collection hashes a key of a comparator. It is not the
 /// comparator's hash function: `comparator-hash` of the eq comparator is
-/// `default-hash`, and a collection keys on identity.
+/// `default-hash`, as SRFI 128 says, and a collection keys on identity.
+/// Both hashes agree with `eq?` and `eqv?`, so only the order of iteration
+/// tells them apart.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeyHash {
     /// It cannot: the comparator has no hash function, and no equality that
@@ -364,7 +370,9 @@ fn equivalence(heap: &mut Heap, equivalence: Equivalence) -> Value {
 /// SRFI 128's `comparator-register-default!`: the default comparator
 /// compares the values `comparator` accepts by `comparator`. A comparator
 /// whose type test accepts every value raises, as one that accepts a value
-/// of a type the default comparator names is an error.
+/// of a type the default comparator names is an error. Type tests that
+/// overlap otherwise are not checked: the first registered comparator that
+/// accepts a value takes it.
 fn register_default(heap: &mut Heap, a: Value) -> Result<Value, Error> {
     let registered = comparator(a)?;
     if heap.comparator(registered).kind.admits_every_value() {
@@ -660,6 +668,11 @@ pub(crate) fn hash_of(answer: Answer) -> u32 {
 /// this SRFI are not applicable to circular structure or to NaNs", and
 /// passing one "to any procedure defined here ... is an error", but the eq,
 /// eqv and equal comparators "accept circular structure ... and NaNs".
+///
+/// Only the object itself is checked here. A NaN or a cycle inside it raises
+/// where the default comparator's walk, or for a cycle a list comparator's,
+/// meets it, and nothing checks one inside an object a made comparator's
+/// procedures receive.
 pub(crate) fn reject_nan(
     heap: &Heap,
     comparator: ComparatorHandle,
@@ -774,7 +787,9 @@ pub(crate) fn digest(machine: &mut Machine<'_>, answer: Answer) -> Next {
 }
 
 /// Starts a comparison of `relation`, whose slots are a comparator and
-/// the objects, by comparing the first two.
+/// the objects, by comparing the first two. SRFI 128 gives `=?` and its
+/// siblings no type test, so the comparator's predicates take the objects
+/// unchecked.
 pub(crate) fn compare(machine: &mut Machine<'_>, relation: Relation) -> Result<Next, Error> {
     let comparator = comparator(machine.slot(0))?;
     for &object in &machine.slots()[1..] {

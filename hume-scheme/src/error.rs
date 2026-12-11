@@ -556,8 +556,8 @@ impl Error {
         Self::new("target range overlaps a source range", [target, source])
     }
 
-    /// `value` is a literal constant or a key a collection stores, which a
-    /// program must not change.
+    /// `value` is an object `Heap::freeze` marked, such as a literal
+    /// constant, which a program must not change.
     pub(crate) fn immutable_object(value: Value) -> Self {
         Self::new("immutable object", [value])
     }

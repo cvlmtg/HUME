@@ -3,12 +3,13 @@
 //! Every value has a kind, and kinds rank: the empty list, pairs, booleans,
 //! characters, strings, symbols, numbers, vectors, bytevectors, keyword
 //! objects, then every other value. Two values of different kinds compare by
-//! rank. Two of one kind compare by that kind's rule, and pairs and vectors
-//! compare their parts by the default comparator again. Of the other values,
-//! those a registered comparator's type test accepts rank by registration
-//! order and compare by that comparator, and the rest rank last, are equal
-//! when `equal?` says so, and are ordered by what kind of object they are,
-//! then by identity.
+//! rank. Two of one kind compare by that kind's rule: pairs and vectors
+//! compare their parts by the default comparator again, strings and symbols
+//! compare by their text, and bytevectors by length and then bytes. Of the
+//! other values, those a registered comparator's type test accepts rank by
+//! registration order and compare by that comparator, and the rest rank
+//! last, are equal when `equal?` says so, and are ordered by what kind of
+//! object they are, then by identity.
 //!
 //! The walk finds how two values stand, an [`Ordering`], and the question
 //! asked takes what it needs of it: an equality only whether it is `Equal`,

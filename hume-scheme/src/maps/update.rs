@@ -420,7 +420,10 @@ impl Update {
         }
     }
 
-    /// A linear updater of a mapping whose keys must ascend.
+    /// A linear updater of a mapping whose keys must ascend among
+    /// themselves. Each key is then edited by `rule` as the updater without
+    /// the order edits it, so `alist->mapping/ordered!` adds a key only when
+    /// the mapping lacks it, as `alist->mapping!` does.
     const fn ordered(rule: Rule, entries: Entries) -> Self {
         Self {
             ordered: true,
