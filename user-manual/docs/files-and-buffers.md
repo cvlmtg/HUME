@@ -88,9 +88,9 @@ HUME has one working directory, which `:pwd` shows and `:cd` changes. Relative p
 
 ## Quitting
 
-On a read-only buffer such as `[messages]`, or a scratch buffer you haven't edited, `:q` takes the pane back to the buffer it showed before, and keeps the pane and tab open. The read-only or scratch buffer closes once no pane shows it. When the pane showed no file or buffer with unsaved changes before, it goes back to the one you viewed last.
+On a read-only buffer such as `[messages]`, or a scratch buffer you haven't edited, `:q` takes the pane back to the file or unsaved buffer it showed before, and keeps the pane and tab open. The read-only or scratch buffer closes once no pane shows it.
 
-On any other buffer, or when there is nothing to go back to, `:q` closes the smallest thing that is open:
+On any other buffer, or when the pane showed no file or unsaved buffer before, `:q` closes the smallest thing that is open:
 
 - With several panes in the tab, it closes the focused pane. The buffer stays open.
 - On a tab's last pane, with other tabs open, it closes the tab. Its buffers stay open.

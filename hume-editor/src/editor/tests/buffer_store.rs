@@ -390,7 +390,7 @@ fn p6_close_buffer_redirects_all_panes_to_mru() {
         "sanity: pid_2 views A"
     );
 
-    // Close A; B is the most recent other buffer (opened last, so at the MRU tail).
+    // Close A; B, the only other buffer, is where both panes land.
     ed.close_buffer(bid_a)
         .expect("the buffer has no unsaved changes and runs no pipe");
 

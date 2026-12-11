@@ -47,15 +47,14 @@ pub(in crate::editor) fn typed_quit(
     force: bool,
 ) -> Result<(), CommandError> {
     // A synthetic buffer is one looked at for a moment: `:q` takes the pane
-    // back to the last buffer worth returning to that it showed, else to the
-    // most recently viewed one, and closes the synthetic buffer once no pane
-    // shows it. No pane or tab closes while there is such a buffer.
+    // back to the last non-synthetic buffer that pane showed, and closes the
+    // synthetic buffer once no pane shows it. A pane that showed none closes
+    // as it would on any other buffer.
     let current = fp.bid(&ed.view);
     let return_to = if ed.state.is_synthetic(current) {
         ed.state.panes.entries[fp.pid()]
             .recently_shown()
             .find(|&bid| bid != current && !ed.state.is_synthetic(bid))
-            .or_else(|| ed.state.return_target(current))
     } else {
         None
     };

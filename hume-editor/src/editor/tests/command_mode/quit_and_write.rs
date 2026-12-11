@@ -416,24 +416,44 @@ fn colon_q_on_messages_skips_an_untouched_scratch() {
     assert_eq!(ed.focused_buffer_id(), a);
 }
 
-/// `:bd` in the left pane closes A, the only file the right pane showed, so
-/// the right pane goes to the most recently viewed file instead.
 #[test]
-fn colon_q_on_messages_falls_back_to_the_most_recent_file() {
+fn colon_q_on_messages_in_a_split_that_showed_no_file_closes_the_split() {
     let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
-    let b = open_second_file_buffer(&mut ed);
-    let left = ed.view.focused_pane();
-    ed.execute_typed("vsplit", None).unwrap();
-    let right = ed.view.focused_pane();
     let messages = show_messages(&mut ed);
-    focus(&mut ed, left);
-    type_cmd(&mut ed, ":bd");
-    assert_eq!(shows(&ed, left), b, "setup: A closed, the left pane on B");
-    focus(&mut ed, right);
+    ed.execute_typed("vsplit", None).unwrap();
 
     type_cmd(&mut ed, ":q");
 
-    assert_eq!((shows(&ed, left), shows(&ed, right)), (b, b));
+    assert_eq!(ed.view.active_pane_ids().len(), 1, "the split closes");
+    assert_eq!(ed.focused_buffer_id(), messages);
+}
+
+#[test]
+fn colon_q_on_messages_in_a_tab_that_showed_no_file_closes_the_tab() {
+    let (mut ed, _tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let messages = show_messages(&mut ed);
+    ed.execute_typed("tabnew", None).unwrap();
+    assert_eq!(ed.state.tabs.len(), 2, "setup: a second tab");
+
+    type_cmd(&mut ed, ":q");
+
+    assert!(!ed.state.should_quit);
+    assert_eq!(ed.state.tabs.len(), 1, "the tab closes");
+    assert!(ed.state.buffers.try_get(messages).is_some());
+}
+
+/// The pane showed only a scratch and `[messages]`, and the file was opened
+/// without being shown.
+#[test]
+fn colon_q_on_messages_on_the_last_pane_lands_on_a_file_it_never_showed() {
+    let mut ed = editor_from("-[h]>ello\n");
+    let file = open_second_file_buffer(&mut ed);
+    let messages = show_messages(&mut ed);
+
+    type_cmd(&mut ed, ":q");
+
+    assert!(!ed.state.should_quit);
+    assert_eq!(ed.focused_buffer_id(), file);
     assert!(ed.state.buffers.try_get(messages).is_none());
 }
 

@@ -198,7 +198,7 @@ impl EditorState {
 
     /// Whether `bid` has no file and no unsaved changes, as a view or an
     /// untouched scratch has: closing it loses nothing, and no close or quit
-    /// lands on it while another buffer is open.
+    /// lands on it while a file or a buffer with unsaved changes is open.
     pub(in crate::editor) fn is_synthetic(&self, bid: BufferId) -> bool {
         self.buffers.get(bid).path().is_none() && !self.has_unsaved_changes(bid)
     }

@@ -225,10 +225,11 @@ pub(in crate::editor) fn present_view(
 /// Remove buffer `id`. Every pane showing it (active tab or not) redirects
 /// to [`EditorState::return_target`], else to the most recently viewed
 /// other buffer, or, when `id` was the only buffer, to a new empty scratch
-/// buffer opened through [`open_and_notify`] like any other open. `id`'s own slot is always freed: a versioned key is never
-/// reused for different content, so a captured `id` never comes to name the
-/// replacement; a same-slot in-place replace would leave that failure mode
-/// open for any pane-taking builtin whose bid outlived the close.
+/// buffer opened through [`open_and_notify`] like any other open. `id`'s
+/// own slot is always freed: a versioned key is never reused for different
+/// content, so a captured `id` never comes to name the replacement; a
+/// same-slot in-place replace would leave that failure mode open for any
+/// pane-taking builtin whose bid outlived the close.
 ///
 /// # Panics
 /// Panics when `id` is busy: [`close_buffer_and_notify`] refuses that.
