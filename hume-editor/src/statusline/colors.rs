@@ -100,41 +100,30 @@ pub(crate) struct TablineColors {
     /// Style for a tab that isn't the active one.
     pub inactive: ResolvedStyle,
     /// Style for the active tab; see [`from_theme`](Self::from_theme) for
-    /// its fallback chain. An active tab with no themed override of its own
-    /// (in either `ui.tabline.active` or `ui.bufferline.active`) looks like
-    /// every other tab, falling back to `inactive`'s own resolved value.
+    /// its fallback chain. In a theme that styles the bar but not its active
+    /// tab, that tab looks like every other.
     pub active: ResolvedStyle,
 }
 
 impl TablineColors {
-    /// `ui.tabline`/`ui.tabline.active` win when themed; otherwise fall
-    /// back to Helix's own `ui.bufferline`/`ui.bufferline.active` via
-    /// `has_entry`, the same guard the statusline separator above uses,
-    /// needed here for the same reason: `ui.bufferline` isn't `ui.tabline`'s
-    /// parent scope, so the engine's own dot-fallback chain never reaches
-    /// it. Every Helix theme defines `ui.bufferline` and none defines
-    /// `ui.tabline` (HUME's own addition, no Helix equivalent), so without
-    /// this fallback both slots collapse to the bare `ui`/`default` scope on
-    /// any such theme: no ground, no way to tell the active tab apart from
-    /// the rest.
+    /// `ui.tabline`/`ui.tabline.active` win when themed, then Helix's own
+    /// `ui.bufferline`/`ui.bufferline.active`, then the scopes Helix's bar
+    /// takes without them, `ui.statusline.inactive`/`ui.statusline.active`,
+    /// which fall back to `ui.statusline`. `has_entry` picks the first themed
+    /// one: these scopes are not each other's parents, so the engine's
+    /// dot-fallback chain never goes from one to the next.
     pub(crate) fn from_theme(theme: &hume_engine::theme::Theme) -> Self {
         use hume_engine::types::Scope;
 
         let style_for = |s: &'static str| -> ResolvedStyle { theme.resolve_by_name(Scope(s)) };
-        // `Some` only for a scope the theme actually sets: `resolve_by_name`
-        // itself can't distinguish "themed" from "fell back", which is
-        // exactly the distinction `active`'s own fallback needs below (it
-        // falls back to `inactive`'s resolved value, not to re-deriving
-        // through `ui.tabline`'s own chain, which would skip `ui.bufferline`
-        // entirely when that's where `inactive` actually came from).
         let explicit = |s: &'static str| theme.has_entry(s).then(|| style_for(s));
 
-        let inactive = explicit(ui_scopes::TABLINE)
-            .or_else(|| explicit(ui_scopes::BUFFERLINE))
-            .unwrap_or_else(|| style_for(ui_scopes::TABLINE));
+        let bar = explicit(ui_scopes::TABLINE).or_else(|| explicit(ui_scopes::BUFFERLINE));
+        let inactive = bar.unwrap_or_else(|| style_for(ui_scopes::STATUSLINE_INACTIVE));
         let active = explicit(ui_scopes::TABLINE_ACTIVE)
             .or_else(|| explicit(ui_scopes::BUFFERLINE_ACTIVE))
-            .unwrap_or(inactive);
+            .or(bar)
+            .unwrap_or_else(|| style_for(ui_scopes::STATUSLINE_ACTIVE));
         Self { inactive, active }
     }
 }

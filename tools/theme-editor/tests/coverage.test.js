@@ -27,7 +27,10 @@ const FALLBACK_ONLY_CHROME = ['ui.cursorline'];
 
 // Editable and exportable, but the mock preview draws no tab bar — a real
 // gap, not a design choice; extend the preview if that changes.
-const NOT_YET_PREVIEWED_CHROME = ['ui.tabline', 'ui.tabline.active', 'ui.bufferline', 'ui.bufferline.active'];
+const NOT_YET_PREVIEWED_CHROME = [
+  'ui.tabline', 'ui.tabline.active', 'ui.bufferline', 'ui.bufferline.active',
+  'ui.statusline.active', 'ui.statusline.inactive',
+];
 
 // Families the preview builds at runtime instead of naming in full. Each is
 // paired with the source fragment that generates it, so the check still fails

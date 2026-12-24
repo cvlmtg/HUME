@@ -373,3 +373,35 @@ fn tabline_colors_falls_back_to_default_when_neither_tabline_nor_bufferline_is_t
     assert_eq!(colors.inactive, ResolvedStyle::default());
     assert_eq!(colors.active, ResolvedStyle::default());
 }
+
+/// Helix's own bar takes these scopes when a theme sets no `ui.bufferline`,
+/// as Helix's dracula and solarized themes don't.
+#[test]
+fn tabline_colors_fall_back_to_the_statusline_scopes_without_a_bufferline() {
+    let bg = |n| ResolvedStyle {
+        bg: Some(Rgb(n, 0, 0)),
+        ..Default::default()
+    };
+    let colors = |scopes: &[(&'static str, ResolvedStyle)]| {
+        let theme = hume_engine::theme::Theme::new(scopes.iter().copied().collect());
+        let colors = TablineColors::from_theme(&theme);
+        (colors.active, colors.inactive)
+    };
+    let (base, active, inactive) = (
+        ("ui.statusline", bg(1)),
+        ("ui.statusline.active", bg(2)),
+        ("ui.statusline.inactive", bg(3)),
+    );
+
+    assert_eq!(colors(&[base, active, inactive]), (bg(2), bg(3)));
+    assert_eq!(colors(&[base, inactive]), (bg(1), bg(3)));
+    assert_eq!(
+        colors(&[base, inactive, ("ui.bufferline.active", bg(4))]),
+        (bg(4), bg(3))
+    );
+    // A themed bar without an active style draws every tab alike.
+    assert_eq!(
+        colors(&[base, active, inactive, ("ui.bufferline", bg(5))]),
+        (bg(5), bg(5))
+    );
+}

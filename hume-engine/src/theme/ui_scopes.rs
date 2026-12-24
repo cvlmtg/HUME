@@ -25,6 +25,10 @@ pub const SELECTION_PRIMARY: &str = "ui.selection.primary";
 pub const LINENR: &str = "ui.linenr";
 pub const LINENR_SELECTED: &str = "ui.linenr.selected";
 pub const STATUSLINE: &str = "ui.statusline";
+/// The tab bar's active and other tabs in a theme that sets neither
+/// [`TABLINE`] nor [`BUFFERLINE`]. The statusline itself reads neither.
+pub const STATUSLINE_ACTIVE: &str = "ui.statusline.active";
+pub const STATUSLINE_INACTIVE: &str = "ui.statusline.inactive";
 pub const STATUSLINE_NORMAL: &str = "ui.statusline.normal";
 pub const STATUSLINE_INSERT: &str = "ui.statusline.insert";
 pub const STATUSLINE_SELECT: &str = "ui.statusline.select";
@@ -46,11 +50,9 @@ pub const WINDOW_FOCUSED: &str = "ui.window.focused";
 /// name; see [`BUFFERLINE`]'s doc for the fallback relationship between them.
 pub const TABLINE: &str = "ui.tabline";
 pub const TABLINE_ACTIVE: &str = "ui.tabline.active";
-/// Helix's own scope name, never resolved directly by HUME: read only as
-/// `TablineColors::from_theme`'s fallback when a theme defines `ui.bufferline` (every shipped Helix theme
-/// does) but not `ui.tabline` (no Helix theme does, since it's HUME's own
-/// addition), so an unmodified Helix theme still colours the tab bar instead
-/// of leaving it unstyled.
+/// Helix's own scope name, read only as `TablineColors::from_theme`'s
+/// fallback for a theme without [`TABLINE`], which is HUME's own addition,
+/// so an unmodified Helix theme colours the tab bar.
 pub const BUFFERLINE: &str = "ui.bufferline";
 pub const BUFFERLINE_ACTIVE: &str = "ui.bufferline.active";
 pub const CURSORLINE_PRIMARY: &str = "ui.cursorline.primary";
@@ -66,6 +68,8 @@ pub const ALL: &[&str] = &[
     LINENR,
     LINENR_SELECTED,
     STATUSLINE,
+    STATUSLINE_ACTIVE,
+    STATUSLINE_INACTIVE,
     STATUSLINE_NORMAL,
     STATUSLINE_INSERT,
     STATUSLINE_SELECT,

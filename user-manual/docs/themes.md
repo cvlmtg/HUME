@@ -139,7 +139,7 @@ HUME's interface works differently for these, so put the color in the listed alt
 
 - `ui.picker.header`, `ui.picker.header.column`, `ui.picker.header.column.active`: HUME's picker has no column headers to style
 - `ui.gutter`, `ui.gutter.selected`: the gutter takes no background of its own; style it with `ui.linenr` and `ui.linenr.selected`
-- `ui.statusline.inactive`, `ui.text.inactive`: HUME tints the whole statusline row by mode rather than dimming an unfocused one, and dims an unfocused pane as a whole instead of theming an inactive state
+- `ui.text.inactive`: HUME dims an unfocused pane as a whole instead of theming an inactive state
 - `ui.cursorline.secondary`: only the primary selection's line is tinted, via `ui.cursorline.primary`
 - `ui.background.separator`: HUME's prompt line has no separator rule beneath it
 - `ui.bufferline.background`: the tab bar's background comes from `ui.tabline` (or `ui.bufferline`, see below), not a separate background layer
@@ -154,4 +154,4 @@ HUME's interface works differently for these, so put the color in the listed alt
 
 HUME's tab bar shows one tab per saved pane layout, not one per buffer. So it has its own `ui.tabline` / `ui.tabline.active` scopes rather than Helix's `ui.bufferline` / `ui.bufferline.active`.
 
-A theme that sets only the latter (every Helix theme) still renders correctly. `ui.tabline` falls back to `ui.bufferline` when unset, and `ui.tabline.active` to `ui.bufferline.active`.
+A Helix theme colors it without changes: `ui.tabline` falls back to `ui.bufferline` when unset, and `ui.tabline.active` to `ui.bufferline.active`. When a theme sets none of them, the tabs take `ui.statusline.inactive` and `ui.statusline.active`, as Helix's buffer tabs do. The statusline itself doesn't read those two: HUME tints its whole row by mode rather than dimming an unfocused one.

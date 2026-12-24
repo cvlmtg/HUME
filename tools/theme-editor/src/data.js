@@ -118,6 +118,8 @@ const DEFAULT_SC = {
   "ui.selection.primary": { bg: "gray" }, "ui.cursor.match.search": { fg: "orange", bg: "#3a2a14" }, "ui.linenr": "gray",
   "ui.linenr.selected": "yellow",
   "ui.statusline": { fg: "white", bg: "dark-gray" },
+  "ui.statusline.active": { fg: "white", bg: "dark-gray" },
+  "ui.statusline.inactive": { fg: "gray", bg: "dark-gray" },
   "ui.statusline.normal": { fg: "black", bg: "blue" },
   "ui.statusline.insert": { fg: "black", bg: "green" },
   "ui.statusline.select": { fg: "black", bg: "yellow" },
