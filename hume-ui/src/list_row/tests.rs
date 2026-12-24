@@ -1,12 +1,14 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use hume_core::TruncateEnd;
 use hume_engine::render::Canvas;
 use hume_engine::theme::{ScopeRegistry, Theme};
 use hume_engine::types::ResolvedStyle;
-use hume_grid::{Grid, Rect};
+use hume_grid::{Grid, Rect, Rgb};
+use hume_rope::spanned::SpannedText;
 
-use super::{ListRow, paint_styled_row};
+use super::{ListRow, SpanScopes, draw_row, paint_styled_row};
 use crate::symbols_in;
 
 fn style() -> ResolvedStyle {
@@ -94,4 +96,46 @@ fn styled_runs_stop_at_the_right_edge() {
     );
 
     insta::assert_snapshot!(symbols_in(&buf, Rect::new(0, 1, 8, 1)), @"abc");
+}
+
+/// A span with no selected scope stands out on the selected row too, as a
+/// search match does in a picker's rows.
+#[test]
+fn a_span_without_a_selected_scope_keeps_its_colors_on_the_selected_row() {
+    let colors = |fg, bg| ResolvedStyle {
+        fg: Some(fg),
+        bg: Some(bg),
+        ..Default::default()
+    };
+    let span = colors(Rgb(1, 0, 0), Rgb(2, 0, 0));
+    let selected = colors(Rgb(3, 0, 0), Rgb(4, 0, 0));
+    let mut registry = ScopeRegistry::new();
+    let scopes = SpanScopes {
+        scope: registry.intern("ui.cursor.match.search"),
+        selected: None,
+    };
+    let mut theme = Theme::new(HashMap::from([("ui.cursor.match.search", span)]));
+    theme.bake(&registry);
+    let row = ListRow::styled(SpannedText::new("abc".to_string(), vec![(1, 2, scopes)]).unwrap());
+    let mut grid = Grid::new(3, 1);
+    let mut canvas = Canvas::new(&mut grid, theme.ui().invisible, None);
+
+    draw_row(
+        &mut canvas,
+        Rect::new(0, 0, 3, 1),
+        Some(&row),
+        &theme,
+        true,
+        selected,
+        style(),
+    );
+
+    let shown = [0, 1, 2].map(|x| {
+        let style = grid[(x, 0)].style();
+        (style.fg, style.bg)
+    });
+    assert_eq!(
+        shown,
+        [selected, span, selected].map(|style| (style.fg, style.bg))
+    );
 }

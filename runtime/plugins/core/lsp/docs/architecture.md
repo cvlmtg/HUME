@@ -152,7 +152,9 @@ The wire shape (`{uri, range}` versus `{targetUri, targetRange}`) is decoded by 
   grapheme column, because counting graphemes would mean reading a file that may never be
   opened. `lsp/place-row` is the drawer row: the same text, as one `markup.italic` span
   over the whole row when the place's `'buffer` is `#f`, because its column is the wire
-  character. `lsp/place-display` stays plain text for the workspace-symbols picker.
+  character. The span takes `ui.menu.selected` on the selected row, since a theme's
+  `markup.italic` color can match that row's background. `lsp/place-display` stays plain
+  text for the workspace-symbols picker.
 - **Where it opens.** The drawer opens on `(focused-pane)`, not the request's invocation
   pane. The goto requests carry no `#:require-focus`, so a slow response still completes
   after the user looked elsewhere, and the drawer appears where the user is.

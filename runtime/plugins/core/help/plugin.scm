@@ -100,7 +100,8 @@
 (define (help/open-place! pane place)
   (help/visit! pane (cons (help/place-page place) (help/place-line place))))
 
-;;; A picker row: its text with the page title in parentheses, in italics.
+;;; A picker row: its text with the page title in parentheses, in italics
+;;; unless the row is selected.
 (define (help/render-rows rows budget query)
   (map (lambda (row)
          (let* ([text (car row)]
@@ -108,7 +109,7 @@
            (hash 'text text
                  'spans (list (hash 'start-char (- end (string-length (help/place-title (cdr row))) 2)
                                     'end-char end
-                                    'scope "markup.italic")))))
+                                    'scope "markup.italic" 'selected-scope "ui.text.focus")))))
        rows))
 
 (define (help/pick! pane entries)

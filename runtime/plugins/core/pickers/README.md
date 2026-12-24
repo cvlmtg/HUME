@@ -69,8 +69,9 @@ payload is the [buffer value](../README.md#pane-values-vs-buffer-values) `(buffe
 hands, which the handler switches to directly.
 
 Rows take `:ls`'s scopes through the picker's `#:render`: an unsaved buffer takes the
-warning scopes, otherwise the buffer the picker opened from is
-bold. A buffer closed while the picker is open (`buffer-live?` is `#f`) keeps a plain row,
+warning scopes, otherwise the buffer the picker opened from is bold, or `ui.text.focus`
+on the selected row, since a theme's `markup.bold` color can match that row's background. A
+buffer closed while the picker is open (`buffer-live?` is `#f`) keeps a plain row,
 since `buffer-dirty?` raises for it.
 
 ### Git-modified files

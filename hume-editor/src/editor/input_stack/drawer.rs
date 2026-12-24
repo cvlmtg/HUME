@@ -9,7 +9,7 @@ use termina::event::{KeyCode, Modifiers};
 
 use hume_core::{BufferId, HostToken, NonEmpty, Severity, TruncateEnd};
 use hume_engine::pipeline::EngineView;
-use hume_engine::theme::{ScopeRegistry, diagnostic_scopes};
+use hume_engine::theme::{ScopeRegistry, diagnostic_scopes, ui_scopes};
 use hume_engine::types::EditorMode;
 use hume_rope::spanned::SpannedText;
 use hume_scripting::host::{DrawerItems, SetError};
@@ -577,7 +577,7 @@ impl EditorState {
     /// order. A row's number is the one `:b <n>` resolves. An unsaved
     /// buffer's row is `diagnostic.warning.message-text`, and the whole row
     /// `diagnostic.warning.message` while selected. The current buffer's row
-    /// is otherwise `markup.bold`.
+    /// is otherwise `markup.bold`, and `ui.menu.selected` while selected.
     fn buffer_list(&self, current: BufferId, registry: &mut ScopeRegistry) -> BufferList {
         let alternate = self.buffers.second_most_recent();
         let (rows, buffers) = self
@@ -618,7 +618,7 @@ impl EditorState {
                 } else if id == current {
                     let scopes = SpanScopes {
                         scope: registry.intern("markup.bold"),
-                        selected: None,
+                        selected: Some(registry.intern(ui_scopes::MENU_SELECTED)),
                     };
                     whole_row(row, scopes)
                 } else {

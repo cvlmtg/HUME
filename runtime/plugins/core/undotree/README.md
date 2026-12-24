@@ -81,7 +81,7 @@ Rows are displays, hashmaps of `'text` and `'spans`, styled with these scopes:
 
 | Part | Scope | `'selected-scope` |
 |---|---|---|
-| The graph, without its padding | `markup.bold` | |
+| The graph, without its padding | `markup.bold` | the row's, or `ui.menu.selected` when it has none |
 | `@` | `diagnostic.warning.message-text` | `diagnostic.warning.message` |
 | `S` | `diagnostic.info.message-text` | `diagnostic.info.message` |
 | The row | | `diagnostic.warning.message` when it has `@`, else `diagnostic.info.message` when it has `S` |

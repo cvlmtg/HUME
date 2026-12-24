@@ -993,7 +993,8 @@ fn buffers_picker_lists_switches_and_disambiguates() {
 
 /// Rows take `:ls`'s scopes: an unsaved buffer's whole row is
 /// `diagnostic.warning.message-text`, and `diagnostic.warning.message` while
-/// selected, and the current buffer's row is otherwise `markup.bold`.
+/// selected, and the current buffer's row is otherwise `markup.bold`, and
+/// `ui.text.focus` while selected.
 #[test]
 fn buffers_picker_rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warning() {
     const UNSAVED_TEXT: &str = "diagnostic.warning.message-text";
@@ -1037,7 +1038,7 @@ fn buffers_picker_rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warn
         &[
             (Some(UNSAVED), &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))]),
             (None, &[]),
-            (None, &[(0, current, "markup.bold", None)]),
+            (None, &[(0, current, "markup.bold", Some("ui.text.focus"))]),
         ],
     );
 

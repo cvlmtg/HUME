@@ -25,8 +25,6 @@ use std::path::{Path, PathBuf};
 use super::*;
 use hume_lsp::backend::ServerId;
 use hume_lsp::test_util::RecordingLspBackend;
-use hume_rope::spanned::SpannedText;
-use hume_ui::list_row::{ListRow, SpanScopes};
 
 /// `"e\u{0301}\u{1D11E}x"`: 'e' + a combining acute accent (one grapheme
 /// cluster, two `char`s, two UTF-16 units) then a musical-symbol astral
@@ -242,7 +240,7 @@ fn references_drawer_measures_open_buffers_and_echoes_wire_columns_for_unopened_
 
 /// An open target's row is plain text, and an unopened target's row, whose
 /// column is the wire `character` 11 shown as `12`, is one `markup.italic`
-/// span over its whole text.
+/// span over its whole text, `ui.menu.selected` while it is the selected row.
 #[test]
 fn references_drawer_scopes_an_unopened_targets_row_as_markup_italic() {
     let tmp = tempfile::tempdir().unwrap();
@@ -261,30 +259,14 @@ fn references_drawer_scopes_an_unopened_targets_row_as_markup_italic() {
     let texts = drawer_rows(&ed);
     assert_eq!(texts.len(), 2, "{texts:?}");
     assert!(texts[1].ends_with("other.rs:1:12"), "{texts:?}");
-    let italic = ed
-        .view
-        .registry
-        .get("markup.italic")
-        .expect("the unopened row interned its span's scope");
     let end = texts[1].chars().count();
-    let expected = vec![
-        ListRow::plain(texts[0].clone()),
-        ListRow::styled(
-            SpannedText::new(
-                texts[1].clone(),
-                vec![(
-                    0,
-                    end,
-                    SpanScopes {
-                        scope: italic,
-                        selected: None,
-                    },
-                )],
-            )
-            .unwrap(),
-        ),
-    ];
-    assert_eq!(listed_drawer_rows(&ed), expected);
+    assert_drawer_styles(
+        &mut ed,
+        &[
+            (None, &[]),
+            (None, &[(0, end, "markup.italic", Some("ui.menu.selected"))]),
+        ],
+    );
 }
 
 /// A wire `character` past the line's end shows the column goto lands on:

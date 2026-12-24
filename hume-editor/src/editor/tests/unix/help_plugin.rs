@@ -388,8 +388,8 @@ fn a_picker_row_shows_its_page_and_section_in_italics() {
     assert_picker_styles(
         &mut h.ed,
         &[
-            (None, &[(7, 29, "markup.italic", None)][..]),
-            (None, &[(7, 17, "markup.italic", None)][..]),
+            (None, &[(7, 29, "markup.italic", Some("ui.text.focus"))][..]),
+            (None, &[(7, 17, "markup.italic", Some("ui.text.focus"))][..]),
         ],
     );
 }

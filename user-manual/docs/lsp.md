@@ -155,7 +155,7 @@ The list follows your edits. HUME asks the language server again about the same 
 
 If nothing is found any more, the drawer closes with a message.
 
-A column from a file that is not open is the language server's own count, which can differ from HUME's when non-ASCII text comes before it on the line. The list gives the rows from files that are not open the `markup.italic` scope, so a theme can set them apart from the others.
+A column from a file that is not open is the language server's own count, which can differ from HUME's when non-ASCII text comes before it on the line. The list gives the rows from files that are not open the `markup.italic` scope, so a theme can set them apart from the others. The selected row has `ui.menu.selected`, whichever file it is from.
 
 ### Completion and hints
 

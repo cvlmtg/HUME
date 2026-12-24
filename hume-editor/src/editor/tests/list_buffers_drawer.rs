@@ -90,7 +90,8 @@ fn rows_mark_current_alternate_and_dirty() {
     ");
 }
 
-/// The current buffer's row is `markup.bold`. An unsaved buffer's row is
+/// The current buffer's row is `markup.bold`, and `ui.menu.selected` while
+/// it is the selected row. An unsaved buffer's row is
 /// `diagnostic.warning.message-text`, and while it is the selected row the
 /// whole row, its text included, is `diagnostic.warning.message`. The unsaved
 /// scopes win on the current buffer.
@@ -115,7 +116,10 @@ fn rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warning() {
         &[
             (Some(UNSAVED), &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))]),
             (None, &[]),
-            (None, &[(0, current, "markup.bold", None)]),
+            (
+                None,
+                &[(0, current, "markup.bold", Some("ui.menu.selected"))],
+            ),
         ],
     );
 

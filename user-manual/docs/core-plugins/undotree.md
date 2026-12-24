@@ -71,7 +71,7 @@ A theme styles the drawer with these scopes:
 
 | Part | Scope | On the selected row |
 |---|---|---|
-| The graph | `markup.bold` | |
+| The graph | `markup.bold` | the whole row's scope, or `ui.menu.selected` when the row has no marker |
 | `@` | `diagnostic.warning.message-text` | `diagnostic.warning.message` |
 | `S` | `diagnostic.info.message-text` | `diagnostic.info.message` |
 | The whole row | | `diagnostic.warning.message` when it has `@`, or `diagnostic.info.message` when it has only `S` |

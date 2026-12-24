@@ -91,7 +91,8 @@
                  'selected-scope "diagnostic.warning.message")]
           [(equal? buffer current)
            (hash 'text text
-                 'spans (list (hash 'start-char 0 'end-char (string-length text) 'scope "markup.bold")))]
+                 'spans (list (hash 'start-char 0 'end-char (string-length text)
+                                    'scope "markup.bold" 'selected-scope "ui.text.focus")))]
           [else text])))
 
 (define-command! "pickers/buffers"

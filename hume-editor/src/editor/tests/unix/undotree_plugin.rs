@@ -370,7 +370,8 @@ const SAVED: (&str, Option<&str>) = (
     Some("diagnostic.info.message"),
 );
 
-/// The graph is `markup.bold`. `@` is `diagnostic.warning.message-text` and
+/// The graph is `markup.bold`, and takes its row's own style while that row
+/// is the selected one. `@` is `diagnostic.warning.message-text` and
 /// `S` is `diagnostic.info.message-text`, each `.message` in place of
 /// `.message-text` while its row is the selected one, and the selected row
 /// takes the `.message` scope of its marker. The rows are those of
@@ -389,12 +390,15 @@ fn undotree_scopes_the_graph_and_markers() {
         &[
             (
                 CURRENT.1,
-                &[(1, 2, "markup.bold", None), (6, 7, CURRENT.0, CURRENT.1)],
+                &[
+                    (1, 2, "markup.bold", CURRENT.1),
+                    (6, 7, CURRENT.0, CURRENT.1),
+                ],
             ),
-            (None, &[(1, 4, "markup.bold", None)]),
+            (None, &[(1, 4, "markup.bold", Some("ui.menu.selected"))]),
             (
                 SAVED.1,
-                &[(1, 4, "markup.bold", None), (7, 8, SAVED.0, SAVED.1)],
+                &[(1, 4, "markup.bold", SAVED.1), (7, 8, SAVED.0, SAVED.1)],
             ),
         ],
     );
@@ -414,7 +418,7 @@ fn undotree_scopes_both_markers_on_one_row() {
         &[(
             CURRENT.1,
             &[
-                (1, 2, "markup.bold", None),
+                (1, 2, "markup.bold", CURRENT.1),
                 (4, 5, CURRENT.0, CURRENT.1),
                 (5, 6, SAVED.0, SAVED.1),
             ],

@@ -31,7 +31,7 @@
         text
         (hash 'text text
               'spans (list (hash 'start-char 0 'end-char (string-length text)
-                                 'scope "markup.italic"))))))
+                                 'scope "markup.italic" 'selected-scope "ui.menu.selected"))))))
 
 ;; `counts` and `lines` are keyed by buffer; `lsp/set-places!` fills them.
 (define-record-type <lsp/locations-session>
