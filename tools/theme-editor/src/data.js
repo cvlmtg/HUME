@@ -131,7 +131,6 @@ const DEFAULT_SC = {
   "ui.menu": { fg: "white", bg: "dark-gray" },
   "ui.menu.selected": { fg: "black", bg: "blue" },
   "ui.menu.scroll": { fg: "yellow", bg: "dark-gray" },
-  "ui.drawer": { fg: "white", bg: "dark-gray" },
   "ui.window": "gray", "ui.window.focused": "orange",
   "ui.tabline": "gray", "ui.tabline.active": { fg: "black", bg: "orange" },
   "ui.bufferline": "gray", "ui.bufferline.active": { fg: "black", bg: "orange" },

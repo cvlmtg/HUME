@@ -172,7 +172,6 @@ hint = "teal"
 
 "ui.popup.scroll" = { fg = "lavender", bg = "surface0" }
 "ui.menu.scroll" = { fg = "lavender", bg = "surface0" }
-"ui.drawer" = { fg = "text", bg = "mantle" }
 
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted

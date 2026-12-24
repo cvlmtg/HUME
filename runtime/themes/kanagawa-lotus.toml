@@ -155,7 +155,6 @@ hint = "lotusGreen"
 "ui.tabline.active" = { fg = "lotusInk0", bg = "lotusBlue1", modifiers = ["bold"] }
 
 "ui.popup.scroll" = { fg = "lotusInk1", bg = "lotusWhite2" }
-"ui.drawer" = { fg = "lotusInk0", bg = "lotusWhite1" }
 
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted

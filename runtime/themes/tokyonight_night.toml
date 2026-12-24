@@ -136,7 +136,6 @@ warning = { fg = "#e0af68" }
 "ui.tabline.active" = { fg = "fg", bg = "bg_visual", modifiers = ["bold"] }
 
 "ui.popup.scroll" = { fg = "fg_gutter", bg = "bg_dark" }
-"ui.drawer" = { fg = "fg", bg = "bg_dark" }
 
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted

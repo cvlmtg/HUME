@@ -53,7 +53,6 @@ pub const TABLINE_ACTIVE: &str = "ui.tabline.active";
 /// of leaving it unstyled.
 pub const BUFFERLINE: &str = "ui.bufferline";
 pub const BUFFERLINE_ACTIVE: &str = "ui.bufferline.active";
-pub const DRAWER: &str = "ui.drawer";
 pub const CURSORLINE_PRIMARY: &str = "ui.cursorline.primary";
 
 /// Every name above, in the theme editor catalog's "UI" display order. The
@@ -86,7 +85,6 @@ pub const ALL: &[&str] = &[
     TABLINE_ACTIVE,
     BUFFERLINE,
     BUFFERLINE_ACTIVE,
-    DRAWER,
     CURSORLINE_PRIMARY,
 ];
 

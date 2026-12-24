@@ -73,7 +73,7 @@ struct Ids {
 /// registry holding the three scopes, whose ids are returned with it.
 fn drawer_theme(span_style: Option<ResolvedStyle>, default: ResolvedStyle) -> (Theme, Ids) {
     let mut styles = HashMap::from([
-        ("ui.drawer", colors(DRAWER_FG, DRAWER_BG)),
+        ("ui.menu", colors(DRAWER_FG, DRAWER_BG)),
         ("ui.menu.selected", colors(SELECTED_FG, SELECTED_BG)),
         (
             SELECTED_SPAN_SCOPE,

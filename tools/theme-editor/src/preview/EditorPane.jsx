@@ -106,12 +106,12 @@ function PickerPanel({ theme }) {
 // The drawer — mirrors `DrawerWidget::render` (`drawer.rs`): a full-width
 // band docked directly above the statusline (rendered here as the pane's
 // last flex child, so it shrinks the buffer area above it rather than
-// floating over it), filled `ui.drawer` with no border and no title, a
+// floating over it), filled `ui.menu` with no border and no title, a
 // blank row 0 (the real drawer's only separation from the pane above), and
 // a full-width `ui.menu.selected` fill on the selected row.
 function DrawerBand({ theme }) {
-  const bg = bgc("ui.drawer", theme, baseBg(theme));
-  const fg = fgc("ui.drawer", theme, baseFg(theme));
+  const bg = bgc("ui.menu", theme, baseBg(theme));
+  const fg = fgc("ui.menu", theme, baseFg(theme));
   const selBg = bgc("ui.menu.selected", theme, bg);
   const selFg = fgc("ui.menu.selected", theme, fg);
 

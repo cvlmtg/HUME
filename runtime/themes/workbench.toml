@@ -10,7 +10,6 @@
 "ui.menu.selected" = { fg = "orange", bg = "black", modifiers = ["bold"] }
 "ui.menu.scroll" = { fg = "orange", bg = "white" }
 "ui.context" = { bg = "darker_blue" }
-"ui.drawer" = { fg = "white", bg = "blue" }
 "ui.selection" = { fg = "white", bg = "black" }
 "ui.selection.primary" = { fg = "orange", bg = "black" }
 "ui.cursor" = { fg = "black", bg = "white" }

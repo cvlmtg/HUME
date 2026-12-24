@@ -15,6 +15,9 @@
 //! unlike the popup/menu, the drawer stays open across `Enter` (Helix-style
 //! browse).
 //!
+//! It is styled as a menu: `ui.menu`, and `ui.menu.selected` for the selected
+//! row.
+//!
 //! Long-form text (e.g. hover overflow) is not a drawer use case. That's
 //! the docked popup (`popup-show! #:anchor 'bottom` or `'fit`, [`super::popup`]), a
 //! separate bottom band that keeps popup scroll/dismiss semantics instead of
@@ -85,7 +88,7 @@ impl ChromeProvider for DrawerWidget {
         let guard = self.data.read();
         let Some(state) = guard.as_ref() else { return };
 
-        let style = theme.resolve_by_name(Scope(ui_scopes::DRAWER));
+        let style = theme.resolve_by_name(Scope(ui_scopes::MENU));
         let selected_style = theme.resolve_by_name(Scope(ui_scopes::MENU_SELECTED));
         canvas.fill_rect_bg(area, style);
         // The frame takes the same cells with `popup-border` off, left as

@@ -169,7 +169,6 @@
 
 "ui.popup.scroll" = { fg = "yellow1", bg = "bg1" }
 "ui.menu.scroll" = { fg = "yellow1", bg = "bg2" }
-"ui.drawer" = { fg = "fg1", bg = "bg1" }
 
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted

@@ -105,7 +105,6 @@ These have no Helix equivalent:
 - `ui.popup.scroll`: scrollbar thumb on a scrolled hover popup (Helix only themes a scrollbar for `ui.menu`)
 - `ui.context`: background of the [scope header](syntax-highlighting.md#scope-headers) rows at the top of a pane, falling back to `ui.popup`
 - `ui.window.focused`: seam divider segments next to the focused pane, falling back to `ui.window`
-- `ui.drawer`: background and border of the bottom drawer, the list panel that shows diagnostics, references and similar lists
 - `ui.tabline` / `ui.tabline.active`: the tab bar's row and its active tab. An unset `.active` falls back to the base `ui.tabline` style, unlike the statusline separator below
 - `ui.statusline.search` / `.command` / `.sift`: the statusline tint for Search, Command and [Sift](modes.md#sift-mode) mode, which Helix doesn't have. Helix's own `ui.statusline.normal`/`.insert`/`.select` work too. `.select` colors Extend mode, HUME's name for Helix's Select mode
 - `ui.virtual.invisible`: the `<200b>`-style stand-in for a character the terminal must not be shown as itself (see [Buffer options](reference/settings.md#buffer-options))
@@ -117,6 +116,8 @@ These have no Helix equivalent:
 - `markup.raw.block.line`: the whole-line background tint behind a fenced code block in the Markdown preview. Left undefined, it paints nothing
 - `diagnostic.error.message` / `.warning.message` / `.info.message` / `.hint.message` and their `.message-text` counterparts: the `:messages` log's severity badge and body text
 - `error.diagnostic.inline` / `warning.diagnostic.inline` / `info.diagnostic.inline` / `hint.diagnostic.inline`: the diagnostic summary shown at the end of an offending line. Separate from `diagnostic.error` and friends, which style the squiggle under the code itself, so the summary doesn't pick up that scope's underline. Each falls back to the matching `error`/`warning`/`info`/`hint` gutter color when unset
+
+The bottom drawer, the list panel that shows diagnostics, references and similar lists, has no scope of its own. It takes the menu's: `ui.menu`, and `ui.menu.selected` for the selected row.
 
 ### Helix scopes HUME doesn't read
 

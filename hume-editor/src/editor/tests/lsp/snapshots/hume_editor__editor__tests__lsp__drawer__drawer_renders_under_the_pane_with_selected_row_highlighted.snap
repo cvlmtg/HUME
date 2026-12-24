@@ -8,7 +8,7 @@ expression: render_two_row_drawer(true)
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>
-<fg=#ebdbb2,bg=#3c3836>┌──────────────────────────────────────┐</>
-<fg=#ebdbb2,bg=#3c3836>│</><fg=#b8bb26,bg=#3c3836,bold>src/a.rs:1: unused import             </><fg=#ebdbb2,bg=#3c3836>│</>
-<fg=#ebdbb2,bg=#3c3836>│src/b.rs:9: TODO                      │</>
+<fg=#ebdbb2,bg=#504945>┌──────────────────────────────────────┐</>
+<fg=#ebdbb2,bg=#504945>│</><fg=#b8bb26,bg=#3c3836,bold>src/a.rs:1: unused import             </><fg=#ebdbb2,bg=#504945>│</>
+<fg=#ebdbb2,bg=#504945>│src/b.rs:9: TODO                      │</>
 <fg=#3c3836,bg=#bdae93,bold>     1:5 *scratch* [+]            </><fg=#665c54,bg=#bdae93>│</><fg=#3c3836,bg=#bdae93,bold> NOR</>

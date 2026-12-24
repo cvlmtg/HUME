@@ -146,7 +146,6 @@
 "ui.tabline.active" = { fg = "light-black", bg = "blue", modifiers = ["bold"] }
 
 "ui.popup.scroll" = { fg = "white", bg = "light-gray" }
-"ui.drawer" = { fg = "white", bg = "light-black" }
 
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted

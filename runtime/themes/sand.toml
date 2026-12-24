@@ -9,7 +9,6 @@
 "ui.menu.selected" = { fg = "bright_white", bg = "plum" }
 "ui.menu.scroll" = { fg = "sand", bg = "surface" }
 "ui.context" = { bg = "context" }
-"ui.drawer" = { fg = "white", bg = "surface" }
 "ui.selection" = { fg = "brown", bg = "white" }
 "ui.selection.primary" = { fg = "white", bg = "plum" }
 "ui.cursor" = { fg = "white", bg = "muted" }

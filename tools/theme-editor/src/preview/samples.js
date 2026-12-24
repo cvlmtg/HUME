@@ -215,7 +215,7 @@ export const DRAWER_ROWS = [
   "hume-editor/src/ui/picker_panel.rs:109:1  fn panel_geometry(pane_area: Rect)",
   "hume-engine/src/style/mod.rs:286:1  fn cursor_cell_style(theme, mode, is_primary)",
   "hume-engine/src/pipeline/mod.rs:344:5   let bottom_edge = area.bottom() - 1;",
-  "runtime/themes/sand.toml:11:1       \"ui.drawer\" = { fg = \"text\", bg = \"surface\" }",
+  "runtime/themes/sand.toml:8:1        \"ui.menu\" = { fg = \"white\", bg = \"surface\" }",
 ];
 
 // The two panes shown in the neighbor column, in the same `{ n, t }` line

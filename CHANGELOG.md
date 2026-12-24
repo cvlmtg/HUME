@@ -21,6 +21,9 @@ This is the last beta planned to have breaking changes. After some testing and p
 - `PageUp` and `PageDown` record no jump, as `Ctrl-d` and `Ctrl-u` never did: `Ctrl-o` after one goes to the jump before it, so scroll back to return.
 - A key bound in `'extend` runs its command extending, as every other key does in Extend mode. To keep a motion from extending there, bind a command of your own that calls it with `#:extend #f`.
 
+**Themes**
+- The `ui.drawer` scope is removed: the bottom drawer takes `ui.menu`, as its selected row already took `ui.menu.selected`. Drop `ui.drawer` from your theme, and style `ui.menu` instead.
+
 **Plugins & scripting**
 - `bind-key-extend!` and `bind-keys-extend!` are removed. Bind the key to a command of your own that calls the other with `#:extend #t`, as in `(call! "select-line" pane #:count count #:extend #t)`.
 - Renamed functions: `buffer-selections` → `pane-selections`, `buffer-cursor-line` → `pane-cursor-line`, `command-exists?` → `name-exists?`, `diagnostics-for-buffer` → `buffer-diagnostics`, `diagnostic-counts` → `buffer-diagnostic-counts`, `viewport-range` → `pane-viewport-range`, `selections-linewise?` → `pane-selections-linewise?`, `selections-charwise?` → `pane-selections-charwise?`, `show-popup!` → `popup-show!`, `close-popup!` → `popup-close!`, `show-menu!` → `menu-show!`, `close-menu!` → `menu-close!`, `show-drawer-list!` → `drawer-show-list!`, `update-drawer-list!` → `drawer-update-list!`, `close-drawer!` → `drawer-close!`, `picker!` → `picker-show!`, `live-picker!` → `picker-show-live!`, `prompt!` → `prompt-show!`. Rename them in your scripts.

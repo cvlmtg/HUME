@@ -4,7 +4,6 @@
 "ui.popup" = { fg = "fg", bg = "surface" }
 "ui.menu" = { fg = "fg", bg = "surface" }
 "ui.menu.selected" = { fg = "fg", bg = "plum" }
-"ui.drawer" = { fg = "fg", bg = "surface" }
 "ui.selection" = { fg = "bg", bg = "fg" }
 "ui.selection.primary" = { fg = "fg", bg = "plum" }
 "ui.cursor" = { fg = "fg", bg = "muted" }

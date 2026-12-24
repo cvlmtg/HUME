@@ -157,7 +157,6 @@ hint = "waveAqua1"
 "ui.tabline.active" = { fg = "oldWhite", bg = "sumiInk4", modifiers = ["bold"] }
 
 "ui.popup.scroll" = { fg = "oldWhite", bg = "sumiInk0" }
-"ui.drawer" = { fg = "fujiWhite", bg = "sumiInk0" }
 
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted

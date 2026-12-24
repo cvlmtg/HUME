@@ -113,7 +113,6 @@
 
 "ui.popup.scroll" = { fg = "nord3", bg = "nord4" }
 "ui.menu.scroll" = { fg = "nord3", bg = "nord4" }
-"ui.drawer" = { fg = "nord0", bg = "nord5" }
 
 # Gutter diagnostic signs.
 "error" = { fg = "nord11" }

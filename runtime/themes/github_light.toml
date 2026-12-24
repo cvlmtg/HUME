@@ -127,7 +127,6 @@ error = "danger.fg"
 "ui.tabline.active" = { fg = "fg.default", bg = "canvas.default", modifiers = ["bold"] }
 
 "ui.popup.scroll" = { fg = "neutral.emphasis", bg = "scale.gray.0" }
-"ui.drawer" = { fg = "fg.default", bg = "canvas.subtle" }
 
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted
