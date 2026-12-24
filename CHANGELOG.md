@@ -126,6 +126,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - `Enter` typed right after a picker's query, as a macro types it, accepts a row of that query, rather than a row shown before it or none.
 - A live picker whose source fills it with `picker-push!` stops showing "refreshing" once its rows arrive.
 - The selected row of a list, such as the current buffer's in `:ls`, stays readable in themes that color bold or italic text.
+- The selected row of a menu, drawer or picker keeps the list's own text or background color when the theme's selected style doesn't set one, rather than taking the terminal's.
 
 ## [0.24.0] - 2026-12-12
 

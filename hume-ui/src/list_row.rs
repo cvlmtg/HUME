@@ -111,9 +111,11 @@ impl ListRow {
 
 /// Paint one list row over `area`, one cell row tall: a highlight bar
 /// across it when `is_selected`, then the row's runs up to its right edge,
-/// each layered over `selected_style` when `is_selected` or `base_style`
-/// otherwise. The row's selected scope replaces `selected_style`. `None` is
-/// a row not rendered yet, which paints only its highlight.
+/// each layered over the row's style. That is `base_style`, with
+/// `selected_style` layered over it when `is_selected`, so a color the
+/// selected style leaves unset stays the row's own. The row's selected scope
+/// replaces `selected_style`. `None` is a row not rendered yet, which paints
+/// only its highlight.
 pub(crate) fn draw_row(
     canvas: &mut Canvas,
     area: Rect,
@@ -127,8 +129,9 @@ pub(crate) fn draw_row(
         let selected_style = row
             .and_then(|row| row.selected_scope)
             .map_or(selected_style, |scope| theme.resolve(scope));
-        canvas.fill_rect_bg(area, selected_style);
-        selected_style
+        let row_style = base_style.layer(selected_style);
+        canvas.fill_rect_bg(area, row_style);
+        row_style
     } else {
         base_style
     };

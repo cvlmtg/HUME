@@ -139,3 +139,40 @@ fn a_span_without_a_selected_scope_keeps_its_colors_on_the_selected_row() {
         [selected, span, selected].map(|style| (style.fg, style.bg))
     );
 }
+
+/// A color the selected style leaves unset is the row's own, on its text and
+/// on the rest of the highlight bar.
+#[test]
+fn a_selected_style_keeps_the_row_colors_it_does_not_set() {
+    let (base_fg, base_bg) = (Some(Rgb(1, 0, 0)), Some(Rgb(2, 0, 0)));
+    let (fg, bg) = (Some(Rgb(3, 0, 0)), Some(Rgb(4, 0, 0)));
+    let colors = |fg, bg| ResolvedStyle {
+        fg,
+        bg,
+        ..Default::default()
+    };
+    let theme = Theme::default();
+    let row = ListRow::plain("a".into());
+
+    for (selected, expected) in [
+        (colors(fg, None), (fg, base_bg)),
+        (colors(None, bg), (base_fg, bg)),
+    ] {
+        let mut grid = Grid::new(2, 1);
+        let mut canvas = Canvas::new(&mut grid, theme.ui().invisible, None);
+        draw_row(
+            &mut canvas,
+            Rect::new(0, 0, 2, 1),
+            Some(&row),
+            &theme,
+            true,
+            selected,
+            colors(base_fg, base_bg),
+        );
+        let shown = [0, 1].map(|x| {
+            let style = grid[(x, 0)].style();
+            (style.fg, style.bg)
+        });
+        assert_eq!(shown, [expected, expected], "selected style {selected:?}");
+    }
+}

@@ -635,3 +635,43 @@ fn a_rendered_rows_span_layers_over_ui_text_focus() {
     }
     assert!(!italic(1) && !italic(4), "outside the span");
 }
+
+/// A selected style with no background keeps the panel's, which the row's
+/// own `ui.text` does not carry.
+#[test]
+fn a_selected_row_without_a_background_keeps_the_panels() {
+    let panel_bg = Rgb(1, 0, 0);
+    let selected_fg = Rgb(2, 0, 0);
+    let theme = Theme::default();
+    let mut buf = Grid::new(20, 20);
+    let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
+    let geo = PanelGeometry {
+        rect: rect(0, 0, 10, 5),
+        list_rows: 2,
+    };
+    let s = state("", &["ab"], Some(0), &geo);
+    draw_picker_panel(
+        &mut canvas,
+        &s,
+        PickerStyles {
+            background: ResolvedStyle {
+                bg: Some(panel_bg),
+                ..Default::default()
+            },
+            text: resolved(Rgb(3, 0, 0)),
+            selected: resolved(selected_fg),
+            ..styles()
+        },
+        &theme,
+    );
+
+    // The list's first row sits below the input row, inside the frame.
+    for x in [1, 2, 5] {
+        let style = buf[(x, 2)].style();
+        assert_eq!(
+            (style.fg, style.bg),
+            (Some(selected_fg), Some(panel_bg)),
+            "x={x}"
+        );
+    }
+}

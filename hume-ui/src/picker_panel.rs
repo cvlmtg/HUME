@@ -290,6 +290,9 @@ pub(in crate::picker_panel) fn draw_picker_panel(
         canvas.write_text_run(counts_x, input_y, counts, styles.text, inner_right);
     }
 
+    // `ui.text` sets no background in most themes, so a row's own style takes
+    // the panel's: a selected style without a background shows it.
+    let row_style = styles.background.layer(styles.text);
     for (i, row) in state.rows.iter().take(state.list_rows).enumerate() {
         // Row 0 of `inner` is the input line (`input_y`); the list starts on
         // the row below it.
@@ -301,7 +304,7 @@ pub(in crate::picker_panel) fn draw_picker_panel(
             theme,
             state.selected_row == Some(i),
             styles.selected,
-            styles.text,
+            row_style,
         );
     }
 }
