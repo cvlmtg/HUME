@@ -69,7 +69,7 @@ Without `core:git-diff` the drawer works the same, and opening it shows a messag
 
 A theme styles the drawer with these scopes:
 
-| Part | Scope | The whole row, when selected |
-|---|---|---|
-| `@` | `info` | `info.badge` |
-| `S` | `hint` | `hint.badge`, unless the row also has `@` |
+| Part | Scope |
+|---|---|
+| `@` | `info` |
+| `S` | `hint` |

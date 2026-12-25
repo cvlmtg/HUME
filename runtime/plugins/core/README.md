@@ -145,20 +145,20 @@ A picker, drawer or menu row names a scope only for what the row or a part of it
 never for its look, and each meaning has one scope in every list. `:ls` follows the same
 table.
 
-| Meaning | `'scope` | `'selected-scope` |
-|---|---|---|
-| Unsaved | `warning` | `warning.badge` |
-| Current | `info` | `info.badge` |
-| Saved | `hint` | `hint.badge` |
-| Secondary text, or a column that is only approximate | `comment` | |
-| Severity | `error`, `warning`, `info`, `hint` | |
-| Symbol kind | `type` | |
-| Git status | `diff.plus`, `diff.minus`, `diff.delta` | |
-| Keys | `markup.raw.inline` | |
+| Meaning | `'scope` |
+|---|---|
+| Unsaved | `warning` |
+| Current | `info` |
+| Saved | `hint` |
+| Secondary text, or a column that is only approximate | `comment` |
+| Severity | `error`, `warning`, `info`, `hint` |
+| Symbol kind | `type` |
+| Git status | `diff.plus`, `diff.minus`, `diff.delta` |
+| Keys | `markup.raw.inline` |
 
-Only a row carries a `'selected-scope`, for the three states. A row that has two of them
-takes the one higher in the table. A span carries none, so on the selected row its text
-takes the row's own style and stays readable in every theme.
+A row that is both unsaved and current takes the unsaved scope. The selected row takes the
+list's own style, and no span carries a `'selected-scope`: these scopes set a text color
+chosen for the list's background, which can match the selected row's.
 
 ### Debouncing
 

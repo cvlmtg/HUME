@@ -415,19 +415,15 @@ fn a_render_proc_may_return_styled_rows() {
                           (hashmap (make-default-comparator) 'text text
                                 'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 3 'scope "keyword"
                                                    'selected-scope "markup.bold"))
-                                'scope "comment"
-                                'selected-scope "warning.badge")
+                                'scope "comment")
                           text)))
                   rows))"#,
     );
     frame(&mut ed, WIDTH, HEIGHT);
     assert_eq!(visible(3), 3, "setup: the band shows every row");
 
-    let styled: ExpectedRow = (
-        (Some("comment"), Some("warning.badge")),
-        &[(0, 3, "keyword", Some("markup.bold"))],
-    );
-    assert_drawer_styles(&mut ed, &[styled, (NO_ROW_SCOPES, &[]), styled]);
+    let styled: ExpectedRow = (Some("comment"), &[(0, 3, "keyword", Some("markup.bold"))]);
+    assert_drawer_styles(&mut ed, &[styled, (None, &[]), styled]);
 }
 
 /// The error names the failing row by its index in the drawer, not in the

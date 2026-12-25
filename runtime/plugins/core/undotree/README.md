@@ -80,10 +80,10 @@ Each row is, left to right:
 Rows are displays, hashmaps of `'text` and `'spans`, styled with these scopes (see
 [List row scopes](../README.md#list-row-scopes)):
 
-| Part | `'scope` | The row's `'selected-scope` |
-|---|---|---|
-| `@` | `info` | `info.badge` |
-| `S` | `hint` | `hint.badge`, unless the row has `@` |
+| Part | `'scope` |
+|---|---|
+| `@` | `info` |
+| `S` | `hint` |
 
 Here the current revision is 4 and the saved one is 0:
 

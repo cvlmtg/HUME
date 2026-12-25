@@ -262,10 +262,7 @@ fn references_drawer_scopes_an_unopened_targets_column_as_a_comment() {
     let end = texts[1].chars().count();
     assert_drawer_styles(
         &mut ed,
-        &[
-            (NO_ROW_SCOPES, &[]),
-            (NO_ROW_SCOPES, &[(end - 2, end, "comment", None)]),
-        ],
+        &[(None, &[]), (None, &[(end - 2, end, "comment", None)])],
     );
 }
 

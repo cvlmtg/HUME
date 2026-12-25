@@ -388,8 +388,8 @@ fn a_picker_row_dims_its_page_and_section() {
     assert_picker_styles(
         &mut h.ed,
         &[
-            (NO_ROW_SCOPES, &[(7, 29, "comment", None)][..]),
-            (NO_ROW_SCOPES, &[(7, 17, "comment", None)][..]),
+            (None, &[(7, 29, "comment", None)][..]),
+            (None, &[(7, 17, "comment", None)][..]),
         ],
     );
 }

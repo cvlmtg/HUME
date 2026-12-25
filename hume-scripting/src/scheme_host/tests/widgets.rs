@@ -20,7 +20,6 @@ fn plain(text: &str) -> RowDisplay {
     RowDisplay {
         content: SpannedText::plain(text.to_owned()),
         scope: None,
-        selected_scope: None,
     }
 }
 
@@ -177,7 +176,7 @@ fn menu_show_hands_the_host_its_rows_payloads_and_procedure() {
                                             'spans (list (hashmap (make-default-comparator)
                                                                   'start-char 0 'end-char 1
                                                                   'scope "s" 'selected-scope "t"))
-                                            'scope "r" 'selected-scope "u")
+                                            'scope "r")
                                    'y))
                        (lambda (item token) (set! chosen item))))
            (menu-close! t)"#,
@@ -197,7 +196,6 @@ fn menu_show_hands_the_host_its_rows_payloads_and_procedure() {
         )
         .expect("the span fits"),
         scope: Some("r".to_owned()),
-        selected_scope: Some("u".to_owned()),
     };
     assert_eq!(
         editor.calls,
@@ -261,7 +259,7 @@ fn a_menu_row_and_its_text_and_scopes_may_be_symbols_read_as_their_names() {
                                   'text 'bc
                                   'spans (list (hashmap (make-default-comparator)
                                                         'start-char 0 'end-char 1 'scope 's))
-                                  'scope 'r 'selected-scope 'u)
+                                  'scope 'r)
                          'y))
              (lambda (item token) item))"#,
     );
@@ -279,7 +277,6 @@ fn a_menu_row_and_its_text_and_scopes_may_be_symbols_read_as_their_names() {
         )
         .expect("the span fits"),
         scope: Some("r".to_owned()),
-        selected_scope: Some("u".to_owned()),
     };
     assert_eq!(
         editor.calls,
@@ -291,14 +288,13 @@ fn a_menu_row_and_its_text_and_scopes_may_be_symbols_read_as_their_names() {
 }
 
 #[test]
-fn a_row_display_without_spans_keeps_its_scopes() {
+fn a_row_display_without_spans_keeps_its_scope() {
     let (mut host, mut editor) = opened();
     run_on(
         &mut host,
         &mut editor,
         r#"(menu-show! (open-pane)
-             (list (cons (hashmap (make-default-comparator) 'text "a" 'scope "r"
-                                  'selected-scope "u")
+             (list (cons (hashmap (make-default-comparator) 'text "a" 'scope "r")
                          'x))
              (lambda (item token) item))"#,
     );
@@ -309,7 +305,6 @@ fn a_row_display_without_spans_keeps_its_scopes() {
             items: vec![RowDisplay {
                 content: SpannedText::plain("a".to_owned()),
                 scope: Some("r".to_owned()),
-                selected_scope: Some("u".to_owned()),
             }],
         }]
     );
@@ -329,11 +324,11 @@ fn a_menu_row_is_refused_for_each_way_it_can_be_wrong() {
         ),
         (
             "(list (cons 5 'x))",
-            "items 0: expected a string or a hashmap with keys from 'text 'spans 'scope 'selected-scope 5",
+            "items 0: expected a string or a hashmap with keys from 'text 'spans 'scope 5",
         ),
         (
             r#"(list (cons (hashmap (make-default-comparator) 'text "a" 'bogus 1) 'x))"#,
-            "items 0: unknown key 'bogus, expected one of 'text 'spans 'scope 'selected-scope",
+            "items 0: unknown key 'bogus, expected one of 'text 'spans 'scope",
         ),
         (
             r#"(list (cons (hashmap (make-default-comparator) 'text "abc"

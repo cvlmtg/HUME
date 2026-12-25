@@ -24,13 +24,13 @@ use crate::{Callback, Rooted};
 pub(crate) const ITEMS: &str = "items";
 
 /// The keys of a hashmap row display.
-pub(crate) const ROW_DISPLAY_KEYS: &[&str; 4] = &["text", "spans", "scope", "selected-scope"];
+pub(crate) const ROW_DISPLAY_KEYS: &[&str; 3] = &["text", "spans", "scope"];
 
 /// The keys of one span of a hashmap row display.
 pub(crate) const ROW_SPAN_KEYS: &[&str; 4] = &[START_CHAR, END_CHAR, "scope", "selected-scope"];
 
 /// A row's display from its `text`, its `spans` (each a `(start, end,
-/// scopes)` of char offsets into `text`) and the scopes of the row. A span
+/// scopes)` of char offsets into `text`) and the scope of the row. A span
 /// that does not fit `text` is an error naming it by its place in the list
 /// `spans_label` labels.
 pub(crate) fn row_display(
@@ -38,12 +38,10 @@ pub(crate) fn row_display(
     spans: Vec<(usize, usize, RowSpanScopes)>,
     spans_label: &dyn fmt::Display,
     scope: Option<String>,
-    selected_scope: Option<String>,
 ) -> Result<RowDisplay, String> {
     Ok(RowDisplay {
         content: spanned_text(text, spans, spans_label)?,
         scope,
-        selected_scope,
     })
 }
 

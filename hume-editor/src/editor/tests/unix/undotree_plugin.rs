@@ -361,13 +361,10 @@ fn undotree_opens_on_current_revision() {
     assert_eq!(ed.state.input.drawer().unwrap().selected, 0);
 }
 
-const CURRENT_TEXT: &str = "info";
-const CURRENT: Option<&str> = Some("info.badge");
-const SAVED_TEXT: &str = "hint";
-const SAVED: Option<&str> = Some("hint.badge");
+const CURRENT: &str = "info";
+const SAVED: &str = "hint";
 
-/// `@` takes the info scope and `S` the hint one, and the selected row takes
-/// the `.badge` scope of its marker. The rows are those of
+/// `@` takes the `info` scope and `S` the `hint` one. The rows are those of
 /// `undotree_opens_on_current_revision`: after the leading space, the graph
 /// column is 3 wide, so `@` sits at char 6 and `S` at char 7.
 #[test]
@@ -381,15 +378,15 @@ fn undotree_scopes_the_markers() {
     assert_drawer_styles(
         &mut ed,
         &[
-            ((None, CURRENT), &[(6, 7, CURRENT_TEXT, None)]),
-            (NO_ROW_SCOPES, &[]),
-            ((None, SAVED), &[(7, 8, SAVED_TEXT, None)]),
+            (None, &[(6, 7, CURRENT, None)]),
+            (None, &[]),
+            (None, &[(7, 8, SAVED, None)]),
         ],
     );
 }
 
 /// On a fresh buffer the root row is current and saved: ` o  @S  ##`, with
-/// the two markers in adjacent cells. The selected row takes `@`'s scope.
+/// the two markers in adjacent cells.
 #[test]
 fn undotree_scopes_both_markers_on_one_row() {
     let tmp = tempfile::tempdir().unwrap();
@@ -399,10 +396,7 @@ fn undotree_scopes_both_markers_on_one_row() {
 
     assert_drawer_styles(
         &mut ed,
-        &[(
-            (None, CURRENT),
-            &[(4, 5, CURRENT_TEXT, None), (5, 6, SAVED_TEXT, None)],
-        )],
+        &[(None, &[(4, 5, CURRENT, None), (5, 6, SAVED, None)])],
     );
 }
 

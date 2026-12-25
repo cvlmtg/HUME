@@ -342,7 +342,7 @@ fn render_rows_take_spans_and_scopes() {
         r#"#:render (lambda (rows budget query)
              (map (lambda (row)
                     (if (= (cdr row) 0)
-                        (hashmap (make-default-comparator) 'text (car row) 'scope "comment" 'selected-scope "type"
+                        (hashmap (make-default-comparator) 'text (car row) 'scope "comment"
                               'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 4 'scope "keyword"
                                                  'selected-scope "string")))
                         (car row)))
@@ -353,11 +353,8 @@ fn render_rows_take_spans_and_scopes() {
     assert_picker_styles(
         &mut ed,
         &[
-            (
-                (Some("comment"), Some("type")),
-                &[(0, 4, "keyword", Some("string"))][..],
-            ),
-            (NO_ROW_SCOPES, &[]),
+            (Some("comment"), &[(0, 4, "keyword", Some("string"))][..]),
+            (None, &[]),
         ],
     );
 }

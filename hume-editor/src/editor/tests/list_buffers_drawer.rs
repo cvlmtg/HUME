@@ -90,13 +90,12 @@ fn rows_mark_current_alternate_and_dirty() {
     ");
 }
 
-/// An unsaved buffer's row takes the warning scopes and the current buffer's
-/// the info ones: the plain severity while the row is not selected, its
-/// `.badge` while it is. The unsaved scopes win on the current buffer.
+/// An unsaved buffer's row takes the `warning` scope and the current buffer's
+/// `info`. The unsaved scope wins on the current buffer.
 #[test]
 fn rows_scope_the_current_buffer_as_info_and_unsaved_buffers_as_warning() {
-    const UNSAVED: (Option<&str>, Option<&str>) = (Some("warning"), Some("warning.badge"));
-    const CURRENT: (Option<&str>, Option<&str>) = (Some("info"), Some("info.badge"));
+    const UNSAVED: Option<&str> = Some("warning");
+    const CURRENT: Option<&str> = Some("info");
     let (p1, _t1) = temp_file("file1\n");
     let (p2, _t2) = temp_file("file2\n");
     let mut ed = editor_from("-[h]>ello\n");
@@ -107,18 +106,12 @@ fn rows_scope_the_current_buffer_as_info_and_unsaved_buffers_as_warning() {
     ed.execute_typed("e", Some(p2.to_str().unwrap())).unwrap();
     ed.execute_typed("ls", None).unwrap();
 
-    assert_drawer_styles(
-        &mut ed,
-        &[(UNSAVED, &[]), (NO_ROW_SCOPES, &[]), (CURRENT, &[])],
-    );
+    assert_drawer_styles(&mut ed, &[(UNSAVED, &[]), (None, &[]), (CURRENT, &[])]);
 
     ed.handle_key(key('d'));
     frame(&mut ed);
 
-    assert_drawer_styles(
-        &mut ed,
-        &[(UNSAVED, &[]), (NO_ROW_SCOPES, &[]), (UNSAVED, &[])],
-    );
+    assert_drawer_styles(&mut ed, &[(UNSAVED, &[]), (None, &[]), (UNSAVED, &[])]);
 }
 
 /// A row wider than the drawer is cut at its tail, so its number and

@@ -149,23 +149,19 @@
 
 ;;; See README.md's "Graph" for the scopes.
 (define (undotree/format-row node graph age graph-width age-width)
-  (let* ([current? (hashmap-ref node 'current?)]
-         [saved? (hashmap-ref node 'saved?)]
-         [selected-scope (cond [current? "info.badge"]
-                               [saved? "hint.badge"]
-                               [else #f])]
-         [row (hash 'text (string-append
-                           " "
-                           (string-pad-right graph graph-width)
-                           "  "
-                           (if current? "@" " ")
-                           (if saved? "S" " ")
-                           " "
-                           (string-pad age age-width))
-                    'spans (append
-                            (undotree/marker-span current? (+ graph-width 3) "info")
-                            (undotree/marker-span saved? (+ graph-width 4) "hint")))])
-    (if selected-scope (hashmap-set row 'selected-scope selected-scope) row)))
+  (let ([current? (hashmap-ref node 'current?)]
+        [saved? (hashmap-ref node 'saved?)])
+    (hash 'text (string-append
+                 " "
+                 (string-pad-right graph graph-width)
+                 "  "
+                 (if current? "@" " ")
+                 (if saved? "S" " ")
+                 " "
+                 (string-pad age age-width))
+          'spans (append
+                  (undotree/marker-span current? (+ graph-width 3) "info")
+                  (undotree/marker-span saved? (+ graph-width 4) "hint")))))
 
 (define-record-type <undotree/rendered>
   (undotree/rendered nodes render row-of current current-node next-change-secs)

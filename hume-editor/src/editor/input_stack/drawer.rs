@@ -9,11 +9,11 @@ use termina::event::{KeyCode, Modifiers};
 
 use hume_core::{BufferId, DiagSeverity, HostToken, NonEmpty, Severity, TruncateEnd};
 use hume_engine::pipeline::EngineView;
-use hume_engine::theme::{ScopeRegistry, diagnostic_scopes};
+use hume_engine::theme::ScopeRegistry;
 use hume_engine::types::EditorMode;
 use hume_scripting::host::{DrawerItems, SetError};
 use hume_scripting::{Rooted, ScriptCall, ScriptValue};
-use hume_ui::list_row::{ListRow, RowScopes};
+use hume_ui::list_row::ListRow;
 
 use super::list_row::{RenderCall, RenderedRows, script_rows};
 
@@ -574,8 +574,8 @@ impl EditorState {
 
     /// One `:ls` row per open buffer, and the buffers they name, in row
     /// order. A row's number is the one `:b <n>` resolves. An unsaved
-    /// buffer's row takes the warning scopes, and otherwise the current
-    /// buffer's takes the info ones.
+    /// buffer's row takes the `warning` scope, and otherwise the current
+    /// buffer's takes `info`.
     fn buffer_list(&self, current: BufferId, registry: &mut ScopeRegistry) -> BufferList {
         let alternate = self.buffers.second_most_recent();
         let (rows, buffers) = self
@@ -599,20 +599,15 @@ impl EditorState {
                     buf.display_path().unwrap_or_default(),
                 );
                 row.truncate(row.trim_end().len());
-                let scopes = if unsaved {
-                    RowScopes {
-                        scope: Some(registry.intern(DiagSeverity::Warning.name())),
-                        selected: Some(registry.intern(diagnostic_scopes::WARNING_BADGE)),
-                    }
+                let severity = if unsaved {
+                    Some(DiagSeverity::Warning)
                 } else if id == current {
-                    RowScopes {
-                        scope: Some(registry.intern(DiagSeverity::Info.name())),
-                        selected: Some(registry.intern(diagnostic_scopes::INFO_BADGE)),
-                    }
+                    Some(DiagSeverity::Info)
                 } else {
-                    RowScopes::default()
+                    None
                 };
-                (ListRow::plain(row).with_scopes(scopes), id)
+                let scope = severity.map(|severity| registry.intern(severity.name()));
+                (ListRow::plain(row).with_scope(scope), id)
             })
             .unzip();
         BufferList {

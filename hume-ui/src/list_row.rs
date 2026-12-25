@@ -1,9 +1,10 @@
 //! One row of a scrolling list (drawer, menu, picker): its text, the parts
-//! of it theme scopes style, and the scopes that style the whole row.
+//! of it theme scopes style, and the scope that styles the whole row.
 //!
-//! A row and a span each name one scope for while the row is not selected
-//! and one for while it is. Neither falls back to the other: a color chosen
-//! to read on the list's background can match the highlight's.
+//! A row's scope styles it while it is not selected; the selected row always
+//! takes the list's selected-row style. A span names one scope for each case,
+//! and neither falls back to the other: a color chosen to read on the list's
+//! background can match the highlight's.
 
 use std::sync::Arc;
 
@@ -33,22 +34,12 @@ impl SpanScopes {
     }
 }
 
-/// The scopes that style a whole list row: `scope`, layered over the list's
-/// style while the row is not the selected one, and `selected`, in place of
-/// the list's selected-row style while it is. A theme that leaves `selected`
-/// unstyled selects the row in its default style.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct RowScopes {
-    pub scope: Option<ScopeId>,
-    pub selected: Option<ScopeId>,
-}
-
-/// One list row: its text, the parts of it theme scopes style, and the
-/// scopes that style the whole row.
+/// One list row: its text, the parts of it theme scopes style, and the scope
+/// layered over the list's style for the whole row while it is not selected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListRow {
     content: SpannedText<SpanScopes>,
-    scopes: RowScopes,
+    scope: Option<ScopeId>,
 }
 
 impl ListRow {
@@ -61,13 +52,13 @@ impl ListRow {
     pub fn styled(content: SpannedText<SpanScopes>) -> Self {
         Self {
             content,
-            scopes: RowScopes::default(),
+            scope: None,
         }
     }
 
-    /// This row with `scopes` styling the whole of it.
-    pub fn with_scopes(self, scopes: RowScopes) -> Self {
-        Self { scopes, ..self }
+    /// This row with `scope`, if any, styling the whole of it.
+    pub fn with_scope(self, scope: Option<ScopeId>) -> Self {
+        Self { scope, ..self }
     }
 
     pub fn text(&self) -> &str {
@@ -121,10 +112,10 @@ impl ListRow {
 /// Paint one list row over `area`, one cell row tall: the row's background
 /// across it, then the row's runs up to its right edge, each layered over
 /// the row's style. That is `base_style` with one style layered over it, so
-/// a color that style leaves unset stays the list's: the row's own scope, or
-/// when `is_selected` its selected scope, else `selected_style`. A row that
-/// is not selected and has no scope leaves the background as it is. `None`
-/// is a row not rendered yet, which paints only its highlight.
+/// a color that style leaves unset stays the list's: `selected_style` when
+/// `is_selected`, else the row's own scope. A row that is not selected and
+/// has no scope leaves the background as it is. `None` is a row not rendered
+/// yet, which paints only its highlight.
 pub(crate) fn draw_row(
     canvas: &mut Canvas,
     area: Rect,
@@ -134,15 +125,11 @@ pub(crate) fn draw_row(
     selected_style: ResolvedStyle,
     base_style: ResolvedStyle,
 ) {
-    let scopes = row.map(|row| row.scopes).unwrap_or_default();
     let over = if is_selected {
-        Some(
-            scopes
-                .selected
-                .map_or(selected_style, |scope| theme.resolve(scope)),
-        )
+        Some(selected_style)
     } else {
-        scopes.scope.map(|scope| theme.resolve_layer(scope))
+        row.and_then(|row| row.scope)
+            .map(|scope| theme.resolve_layer(scope))
     };
     let row_style = over.map_or(base_style, |over| {
         let row_style = base_style.layer(over);

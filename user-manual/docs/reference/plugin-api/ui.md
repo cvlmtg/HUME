@@ -98,26 +98,26 @@ Its `#:kind` sets how long it lives:
 A menu row, a drawer row and a row a picker's `#:render` returns are each given as a row display, one of:
 
 - a string, or a symbol, read as its name;
-- a hashmap with the row's text under `'text`, its `'spans` to style parts of the text, if any, and a `'scope` and a `'selected-scope` to style the whole row, if any.
+- a hashmap with the row's text under `'text`, its `'spans` to style parts of the text, if any, and a `'scope` to style the whole row, if any.
 
 Each span is a hashmap of `'start-char` and `'end-char`, char offsets into the text, end-exclusive, and `'scope`, a theme scope name, a string or a symbol.
 
-- `'scope` styles the span while its row is not the selected one. On the selected row the span's text looks like the rest of the row, so a color meant for the list's background can't make it unreadable. Add `'selected-scope name` to style the span there too.
+- `'scope` styles the span while its row is not the selected one. On the selected row the span's text looks like the rest of the row, so a color meant for the list's background can't make it unreadable. To style the span there too, add `'selected-scope name`, with a scope themes give both a text color and a background, such as `ui.cursor.match.search`.
 - A color the span's scope doesn't set is the row's.
 - A span edge inside a character widens the span to the whole character.
 - A span that is empty, runs past the text, or shares a character with another raises.
 
-The row's own scopes style the whole row, past the end of its text:
+The row's own `'scope name` styles the whole row, past the end of its text, while it is not the selected one. A color it doesn't set is the list's. The selected row always has the list's own style: `ui.menu.selected` in a menu or the drawer, `ui.text.focus` in a picker.
 
-- `'scope name` applies while the row is not the selected one. A color it doesn't set is the list's.
-- `'selected-scope name` applies while it is, in place of the list's selected-row style (`ui.menu.selected` in a menu or the drawer, `ui.text.focus` in a picker). A theme that leaves `name` unstyled shows that row in its default style when selected.
-
-For example, a row that stands out as a warning, selected or not:
+For example, a row that stands out as a warning, with a match that stays highlighted when the row is selected:
 
 ```scheme
 (hash 'text "notes.md"
       'scope "warning"
-      'selected-scope "warning.badge")
+      'spans (list (hash 'start-char 0
+                         'end-char 5
+                         'scope "ui.cursor.match.search"
+                         'selected-scope "ui.cursor.match.search")))
 ```
 
 A row naming a scope new to the session raises, naming the row, once the session holds the most distinct scope names it can (65 280); a row a `#:render` proc returns closes its list instead.

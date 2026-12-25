@@ -54,7 +54,7 @@ To switch buffers from a key, bind the editor commands `buffer-goto-next`, `buff
 - `Esc` closes it.
 
 ::: details Styling the list in a theme
-The row of a buffer with unsaved changes has the `warning` scope, or `warning.badge` when it is the selected row. Otherwise the row of the buffer you are in has `info`, or `info.badge` when it is the selected row.
+The row of a buffer with unsaved changes has the `warning` scope, and otherwise the row of the buffer you are in has `info`. The selected row has `ui.menu.selected`, whichever buffer it is for.
 :::
 
 To fuzzy-search files and buffers by typing a few characters instead, see [Fuzzy Finder](pickers.md).

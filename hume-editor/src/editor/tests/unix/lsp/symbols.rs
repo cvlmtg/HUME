@@ -103,12 +103,12 @@ fn symbol_rows_style_the_kind_and_dim_the_detail() {
     assert_picker_styles(
         &mut ed,
         &[
-            (NO_ROW_SCOPES, &[(6, 14, "type", None)][..]),
+            (None, &[(6, 14, "type", None)][..]),
             (
-                NO_ROW_SCOPES,
+                None,
                 &[(5, 13, "type", None), (15, 19, "comment", None)][..],
             ),
-            (NO_ROW_SCOPES, &[(5, 11, "type", None)][..]),
+            (None, &[(5, 11, "type", None)][..]),
         ],
     );
 }
@@ -131,7 +131,7 @@ fn symbol_rows_place_their_spans_by_character() {
     call_and_pump(&mut ed, "lsp/document-symbols");
     frame(&mut ed, 60, 20);
 
-    assert_picker_styles(&mut ed, &[(NO_ROW_SCOPES, &[(7, 15, "type", None)][..])]);
+    assert_picker_styles(&mut ed, &[(None, &[(7, 15, "type", None)][..])]);
 }
 
 #[test]

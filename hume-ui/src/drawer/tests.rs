@@ -12,7 +12,7 @@ use hume_rope::spanned::SpannedText;
 use super::super::menu_box::FRAME_EDGE;
 use super::super::symbols_in;
 use super::{DrawerViewState, DrawerWidget, band_height, band_visible_rows};
-use crate::list_row::{ListRow, RowScopes, SpanScopes};
+use crate::list_row::{ListRow, SpanScopes};
 
 #[test]
 fn band_height_is_capped_by_the_ceiling() {
@@ -49,9 +49,6 @@ fn colors(fg: Rgb, bg: Rgb) -> ResolvedStyle {
 
 const SPAN_SCOPE: &str = "markup.italic";
 const SELECTED_SPAN_SCOPE: &str = "markup.bold";
-const ROW_SCOPE: &str = "warning.badge";
-const ROW_FG: Rgb = Rgb(70, 0, 0);
-const ROW_BG: Rgb = Rgb(80, 0, 0);
 
 fn italic() -> ResolvedStyle {
     ResolvedStyle {
@@ -64,13 +61,11 @@ fn italic() -> ResolvedStyle {
 struct Ids {
     span: ScopeId,
     selected_span: ScopeId,
-    row: ScopeId,
 }
 
 /// A theme styling the drawer, its selected row, [`SELECTED_SPAN_SCOPE`] as
-/// bold, [`ROW_SCOPE`] in its own colors and, when `span_style` is set,
-/// [`SPAN_SCOPE`], with `default` as its `ui.text`. It is baked against a
-/// registry holding the three scopes, whose ids are returned with it.
+/// bold and, when `span_style` is set, [`SPAN_SCOPE`], with `default` as its
+/// `ui.text`. It is baked against a registry holding both scopes, whose ids are returned with it.
 fn drawer_theme(span_style: Option<ResolvedStyle>, default: ResolvedStyle) -> (Theme, Ids) {
     let mut styles = HashMap::from([
         ("ui.menu", colors(DRAWER_FG, DRAWER_BG)),
@@ -82,7 +77,6 @@ fn drawer_theme(span_style: Option<ResolvedStyle>, default: ResolvedStyle) -> (T
                 ..Default::default()
             },
         ),
-        (ROW_SCOPE, colors(ROW_FG, ROW_BG)),
         ("ui.text", default),
     ]);
     if let Some(style) = span_style {
@@ -92,7 +86,6 @@ fn drawer_theme(span_style: Option<ResolvedStyle>, default: ResolvedStyle) -> (T
     let ids = Ids {
         span: registry.intern(SPAN_SCOPE),
         selected_span: registry.intern(SELECTED_SPAN_SCOPE),
-        row: registry.intern(ROW_SCOPE),
     };
     let mut theme = Theme::new(styles);
     theme.bake(&registry);
@@ -177,7 +170,6 @@ fn a_span_with_a_selected_scope_takes_it_on_the_selected_row_only() {
         Ids {
             span: id,
             selected_span: selected_id,
-            ..
         },
     ) = drawer_theme(Some(italic()), ResolvedStyle::default());
     let scopes = SpanScopes {
@@ -202,61 +194,6 @@ fn a_span_with_a_selected_scope_takes_it_on_the_selected_row_only() {
         let plain = grid[(x, plain_y)].style();
         assert_eq!(plain.modifiers, Modifiers::ITALIC, "span at x={x}");
         assert_eq!(plain.bg, Some(DRAWER_BG), "span bg at x={x}");
-    }
-}
-
-#[test]
-fn a_rows_selected_scope_replaces_the_selected_style_on_that_row_only() {
-    let (theme, Ids { row: row_id, .. }) = drawer_theme(Some(italic()), ResolvedStyle::default());
-    let row = || {
-        ListRow::plain("ab".into()).with_scopes(RowScopes {
-            scope: None,
-            selected: Some(row_id),
-        })
-    };
-    let area = Rect::new(0, 0, 10, 3);
-    let mut grid = Grid::new(10, 3);
-    render(&theme, vec![row(), row()], false, &mut grid, area);
-
-    // Past the text too: the scope paints the whole highlight band.
-    let x0 = area.x + FRAME_EDGE;
-    let (selected_y, plain_y) = (area.y + FRAME_EDGE, area.y + FRAME_EDGE + 1);
-    for x in [x0, x0 + 1, x0 + 4] {
-        assert_eq!(
-            grid[(x, selected_y)].style().bg,
-            Some(ROW_BG),
-            "selected bg at x={x}"
-        );
-        assert_eq!(
-            grid[(x, plain_y)].style().bg,
-            Some(DRAWER_BG),
-            "bg at x={x}"
-        );
-    }
-    for x in [x0, x0 + 1] {
-        assert_eq!(
-            grid[(x, selected_y)].style().fg,
-            Some(ROW_FG),
-            "selected fg at x={x}"
-        );
-    }
-}
-
-#[test]
-fn a_rows_selected_scope_the_theme_does_not_style_selects_in_the_default_style() {
-    let default = colors(Rgb(50, 0, 0), Rgb(60, 0, 0));
-    let (theme, Ids { span: unstyled, .. }) = drawer_theme(None, default);
-    let row = ListRow::plain("ab".into()).with_scopes(RowScopes {
-        scope: None,
-        selected: Some(unstyled),
-    });
-    let area = Rect::new(0, 0, 10, 2);
-    let mut grid = Grid::new(10, 2);
-    render(&theme, vec![row], false, &mut grid, area);
-
-    let (x0, y) = (area.x + FRAME_EDGE, area.y + FRAME_EDGE);
-    for x in [x0, x0 + 1, x0 + 4] {
-        assert_eq!(grid[(x, y)].style().bg, default.bg, "bg at x={x}");
     }
 }
 

@@ -7,7 +7,7 @@ use hume_core::{NonEmpty, TruncateEnd};
 use hume_engine::theme::ScopeRegistry;
 use hume_scripting::ScriptValue;
 use hume_scripting::host::{RowDisplay, SetError, each_entry};
-use hume_ui::list_row::{ListRow, RowScopes, SpanScopes};
+use hume_ui::list_row::{ListRow, SpanScopes};
 
 use crate::editor::Editor;
 use crate::editor::host_impl::{EditorHostImpl, script_scope};
@@ -27,16 +27,11 @@ fn list_row(display: RowDisplay, registry: &mut ScopeRegistry) -> Result<ListRow
                 .transpose()?,
         })
     })?;
-    let mut intern = |scope: Option<String>| {
-        scope
-            .map(|scope| script_scope(registry, &scope))
-            .transpose()
-    };
-    let scopes = RowScopes {
-        scope: intern(display.scope)?,
-        selected: intern(display.selected_scope)?,
-    };
-    Ok(ListRow::styled(content).with_scopes(scopes))
+    let scope = display
+        .scope
+        .map(|scope| script_scope(registry, &scope))
+        .transpose()?;
+    Ok(ListRow::styled(content).with_scope(scope))
 }
 
 /// The rows of a script's `(display . payload)` items, each display built by

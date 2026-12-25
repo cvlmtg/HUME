@@ -1,6 +1,6 @@
 use super::super::symbols_in;
 use super::*;
-use crate::list_row::{RowScopes, SpanScopes};
+use crate::list_row::SpanScopes;
 use hume_engine::theme::{ScopeRegistry, Theme};
 use hume_engine::types::{Modifiers, ResolvedStyle, ScopeId};
 use hume_grid::{Grid, Rect};
@@ -593,7 +593,7 @@ const ROW_BG: hume_grid::Rgb = hume_grid::Rgb(10, 11, 12);
 
 /// A theme styling the menu, its selected row, `"span"` as italic and
 /// `"row"` in its own background, with the ids of the last two.
-fn menu_theme() -> (Theme, ScopeId, ScopeId) {
+fn menu_theme() -> (Theme, ScopeId) {
     let colors = |fg, bg| ResolvedStyle {
         fg: Some(fg),
         bg: Some(bg),
@@ -615,20 +615,12 @@ fn menu_theme() -> (Theme, ScopeId, ScopeId) {
                 ..Default::default()
             },
         ),
-        (
-            "row",
-            ResolvedStyle {
-                bg: Some(ROW_BG),
-                ..Default::default()
-            },
-        ),
     ]);
     let mut registry = ScopeRegistry::new();
     let span = registry.intern("span");
-    let row = registry.intern("row");
     let mut theme = Theme::new(styles);
     theme.bake(&registry);
-    (theme, span, row)
+    (theme, span)
 }
 
 /// Paints `rows` as a menu in the box `Rect::new(0, 0, 10, rows + 2)`, row 0
@@ -653,7 +645,7 @@ fn paint_menu(theme: &Theme, rows: &[ListRow], grid: &mut Grid) {
 
 #[test]
 fn a_menu_rows_span_layers_over_the_selected_style() {
-    let (theme, span, _) = menu_theme();
+    let (theme, span) = menu_theme();
     let scopes = SpanScopes {
         scope: span,
         selected: Some(span),
@@ -669,26 +661,6 @@ fn a_menu_rows_span_layers_over_the_selected_style() {
         assert!(italic(x, 2), "span italic at x={x}");
     }
     assert!(!italic(1, 1) && !italic(4, 1), "outside the span");
-}
-
-#[test]
-fn a_menu_rows_selected_scope_replaces_ui_menu_selected() {
-    let (theme, _, row_scope) = menu_theme();
-    let row = ListRow::plain("ab".into()).with_scopes(RowScopes {
-        scope: None,
-        selected: Some(row_scope),
-    });
-    let mut grid = Grid::new(10, 4);
-    paint_menu(&theme, &[row.clone(), row], &mut grid);
-
-    for x in [1, 2, 5] {
-        assert_eq!(
-            grid[(x, 1)].style().bg,
-            Some(ROW_BG),
-            "selected bg at x={x}"
-        );
-        assert_eq!(grid[(x, 2)].style().bg, Some(MENU_BG), "bg at x={x}");
-    }
 }
 
 #[test]

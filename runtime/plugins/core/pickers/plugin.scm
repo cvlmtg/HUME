@@ -84,13 +84,9 @@
         [buffer (cdr row)])
     (cond [(not (buffer-live? buffer)) text]
           [(buffer-dirty? buffer)
-           (hash 'text text
-                 'scope "warning"
-                 'selected-scope "warning.badge")]
+           (hash 'text text 'scope "warning")]
           [(equal? buffer current)
-           (hash 'text text
-                 'scope "info"
-                 'selected-scope "info.badge")]
+           (hash 'text text 'scope "info")]
           [else text])))
 
 (define-command! "pickers/buffers"

@@ -51,7 +51,7 @@ fn menu_show_rows_take_spans_and_scopes() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
              (menu-show! pane
-               (list (cons (hashmap (make-default-comparator) 'text "Rename" 'scope "comment" 'selected-scope "type"
+               (list (cons (hashmap (make-default-comparator) 'text "Rename" 'scope "comment"
                                  'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "keyword"
                                                     'selected-scope "string")))
                            'rename)
@@ -65,11 +65,8 @@ fn menu_show_rows_take_spans_and_scopes() {
     assert_menu_styles(
         &mut ed,
         &[
-            (
-                (Some("comment"), Some("type")),
-                &[(0, 1, "keyword", Some("string"))][..],
-            ),
-            (NO_ROW_SCOPES, &[]),
+            (Some("comment"), &[(0, 1, "keyword", Some("string"))][..]),
+            (None, &[]),
         ],
     );
 }

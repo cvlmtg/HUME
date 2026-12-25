@@ -580,10 +580,10 @@ fn drawer_rows_color_their_severity_mark() {
     assert_drawer_styles(
         &mut ed,
         &[
-            (NO_ROW_SCOPES, &[(0, 1, "error", None)]),
-            (NO_ROW_SCOPES, &[(0, 1, "warning", None)]),
-            (NO_ROW_SCOPES, &[(0, 1, "info", None)]),
-            (NO_ROW_SCOPES, &[(0, 1, "hint", None)]),
+            (None, &[(0, 1, "error", None)]),
+            (None, &[(0, 1, "warning", None)]),
+            (None, &[(0, 1, "info", None)]),
+            (None, &[(0, 1, "hint", None)]),
         ],
     );
 }

@@ -8,7 +8,7 @@ use hume_engine::types::ResolvedStyle;
 use hume_grid::{Grid, Rect, Rgb};
 use hume_rope::spanned::SpannedText;
 
-use super::{ListRow, RowScopes, SpanScopes, draw_row, paint_styled_row};
+use super::{ListRow, SpanScopes, draw_row, paint_styled_row};
 use crate::symbols_in;
 
 fn style() -> ResolvedStyle {
@@ -17,24 +17,21 @@ fn style() -> ResolvedStyle {
 
 fn scoped_row() -> ListRow {
     let mut registry = ScopeRegistry::new();
-    ListRow::plain("abcdef".into()).with_scopes(RowScopes {
-        scope: Some(registry.intern("warning")),
-        selected: Some(registry.intern("warning.badge")),
-    })
+    ListRow::plain("abcdef".into()).with_scope(Some(registry.intern("warning")))
 }
 
 #[test]
-fn a_cut_keeps_the_rows_scopes() {
+fn a_cut_keeps_the_rows_scope() {
     let row = scoped_row();
-    let scopes = row.scopes;
-    assert_eq!(row.fit(3, TruncateEnd::Tail).scopes, scopes);
+    let scope = row.scope;
+    assert_eq!(row.fit(3, TruncateEnd::Tail).scope, scope);
 }
 
 #[test]
-fn an_append_keeps_the_rows_scopes() {
+fn an_append_keeps_the_rows_scope() {
     let row = scoped_row();
-    let scopes = row.scopes;
-    assert_eq!(row.append("gh").scopes, scopes);
+    let scope = row.scope;
+    assert_eq!(row.append("gh").scope, scope);
 }
 
 #[test]
@@ -220,17 +217,14 @@ fn a_rows_scope_styles_the_whole_row_unless_it_is_selected() {
             scope: registry.intern("span"),
             selected: None,
         };
-        let row_scopes = RowScopes {
-            scope: Some(registry.intern("row")),
-            selected: None,
-        };
+        let row_scope = Some(registry.intern("row"));
         let mut theme = Theme::new(HashMap::from([
             ("span", colors(span_fg, None)),
             ("row", row_style),
         ]));
         theme.bake(&registry);
         let content = SpannedText::new("ab".to_string(), vec![(1, 2, span_scopes)]).unwrap();
-        let row = ListRow::styled(content).with_scopes(row_scopes);
+        let row = ListRow::styled(content).with_scope(row_scope);
         let area = Rect::new(0, 0, 3, 1);
         let mut grid = Grid::new(3, 1);
         let mut canvas = Canvas::new(&mut grid, theme.ui().invisible, None);

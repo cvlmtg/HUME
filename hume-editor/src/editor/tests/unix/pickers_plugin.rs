@@ -489,8 +489,8 @@ fn git_modified_rows_keep_and_color_their_status() {
     assert_picker_styles(
         &mut ed,
         &[
-            (NO_ROW_SCOPES, &[(1, 2, "diff.delta", None)][..]),
-            (NO_ROW_SCOPES, &[(0, 1, "diff.plus", None)][..]),
+            (None, &[(1, 2, "diff.delta", None)][..]),
+            (None, &[(0, 1, "diff.plus", None)][..]),
         ],
     );
 }
@@ -991,12 +991,12 @@ fn buffers_picker_lists_switches_and_disambiguates() {
     assert!(path.ends_with("a/mod.rs"), "got {path:?}");
 }
 
-/// Rows take `:ls`'s scopes: the warning ones for an unsaved buffer, and
-/// otherwise the info ones for the current buffer.
+/// Rows take `:ls`'s scopes: `warning` for an unsaved buffer, and otherwise
+/// `info` for the current buffer.
 #[test]
 fn buffers_picker_rows_scope_the_current_buffer_as_info_and_unsaved_buffers_as_warning() {
-    const UNSAVED: (Option<&str>, Option<&str>) = (Some("warning"), Some("warning.badge"));
-    const CURRENT: (Option<&str>, Option<&str>) = (Some("info"), Some("info.badge"));
+    const UNSAVED: Option<&str> = Some("warning");
+    const CURRENT: Option<&str> = Some("info");
     let guard = RuntimeDirs::new();
     let sandbox = Sandbox::new();
     std::fs::write(sandbox.raw().join("one.txt"), "one\n").unwrap();
@@ -1016,10 +1016,7 @@ fn buffers_picker_rows_scope_the_current_buffer_as_info_and_unsaved_buffers_as_w
     ed.feed_key(key('z'));
     ed.feed_key(key('b'));
     frame(&mut ed, 240, 12);
-    assert_picker_styles(
-        &mut ed,
-        &[(UNSAVED, &[]), (NO_ROW_SCOPES, &[]), (CURRENT, &[])],
-    );
+    assert_picker_styles(&mut ed, &[(UNSAVED, &[]), (None, &[]), (CURRENT, &[])]);
 
     ed.feed_key(key_esc());
     ed.settle();
@@ -1029,10 +1026,7 @@ fn buffers_picker_rows_scope_the_current_buffer_as_info_and_unsaved_buffers_as_w
     ed.feed_key(key('z'));
     ed.feed_key(key('b'));
     frame(&mut ed, 240, 12);
-    assert_picker_styles(
-        &mut ed,
-        &[(UNSAVED, &[]), (NO_ROW_SCOPES, &[]), (UNSAVED, &[])],
-    );
+    assert_picker_styles(&mut ed, &[(UNSAVED, &[]), (None, &[]), (UNSAVED, &[])]);
 }
 
 /// A buffer closed while the picker is open keeps its row, which still
