@@ -19,7 +19,7 @@ Prerequisites:
 
 | Need | Why |
 |---|---|
-| Rust, current stable | The workspace is edition 2024 and uses let chains, so it needs 1.88 or newer. Install via [rustup](https://rustup.rs). |
+| Rust, via [rustup](https://rustup.rs) | `rust-toolchain.toml` pins the version that local builds, CI and releases use, and rustup installs it on the first `cargo` command. To move to a new Rust release, change `channel` there and run `scripts/test-all.sh`. |
 | A C compiler | The tree-sitter library HUME links is C. On Windows, MSVC build tools. |
 | Node + npm | Builds the manual and runs the theme editor's own tests. |
 | Python 3 | Compiles the manual for `:help` during the build, and runs the scripts in `scripts/` and their tests. |

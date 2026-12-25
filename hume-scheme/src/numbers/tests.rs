@@ -1046,7 +1046,7 @@ fn simplest_sixty_fourths(low: i64, high: i64) -> f64 {
     (1..)
         .find_map(|q: i64| {
             let p = (low * q + 63) / 64;
-            (p * 64 <= high * q).then(|| p as f64 / q as f64)
+            (p * 64 <= high * q).then_some(p as f64 / q as f64)
         })
         .expect("the denominator 64 always fits")
 }

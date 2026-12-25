@@ -37,9 +37,9 @@ jobs:
         with:
           fetch-depth: 0  # full history so build.rs can read the git SHA
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+      # Installs what rust-toolchain.toml pins. Every matrix target is its
+      # runner's own host, so no extra target is needed.
+      - run: rustup toolchain install --no-self-update
 
       - uses: Swatinem/rust-cache@v2
 
