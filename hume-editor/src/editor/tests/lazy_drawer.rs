@@ -415,6 +415,7 @@ fn a_render_proc_may_return_styled_rows() {
                           (hashmap (make-default-comparator) 'text text
                                 'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 3 'scope "keyword"
                                                    'selected-scope "markup.bold"))
+                                'scope "comment"
                                 'selected-scope "diagnostic.warning.message")
                           text)))
                   rows))"#,
@@ -423,10 +424,10 @@ fn a_render_proc_may_return_styled_rows() {
     assert_eq!(visible(3), 3, "setup: the band shows every row");
 
     let styled: ExpectedRow = (
-        Some("diagnostic.warning.message"),
+        (Some("comment"), Some("diagnostic.warning.message")),
         &[(0, 3, "keyword", Some("markup.bold"))],
     );
-    assert_drawer_styles(&mut ed, &[styled, (None, &[]), styled]);
+    assert_drawer_styles(&mut ed, &[styled, (NO_ROW_SCOPES, &[]), styled]);
 }
 
 /// The error names the failing row by its index in the drawer, not in the

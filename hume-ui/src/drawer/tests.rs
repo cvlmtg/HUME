@@ -12,7 +12,7 @@ use hume_rope::spanned::SpannedText;
 use super::super::menu_box::FRAME_EDGE;
 use super::super::symbols_in;
 use super::{DrawerViewState, DrawerWidget, band_height, band_visible_rows};
-use crate::list_row::{ListRow, SpanScopes};
+use crate::list_row::{ListRow, RowScopes, SpanScopes};
 
 #[test]
 fn band_height_is_capped_by_the_ceiling() {
@@ -99,16 +99,16 @@ fn drawer_theme(span_style: Option<ResolvedStyle>, default: ResolvedStyle) -> (T
     (theme, ids)
 }
 
-/// Scopes that style a span the same on every row.
 /// A row of `text` whose `spans` (char offsets) are styled by `scopes`.
 fn styled_row(text: &str, spans: Vec<(usize, usize, SpanScopes)>) -> ListRow {
     ListRow::styled(SpannedText::new(text.to_string(), spans).expect("spans fit their row"))
 }
 
+/// Scopes that style a span the same whether or not its row is selected.
 fn any_row(scope: ScopeId) -> SpanScopes {
     SpanScopes {
         scope,
-        selected: None,
+        selected: Some(scope),
     }
 }
 
@@ -208,7 +208,12 @@ fn a_span_with_a_selected_scope_takes_it_on_the_selected_row_only() {
 #[test]
 fn a_rows_selected_scope_replaces_the_selected_style_on_that_row_only() {
     let (theme, Ids { row: row_id, .. }) = drawer_theme(Some(italic()), ResolvedStyle::default());
-    let row = || ListRow::plain("ab".into()).with_selected_scope(Some(row_id));
+    let row = || {
+        ListRow::plain("ab".into()).with_scopes(RowScopes {
+            scope: None,
+            selected: Some(row_id),
+        })
+    };
     let area = Rect::new(0, 0, 10, 3);
     let mut grid = Grid::new(10, 3);
     render(&theme, vec![row(), row()], false, &mut grid, area);
@@ -241,7 +246,10 @@ fn a_rows_selected_scope_replaces_the_selected_style_on_that_row_only() {
 fn a_rows_selected_scope_the_theme_does_not_style_selects_in_the_default_style() {
     let default = colors(Rgb(50, 0, 0), Rgb(60, 0, 0));
     let (theme, Ids { span: unstyled, .. }) = drawer_theme(None, default);
-    let row = ListRow::plain("ab".into()).with_selected_scope(Some(unstyled));
+    let row = ListRow::plain("ab".into()).with_scopes(RowScopes {
+        scope: None,
+        selected: Some(unstyled),
+    });
     let area = Rect::new(0, 0, 10, 2);
     let mut grid = Grid::new(10, 2);
     render(&theme, vec![row], false, &mut grid, area);

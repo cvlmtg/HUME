@@ -332,7 +332,7 @@ fn a_plain_pickers_long_row_is_cut_at_the_truncate_end() {
 }
 
 #[test]
-fn render_rows_take_spans_and_a_selected_scope() {
+fn render_rows_take_spans_and_scopes() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
     open(
@@ -342,7 +342,7 @@ fn render_rows_take_spans_and_a_selected_scope() {
         r#"#:render (lambda (rows budget query)
              (map (lambda (row)
                     (if (= (cdr row) 0)
-                        (hashmap (make-default-comparator) 'text (car row) 'selected-scope "markup.bold"
+                        (hashmap (make-default-comparator) 'text (car row) 'scope "comment" 'selected-scope "type"
                               'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 4 'scope "keyword"
                                                  'selected-scope "string")))
                         (car row)))
@@ -354,10 +354,10 @@ fn render_rows_take_spans_and_a_selected_scope() {
         &mut ed,
         &[
             (
-                Some("markup.bold"),
+                (Some("comment"), Some("type")),
                 &[(0, 4, "keyword", Some("string"))][..],
             ),
-            (None, &[]),
+            (NO_ROW_SCOPES, &[]),
         ],
     );
 }

@@ -98,15 +98,27 @@ Its `#:kind` sets how long it lives:
 A menu row, a drawer row and a row a picker's `#:render` returns are each given as a row display, one of:
 
 - a string, or a symbol, read as its name;
-- a hashmap with the row's text under `'text`, its `'spans` to style parts of the text, if any, and a `'selected-scope` for the selected row, if any.
+- a hashmap with the row's text under `'text`, its `'spans` to style parts of the text, if any, and a `'scope` and a `'selected-scope` to style the whole row, if any.
 
 Each span is a hashmap of `'start-char` and `'end-char`, char offsets into the text, end-exclusive, and `'scope`, a theme scope name, a string or a symbol.
 
-- Add `'selected-scope name` to style the span with another scope while its row is the selected one; without it, `'scope` styles the span on every row.
+- `'scope` styles the span while its row is not the selected one. On the selected row the span's text looks like the rest of the row, so a color meant for the list's background can't make it unreadable. Add `'selected-scope name` to style the span there too.
+- A color the span's scope doesn't set is the row's.
 - A span edge inside a character widens the span to the whole character.
 - A span that is empty, runs past the text, or shares a character with another raises.
 
-The row's own `'selected-scope name` styles the whole row with `name` in place of the list's selected-row style (`ui.menu.selected` in a menu or the drawer, `ui.text.focus` in a picker) while it is selected. A theme that leaves `name` unstyled shows that row in its default style when selected. Its spans still style their text on top.
+The row's own scopes style the whole row, past the end of its text:
+
+- `'scope name` applies while the row is not the selected one. A color it doesn't set is the list's.
+- `'selected-scope name` applies while it is, in place of the list's selected-row style (`ui.menu.selected` in a menu or the drawer, `ui.text.focus` in a picker). A theme that leaves `name` unstyled shows that row in its default style when selected.
+
+For example, a row that stands out as a warning, selected or not:
+
+```scheme
+(hash 'text "notes.md"
+      'scope "diagnostic.warning.message-text"
+      'selected-scope "diagnostic.warning.message")
+```
 
 A row naming a scope new to the session raises, naming the row, once the session holds the most distinct scope names it can (65 280); a row a `#:render` proc returns closes its list instead.
 

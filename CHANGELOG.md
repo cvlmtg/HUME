@@ -25,6 +25,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - The `ui.drawer` scope is removed: the bottom drawer takes `ui.menu`, as its selected row already took `ui.menu.selected`. Drop `ui.drawer` from your theme, and style `ui.menu` instead.
 
 **Plugins & scripting**
+- The `'scope` of a span in a menu, drawer or picker row no longer styles the span while its row is the selected one. Add a `'selected-scope` to the span to keep a color there.
 - `bind-key-extend!` and `bind-keys-extend!` are removed. Bind the key to a command of your own that calls the other with `#:extend #t`, as in `(call! "select-line" pane #:count count #:extend #t)`.
 - Renamed functions: `buffer-selections` → `pane-selections`, `buffer-cursor-line` → `pane-cursor-line`, `command-exists?` → `name-exists?`, `diagnostics-for-buffer` → `buffer-diagnostics`, `diagnostic-counts` → `buffer-diagnostic-counts`, `viewport-range` → `pane-viewport-range`, `selections-linewise?` → `pane-selections-linewise?`, `selections-charwise?` → `pane-selections-charwise?`, `show-popup!` → `popup-show!`, `close-popup!` → `popup-close!`, `show-menu!` → `menu-show!`, `close-menu!` → `menu-close!`, `show-drawer-list!` → `drawer-show-list!`, `update-drawer-list!` → `drawer-update-list!`, `close-drawer!` → `drawer-close!`, `picker!` → `picker-show!`, `live-picker!` → `picker-show-live!`, `prompt!` → `prompt-show!`. Rename them in your scripts.
 - Renamed hooks: `on-mode-change` → `on-mode-changed`, `on-viewport-change` → `on-viewport-changed`, `on-option-change` → `on-option-changed`. Rename them in your `register-hook!` calls and in `#:events`.
@@ -78,6 +79,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - New `open-tab!` opens a tab on a buffer.
 - New `focus-pane!` focuses a pane, and `buffer-panes` takes `#:active-tab` to list only the current tab's panes.
 - New `buffer?` tells a buffer value from a pane value.
+- A menu, drawer or picker row takes a `'scope` that styles the whole row. See [Row display](user-manual/docs/reference/plugin-api/ui.md#row-display).
 - `core:stdlib`'s new `stdlib/open-externally!` opens a URL or a file in the system's app for it.
 - New `key-commands` lists the editor commands a key can run, and `run-command-as-key!` runs one as its key would.
 - New `define-function!` defines a script function, a procedure reached by name with `call!` that no key runs.

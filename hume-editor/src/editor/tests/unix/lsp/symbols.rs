@@ -103,15 +103,15 @@ fn symbol_rows_style_the_kind_and_dim_the_detail() {
     assert_picker_styles(
         &mut ed,
         &[
-            (None, &[(6, 14, "type", Some("ui.text.focus"))][..]),
+            (NO_ROW_SCOPES, &[(6, 14, "type", Some("ui.text.focus"))][..]),
             (
-                None,
+                NO_ROW_SCOPES,
                 &[
                     (5, 13, "type", Some("ui.text.focus")),
                     (15, 19, "comment", Some("ui.text.focus")),
                 ][..],
             ),
-            (None, &[(5, 11, "type", Some("ui.text.focus"))][..]),
+            (NO_ROW_SCOPES, &[(5, 11, "type", Some("ui.text.focus"))][..]),
         ],
     );
 }
@@ -136,7 +136,7 @@ fn symbol_rows_place_their_spans_by_character() {
 
     assert_picker_styles(
         &mut ed,
-        &[(None, &[(7, 15, "type", Some("ui.text.focus"))][..])],
+        &[(NO_ROW_SCOPES, &[(7, 15, "type", Some("ui.text.focus"))][..])],
     );
 }
 

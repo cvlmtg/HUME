@@ -489,8 +489,14 @@ fn git_modified_rows_keep_and_color_their_status() {
     assert_picker_styles(
         &mut ed,
         &[
-            (None, &[(1, 2, "diff.delta", Some("ui.text.focus"))][..]),
-            (None, &[(0, 1, "diff.plus", Some("ui.text.focus"))][..]),
+            (
+                NO_ROW_SCOPES,
+                &[(1, 2, "diff.delta", Some("ui.text.focus"))][..],
+            ),
+            (
+                NO_ROW_SCOPES,
+                &[(0, 1, "diff.plus", Some("ui.text.focus"))][..],
+            ),
         ],
     );
 }
@@ -1036,9 +1042,15 @@ fn buffers_picker_rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warn
     assert_picker_styles(
         &mut ed,
         &[
-            (Some(UNSAVED), &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))]),
-            (None, &[]),
-            (None, &[(0, current, "markup.bold", Some("ui.text.focus"))]),
+            (
+                (None, Some(UNSAVED)),
+                &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))],
+            ),
+            (NO_ROW_SCOPES, &[]),
+            (
+                NO_ROW_SCOPES,
+                &[(0, current, "markup.bold", Some("ui.text.focus"))],
+            ),
         ],
     );
 
@@ -1054,9 +1066,15 @@ fn buffers_picker_rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warn
     assert_picker_styles(
         &mut ed,
         &[
-            (Some(UNSAVED), &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))]),
-            (None, &[]),
-            (Some(UNSAVED), &[(0, current, UNSAVED_TEXT, Some(UNSAVED))]),
+            (
+                (None, Some(UNSAVED)),
+                &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))],
+            ),
+            (NO_ROW_SCOPES, &[]),
+            (
+                (None, Some(UNSAVED)),
+                &[(0, current, UNSAVED_TEXT, Some(UNSAVED))],
+            ),
         ],
     );
 }

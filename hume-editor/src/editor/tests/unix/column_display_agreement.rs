@@ -263,8 +263,11 @@ fn references_drawer_scopes_an_unopened_targets_row_as_markup_italic() {
     assert_drawer_styles(
         &mut ed,
         &[
-            (None, &[]),
-            (None, &[(0, end, "markup.italic", Some("ui.menu.selected"))]),
+            (NO_ROW_SCOPES, &[]),
+            (
+                NO_ROW_SCOPES,
+                &[(0, end, "markup.italic", Some("ui.menu.selected"))],
+            ),
         ],
     );
 }

@@ -10,9 +10,9 @@ fn row_payload(heap: &Heap, value: Value, label: &dyn fmt::Display) -> Result<Ro
 }
 
 /// One list row's display (a drawer row, a menu row): a string, or a
-/// hashmap with the keys `text`, `spans` and `selected-scope`, each span a
-/// hashmap with the keys `start-char`, `end-char` and `scope`, and
-/// `selected-scope` when given.
+/// hashmap with the key `text`, and `spans`, `scope` and `selected-scope`
+/// when given, each span a hashmap with the keys `start-char`, `end-char`
+/// and `scope`, and `selected-scope` when given.
 pub(in crate::scheme_host) fn row_display(
     heap: &Heap,
     value: Value,
@@ -21,10 +21,11 @@ pub(in crate::scheme_host) fn row_display(
     match value {
         Value::String(_) | Value::Symbol(_) => Ok(RowDisplay {
             content: SpannedText::plain(string(heap, value, label)?.into_owned()),
+            scope: None,
             selected_scope: None,
         }),
         Value::Hashmap(_) => {
-            let [text, spans, selected_scope] = entry(heap, value, label, ROW_DISPLAY_KEYS)?;
+            let [text, spans, scope, selected_scope] = entry(heap, value, label, ROW_DISPLAY_KEYS)?;
             let text = text.string(heap)?;
             let span_list = match spans.optional() {
                 Some(list) => entries(
@@ -42,8 +43,14 @@ pub(in crate::scheme_host) fn row_display(
                 )?,
                 None => Vec::new(),
             };
-            let selected_scope = selected_scope.optional_string(heap)?;
-            styled_row(text, span_list, &spans.label(), selected_scope).map_err(libraries::raise)
+            styled_row(
+                text,
+                span_list,
+                &spans.label(),
+                scope.optional_string(heap)?,
+                selected_scope.optional_string(heap)?,
+            )
+            .map_err(libraries::raise)
         }
         _ => Err(refuse(
             label,

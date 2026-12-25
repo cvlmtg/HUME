@@ -389,15 +389,18 @@ fn undotree_scopes_the_graph_and_markers() {
         &mut ed,
         &[
             (
-                CURRENT.1,
+                (None, CURRENT.1),
                 &[
                     (1, 2, "markup.bold", CURRENT.1),
                     (6, 7, CURRENT.0, CURRENT.1),
                 ],
             ),
-            (None, &[(1, 4, "markup.bold", Some("ui.menu.selected"))]),
             (
-                SAVED.1,
+                NO_ROW_SCOPES,
+                &[(1, 4, "markup.bold", Some("ui.menu.selected"))],
+            ),
+            (
+                (None, SAVED.1),
                 &[(1, 4, "markup.bold", SAVED.1), (7, 8, SAVED.0, SAVED.1)],
             ),
         ],
@@ -416,7 +419,7 @@ fn undotree_scopes_both_markers_on_one_row() {
     assert_drawer_styles(
         &mut ed,
         &[(
-            CURRENT.1,
+            (None, CURRENT.1),
             &[
                 (1, 2, "markup.bold", CURRENT.1),
                 (4, 5, CURRENT.0, CURRENT.1),

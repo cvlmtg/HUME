@@ -1,6 +1,6 @@
 use super::super::symbols_in;
 use super::*;
-use crate::list_row::SpanScopes;
+use crate::list_row::{RowScopes, SpanScopes};
 use hume_engine::theme::{ScopeRegistry, Theme};
 use hume_engine::types::{Modifiers, ResolvedStyle, ScopeId};
 use hume_grid::{Grid, Rect};
@@ -656,7 +656,7 @@ fn a_menu_rows_span_layers_over_the_selected_style() {
     let (theme, span, _) = menu_theme();
     let scopes = SpanScopes {
         scope: span,
-        selected: None,
+        selected: Some(span),
     };
     let row = ListRow::styled(SpannedText::new("abcd".to_string(), vec![(1, 3, scopes)]).unwrap());
     let mut grid = Grid::new(10, 4);
@@ -674,7 +674,10 @@ fn a_menu_rows_span_layers_over_the_selected_style() {
 #[test]
 fn a_menu_rows_selected_scope_replaces_ui_menu_selected() {
     let (theme, _, row_scope) = menu_theme();
-    let row = ListRow::plain("ab".into()).with_selected_scope(Some(row_scope));
+    let row = ListRow::plain("ab".into()).with_scopes(RowScopes {
+        scope: None,
+        selected: Some(row_scope),
+    });
     let mut grid = Grid::new(10, 4);
     paint_menu(&theme, &[row.clone(), row], &mut grid);
 

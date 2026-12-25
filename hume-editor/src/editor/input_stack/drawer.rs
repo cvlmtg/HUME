@@ -14,7 +14,7 @@ use hume_engine::types::EditorMode;
 use hume_rope::spanned::SpannedText;
 use hume_scripting::host::{DrawerItems, SetError};
 use hume_scripting::{Rooted, ScriptCall, ScriptValue};
-use hume_ui::list_row::{ListRow, SpanScopes};
+use hume_ui::list_row::{ListRow, RowScopes, SpanScopes};
 
 use super::list_row::{RenderCall, RenderedRows, script_rows};
 
@@ -614,7 +614,10 @@ impl EditorState {
                         scope: registry.intern(diagnostic_scopes::WARNING_MESSAGE_TEXT),
                         selected: Some(selected),
                     };
-                    whole_row(row, scopes).with_selected_scope(Some(selected))
+                    whole_row(row, scopes).with_scopes(RowScopes {
+                        scope: None,
+                        selected: Some(selected),
+                    })
                 } else if id == current {
                     let scopes = SpanScopes {
                         scope: registry.intern("markup.bold"),

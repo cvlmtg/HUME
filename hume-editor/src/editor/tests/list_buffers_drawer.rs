@@ -114,10 +114,13 @@ fn rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warning() {
     assert_drawer_styles(
         &mut ed,
         &[
-            (Some(UNSAVED), &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))]),
-            (None, &[]),
             (
-                None,
+                (None, Some(UNSAVED)),
+                &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))],
+            ),
+            (NO_ROW_SCOPES, &[]),
+            (
+                NO_ROW_SCOPES,
                 &[(0, current, "markup.bold", Some("ui.menu.selected"))],
             ),
         ],
@@ -130,9 +133,15 @@ fn rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warning() {
     assert_drawer_styles(
         &mut ed,
         &[
-            (Some(UNSAVED), &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))]),
-            (None, &[]),
-            (Some(UNSAVED), &[(0, current, UNSAVED_TEXT, Some(UNSAVED))]),
+            (
+                (None, Some(UNSAVED)),
+                &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))],
+            ),
+            (NO_ROW_SCOPES, &[]),
+            (
+                (None, Some(UNSAVED)),
+                &[(0, current, UNSAVED_TEXT, Some(UNSAVED))],
+            ),
         ],
     );
 }

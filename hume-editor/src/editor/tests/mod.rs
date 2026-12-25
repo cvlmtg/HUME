@@ -560,11 +560,17 @@ fn listed_drawer_rows(ed: &Editor) -> Vec<hume_ui::list_row::ListRow> {
 /// A `(start, end, scope, selected_scope)` char range over a list row's text.
 type ExpectedSpan = (usize, usize, &'static str, Option<&'static str>);
 
-/// A list row's own selected scope, and its spans.
-type ExpectedRow<'a> = (Option<&'static str>, &'a [ExpectedSpan]);
+/// A list row's own `(scope, selected_scope)`, and its spans.
+type ExpectedRow<'a> = (
+    (Option<&'static str>, Option<&'static str>),
+    &'a [ExpectedSpan],
+);
 
-/// List rows with `texts` and `rows[i]`'s selected scope and spans, their
-/// scopes interned in `registry`.
+/// The scopes of an [`ExpectedRow`] with none of its own.
+const NO_ROW_SCOPES: (Option<&str>, Option<&str>) = (None, None);
+
+/// List rows with `texts` and `rows[i]`'s scopes and spans, interned in
+/// `registry`.
 fn expected_rows(
     registry: &mut hume_engine::theme::ScopeRegistry,
     texts: Vec<String>,
@@ -574,7 +580,7 @@ fn expected_rows(
     texts
         .into_iter()
         .zip(rows)
-        .map(|(text, &(selected_scope, spans))| {
+        .map(|(text, &((scope, selected), spans))| {
             let spans = spans
                 .iter()
                 .map(|&(start, end, scope, selected)| (start, end, (scope, selected)))
@@ -585,13 +591,15 @@ fn expected_rows(
                     scope: registry.intern(scope),
                     selected: selected.map(|selected| registry.intern(selected)),
                 });
-            hume_ui::list_row::ListRow::styled(content)
-                .with_selected_scope(selected_scope.map(|scope| registry.intern(scope)))
+            hume_ui::list_row::ListRow::styled(content).with_scopes(hume_ui::list_row::RowScopes {
+                scope: scope.map(|scope| registry.intern(scope)),
+                selected: selected.map(|selected| registry.intern(selected)),
+            })
         })
         .collect()
 }
 
-/// Asserts that the open drawer's row `i` carries `rows[i]`'s selected scope
+/// Asserts that the open drawer's row `i` carries `rows[i]`'s scopes
 /// and spans, and no other span.
 fn assert_drawer_styles(ed: &mut Editor, rows: &[ExpectedRow]) {
     let listed = listed_drawer_rows(ed);
@@ -599,7 +607,7 @@ fn assert_drawer_styles(ed: &mut Editor, rows: &[ExpectedRow]) {
     assert_eq!(listed, expected_rows(&mut ed.view.registry, texts, rows));
 }
 
-/// Asserts that the open menu's row `i` carries `rows[i]`'s selected scope
+/// Asserts that the open menu's row `i` carries `rows[i]`'s scopes
 /// and spans, and no other span.
 fn assert_menu_styles(ed: &mut Editor, rows: &[ExpectedRow]) {
     let menu = ed.state.input.menu().expect("menu must be open");
@@ -608,7 +616,7 @@ fn assert_menu_styles(ed: &mut Editor, rows: &[ExpectedRow]) {
     assert_eq!(shown, expected_rows(&mut ed.view.registry, texts, rows));
 }
 
-/// Asserts that the picker view's row `i` carries `rows[i]`'s selected scope
+/// Asserts that the picker view's row `i` carries `rows[i]`'s scopes
 /// and spans, and no other span.
 fn assert_picker_styles(ed: &mut Editor, rows: &[ExpectedRow]) {
     let shown: Vec<_> = {
@@ -811,6 +819,7 @@ pub(in crate::editor) fn script_rows(
         .map(|s| {
             let display = hume_scripting::host::RowDisplay {
                 content: hume_rope::spanned::SpannedText::plain(s.to_string()),
+                scope: None,
                 selected_scope: None,
             };
             let payload = hume_scripting::Rooted::for_test(marker(s));

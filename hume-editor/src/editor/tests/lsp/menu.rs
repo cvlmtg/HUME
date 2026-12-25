@@ -43,7 +43,7 @@ fn menu_show_refuses_a_false_payload_and_opens_nothing() {
 }
 
 #[test]
-fn menu_show_rows_take_spans_and_a_selected_scope() {
+fn menu_show_rows_take_spans_and_scopes() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abcdefgh\n");
     run(
@@ -51,7 +51,7 @@ fn menu_show_rows_take_spans_and_a_selected_scope() {
         tmp.path(),
         r#"(define-typed-command! "go" "" (lambda (pane)
              (menu-show! pane
-               (list (cons (hashmap (make-default-comparator) 'text "Rename" 'selected-scope "markup.bold"
+               (list (cons (hashmap (make-default-comparator) 'text "Rename" 'scope "comment" 'selected-scope "type"
                                  'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "keyword"
                                                     'selected-scope "string")))
                            'rename)
@@ -66,10 +66,10 @@ fn menu_show_rows_take_spans_and_a_selected_scope() {
         &mut ed,
         &[
             (
-                Some("markup.bold"),
+                (Some("comment"), Some("type")),
                 &[(0, 1, "keyword", Some("string"))][..],
             ),
-            (None, &[]),
+            (NO_ROW_SCOPES, &[]),
         ],
     );
 }

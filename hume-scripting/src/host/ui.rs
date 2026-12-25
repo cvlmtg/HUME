@@ -17,17 +17,19 @@ use crate::ScriptValue;
 
 /// A list row's display as a script gave it (a drawer row, a menu row, a
 /// row a picker's `#:render` returns): a string, or a hashmap `'text t` with
-/// optional `'spans` naming theme scopes for parts of `t` and an optional
-/// `'selected-scope` that styles the row in place of the list's selected-row
-/// style while it is selected.
+/// optional `'spans` naming theme scopes for parts of `t`, an optional
+/// `'scope` that styles the whole row while it is not selected, and an
+/// optional `'selected-scope` that styles it in place of the list's
+/// selected-row style while it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowDisplay {
     pub content: SpannedText<RowSpanScopes>,
+    pub scope: Option<String>,
     pub selected_scope: Option<String>,
 }
 
-/// A row span's `'scope`, and its `'selected-scope`, which takes the place
-/// of `'scope` while the row is the selected one.
+/// A row span's `'scope`, which styles it while the row is not the selected
+/// one, and its `'selected-scope`, which styles it while the row is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowSpanScopes {
     pub scope: String,

@@ -609,7 +609,7 @@ fn a_rendered_rows_span_layers_over_ui_text_focus() {
     };
     let scopes = SpanScopes {
         scope: span,
-        selected: None,
+        selected: Some(span),
     };
     let row = ListRow::styled(SpannedText::new("abcd".to_string(), vec![(1, 3, scopes)]).unwrap());
     let mut s = state("", &[], Some(0), &geo);
