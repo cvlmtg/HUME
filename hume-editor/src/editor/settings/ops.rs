@@ -5,16 +5,17 @@
 //! builtins (`set-option!`, which receives individual `&mut` references via
 //! `EditorHostImpl` rather than a whole `&mut Editor`).
 //!
-//! [`apply_global`](crate::editor::settings::ops::apply_global)/
-//! [`apply_buffer_target`](crate::editor::settings::ops::apply_buffer_target)
+//! [`crate::editor::settings::ops::apply_global`]/
+//! [`crate::editor::settings::ops::apply_buffer_target`]
 //! are the only places production code should write a setting: they write the
-//! raw value via [`write_global`]/[`write_buffer`] and then resync whatever
+//! raw value via [`crate::editor::settings::write_global`]/
+//! [`crate::editor::settings::write_buffer`] and then resync whatever
 //! derived state depends on it (each [`ResyncKey`]'s effect, applied by
 //! `resync_derived_state`). Calling `write_global`/`write_buffer` alone would
 //! skip those, so write and resync must not be split apart.
 //! A language write is the exception: `apply_buffer_target` parses it and
 //! returns the change for its caller to make, since it activates plugins.
-//! [`read_buffer_target`](crate::editor::settings::ops::read_buffer_target)
+//! [`crate::editor::settings::ops::read_buffer_target`]
 //! reads back what a buffer holds, the line ending and language included.
 //!
 //! A child module of `settings`, not a sibling. See `settings`'s own doc

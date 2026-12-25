@@ -1,6 +1,6 @@
 //! Streaming a child process's stdout into complete lines.
 //!
-//! [`read_lines`](crate::process::line_source::read_lines) is the reader
+//! [`crate::process::line_source::read_lines`] is the reader
 //! thread of the picker's external-command source (`picker-source-spawn!`,
 //! `hume-editor`'s `picker_source.rs`) and of a language server's stderr
 //! forwarding (`hume-lsp`'s `transport.rs`): it feeds `LineSplitter`
@@ -10,7 +10,7 @@
 //! machinery so the boundary-carry logic is unit-testable without ever
 //! touching a real process.
 //!
-//! [`spawn_line_source`](crate::process::line_source::spawn_line_source) is
+//! [`crate::process::line_source::spawn_line_source`] is
 //! the other half: spawns `cmd` with piped stdio, closes stdin immediately
 //! (same non-inherited-stdin contract as [`crate::process::run_capture`]),
 //! and bridges stdout/stderr to `mpsc` channels via two reader threads. Mirrors
