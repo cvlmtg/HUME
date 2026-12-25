@@ -39,8 +39,8 @@ const COMPOSED = [
   [/^ui\.(background|text)$/, 'baseBg(theme)'],
   [/^ui\.cursor\.(primary\.)?(normal|insert|select)$/, 'cursorColors('],
   [/^diagnostic\.(error|warning|info|hint)$/, 'diagnosticStyle('],
-  [/^diagnostic\.(error|warning|info|hint)\.message(-text)?$/, '"diagnostic." + e.sev'],
-  [/^(error|warning|info|hint)\.diagnostic\.inline$/, '".diagnostic.inline"'],
+  [/^(error|warning|info|hint)\.badge$/, '".badge"'],
+  [/^(error|warning|info|hint)\.inline$/, '".inline"'],
 ];
 
 function isResolvedInPreview(id) {

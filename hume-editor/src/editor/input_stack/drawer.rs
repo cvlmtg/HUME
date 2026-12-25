@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use termina::event::{KeyCode, Modifiers};
 
-use hume_core::{BufferId, HostToken, NonEmpty, Severity, TruncateEnd};
+use hume_core::{BufferId, DiagSeverity, HostToken, NonEmpty, Severity, TruncateEnd};
 use hume_engine::pipeline::EngineView;
 use hume_engine::theme::{ScopeRegistry, diagnostic_scopes};
 use hume_engine::types::EditorMode;
@@ -601,13 +601,13 @@ impl EditorState {
                 row.truncate(row.trim_end().len());
                 let scopes = if unsaved {
                     RowScopes {
-                        scope: Some(registry.intern(diagnostic_scopes::WARNING_MESSAGE_TEXT)),
-                        selected: Some(registry.intern(diagnostic_scopes::WARNING_MESSAGE)),
+                        scope: Some(registry.intern(DiagSeverity::Warning.name())),
+                        selected: Some(registry.intern(diagnostic_scopes::WARNING_BADGE)),
                     }
                 } else if id == current {
                     RowScopes {
-                        scope: Some(registry.intern(diagnostic_scopes::INFO_MESSAGE_TEXT)),
-                        selected: Some(registry.intern(diagnostic_scopes::INFO_MESSAGE)),
+                        scope: Some(registry.intern(DiagSeverity::Info.name())),
+                        selected: Some(registry.intern(diagnostic_scopes::INFO_BADGE)),
                     }
                 } else {
                     RowScopes::default()

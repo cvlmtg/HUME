@@ -580,22 +580,10 @@ fn drawer_rows_color_their_severity_mark() {
     assert_drawer_styles(
         &mut ed,
         &[
-            (
-                NO_ROW_SCOPES,
-                &[(0, 1, "diagnostic.error.message-text", None)],
-            ),
-            (
-                NO_ROW_SCOPES,
-                &[(0, 1, "diagnostic.warning.message-text", None)],
-            ),
-            (
-                NO_ROW_SCOPES,
-                &[(0, 1, "diagnostic.info.message-text", None)],
-            ),
-            (
-                NO_ROW_SCOPES,
-                &[(0, 1, "diagnostic.hint.message-text", None)],
-            ),
+            (NO_ROW_SCOPES, &[(0, 1, "error", None)]),
+            (NO_ROW_SCOPES, &[(0, 1, "warning", None)]),
+            (NO_ROW_SCOPES, &[(0, 1, "info", None)]),
+            (NO_ROW_SCOPES, &[(0, 1, "hint", None)]),
         ],
     );
 }

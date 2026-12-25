@@ -49,8 +49,7 @@
                  (lsp/diag-origin d) ": "
                  (lsp/first-line (hashmap-ref d 'message)))
           'spans (list (hash 'start-char 0 'end-char (string-length glyph)
-                             'scope (string-append "diagnostic." (symbol->string severity)
-                                                   ".message-text"))))))
+                             'scope severity)))))
 
 (define-record-type <lsp/diag-drawer>
   (lsp/diag-drawer buffer token)
@@ -109,7 +108,7 @@
 (define lsp/*sign-priority* 10)
 
 (define (lsp/severity-scope severity)
-  (string-append (symbol->string severity) ".diagnostic.inline"))
+  (string-append (symbol->string severity) ".inline"))
 
 (define (lsp/more-severe? a b)
   (< (hashmap-ref a 'severity-rank) (hashmap-ref b 'severity-rank)))

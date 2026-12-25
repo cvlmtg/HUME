@@ -361,13 +361,13 @@ fn undotree_opens_on_current_revision() {
     assert_eq!(ed.state.input.drawer().unwrap().selected, 0);
 }
 
-const CURRENT_TEXT: &str = "diagnostic.info.message-text";
-const CURRENT: Option<&str> = Some("diagnostic.info.message");
-const SAVED_TEXT: &str = "diagnostic.hint.message-text";
-const SAVED: Option<&str> = Some("diagnostic.hint.message");
+const CURRENT_TEXT: &str = "info";
+const CURRENT: Option<&str> = Some("info.badge");
+const SAVED_TEXT: &str = "hint";
+const SAVED: Option<&str> = Some("hint.badge");
 
 /// `@` takes the info scope and `S` the hint one, and the selected row takes
-/// the `.message` scope of its marker. The rows are those of
+/// the `.badge` scope of its marker. The rows are those of
 /// `undotree_opens_on_current_revision`: after the leading space, the graph
 /// column is 3 wide, so `@` sits at char 6 and `S` at char 7.
 #[test]

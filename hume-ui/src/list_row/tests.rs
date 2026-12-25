@@ -18,8 +18,8 @@ fn style() -> ResolvedStyle {
 fn scoped_row() -> ListRow {
     let mut registry = ScopeRegistry::new();
     ListRow::plain("abcdef".into()).with_scopes(RowScopes {
-        scope: Some(registry.intern("diagnostic.warning.message-text")),
-        selected: Some(registry.intern("diagnostic.warning.message")),
+        scope: Some(registry.intern("warning")),
+        selected: Some(registry.intern("warning.badge")),
     })
 }
 

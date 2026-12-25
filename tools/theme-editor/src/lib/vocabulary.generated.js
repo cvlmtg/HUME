@@ -58,6 +58,6 @@ export const UI_SCOPES = ["ui.background", "ui.text", "ui.text.focus", "ui.selec
 
 export const VIRTUAL_SCOPES = ["ui.virtual", "ui.virtual.indent-guide", "ui.virtual.whitespace", "ui.virtual.inlay-hint", "ui.virtual.invisible"];
 
-export const DIAGNOSTIC_SCOPES = ["diagnostic.error", "diagnostic.warning", "diagnostic.info", "diagnostic.hint", "diagnostic.error.message", "diagnostic.warning.message", "diagnostic.info.message", "diagnostic.hint.message", "diagnostic.error.message-text", "diagnostic.warning.message-text", "diagnostic.info.message-text", "diagnostic.hint.message-text", "error.diagnostic.inline", "warning.diagnostic.inline", "info.diagnostic.inline", "hint.diagnostic.inline", "error", "warning", "info", "hint"];
+export const DIAGNOSTIC_SCOPES = ["diagnostic.error", "diagnostic.warning", "diagnostic.info", "diagnostic.hint", "error.badge", "warning.badge", "info.badge", "hint.badge", "error.inline", "warning.inline", "info.inline", "hint.inline", "error", "warning", "info", "hint"];
 
 export const CURSOR_MATCH_SCOPES = ["ui.cursor.match", "ui.cursor.match.search"];

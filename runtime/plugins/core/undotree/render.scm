@@ -151,8 +151,8 @@
 (define (undotree/format-row node graph age graph-width age-width)
   (let* ([current? (hashmap-ref node 'current?)]
          [saved? (hashmap-ref node 'saved?)]
-         [selected-scope (cond [current? "diagnostic.info.message"]
-                               [saved? "diagnostic.hint.message"]
+         [selected-scope (cond [current? "info.badge"]
+                               [saved? "hint.badge"]
                                [else #f])]
          [row (hash 'text (string-append
                            " "
@@ -163,10 +163,8 @@
                            " "
                            (string-pad age age-width))
                     'spans (append
-                            (undotree/marker-span current? (+ graph-width 3)
-                                                  "diagnostic.info.message-text")
-                            (undotree/marker-span saved? (+ graph-width 4)
-                                                  "diagnostic.hint.message-text")))])
+                            (undotree/marker-span current? (+ graph-width 3) "info")
+                            (undotree/marker-span saved? (+ graph-width 4) "hint")))])
     (if selected-scope (hashmap-set row 'selected-scope selected-scope) row)))
 
 (define-record-type <undotree/rendered>

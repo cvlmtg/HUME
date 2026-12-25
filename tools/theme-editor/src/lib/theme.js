@@ -155,7 +155,7 @@ export function fullStyle(id, theme) {
 
 // The text-span squiggle a diagnostic of severity `sev` draws — HUME's
 // `diagnostic.<sev>` scope, distinct from the bare gutter dot (`error` etc.)
-// and the end-of-line summary (`<sev>.diagnostic.inline`) the preview also
+// and the end-of-line summary (`<sev>.inline`) the preview also
 // shows. A thin wrapper over `fullStyle` so the scope-name string lives in
 // one place and the resolution is unit-testable without importing JSX.
 export function diagnosticStyle(sev, theme) {

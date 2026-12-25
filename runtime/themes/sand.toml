@@ -44,18 +44,14 @@
 "diagnostic.hint" = { fg = "green", modifiers = [ "underlined" ] }
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above.
-"error.diagnostic.inline" = { fg = "red" }
-"warning.diagnostic.inline" = { fg = "sand" }
-"info.diagnostic.inline" = { fg = "blue" }
-"hint.diagnostic.inline" = { fg = "green" }
-"diagnostic.error.message" = { fg = "brown", bg = "red" }
-"diagnostic.warning.message" = { fg = "brown", bg = "sand" }
-"diagnostic.info.message" = { fg = "brown", bg = "blue" }
-"diagnostic.hint.message" = { fg = "brown", bg = "green" }
-"diagnostic.error.message-text" = { fg = "red" }
-"diagnostic.warning.message-text" = { fg = "sand" }
-"diagnostic.info.message-text" = { fg = "blue" }
-"diagnostic.hint.message-text" = { fg = "green" }
+"error.inline" = { fg = "red" }
+"warning.inline" = { fg = "sand" }
+"info.inline" = { fg = "blue" }
+"hint.inline" = { fg = "green" }
+"error.badge" = { fg = "brown", bg = "red" }
+"warning.badge" = { fg = "brown", bg = "sand" }
+"info.badge" = { fg = "brown", bg = "blue" }
+"hint.badge" = { fg = "brown", bg = "green" }
 "error" = { fg = "red" }
 "warning" = { fg = "sand" }
 "info" = { fg = "blue" }

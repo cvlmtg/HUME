@@ -35,7 +35,7 @@ fn messages_renders_its_badge_color_on_the_first_frame() {
     let badge_scope = ed
         .view
         .registry
-        .get("diagnostic.warning.message")
+        .get("warning.badge")
         .expect("`:messages` must have interned its badge scope");
     let resolved = ed.view.theme.resolve(badge_scope);
     assert!(
@@ -77,23 +77,19 @@ fn messages_populates_the_extra_highlights_store() {
     assert_eq!(spans.len(), 4);
     assert_eq!(
         (spans[0].start, spans[0].end, spans[0].scope),
-        (co(0), co(9), scope(&ed, "diagnostic.warning.message"))
+        (co(0), co(9), scope(&ed, "warning.badge"))
     );
     assert_eq!(
         (spans[1].start, spans[1].end, spans[1].scope),
-        (
-            co(10),
-            co(17),
-            scope(&ed, "diagnostic.warning.message-text")
-        )
+        (co(10), co(17), scope(&ed, "warning"))
     );
     assert_eq!(
         (spans[2].start, spans[2].end, spans[2].scope),
-        (co(18), co(25), scope(&ed, "diagnostic.error.message"))
+        (co(18), co(25), scope(&ed, "error.badge"))
     );
     assert_eq!(
         (spans[3].start, spans[3].end, spans[3].scope),
-        (co(26), co(31), scope(&ed, "diagnostic.error.message-text"))
+        (co(26), co(31), scope(&ed, "error"))
     );
 }
 
@@ -114,10 +110,10 @@ fn messages_spans_reach_the_pane_extra_highlight_arc() {
     ed.settle();
     ed.prepare_frame(&mut ctx);
 
-    let warn_badge = scope(&ed, "diagnostic.warning.message");
-    let warn_text = scope(&ed, "diagnostic.warning.message-text");
-    let err_badge = scope(&ed, "diagnostic.error.message");
-    let err_text = scope(&ed, "diagnostic.error.message-text");
+    let warn_badge = scope(&ed, "warning.badge");
+    let warn_text = scope(&ed, "warning");
+    let err_badge = scope(&ed, "error.badge");
+    let err_text = scope(&ed, "error");
 
     // Line-relative byte offsets: line 0 is "[warning] bad key", line 1 is
     // "[error] crash".

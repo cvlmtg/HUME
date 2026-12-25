@@ -225,20 +225,16 @@
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted
 # against that squiggle so the line's own code stays the brighter thing.
-"error.diagnostic.inline" = { fg = "error_inline" }
-"warning.diagnostic.inline" = { fg = "warning_inline" }
-"info.diagnostic.inline" = { fg = "info_inline" }
-"hint.diagnostic.inline" = { fg = "hint_inline" }
+"error.inline" = { fg = "error_inline" }
+"warning.inline" = { fg = "warning_inline" }
+"info.inline" = { fg = "info_inline" }
+"hint.inline" = { fg = "hint_inline" }
 
-# :messages severity badge/body
-"diagnostic.error.message" = { fg = "white", bg = "red" }
-"diagnostic.warning.message" = { fg = "white", bg = "yellow" }
-"diagnostic.info.message" = { fg = "white", bg = "blue" }
-"diagnostic.hint.message" = { fg = "white", bg = "green" }
-"diagnostic.error.message-text" = { fg = "red" }
-"diagnostic.warning.message-text" = { fg = "yellow" }
-"diagnostic.info.message-text" = { fg = "blue" }
-"diagnostic.hint.message-text" = { fg = "green" }
+# :messages severity badge
+"error.badge" = { fg = "white", bg = "red" }
+"warning.badge" = { fg = "white", bg = "yellow" }
+"info.badge" = { fg = "white", bg = "blue" }
+"hint.badge" = { fg = "white", bg = "green" }
 
 # Whole-line diff tint (see the manual's Themes section for the details).
 "diff.plus.line" = { bg = "diff_plus_bg" }

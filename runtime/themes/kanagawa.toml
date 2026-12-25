@@ -161,20 +161,16 @@ hint = "waveAqua1"
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted
 # against that squiggle so the line's own code stays the brighter thing.
-"error.diagnostic.inline" = { fg = "error_inline" }
-"warning.diagnostic.inline" = { fg = "warning_inline" }
-"info.diagnostic.inline" = { fg = "info_inline" }
-"hint.diagnostic.inline" = { fg = "hint_inline" }
+"error.inline" = { fg = "error_inline" }
+"warning.inline" = { fg = "warning_inline" }
+"info.inline" = { fg = "info_inline" }
+"hint.inline" = { fg = "hint_inline" }
 
-# :messages severity badge/body
-"diagnostic.error.message" = { fg = "sumiInk0", bg = "samuraiRed" }
-"diagnostic.warning.message" = { fg = "sumiInk0", bg = "roninYellow" }
-"diagnostic.info.message" = { fg = "sumiInk0", bg = "dragonBlue" }
-"diagnostic.hint.message" = { fg = "sumiInk0", bg = "waveAqua1" }
-"diagnostic.error.message-text" = { fg = "samuraiRed" }
-"diagnostic.warning.message-text" = { fg = "roninYellow" }
-"diagnostic.info.message-text" = { fg = "dragonBlue" }
-"diagnostic.hint.message-text" = { fg = "waveAqua1" }
+# :messages severity badge
+"error.badge" = { fg = "sumiInk0", bg = "samuraiRed" }
+"warning.badge" = { fg = "sumiInk0", bg = "roninYellow" }
+"info.badge" = { fg = "sumiInk0", bg = "dragonBlue" }
+"hint.badge" = { fg = "sumiInk0", bg = "waveAqua1" }
 
 # Whole-line diff tint (see the manual's Themes section for the details).
 "diff.plus.line" = { bg = "diff_plus_bg" }

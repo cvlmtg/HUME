@@ -201,20 +201,16 @@
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted
 # against that squiggle so the line's own code stays the brighter thing.
-"error.diagnostic.inline" = { fg = "error_inline" }
-"warning.diagnostic.inline" = { fg = "warning_inline" }
-"info.diagnostic.inline" = { fg = "info_inline" }
-"hint.diagnostic.inline" = { fg = "hint_inline" }
+"error.inline" = { fg = "error_inline" }
+"warning.inline" = { fg = "warning_inline" }
+"info.inline" = { fg = "info_inline" }
+"hint.inline" = { fg = "hint_inline" }
 
-# :messages severity badge/body
-"diagnostic.error.message" = { fg = "nord1", bg = "nord11" }
-"diagnostic.warning.message" = { fg = "nord1", bg = "nord13" }
-"diagnostic.info.message" = { fg = "nord1", bg = "nord8" }
-"diagnostic.hint.message" = { fg = "nord1", bg = "nord10" }
-"diagnostic.error.message-text" = { fg = "nord11" }
-"diagnostic.warning.message-text" = { fg = "nord13" }
-"diagnostic.info.message-text" = { fg = "nord8" }
-"diagnostic.hint.message-text" = { fg = "nord10" }
+# :messages severity badge
+"error.badge" = { fg = "nord1", bg = "nord11" }
+"warning.badge" = { fg = "nord1", bg = "nord13" }
+"info.badge" = { fg = "nord1", bg = "nord8" }
+"hint.badge" = { fg = "nord1", bg = "nord10" }
 
 # Whole-line diff tint (see the manual's Themes section for the details).
 "diff.plus.line" = { bg = "diff_plus_bg" }

@@ -41,10 +41,7 @@ fn single_diagnostic_on_a_line_shows_a_bare_message() {
         "a single diagnostic must not get a '[1]' count prefix, but keeps \
          the leading space that separates it from the line's code"
     );
-    assert_eq!(
-        scope_name(&ed, entries[0].1.scope),
-        "error.diagnostic.inline"
-    );
+    assert_eq!(scope_name(&ed, entries[0].1.scope), "error.inline");
 }
 
 #[test]
@@ -95,7 +92,7 @@ fn inline_color_follows_the_highest_severity_on_the_line_not_the_leftmost() {
     assert_eq!(entries.len(), 1);
     assert_eq!(
         scope_name(&ed, entries[0].1.scope),
-        "error.diagnostic.inline",
+        "error.inline",
         "an error anywhere on the line must win the color, even when the \
          leftmost (message-supplying) diagnostic is only a warning"
     );
@@ -187,12 +184,12 @@ fn diagnostics_on_different_lines_get_independent_entries() {
             (
                 hume_rope::line::ContentLine::new(1),
                 " problem A".to_string(),
-                "error.diagnostic.inline".to_string()
+                "error.inline".to_string()
             ),
             (
                 hume_rope::line::ContentLine::new(3),
                 " problem B".to_string(),
-                "warning.diagnostic.inline".to_string()
+                "warning.inline".to_string()
             ),
         ]
     );

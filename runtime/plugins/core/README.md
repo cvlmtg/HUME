@@ -147,11 +147,11 @@ table.
 
 | Meaning | `'scope` | `'selected-scope` |
 |---|---|---|
-| Unsaved | `diagnostic.warning.message-text` | `diagnostic.warning.message` |
-| Current | `diagnostic.info.message-text` | `diagnostic.info.message` |
-| Saved | `diagnostic.hint.message-text` | `diagnostic.hint.message` |
+| Unsaved | `warning` | `warning.badge` |
+| Current | `info` | `info.badge` |
+| Saved | `hint` | `hint.badge` |
 | Secondary text, or a column that is only approximate | `comment` | |
-| Severity | `diagnostic.<severity>.message-text` | |
+| Severity | `error`, `warning`, `info`, `hint` | |
 | Symbol kind | `type` | |
 | Git status | `diff.plus`, `diff.minus`, `diff.delta` | |
 | Keys | `markup.raw.inline` | |

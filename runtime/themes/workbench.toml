@@ -70,18 +70,14 @@
 
 # ── HUME additions ─────────────────────────────────────────────────────────
 
-"error.diagnostic.inline" = { fg = "red" }
-"warning.diagnostic.inline" = { fg = "orange" }
-"info.diagnostic.inline" = { fg = "green" }
+"error.inline" = { fg = "red" }
+"warning.inline" = { fg = "orange" }
+"info.inline" = { fg = "green" }
 
-"diagnostic.error.message" = { fg = "black", bg = "red" }
-"diagnostic.warning.message" = { fg = "black", bg = "orange" }
-"diagnostic.info.message" = { fg = "black", bg = "green" }
-"diagnostic.hint.message" = { fg = "black", bg = "purple" }
-"diagnostic.error.message-text" = { fg = "red" }
-"diagnostic.warning.message-text" = { fg = "orange" }
-"diagnostic.info.message-text" = { fg = "green" }
-"diagnostic.hint.message-text" = { fg = "purple" }
+"error.badge" = { fg = "black", bg = "red" }
+"warning.badge" = { fg = "black", bg = "orange" }
+"info.badge" = { fg = "black", bg = "green" }
+"hint.badge" = { fg = "black", bg = "purple" }
 
 "diff.plus.line" = { bg = "green" }
 "diff.minus.line" = { fg = "white", bg = "red" }

@@ -116,8 +116,8 @@ For example, a row that stands out as a warning, selected or not:
 
 ```scheme
 (hash 'text "notes.md"
-      'scope "diagnostic.warning.message-text"
-      'selected-scope "diagnostic.warning.message")
+      'scope "warning"
+      'selected-scope "warning.badge")
 ```
 
 A row naming a scope new to the session raises, naming the row, once the session holds the most distinct scope names it can (65 280); a row a `#:render` proc returns closes its list instead.

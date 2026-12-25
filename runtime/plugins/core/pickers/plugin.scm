@@ -85,12 +85,12 @@
     (cond [(not (buffer-live? buffer)) text]
           [(buffer-dirty? buffer)
            (hash 'text text
-                 'scope "diagnostic.warning.message-text"
-                 'selected-scope "diagnostic.warning.message")]
+                 'scope "warning"
+                 'selected-scope "warning.badge")]
           [(equal? buffer current)
            (hash 'text text
-                 'scope "diagnostic.info.message-text"
-                 'selected-scope "diagnostic.info.message")]
+                 'scope "info"
+                 'selected-scope "info.badge")]
           [else text])))
 
 (define-command! "pickers/buffers"

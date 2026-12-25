@@ -71,5 +71,5 @@ A theme styles the drawer with these scopes:
 
 | Part | Scope | The whole row, when selected |
 |---|---|---|
-| `@` | `diagnostic.info.message-text` | `diagnostic.info.message` |
-| `S` | `diagnostic.hint.message-text` | `diagnostic.hint.message`, unless the row also has `@` |
+| `@` | `info` | `info.badge` |
+| `S` | `hint` | `hint.badge`, unless the row also has `@` |

@@ -448,9 +448,6 @@ fn messages_opens_at_the_limit() {
         .extra_highlights_for("messages", bid);
     assert_eq!(
         names(&ed, spans.iter().map(|e| e.scope)),
-        [
-            "diagnostic.warning.message",
-            "diagnostic.warning.message-text"
-        ]
+        ["warning.badge", "warning"]
     );
 }

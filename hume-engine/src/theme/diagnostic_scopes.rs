@@ -7,7 +7,8 @@
 //! `runtime/plugins/core/lsp/lib/diagnostics.scm`), and they are declared
 //! here so the generator can offer them to the theme editor. The bare
 //! severity names closing [`ALL`] are [`DiagSeverity::NAMES`], which a
-//! diagnostic's `'severity` symbol carries to a script as its gutter-sign scope.
+//! diagnostic's `'severity` symbol carries to a script as its gutter-sign
+//! scope, and which also color `:messages` text and list rows.
 //!
 //! `hume-engine/src/theme/loader/vocabulary.rs` renders [`ALL`] into
 //! `tools/theme-editor/src/lib/vocabulary.generated.js`.
@@ -19,27 +20,22 @@ pub const WARNING: &str = "diagnostic.warning";
 pub const INFO: &str = "diagnostic.info";
 pub const HINT: &str = "diagnostic.hint";
 
-pub const ERROR_MESSAGE: &str = "diagnostic.error.message";
-pub const WARNING_MESSAGE: &str = "diagnostic.warning.message";
-pub const INFO_MESSAGE: &str = "diagnostic.info.message";
-pub const HINT_MESSAGE: &str = "diagnostic.hint.message";
-
-pub const ERROR_MESSAGE_TEXT: &str = "diagnostic.error.message-text";
-pub const WARNING_MESSAGE_TEXT: &str = "diagnostic.warning.message-text";
-pub const INFO_MESSAGE_TEXT: &str = "diagnostic.info.message-text";
-pub const HINT_MESSAGE_TEXT: &str = "diagnostic.hint.message-text";
+pub const ERROR_BADGE: &str = "error.badge";
+pub const WARNING_BADGE: &str = "warning.badge";
+pub const INFO_BADGE: &str = "info.badge";
+pub const HINT_BADGE: &str = "hint.badge";
 
 /// End-of-line diagnostic summary. See this module's own doc for why
 /// nothing in Rust constructs this string.
-pub const ERROR_INLINE: &str = "error.diagnostic.inline";
-pub const WARNING_INLINE: &str = "warning.diagnostic.inline";
-pub const INFO_INLINE: &str = "info.diagnostic.inline";
-pub const HINT_INLINE: &str = "hint.diagnostic.inline";
+pub const ERROR_INLINE: &str = "error.inline";
+pub const WARNING_INLINE: &str = "warning.inline";
+pub const INFO_INLINE: &str = "info.inline";
+pub const HINT_INLINE: &str = "hint.inline";
 
 /// Every name above, in the theme editor catalog's "Diagnostic" display
-/// order: the four `diagnostic.<sev>` scopes, then their `.message`
-/// siblings, then `.message-text`, then the end-of-line summary, then the
-/// bare gutter-sign names, least-to-most-lenient ([`DiagSeverity::NAMES`]).
+/// order: the four `diagnostic.<sev>` scopes, then the badges, then the
+/// end-of-line summary, then the bare severity names, least-to-most-lenient
+/// ([`DiagSeverity::NAMES`]).
 pub const ALL: &[&str] = &{
     let [error, warning, info, hint] = DiagSeverity::NAMES;
     [
@@ -47,14 +43,10 @@ pub const ALL: &[&str] = &{
         WARNING,
         INFO,
         HINT,
-        ERROR_MESSAGE,
-        WARNING_MESSAGE,
-        INFO_MESSAGE,
-        HINT_MESSAGE,
-        ERROR_MESSAGE_TEXT,
-        WARNING_MESSAGE_TEXT,
-        INFO_MESSAGE_TEXT,
-        HINT_MESSAGE_TEXT,
+        ERROR_BADGE,
+        WARNING_BADGE,
+        INFO_BADGE,
+        HINT_BADGE,
         ERROR_INLINE,
         WARNING_INLINE,
         INFO_INLINE,
@@ -80,29 +72,25 @@ pub fn highlight(severity: DiagSeverity) -> &'static str {
 /// carries a background fill, no underline. `Trace` reuses `hint`, the
 /// lowest-noise diagnostic severity, since it has no diagnostic counterpart.
 ///
-/// Sub-keys of `diagnostic.<severity>` rather than edits to it:
-/// `Theme::resolve_raw`'s dot-notation fallback *picks* the first match
-/// rather than layering, so writing directly to `diagnostic.error` here
-/// would strip the `underlined` modifier LSP diagnostic squiggles in code
-/// buffers rely on. Themes that don't define the sub-keys fall back to
-/// plain `diagnostic.<severity>` styling.
+/// A sub-key of the bare severity name, so a theme that leaves it unset falls
+/// back to that name's plain color. `diagnostic.<severity>` styles the
+/// squiggle under code, whose underline the badge must not take.
 pub fn message_badge(severity: Severity) -> &'static str {
     match severity {
-        Severity::Info => INFO_MESSAGE,
-        Severity::Warning => WARNING_MESSAGE,
-        Severity::Error => ERROR_MESSAGE,
-        Severity::Trace => HINT_MESSAGE,
+        Severity::Info => INFO_BADGE,
+        Severity::Warning => WARNING_BADGE,
+        Severity::Error => ERROR_BADGE,
+        Severity::Trace => HINT_BADGE,
     }
 }
 
-/// Theme scope for a message severity's text in `:messages`: a foreground
-/// tint, distinct from [`message_badge`] so the body doesn't inherit the
-/// badge's background via dot-notation fallback.
+/// Theme scope for a message severity's text in `:messages`: the bare
+/// severity name, with `Trace` reusing `hint` as in [`message_badge`].
 pub fn message_text(severity: Severity) -> &'static str {
     match severity {
-        Severity::Info => INFO_MESSAGE_TEXT,
-        Severity::Warning => WARNING_MESSAGE_TEXT,
-        Severity::Error => ERROR_MESSAGE_TEXT,
-        Severity::Trace => HINT_MESSAGE_TEXT,
+        Severity::Info => DiagSeverity::Info.name(),
+        Severity::Warning => DiagSeverity::Warning.name(),
+        Severity::Error => DiagSeverity::Error.name(),
+        Severity::Trace => DiagSeverity::Hint.name(),
     }
 }

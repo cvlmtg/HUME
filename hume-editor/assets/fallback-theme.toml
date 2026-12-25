@@ -19,10 +19,10 @@
 "diagnostic.warning" = { fg = "sand", modifiers = [ "underlined" ] }
 "diagnostic.info" = { fg = "blue", modifiers = [ "underlined" ] }
 "diagnostic.hint" = { fg = "green", modifiers = [ "underlined" ] }
-"error.diagnostic.inline" = { fg = "red" }
-"warning.diagnostic.inline" = { fg = "sand" }
-"info.diagnostic.inline" = { fg = "blue" }
-"hint.diagnostic.inline" = { fg = "green" }
+"error.inline" = { fg = "red" }
+"warning.inline" = { fg = "sand" }
+"info.inline" = { fg = "blue" }
+"hint.inline" = { fg = "green" }
 "error" = { fg = "red" }
 "warning" = { fg = "sand" }
 "info" = { fg = "blue" }

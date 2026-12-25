@@ -82,8 +82,8 @@ Rows are displays, hashmaps of `'text` and `'spans`, styled with these scopes (s
 
 | Part | `'scope` | The row's `'selected-scope` |
 |---|---|---|
-| `@` | `diagnostic.info.message-text` | `diagnostic.info.message` |
-| `S` | `diagnostic.hint.message-text` | `diagnostic.hint.message`, unless the row has `@` |
+| `@` | `info` | `info.badge` |
+| `S` | `hint` | `hint.badge`, unless the row has `@` |
 
 Here the current revision is 4 and the saved one is 0:
 

@@ -91,18 +91,12 @@ fn rows_mark_current_alternate_and_dirty() {
 }
 
 /// An unsaved buffer's row takes the warning scopes and the current buffer's
-/// the info ones, `.message-text` while the row is not selected and
-/// `.message` while it is. The unsaved scopes win on the current buffer.
+/// the info ones: the plain severity while the row is not selected, its
+/// `.badge` while it is. The unsaved scopes win on the current buffer.
 #[test]
 fn rows_scope_the_current_buffer_as_info_and_unsaved_buffers_as_warning() {
-    const UNSAVED: (Option<&str>, Option<&str>) = (
-        Some("diagnostic.warning.message-text"),
-        Some("diagnostic.warning.message"),
-    );
-    const CURRENT: (Option<&str>, Option<&str>) = (
-        Some("diagnostic.info.message-text"),
-        Some("diagnostic.info.message"),
-    );
+    const UNSAVED: (Option<&str>, Option<&str>) = (Some("warning"), Some("warning.badge"));
+    const CURRENT: (Option<&str>, Option<&str>) = (Some("info"), Some("info.badge"));
     let (p1, _t1) = temp_file("file1\n");
     let (p2, _t2) = temp_file("file2\n");
     let mut ed = editor_from("-[h]>ello\n");

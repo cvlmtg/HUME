@@ -161,16 +161,16 @@ fn format_with_spans_offsets_and_scopes() {
     assert_eq!(spans.len(), 4);
     let (start, end, scope) = spans[0];
     assert_eq!((start, end), (0, 9));
-    assert_eq!(scope, "diagnostic.warning.message");
+    assert_eq!(scope, "warning.badge");
     let (start, end, scope) = spans[1];
     assert_eq!((start, end), (10, 17));
-    assert_eq!(scope, "diagnostic.warning.message-text");
+    assert_eq!(scope, "warning");
     let (start, end, scope) = spans[2];
     assert_eq!((start, end), (18, 25));
-    assert_eq!(scope, "diagnostic.error.message");
+    assert_eq!(scope, "error.badge");
     let (start, end, scope) = spans[3];
     assert_eq!((start, end), (26, 31));
-    assert_eq!(scope, "diagnostic.error.message-text");
+    assert_eq!(scope, "error");
 }
 
 #[test]
@@ -209,9 +209,9 @@ fn severity_trace_uses_hint_scopes() {
     let log = make_log(&[(Severity::Trace, "t")]);
     let (_, spans) = log.format_with_spans(SHOW_ALL);
     let (_, _, scope) = spans[0];
-    assert_eq!(scope, "diagnostic.hint.message");
+    assert_eq!(scope, "hint.badge");
     let (_, _, scope) = spans[1];
-    assert_eq!(scope, "diagnostic.hint.message-text");
+    assert_eq!(scope, "hint");
 }
 
 #[test]

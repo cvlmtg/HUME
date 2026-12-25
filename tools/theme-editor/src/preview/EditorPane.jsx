@@ -364,7 +364,7 @@ export default function EditorPane({ theme }) {
                         {line.t.map((tok, i) => renderToken(tok, i, tagStyle(tok[2], d), theme, FG, line.rowScope ? bgc(line.rowScope, theme, BG) : BG))}
                       </span>
                       {d && (
-                        <span style={{ marginLeft: 12, whiteSpace: "pre", ...tokenStyle(d.sev + ".diagnostic.inline", theme, FG, BG, null) }}>
+                        <span style={{ marginLeft: 12, whiteSpace: "pre", ...tokenStyle(d.sev + ".inline", theme, FG, BG, null) }}>
                           {"■ " + d.msg}
                         </span>
                       )}

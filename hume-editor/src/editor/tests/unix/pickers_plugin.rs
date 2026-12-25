@@ -995,14 +995,8 @@ fn buffers_picker_lists_switches_and_disambiguates() {
 /// otherwise the info ones for the current buffer.
 #[test]
 fn buffers_picker_rows_scope_the_current_buffer_as_info_and_unsaved_buffers_as_warning() {
-    const UNSAVED: (Option<&str>, Option<&str>) = (
-        Some("diagnostic.warning.message-text"),
-        Some("diagnostic.warning.message"),
-    );
-    const CURRENT: (Option<&str>, Option<&str>) = (
-        Some("diagnostic.info.message-text"),
-        Some("diagnostic.info.message"),
-    );
+    const UNSAVED: (Option<&str>, Option<&str>) = (Some("warning"), Some("warning.badge"));
+    const CURRENT: (Option<&str>, Option<&str>) = (Some("info"), Some("info.badge"));
     let guard = RuntimeDirs::new();
     let sandbox = Sandbox::new();
     std::fs::write(sandbox.raw().join("one.txt"), "one\n").unwrap();

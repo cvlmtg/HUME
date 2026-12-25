@@ -29,10 +29,10 @@ so that is the pane showing the target.
 ## Diagnostics drawer
 
 `:diagnostics` lists the buffer's diagnostics in a drawer, one row per diagnostic: a
-severity glyph in its severity's `diagnostic.*.message-text` scope, `line:col`, the
-diagnostic's `source` (the server's own name when it sets none) and the message's first
-line. Selecting a row jumps the same way navigation does,
-without the popup, since the row already showed the message. Unlike a one-shot picker, the
+severity glyph in the scope named after its severity (`error`, for example), `line:col`,
+the diagnostic's `source` (the server's own name when it sets none) and the message's
+first line. Selecting a row jumps the same way navigation does, without the popup, since
+the row already showed the message. Unlike a one-shot picker, the
 drawer's rows track the buffer's diagnostics as they change, and this plugin owns
 refreshing them.
 
@@ -89,7 +89,7 @@ the most severe one. The two choices are independent: the most severe diagnostic
 always the leftmost. `lsp/first-line` splits once at the first newline, which the drawer
 rows also use.
 
-- **Scope.** `<severity>.diagnostic.inline` (for example `error.diagnostic.inline`), a
+- **Scope.** `<severity>.inline` (for example `error.inline`), a
   HUME-specific scope. It is separate from `diagnostic.<severity>`,
   which themes use for the text squiggle (the bundled `sand` theme underlines it) and
   which virtual text past the end of the line must not inherit. Putting the severity name
@@ -106,7 +106,7 @@ Signs are set with `set-signs!` under the same source, glyph `●`. Every refres
 registers the source for the buffer with `register-sign-source!` at priority `10`. A
 diagnostic spanning several lines gets a sign on each line from its `'start-line` up to,
 not including, its `'end-line`. The sign's scope is the bare severity name (`error`, `warning`,
-`info`, `hint`) rather than the summary's `.diagnostic.inline` form, because the gutter
+`info`, `hint`) rather than the summary's `.inline` form, because the gutter
 glyph is a separate render surface and must not inherit the text squiggle's underline.
 This plugin is the only place a diagnostic becomes a gutter mark.
 

@@ -49,7 +49,7 @@ fn colors(fg: Rgb, bg: Rgb) -> ResolvedStyle {
 
 const SPAN_SCOPE: &str = "markup.italic";
 const SELECTED_SPAN_SCOPE: &str = "markup.bold";
-const ROW_SCOPE: &str = "diagnostic.warning.message";
+const ROW_SCOPE: &str = "warning.badge";
 const ROW_FG: Rgb = Rgb(70, 0, 0);
 const ROW_BG: Rgb = Rgb(80, 0, 0);
 

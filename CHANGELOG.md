@@ -23,6 +23,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 
 **Themes**
 - The `ui.drawer` scope is removed: the bottom drawer takes `ui.menu`, as its selected row already took `ui.menu.selected`. Drop `ui.drawer` from your theme, and style `ui.menu` instead.
+- The `diagnostic.<severity>.message` scopes are renamed `<severity>.badge`, as in `error.badge`, and `<severity>.diagnostic.inline` is renamed `<severity>.inline`. The `diagnostic.<severity>.message-text` scopes are removed: style `error`, `warning`, `info` and `hint` instead.
 
 **Plugins & scripting**
 - The `'scope` of a span in a menu, drawer or picker row no longer styles the span while its row is the selected one. Add a `'selected-scope` to the span to keep a color there.
