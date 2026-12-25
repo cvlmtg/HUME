@@ -1,114 +1,128 @@
-# Tokyo Night — ported from folke/tokyonight.nvim's extras/helix/tokyonight_night.toml.
-# Source: https://github.com/folke/tokyonight.nvim/blob/cdc07ac78467a233fd62c493de29a17e0cf2b2b6/extras/helix/tokyonight_night.toml
+# Tokyo Night — ported from Helix's runtime/themes/tokyonight.toml.
+# Author: Paul Graydon <untimely.creation97@proton.me>
+#
+# Source: https://github.com/helix-editor/helix/blob/ba40e547426b0f9896c8bdc699a4ab11f2b37dbc/runtime/themes/tokyonight.toml
 # License: licenses/tokyonight.license
 #
-# This file is modified from the original.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# Upstream's name for this theme is `tokyonight`.
 #
 # Same as upstream, plus HUME's own additions and deviations marked inline
 # below (see the "HUME additions" marker).
 
-attribute = { fg = "#7dcfff" }
-comment = { fg = "#565f89", modifiers = ["italic"] }
-"comment.block.documentation" = { fg = "#e0af68" }
-constant = { fg = "#ff9e64" }
-"constant.builtin" = { fg = "#2ac3de" }
-"constant.builtin.boolean" = { fg = "#ff9e64" }
-"constant.character" = { fg = "#9ece6a" }
-"constant.character.escape" = { fg = "#bb9af7" }
-"constant.numeric" = { fg = "#ff9e64" }
-"constant.numeric.float" = { fg = "#ff9e64" }
-"constant.numeric.integer" = { fg = "#ff9e64" }
-constructor = { fg = "#2ac3de" }
+attribute = { fg = "cyan" }
+comment = { fg = "comment", modifiers = ["italic"] }
+"comment.block.documentation" = { fg = "yellow" }
+"comment.line.documentation" = { fg = "yellow" }
+constant = { fg = "orange" }
+"constant.builtin" = { fg = "aqua" }
+"constant.character" = { fg = "light-green" }
+"constant.character.escape" = { fg = "magenta" }
+constructor = { fg = "aqua" }
+function = { fg = "blue", modifiers = ["italic"] }
+"function.builtin" = { fg = "aqua" }
+"function.macro" = { fg = "cyan" }
+"function.special" = { fg = "cyan" }
+keyword = { fg = "purple", modifiers = ["italic"] }
+"keyword.control" = { fg = "magenta" }
+"keyword.control.import" = { fg = "cyan" }
+"keyword.control.return" = { fg = "purple", modifiers = ["italic"] }
+"keyword.directive" = { fg = "cyan" }
+"keyword.function" = { fg = "magenta" }
+"keyword.operator" = { fg = "magenta" }
+label = { fg = "blue" }
+namespace = { fg = "cyan" }
+operator = { fg = "turquoise" }
+punctuation = { fg = "turquoise" }
+special = { fg = "aqua" }
+string = { fg = "light-green" }
+"string.regexp" = { fg = "light-cyan" }
+"string.special" = { fg = "aqua" }
+tag = { fg = "magenta" }
+type = { fg = "aqua" }
+"type.builtin" = { fg = "aqua" }
+"type.enum.variant" = { fg = "orange" }
+variable = { fg = "fg" }
+"variable.builtin" = { fg = "red" }
+"variable.other.member" = { fg = "green" }
+"variable.parameter" = { fg = "yellow", modifiers = ["italic"] }
+
+"markup.bold" = { modifiers = ["bold"] }
+"markup.heading" = { fg = "blue", modifiers = ["bold"] }
+"markup.heading.completion" = { bg = "bg-menu", fg = "fg" }
+"markup.heading.hover" = { bg = "fg-selected" }
+"markup.italic" = { modifiers = ["italic"] }
+"markup.link" = { fg = "blue", underline = { style = "line" } }
+"markup.link.label" = { fg = "teal" }
+"markup.link.text" = { fg = "teal" }
+"markup.link.url" = { underline = { style = "line" } }
+"markup.list" = { fg = "orange", modifiers = ["bold"] }
+"markup.normal.completion" = { fg = "comment" }
+"markup.normal.hover" = { fg = "fg-dark" }
+"markup.raw" = { fg = "teal" }
+"markup.raw.inline" = { bg = "black", fg = "blue" }
+"markup.strikethrough" = { modifiers = ["crossed_out"] }
+
+"diff.delta" = { fg = "change" }
+"diff.delta.moved" = { fg = "blue" }
+"diff.minus" = { fg = "delete" }
+"diff.plus" = { fg = "add" }
+
+error = { fg = "error" }
+warning = { fg = "yellow" }
+info = { fg = "info" }
+hint = { fg = "hint" }
 # `fg` added to each (upstream sets only `underline`): a plugin-defined
 # sub-scope like "diagnostic.warning.<marker>" falls back to this scope by
 # dot-notation and needs a real color, not just an underline, to resolve to.
-"diagnostic.error" = { fg = "error", underline = { style = "curl" } }
-"diagnostic.hint" = { fg = "hint", underline = { style = "curl" } }
-"diagnostic.info" = { fg = "info", underline = { style = "curl" } }
-"diagnostic.warning" = { fg = "warning", underline = { style = "curl" } }
-"diff.delta" = { bg = "#1f2231", fg = "#6183bb" }
-"diff.delta.moved" = { fg = "#7aa2f7" }
-"diff.minus" = { bg = "#4a272f", fg = "#914c54" }
-"diff.plus" = { bg = "#243e4a", fg = "#449dab" }
-error = { fg = "#db4b4b" }
-function = { fg = "#7aa2f7" }
-"function.builtin" = { fg = "#2ac3de" }
-"function.macro" = { fg = "#7dcfff" }
-"function.method" = { fg = "#7aa2f7" }
-"function.special" = { fg = "#7dcfff" }
-hint = { fg = "#1abc9c" }
-info = { fg = "#0db9d7" }
-keyword = { fg = "#9d7cd8", modifiers = ["italic"] }
-"keyword.control" = { fg = "#bb9af7" }
-"keyword.control.conditional" = { fg = "#bb9af7" }
-"keyword.control.exception" = { fg = "#bb9af7" }
-"keyword.control.repeat" = { fg = "#bb9af7" }
-"keyword.control.return" = { fg = "#9d7cd8", modifiers = ["italic"] }
-"keyword.directive" = { fg = "#7dcfff" }
-"keyword.function" = { fg = "#bb9af7" }
-"keyword.operator" = { fg = "#bb9af7" }
-label = { fg = "#7aa2f7" }
-"markup.bold" = { fg = "#c0caf5", modifiers = ["bold"] }
-"markup.heading" = { fg = "#7aa2f7", modifiers = ["bold"] }
-"markup.heading.completion" = { bg = "#16161e", fg = "#c0caf5" }
-"markup.heading.hover" = { bg = "#343a55" }
-"markup.italic" = { fg = "#c0caf5", modifiers = ["italic"] }
-"markup.link" = { fg = "#1abc9c" }
-"markup.link.label" = { fg = "#2ac3de" }
-"markup.link.text" = { fg = "#1abc9c" }
-"markup.link.url" = { underline = { style = "line" } }
-"markup.list" = { fg = "#89ddff" }
-"markup.normal.completion" = { fg = "#565f89" }
-"markup.normal.hover" = { fg = "#a9b1d6" }
-"markup.raw" = { fg = "#9ece6a" }
-"markup.raw.inline" = { bg = "#414868", fg = "#7aa2f7" }
-"markup.strikethrough" = { modifiers = ["crossed_out"] }
-namespace = { fg = "#7dcfff" }
-operator = { fg = "#89ddff" }
-special = { fg = "#2ac3de" }
-string = { fg = "#9ece6a" }
-"string.regexp" = { fg = "#b4f9f8" }
-"string.special" = { fg = "#2ac3de" }
-tag = { fg = "#bb9af7" }
-type = { fg = "#2ac3de" }
-"type.builtin" = { fg = "#27a1b9" }
-"type.enum" = { fg = "#2ac3de" }
-"type.enum.variant" = { fg = "#ff9e64" }
-"ui.background" = { bg = "bg" }
-"ui.bufferline.active" = { bg = "bg_visual", fg = "fg" }
-"ui.cursor" = { bg = "#c0caf5", fg = "#1a1b26" }
-"ui.cursor.match" = { fg = "#ff9e64", modifiers = ["bold"] }
-"ui.linenr" = { fg = "#3b4261" }
-# Renamed from upstream's `ui.linenr.select`, which names no scope.
-"ui.linenr.selected" = { fg = "#ff9e64", modifiers = ["bold"] }
-"ui.menu" = { bg = "#16161e", fg = "#c0caf5" }
-# Colors written as hex: upstream gives them as bare integers, which
-# HUME's loader does not read as colors.
-"ui.menu.scroll" = { bg = "#1f1f29", fg = "#3b4261" }
-"ui.menu.selected" = { bg = "#343a55" }
-"ui.popup" = { bg = "#16161e", fg = "#27a1b9" }
-"ui.selection" = { bg = "bg_highlight" }
-"ui.statusline" = { bg = "#16161e", fg = "#a9b1d6" }
-"ui.statusline.inactive" = { bg = "#16161e", fg = "#3b4261" }
-"ui.statusline.normal" = { bg = "blue", fg = "black" }
-"ui.text" = { bg = "#1a1b26", fg = "#c0caf5" }
-"ui.text.focus" = { bg = "#283457" }
-"ui.text.inactive" = { fg = "#565f89", modifiers = ["italic"] }
-"ui.text.info" = { bg = "#16161e", fg = "#c0caf5" }
-"ui.virtual.inlay-hint" = { bg = "#1a2b32", fg = "#1abc9c" }
-"ui.window" = { fg = "#15161e", modifiers = ["bold"] }
-variable = { fg = "#c0caf5" }
-"variable.builtin" = { fg = "#f7768e" }
-"variable.other.member" = { fg = "#73daca" }
-"variable.parameter" = { fg = "#e0af68" }
-warning = { fg = "#e0af68" }
+"diagnostic.error" = { fg = "error", underline = { style = "curl", color = "error" } }
+"diagnostic.warning" = { fg = "yellow", underline = { style = "curl", color = "yellow"} }
+"diagnostic.info" = { fg = "info", underline = { style = "curl", color = "info"} }
+"diagnostic.hint" = { fg = "hint", underline = { style = "curl", color = "hint" } }
+"diagnostic.unnecessary" = { modifiers = ["dim"] }
+"diagnostic.deprecated" = { modifiers = ["crossed_out"] }
+
+"ui.background" = { bg = "bg", fg = "fg" }
+"ui.cursor" = { fg = "bg", bg = "gray" }
+"ui.cursor.primary" = { fg = "bg", bg = "fg" }
+"ui.cursor.primary.normal" = { fg = "bg", bg = "blue" }
+"ui.cursor.primary.insert" = { fg = "bg", bg = "light-green" }
+"ui.cursor.primary.select" = { fg = "bg", bg = "magenta" }
+"ui.cursor.match" = { fg = "orange", modifiers = ["bold"] }
+"ui.cursorline.primary" = { bg = "bg-menu" }
+"ui.help" = { bg = "bg-menu", fg = "fg" }
+"ui.linenr" = { fg = "fg-gutter" }
+"ui.linenr.selected" = { fg = "fg-linenr" }
+"ui.menu" = { bg = "bg-menu", fg = "fg" }
+"ui.menu.selected" = { bg = "fg-selected" }
+"ui.popup" = { bg = "bg-menu", fg = "border-highlight" }
+"ui.selection" = { bg = "bg-selection" }
+"ui.selection.primary" = { bg = "bg-selection" }
+"ui.statusline" = { bg = "bg-menu", fg = "fg-dark" }
+"ui.statusline.inactive" = { bg = "bg-menu", fg = "fg-gutter" }
+"ui.statusline.normal" = { bg = "blue", fg = "bg", modifiers = ["bold"] }
+"ui.statusline.insert" = { bg = "light-green", fg = "bg", modifiers = ["bold"] }
+"ui.statusline.select" = { bg = "magenta", fg = "bg", modifiers = ["bold"] }
+"ui.text" = { fg = "fg" }
+"ui.text.focus" = { bg = "bg-focus" }
+"ui.text.inactive" = { fg = "comment", modifiers = ["italic"] }
+"ui.text.info" = { bg = "bg-menu", fg = "fg" }
+"ui.text.directory" = { fg = "cyan" }
+"ui.virtual.ruler" = { bg = "fg-gutter" }
+"ui.virtual.whitespace" = { fg = "fg-gutter" }
+"ui.virtual.inlay-hint" = {  bg = "bg-inlay", fg = "teal" }
+"ui.virtual.jump-label" = {  fg = "orange", modifiers = ["bold"] }
+"ui.window" = { fg = "border", modifiers = ["bold"] }
 
 # ── HUME additions ─────────────────────────────────────────────────────────
 # Scopes below have no value upstream. Values draw only on the palette
 # below, chosen to sit naturally alongside it.
 
 # Focused-pane seam accent (`ui.window` above is the unfocused seam).
-"ui.window.focused" = { fg = "border_highlight" }
+"ui.window.focused" = { fg = "border-highlight" }
 
 # Every visible search match, distinct from the bracket-match
 # `ui.cursor.match` above.
@@ -124,18 +138,17 @@ warning = { fg = "#e0af68" }
 
 # Mode rows. The whole statusline tints with the mode's style, so each
 # mode needs its own `bg` (Extend reads Helix's `ui.statusline.select`).
-"ui.statusline.insert" = { fg = "bg", bg = "green", modifiers = ["bold"] }
-"ui.statusline.select" = { fg = "bg", bg = "magenta", modifiers = ["bold"] }
 "ui.statusline.search" = { fg = "bg", bg = "orange", modifiers = ["bold"] }
 "ui.statusline.command" = { fg = "bg", bg = "yellow", modifiers = ["bold"] }
 "ui.statusline.sift" = { fg = "bg", bg = "teal", modifiers = ["bold"] }
-"ui.statusline.separator" = { fg = "fg_gutter" }
+"ui.statusline.separator" = { fg = "fg-gutter" }
 
 # Tab bar, a HUME-only surface distinct from Helix's own `ui.bufferline*`.
-"ui.tabline" = { fg = "fg_dark", bg = "bg_dark" }
+"ui.tabline" = { fg = "fg-dark", bg = "bg-menu" }
 "ui.tabline.active" = { fg = "fg", bg = "bg_visual", modifiers = ["bold"] }
 
-"ui.popup.scroll" = { fg = "fg_gutter", bg = "bg_dark" }
+"ui.popup.scroll" = { fg = "fg-gutter", bg = "bg-menu" }
+"ui.menu.scroll" = { fg = "fg-gutter", bg = "bg-menu" }
 
 # End-of-line diagnostic summary. Its own scope so this virtual text carries
 # no `underlined` modifier from the `diagnostic.*` squiggle above; muted
@@ -147,11 +160,11 @@ warning = { fg = "#e0af68" }
 
 # :messages severity badge/body
 "diagnostic.error.message" = { fg = "bg", bg = "error" }
-"diagnostic.warning.message" = { fg = "bg", bg = "warning" }
+"diagnostic.warning.message" = { fg = "bg", bg = "yellow" }
 "diagnostic.info.message" = { fg = "bg", bg = "info" }
 "diagnostic.hint.message" = { fg = "bg", bg = "hint" }
 "diagnostic.error.message-text" = { fg = "error" }
-"diagnostic.warning.message-text" = { fg = "warning" }
+"diagnostic.warning.message-text" = { fg = "yellow" }
 "diagnostic.info.message-text" = { fg = "info" }
 "diagnostic.hint.message-text" = { fg = "hint" }
 
@@ -166,7 +179,7 @@ warning = { fg = "#e0af68" }
 "diff.minus.word" = { fg = "fg", bg = "diff_minus_word_bg", modifiers = ["bold", "crossed_out"] }
 
 # Markdown scopes upstream leaves unset.
-"markup.heading.marker" = { fg = "fg_gutter" }
+"markup.heading.marker" = { fg = "fg-gutter" }
 # HUME's markdown preview: heading level, heading text, heading band and code-block band.
 "markup.heading.1.marker" = { fg = "blue" }
 "markup.heading.1.text" = { fg = "blue", modifiers = [ "bold" ] }
@@ -189,84 +202,46 @@ warning = { fg = "#e0af68" }
 "markup.raw.block.line" = { bg = "code_block_bg" }
 
 [palette]
-bg = "#1a1b26"
-bg_dark = "#16161e"
-bg_dark1 = "#0C0E14"
-bg_float = "#16161e"
-bg_highlight = "#292e42"
-bg_popup = "#16161e"
-bg_search = "#3d59a1"
-bg_sidebar = "#16161e"
-bg_statusline = "#16161e"
-bg_visual = "#283457"
-black = "#15161e"
-blue = "#7aa2f7"
-blue0 = "#3d59a1"
-blue1 = "#2ac3de"
-blue2 = "#0db9d7"
-blue5 = "#89ddff"
-blue6 = "#b4f9f8"
-blue7 = "#394b70"
-border = "#15161e"
-border_highlight = "#27a1b9"
-comment = "#565f89"
-cyan = "#7dcfff"
-dark3 = "#545c7e"
-dark5 = "#737aa2"
-"diff.add" = "#243e4a"
-"diff.change" = "#1f2231"
-"diff.delete" = "#4a272f"
-"diff.text" = "#394b70"
-error = "#db4b4b"
-fg = "#c0caf5"
-fg_dark = "#a9b1d6"
-fg_float = "#c0caf5"
-fg_gutter = "#3b4261"
-fg_sidebar = "#a9b1d6"
-"git.add" = "#449dab"
-"git.change" = "#6183bb"
-"git.delete" = "#914c54"
-"git.ignore" = "#545c7e"
-green = "#9ece6a"
-green1 = "#73daca"
-green2 = "#41a6b5"
-hint = "#1abc9c"
-info = "#0db9d7"
-magenta = "#bb9af7"
-magenta2 = "#ff007c"
-orange = "#ff9e64"
-purple = "#9d7cd8"
-rainbow = "#7aa2f7"
-"rainbow.2" = "#e0af68"
-"rainbow.3" = "#9ece6a"
-"rainbow.4" = "#1abc9c"
-"rainbow.5" = "#bb9af7"
-"rainbow.6" = "#9d7cd8"
-"rainbow.7" = "#ff9e64"
-"rainbow.8" = "#f7768e"
 red = "#f7768e"
-red1 = "#db4b4b"
-teal = "#1abc9c"
-"terminal.black" = "#15161e"
-"terminal.black_bright" = "#414868"
-"terminal.blue" = "#7aa2f7"
-"terminal.blue_bright" = "#8db0ff"
-"terminal.cyan" = "#7dcfff"
-"terminal.cyan_bright" = "#a4daff"
-"terminal.green" = "#9ece6a"
-"terminal.green_bright" = "#9fe044"
-"terminal.magenta" = "#bb9af7"
-"terminal.magenta_bright" = "#c7a9ff"
-"terminal.red" = "#f7768e"
-"terminal.red_bright" = "#ff899d"
-"terminal.white" = "#a9b1d6"
-"terminal.white_bright" = "#c0caf5"
-"terminal.yellow" = "#e0af68"
-"terminal.yellow_bright" = "#faba4a"
-terminal_black = "#414868"
-todo = "#7aa2f7"
-warning = "#e0af68"
+orange = "#ff9e64"
 yellow = "#e0af68"
+light-green = "#9ece6a"
+green = "#73daca"
+aqua = "#2ac3de"
+teal = "#1abc9c"
+turquoise = "#89ddff"
+light-cyan = "#b4f9f8"
+cyan = "#7dcfff"
+blue = "#7aa2f7"
+purple = "#9d7cd8"
+magenta = "#bb9af7"
+comment = "#565f89"
+black = "#414868"
+
+add = "#449dab"
+change = "#6183bb"
+delete = "#914c54"
+
+error = "#db4b4b"
+info = "#0db9d7"
+hint = "#1abc9c"
+
+fg = "#c0caf5"
+fg-dark = "#a9b1d6"
+fg-gutter = "#3b4261"
+fg-linenr = "#737aa2"
+fg-selected = "#343a55"
+border = "#15161e"
+border-highlight = "#27a1b9"
+bg = "#1a1b26"
+bg-inlay = "#1a2b32"
+bg-selection = "#283457"
+bg-menu = "#16161e"
+bg-focus = "#292e42"
+
+# HUME additions — tilde filler and active tab.
+dark3 = "#545c7e"
+bg_visual = "#283457"
 
 # HUME additions — inline-diagnostic and diff tints, each a palette color
 # blended toward `bg`.

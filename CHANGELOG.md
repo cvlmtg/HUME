@@ -67,6 +67,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - `:q` closes a split or tab a picker opened on a read-only buffer, rather than showing the file the picker was opened over.
 - A saved session leaves out a pane showing a scratch buffer or a read-only view, such as `:help`'s, instead of reopening that pane on another file.
 - New `core:help` plugin: `:help` shows the user manual's entry for a command, function, setting or key inside HUME. See [core:help](user-manual/docs/core-plugins/help.md).
+- The Rosé Pine and Tokyo Night themes now use the colors of Helix's own versions.
 - Completion menus and popups no longer cover the line being typed.
 - A hover popup arriving while the `:` prompt is open no longer hides the prompt or closes its completion menu.
 

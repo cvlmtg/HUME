@@ -1,8 +1,12 @@
-# Rosé Pine Moon — ported from rose-pine/helix's rose_pine_moon.toml.
+# Rosé Pine Moon — ported from Helix's runtime/themes/rose_pine_moon.toml.
 # Author: Rosé Pine <hi@rosepinetheme.com>
 #
-# Source: https://github.com/rose-pine/helix/blob/2e8b94d54d48980ac9bbdfa6aae40b02227b71c3/rose_pine_moon.toml
+# Source: https://github.com/helix-editor/helix/blob/ba40e547426b0f9896c8bdc699a4ab11f2b37dbc/runtime/themes/rose_pine_moon.toml
 # License: licenses/rose_pine.license
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
 # Same as upstream, plus HUME's own additions and deviations marked inline
 # below (see the "HUME additions" marker).
@@ -10,8 +14,8 @@
 inherits = "rose_pine"
 
 [palette]
-base           = "#232136" 
-surface        = "#2a273f" 
+base           = "#232136"
+surface        = "#2a273f"
 overlay        = "#393552"
 muted          = "#6e6a86"
 subtle         = "#908caa"

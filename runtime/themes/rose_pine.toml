@@ -1,13 +1,17 @@
-# Rosé Pine — ported from rose-pine/helix's rose_pine.toml.
+# Rosé Pine — ported from Helix's runtime/themes/rose_pine.toml.
 # Author: Rosé Pine <hi@rosepinetheme.com>
 #
-# Source: https://github.com/rose-pine/helix/blob/2e8b94d54d48980ac9bbdfa6aae40b02227b71c3/rose_pine.toml
+# Source: https://github.com/helix-editor/helix/blob/ba40e547426b0f9896c8bdc699a4ab11f2b37dbc/runtime/themes/rose_pine.toml
 # License: licenses/rose_pine.license
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
 # Same as upstream, plus HUME's own additions and deviations marked inline
 # below (see the "HUME additions" marker).
 
-"ui.background" = { fg = "text", bg = "base" }
+"ui.background" = { bg = "base" }
 "ui.background.separator" = { bg = "base" }
 
 "ui.cursor" = { fg = "text", bg = "highlight_high" }
@@ -30,9 +34,8 @@
 "ui.statusline.select" = { fg = "iris", bg = "iris_10" }
 # "ui.statusline.separator" = {}
 
-"ui.popup" = { fg = "text", bg = "surface" }
-
-"ui.picker.header" = { fg = "iris", modifiers = ["bold"] }
+"ui.popup" = { bg = "surface" }
+"ui.popup.info" = { bg = "surface" }
 
 "ui.window" = { fg = "overlay", bg = "base" }
 "ui.help" = { fg = "subtle", bg = "overlay" }
@@ -40,6 +43,7 @@
 "ui.text" = { fg = "text" }
 "ui.text.focus" = { bg = "overlay" }
 "ui.text.info" = { fg = "subtle" }
+"ui.text.directory" = { fg = "iris" }
 
 "ui.virtual.jump-label" = { fg = "love", modifiers = ["bold"] }
 "ui.virtual.ruler" = { bg = "overlay" }
@@ -48,7 +52,7 @@
 "ui.virtual.inlay-hint" = { fg = "subtle" }
 
 "ui.menu" = { fg = "subtle", bg = "surface" }
-"ui.menu.selected" = { fg = "text" }
+"ui.menu.selected" = { fg = "text", bg = "overlay" }
 "ui.menu.scroll" = { fg = "muted", bg = "highlight_med" }
 
 "ui.selection" = { bg = "overlay" }
@@ -71,6 +75,8 @@
 "diagnostic.info" = { fg = "foam", underline = { color = "foam", style = "curl" } }
 "diagnostic.warning" = { fg = "gold", underline = { color = "gold", style = "curl" } }
 "diagnostic.error" = { fg = "love", underline = { color = "love", style = "curl" } }
+"diagnostic.unnecessary" = { modifiers = ["dim"] }
+"diagnostic.deprecated" = { modifiers = ["crossed_out"] }
 "special" = "rose"
 
 "attribute" = "iris"
@@ -94,10 +100,11 @@
 # "string.special" = ""
 # "string.special.path" = ""
 # "string.special.url" = ""
-"string.special.symbol" = "iris"
+# "string.special.symbol" = ""
 
 "comment" = { fg = "muted", modifiers = ["italic"] }
 # "comment.line" = ""
+# "comment.line.documentation" = ""
 # "comment.block" = ""
 # "comment.block.documentation" = ""
 
@@ -131,7 +138,7 @@
 "operator" = "subtle"
 
 "function" = "rose"         # maybe pine
-"function.builtin" = { fg = "rose", modifiers = ["bold"] }
+"function.builtin" = "love"
 # "function.method" = ""
 # "function.macro" = ""
 # "function.special" = ""
@@ -159,13 +166,13 @@
 "markup.link" = "iris"
 "markup.link.url" = { fg = "iris", underline = { color = "iris", style = "line" } }
 "markup.link.label" = "subtle"
-"markup.link.text" = "foam"
+"markup.link.text" = "text"
 "markup.quote" = "subtle"
 "markup.raw" = "subtle"
-"markup.raw.inline" = "gold"
+# "markup.raw.inline" = {}
 # "markup.raw.inline.completion" = {}
 # "markup.raw.inline.hover" = {}
-"markup.raw.block" = "gold"
+# "markup.raw.block" = {}
 # "markup.normal" = ""
 # "markup.normal.completion" = ""
 # "markup.normal.hover" = ""
