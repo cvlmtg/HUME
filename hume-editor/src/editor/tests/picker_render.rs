@@ -554,8 +554,8 @@ fn a_live_pickers_old_rows_render_with_the_query_they_answer() {
     assert_eq!(picker_view_rows(&ed), vec![Some("<a@a>".to_string())]);
 }
 
-#[test]
-fn snapshot_picker_with_rendered_styles() {
+/// The screen with a picker over three items open, its rows from `render`.
+fn styled_picker(render: &str) -> String {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = open_headless(None);
     ed.view.theme = crate::testing::build_snapshot_theme();
@@ -563,18 +563,41 @@ fn snapshot_picker_with_rendered_styles() {
         &mut ed,
         tmp.path(),
         "(items 0 3)",
-        r#"#:render (lambda (rows budget query)
-             (map (lambda (row)
-                    (hashmap (make-default-comparator) 'text (string-append "M  " (car row))
-                          'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "keyword"))))
-                  rows))"#,
+        &format!("#:render {render}"),
     );
 
     let mut ctx = RenderContext::new();
     ed.resize_terminal(40, 12);
     ed.settle();
     ed.prepare_frame(&mut ctx);
-    let snap = render_snapshot::render_to_styled_string(&mut ed, Rect::new(0, 0, 40, 12));
+    render_snapshot::render_to_styled_string(&mut ed, Rect::new(0, 0, 40, 12))
+}
+
+#[test]
+fn snapshot_picker_with_rendered_styles() {
+    let snap = styled_picker(
+        r#"(lambda (rows budget query)
+             (map (lambda (row)
+                    (hashmap (make-default-comparator) 'text (string-append "M  " (car row))
+                          'spans (list (hashmap (make-default-comparator) 'start-char 0 'end-char 1 'scope "keyword"))))
+                  rows))"#,
+    );
+    insta::assert_snapshot!(snap);
+}
+
+/// A search picker, such as the `grep.hume` plugin's, highlights the match on
+/// every row: `'selected-scope` keeps its colors on the selected one.
+#[test]
+fn snapshot_picker_keeps_a_search_match_highlighted_on_the_selected_row() {
+    let snap = styled_picker(
+        r#"(lambda (rows budget query)
+             (map (lambda (row)
+                    (hash 'text (string-append "a match in " (car row))
+                          'spans (list (hash 'start-char 2 'end-char 7
+                                             'scope "ui.cursor.match.search"
+                                             'selected-scope "ui.cursor.match.search"))))
+                  rows))"#,
+    );
     insta::assert_snapshot!(snap);
 }
 
