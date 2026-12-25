@@ -32,8 +32,7 @@
         (let* ((end (string-length text))
                (column (lsp/format-column (hashmap-ref place 'grapheme-col-or-wire))))
           (hash 'text text
-                'spans (list (hash 'start-char (- end (string-length column)) 'end-char end
-                                   'scope "comment")))))))
+                'spans (list (lsp/row-span (- end (string-length column)) end "comment")))))))
 
 ;; `counts` and `lines` are keyed by buffer; `lsp/set-places!` fills them.
 (define-record-type <lsp/locations-session>

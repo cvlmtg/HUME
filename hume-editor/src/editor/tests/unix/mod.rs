@@ -73,6 +73,16 @@ fn drain_sources_until(ed: &mut Editor, until: impl FnMut(&Editor) -> bool) {
     poll_until(ed, Editor::drain_async_sources, until);
 }
 
+/// The open picker's matched rows, in ranked order, as it lists them before
+/// a `#:render` or a cut.
+fn picker_rows(ed: &Editor) -> Vec<String> {
+    let picker = ed.state.input.picker().expect("a picker is open");
+    picker
+        .window(picker.total_len())
+        .map(str::to_string)
+        .collect()
+}
+
 /// Waits until the open picker's `total_len()` reaches exactly `n`: the
 /// row-count wait repeated across every `picker-source-spawn!`/
 /// `spawn-async!` picker test. No picker open never satisfies it.

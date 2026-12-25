@@ -18,7 +18,7 @@ use hume_grid::box_glyphs::{
 };
 use hume_rope::width::chrome_width;
 
-use super::list_row::{ListRow, draw_row, paint_styled_row};
+use super::list_row::{ListRow, ListStyles, draw_row, paint_styled_row};
 use super::popup::StyledRow;
 
 /// Theme styles a bordered box paints its fill, frame, unstyled rows and
@@ -390,8 +390,10 @@ pub(crate) fn draw_menu_box(
                 Some(&rows[i]),
                 theme,
                 selected == Some(i),
-                selected_style,
-                styles.base,
+                ListStyles {
+                    base: styles.base,
+                    selected: selected_style,
+                },
             ),
         }
     }

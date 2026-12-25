@@ -471,16 +471,9 @@ fn git_modified_rows_keep_and_color_their_status() {
     drain_until_picker_total(&mut ed, 2);
     frame(&mut ed, 33, 12);
 
-    let rows: Vec<String> = ed
-        .state
-        .views
-        .picker
-        .read()
-        .as_ref()
-        .expect("picker showing")
-        .rows
-        .iter()
-        .map(|row| row.as_ref().expect("rendered").text().to_owned())
+    let rows: Vec<String> = picker_view_rows(&ed)
+        .into_iter()
+        .map(|row| row.expect("rendered"))
         .collect();
     insta::assert_snapshot!(rows.join("\n"), @r"
      M a.txt
@@ -517,12 +510,7 @@ fn git_modified_rows_never_split_a_character_at_the_cut() {
     drain_until_picker_total(&mut ed, 1);
     frame(&mut ed, 33, 12);
 
-    let guard = ed.state.views.picker.read();
-    let row = guard.as_ref().expect("picker showing").rows[0]
-        .as_ref()
-        .expect("rendered")
-        .text()
-        .to_owned();
+    let row = picker_view_rows(&ed)[0].clone().expect("rendered");
     insta::assert_snapshot!(row, @"A  …0123456789abc.txt");
 }
 

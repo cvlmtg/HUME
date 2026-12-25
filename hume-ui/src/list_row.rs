@@ -109,33 +109,47 @@ impl ListRow {
     }
 }
 
+/// The styles a list paints its rows in.
+#[derive(Clone, Copy)]
+pub(crate) struct ListStyles {
+    /// Every row's style, under its own scope.
+    pub base: ResolvedStyle,
+    /// Layered over `base` for the selected row.
+    pub selected: ResolvedStyle,
+}
+
+impl ListStyles {
+    /// The selected row's style: a color `selected` leaves unset stays the
+    /// list's.
+    pub fn selected_row(self) -> ResolvedStyle {
+        self.base.layer(self.selected)
+    }
+}
+
 /// Paint one list row over `area`, one cell row tall: the row's background
 /// across it, then the row's runs up to its right edge, each layered over
-/// the row's style. That is `base_style` with one style layered over it, so
-/// a color that style leaves unset stays the list's: `selected_style` when
-/// `is_selected`, else the row's own scope. A row that is not selected and
-/// has no scope leaves the background as it is. `None` is a row not rendered
-/// yet, which paints only its highlight.
+/// the row's style. That is [`ListStyles::selected_row`] when `is_selected`,
+/// else the row's own scope layered over the list's base style. A row that
+/// is not selected and has no scope leaves the background as it is. `None`
+/// is a row not rendered yet, which paints only its highlight.
 pub(crate) fn draw_row(
     canvas: &mut Canvas,
     area: Rect,
     row: Option<&ListRow>,
     theme: &Theme,
     is_selected: bool,
-    selected_style: ResolvedStyle,
-    base_style: ResolvedStyle,
+    styles: ListStyles,
 ) {
-    let over = if is_selected {
-        Some(selected_style)
+    let own_style = if is_selected {
+        Some(styles.selected_row())
     } else {
         row.and_then(|row| row.scope)
-            .map(|scope| theme.resolve_layer(scope))
+            .map(|scope| styles.base.layer(theme.resolve_layer(scope)))
     };
-    let row_style = over.map_or(base_style, |over| {
-        let row_style = base_style.layer(over);
-        canvas.fill_rect_bg(area, row_style);
-        row_style
-    });
+    if let Some(style) = own_style {
+        canvas.fill_rect_bg(area, style);
+    }
+    let row_style = own_style.unwrap_or(styles.base);
     let runs = row
         .into_iter()
         .flat_map(|row| row.runs(theme, is_selected))

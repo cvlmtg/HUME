@@ -45,16 +45,6 @@ fn call_and_pump(ed: &mut Editor, command: &'static str) {
     pump_lsp(ed);
 }
 
-fn picker_rows(ed: &Editor) -> Vec<String> {
-    ed.state
-        .input
-        .picker()
-        .expect("a picker must be open")
-        .window(20)
-        .map(str::to_string)
-        .collect()
-}
-
 fn head(ed: &Editor) -> usize {
     ed.current_view().primary().head().offset().index()
 }

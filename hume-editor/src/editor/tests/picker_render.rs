@@ -94,18 +94,6 @@ fn rendered(ed: &mut Editor) -> Vec<String> {
         .collect()
 }
 
-/// The picker view's rows: `None` for a row not rendered yet.
-fn view_rows(ed: &Editor) -> Vec<Option<String>> {
-    let guard = ed.state.views.picker.read();
-    guard
-        .as_ref()
-        .expect("picker must be showing")
-        .rows
-        .iter()
-        .map(|row| row.as_ref().map(|row| row.text().to_owned()))
-        .collect()
-}
-
 /// The panel's list rows and the cells one row gets, as this frame laid it
 /// out: the width inside the frame, less the two cells of the selected row's
 /// marker.
@@ -129,7 +117,10 @@ fn only_visible_rows_are_rendered() {
     let (list_rows, budget) = panel(&ed);
     assert!(list_rows < 50, "setup: the panel cannot show every row");
     assert_eq!(requests(&mut ed), vec![(list_rows, budget, String::new())]);
-    assert_eq!(view_rows(&ed), (0..list_rows).map(row).collect::<Vec<_>>());
+    assert_eq!(
+        picker_view_rows(&ed),
+        (0..list_rows).map(row).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -159,7 +150,7 @@ fn scrolling_renders_only_newly_visible_rows() {
     let expected: Vec<String> = (0..list_rows + 4).map(|i| format!("item{i}")).collect();
     assert_eq!(rendered(&mut ed), expected);
     assert_eq!(
-        view_rows(&ed),
+        picker_view_rows(&ed),
         (4..list_rows + 4).map(row).collect::<Vec<_>>()
     );
 }
@@ -198,7 +189,10 @@ fn a_taller_panel_renders_its_newly_visible_rows_in_the_same_frame() {
     let (tall, tall_budget) = panel(&ed);
     assert!(tall > short && tall < 50, "setup: the panel grew taller");
     assert_eq!(tall_budget, budget, "setup: the panel kept its width");
-    assert_eq!(view_rows(&ed), (0..tall).map(row).collect::<Vec<_>>());
+    assert_eq!(
+        picker_view_rows(&ed),
+        (0..tall).map(row).collect::<Vec<_>>()
+    );
     assert_eq!(
         requests(&mut ed),
         vec![
@@ -225,7 +219,7 @@ fn typing_renders_the_visible_rows_again_with_the_new_query() {
         .collect();
     assert_eq!(queries, ["", "i", "it", "ite", "item", "item1"]);
     assert!(
-        view_rows(&ed).iter().all(Option::is_some),
+        picker_view_rows(&ed).iter().all(Option::is_some),
         "every visible row is rendered"
     );
 }
@@ -239,11 +233,11 @@ fn pushed_and_replaced_rows_render_when_shown() {
 
     ed.execute_keymap_command("push-more", Count::UNTYPED, false);
     frame(&mut ed, WIDTH, HEIGHT);
-    assert_eq!(view_rows(&ed), vec![row(500), row(501), row(502)]);
+    assert_eq!(picker_view_rows(&ed), vec![row(500), row(501), row(502)]);
 
     ed.execute_keymap_command("replace-all", Count::UNTYPED, false);
     frame(&mut ed, WIDTH, HEIGHT);
-    assert_eq!(view_rows(&ed), vec![row(900), row(901), row(902)]);
+    assert_eq!(picker_view_rows(&ed), vec![row(900), row(901), row(902)]);
 }
 
 #[test]
@@ -264,7 +258,7 @@ fn render_gets_display_payload_pairs_and_the_budget() {
 
     let (_, budget) = panel(&ed);
     assert_eq!(
-        view_rows(&ed),
+        picker_view_rows(&ed),
         vec![
             Some(format!("item0=0@{budget}")),
             Some(format!("item1=1@{budget}"))
@@ -289,7 +283,7 @@ fn matching_ranking_and_bindings_use_the_original_item() {
 
     let session = ed.state.input.picker().expect("picker open");
     assert_eq!(session.window(1).collect::<Vec<_>>(), ["item37"]);
-    assert_eq!(view_rows(&ed)[0].as_deref(), Some("zzz"));
+    assert_eq!(picker_view_rows(&ed)[0].as_deref(), Some("zzz"));
 
     ed.feed_key(key_enter());
     ed.settle();
@@ -310,7 +304,7 @@ fn a_row_wider_than_the_budget_is_cut_at_the_truncate_end() {
             &format!("#:truncate '{cut} {long}"),
         );
         frame(&mut ed, WIDTH, HEIGHT);
-        view_rows(&ed)[0].clone().unwrap()
+        picker_view_rows(&ed)[0].clone().unwrap()
     };
 
     insta::assert_snapshot!(first_row("head"), @"…------------------------END");
@@ -329,7 +323,7 @@ fn a_plain_pickers_long_row_is_cut_at_the_truncate_end() {
     );
     frame(&mut ed, WIDTH, HEIGHT);
 
-    insta::assert_snapshot!(view_rows(&ed)[0].clone().unwrap(), @"START----------------------…");
+    insta::assert_snapshot!(picker_view_rows(&ed)[0].clone().unwrap(), @"START----------------------…");
 }
 
 #[test]
@@ -539,7 +533,7 @@ fn live_picker_rows_go_through_render() {
     ed.settle();
     frame(&mut ed, WIDTH, HEIGHT);
 
-    assert_eq!(view_rows(&ed), vec![Some("<abc@abc>".to_string())]);
+    assert_eq!(picker_view_rows(&ed), vec![Some("<abc@abc>".to_string())]);
 }
 
 /// Rows shown again after a keystroke, before that query's search lands,
@@ -551,13 +545,13 @@ fn a_live_pickers_old_rows_render_with_the_query_they_answer() {
     open_live(&mut ed, tmp.path(), r#"#:query "a" #:debounce-ms 60000"#);
     ed.settle();
     frame(&mut ed, WIDTH, HEIGHT);
-    assert_eq!(view_rows(&ed), vec![Some("<a@a>".to_string())]);
+    assert_eq!(picker_view_rows(&ed), vec![Some("<a@a>".to_string())]);
 
     ed.feed_key(key('b'));
     ed.settle();
     frame(&mut ed, WIDTH + 20, HEIGHT);
 
-    assert_eq!(view_rows(&ed), vec![Some("<a@a>".to_string())]);
+    assert_eq!(picker_view_rows(&ed), vec![Some("<a@a>".to_string())]);
 }
 
 #[test]
@@ -598,7 +592,7 @@ fn a_plain_picker_shows_each_items_display_after_a_scroll() {
     }
 
     assert_eq!(
-        view_rows(&ed),
+        picker_view_rows(&ed),
         (4..list_rows + 4)
             .map(|i| Some(format!("item{i}")))
             .collect::<Vec<_>>()

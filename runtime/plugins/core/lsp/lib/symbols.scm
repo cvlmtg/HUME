@@ -44,16 +44,13 @@
           (place buffer #:at location)
           (log! 'warning "lsp: the location no longer exists")))))
 
-(define (lsp/symbol-span start end scope)
-  (hash 'start-char start 'end-char end 'scope scope))
-
 (define (lsp/symbol-spans row)
   (let* ((text (car row))
          (kind-start (+ (lsp/symbol-row-name-chars (cdr row)) 2))
          (kind-end (+ kind-start (lsp/symbol-row-kind-chars (cdr row))))
-         (kind (lsp/symbol-span kind-start kind-end "type")))
+         (kind (lsp/row-span kind-start kind-end "type")))
     (if (> (string-length text) kind-end)
-        (list kind (lsp/symbol-span (+ kind-end 2) (string-length text) "comment"))
+        (list kind (lsp/row-span (+ kind-end 2) (string-length text) "comment"))
         (list kind))))
 
 (define (lsp/render-symbol-rows rows budget query)

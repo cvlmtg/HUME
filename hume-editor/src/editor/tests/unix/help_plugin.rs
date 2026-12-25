@@ -258,14 +258,6 @@ fn tab_panes(ed: &Editor) -> Vec<hume_core::PaneId> {
     ed.view.focused_layout().tree().leaves()
 }
 
-fn picker_rows(ed: &Editor) -> Vec<String> {
-    let picker = ed.state.input.picker().expect("a picker is open");
-    picker
-        .window(picker.total_len())
-        .map(str::to_string)
-        .collect()
-}
-
 #[test]
 fn a_name_and_its_alias_land_on_the_same_row() {
     let mut h = help_editor("-[a]>bc\n", 200, 61, true);

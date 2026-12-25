@@ -1568,9 +1568,10 @@ fn drawer_without_popup_border_keeps_a_blank_frame() {
     insta::assert_snapshot!(render_two_row_drawer(false));
 }
 
-/// Row 0 (selected) scopes its column `markup.italic`, row 1 scopes its
-/// column `keyword`, and row 2 is cut at the inner right edge: its span
-/// stops at the cut and the `…` takes the row's own style.
+/// Row 0 is selected, so its span, which names no `'selected-scope`, takes
+/// the row's style. Row 1 scopes its column `keyword`, and row 2 is cut at the
+/// inner right edge: its span stops at the cut and the `…` takes the row's own
+/// style.
 #[test]
 fn styled_rows_render_their_spans_over_the_row_style() {
     let tmp = tempfile::tempdir().unwrap();

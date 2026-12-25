@@ -8,11 +8,25 @@ use hume_engine::types::ResolvedStyle;
 use hume_grid::{Grid, Rect, Rgb};
 use hume_rope::spanned::SpannedText;
 
-use super::{ListRow, SpanScopes, draw_row, paint_styled_row};
+use super::{ListRow, ListStyles, SpanScopes, draw_row, paint_styled_row};
 use crate::symbols_in;
 
 fn style() -> ResolvedStyle {
     ResolvedStyle::default()
+}
+
+fn colors(fg: Option<Rgb>, bg: Option<Rgb>) -> ResolvedStyle {
+    ResolvedStyle {
+        fg,
+        bg,
+        ..Default::default()
+    }
+}
+
+/// The colors of cell `x` of `grid`'s first row.
+fn cell_colors(grid: &Grid, x: u16) -> (Option<Rgb>, Option<Rgb>) {
+    let style = grid[(x, 0)].style();
+    (style.fg, style.bg)
 }
 
 fn scoped_row() -> ListRow {
@@ -102,13 +116,8 @@ fn styled_runs_stop_at_the_right_edge() {
 /// theme's color for it cannot match the highlight's background.
 #[test]
 fn a_span_without_a_selected_scope_takes_the_selected_rows_style() {
-    let colors = |fg, bg| ResolvedStyle {
-        fg: Some(fg),
-        bg: Some(bg),
-        ..Default::default()
-    };
-    let span = colors(Rgb(1, 0, 0), Rgb(2, 0, 0));
-    let selected = colors(Rgb(3, 0, 0), Rgb(4, 0, 0));
+    let span = colors(Some(Rgb(1, 0, 0)), Some(Rgb(2, 0, 0)));
+    let selected = colors(Some(Rgb(3, 0, 0)), Some(Rgb(4, 0, 0)));
     let mut registry = ScopeRegistry::new();
     let scopes = SpanScopes {
         scope: registry.intern("ui.cursor.match.search"),
@@ -126,14 +135,13 @@ fn a_span_without_a_selected_scope_takes_the_selected_rows_style() {
         Some(&row),
         &theme,
         true,
-        selected,
-        style(),
+        ListStyles {
+            base: style(),
+            selected,
+        },
     );
 
-    let shown = [0, 1, 2].map(|x| {
-        let style = grid[(x, 0)].style();
-        (style.fg, style.bg)
-    });
+    let shown = [0, 1, 2].map(|x| cell_colors(&grid, x));
     assert_eq!(shown, [(selected.fg, selected.bg); 3]);
 }
 
@@ -143,11 +151,6 @@ fn a_span_without_a_selected_scope_takes_the_selected_rows_style() {
 fn a_selected_style_keeps_the_row_colors_it_does_not_set() {
     let (base_fg, base_bg) = (Some(Rgb(1, 0, 0)), Some(Rgb(2, 0, 0)));
     let (fg, bg) = (Some(Rgb(3, 0, 0)), Some(Rgb(4, 0, 0)));
-    let colors = |fg, bg| ResolvedStyle {
-        fg,
-        bg,
-        ..Default::default()
-    };
     let theme = Theme::default();
     let row = ListRow::plain("a".into());
 
@@ -163,13 +166,12 @@ fn a_selected_style_keeps_the_row_colors_it_does_not_set() {
             Some(&row),
             &theme,
             true,
-            selected,
-            colors(base_fg, base_bg),
+            ListStyles {
+                base: colors(base_fg, base_bg),
+                selected,
+            },
         );
-        let shown = [0, 1].map(|x| {
-            let style = grid[(x, 0)].style();
-            (style.fg, style.bg)
-        });
+        let shown = [0, 1].map(|x| cell_colors(&grid, x));
         assert_eq!(shown, [expected, expected], "selected style {selected:?}");
     }
 }
@@ -179,11 +181,6 @@ fn a_selected_style_keeps_the_row_colors_it_does_not_set() {
 /// takes nothing from it, not even a color the selected style leaves unset.
 #[test]
 fn a_rows_scope_styles_the_whole_row_unless_it_is_selected() {
-    let colors = |fg, bg| ResolvedStyle {
-        fg,
-        bg,
-        ..Default::default()
-    };
     let (base_fg, base_bg) = (Some(Rgb(1, 0, 0)), Some(Rgb(2, 0, 0)));
     let (row_fg, row_bg) = (Some(Rgb(3, 0, 0)), Some(Rgb(4, 0, 0)));
     let selected_bg = Some(Rgb(5, 0, 0));
@@ -237,15 +234,14 @@ fn a_rows_scope_styles_the_whole_row_unless_it_is_selected() {
             Some(&row),
             &theme,
             is_selected,
-            colors(None, selected_bg),
-            base,
+            ListStyles {
+                base,
+                selected: colors(None, selected_bg),
+            },
         );
 
         let case = format!("{row_style:?}, selected: {is_selected}");
-        let shown = |x| {
-            let style = grid[(x, 0)].style();
-            (style.fg, style.bg)
-        };
+        let shown = |x| cell_colors(&grid, x);
         assert_eq!(shown(0), text, "text: {case}");
         assert_eq!(shown(1), span, "span: {case}");
         assert_eq!(shown(2).1, past_text, "past the text: {case}");

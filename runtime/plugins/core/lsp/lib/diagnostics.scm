@@ -48,8 +48,7 @@
                  (lsp/format-position (hashmap-ref d 'start-line) (hashmap-ref d 'grapheme-col)) " "
                  (lsp/diag-origin d) ": "
                  (lsp/first-line (hashmap-ref d 'message)))
-          'spans (list (hash 'start-char 0 'end-char (string-length glyph)
-                             'scope severity)))))
+          'spans (list (lsp/row-span 0 (string-length glyph) severity)))))
 
 (define-record-type <lsp/diag-drawer>
   (lsp/diag-drawer buffer token)

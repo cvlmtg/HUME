@@ -591,8 +591,8 @@ const MENU_BG: hume_grid::Rgb = hume_grid::Rgb(4, 5, 6);
 const MENU_SELECTED_BG: hume_grid::Rgb = hume_grid::Rgb(7, 8, 9);
 const ROW_BG: hume_grid::Rgb = hume_grid::Rgb(10, 11, 12);
 
-/// A theme styling the menu, its selected row, `"span"` as italic and
-/// `"row"` in its own background, with the ids of the last two.
+/// A theme styling the menu, its selected row and `"span"` as italic, with
+/// the id of `"span"`.
 fn menu_theme() -> (Theme, ScopeId) {
     let colors = |fg, bg| ResolvedStyle {
         fg: Some(fg),

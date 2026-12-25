@@ -101,3 +101,8 @@
 
 (define (lsp/format-position line col)
   (string-append (number->string (+ 1 line)) ":" (lsp/format-column col)))
+
+;; ── List rows ───────────────────────────────────────────────────────────────
+
+(define (lsp/row-span start end scope)
+  (hash 'start-char start 'end-char end 'scope scope))

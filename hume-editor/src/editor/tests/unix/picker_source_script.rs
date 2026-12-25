@@ -69,18 +69,10 @@ fn streamed_rows_go_through_render() {
     ed.settle();
     ed.prepare_frame(&mut ctx);
 
-    let rows: Vec<_> = ed
-        .state
-        .views
-        .picker
-        .read()
-        .as_ref()
-        .expect("picker showing")
-        .rows
-        .iter()
-        .map(|row| row.as_ref().map(|row| row.text().to_owned()))
-        .collect();
-    assert_eq!(rows, [Some("<a>".to_string()), Some("<b>".to_string())]);
+    assert_eq!(
+        picker_view_rows(&ed),
+        [Some("<a>".to_string()), Some("<b>".to_string())]
+    );
 }
 
 #[test]
@@ -108,18 +100,7 @@ fn render_gets_a_nul_line_shown_with_a_colon_and_its_raw_payload() {
     ed.settle();
     ed.prepare_frame(&mut ctx);
 
-    let rows: Vec<_> = ed
-        .state
-        .views
-        .picker
-        .read()
-        .as_ref()
-        .expect("picker showing")
-        .rows
-        .iter()
-        .map(|row| row.as_ref().map(|row| row.text().to_owned()))
-        .collect();
-    assert_eq!(rows, [Some("a:b|3".to_string())]);
+    assert_eq!(picker_view_rows(&ed), [Some("a:b|3".to_string())]);
 }
 
 #[test]

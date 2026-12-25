@@ -94,8 +94,7 @@ the path relative to the repo root.
 
 The picker's `#:render` keeps each row's status visible and colors it. Each status letter
 gets its own span, so the index (staged) letter and the worktree letter are colored apart,
-as `git status` shows them. On the selected row a letter takes `ui.text.focus`, the row's
-own selected style, since a theme's diff colors can match that row's background.
+as `git status` shows them.
 
 A row wider than the panel keeps its three status columns and drops the front of the path
 behind `…` with `string-fit`, which never splits a character. Below four cells there is no
@@ -139,9 +138,8 @@ as a macro or `--keys` does, waits for them: the accept bindings take the item.
 An item's text is the command's name. Its `#:render` lays a row out as a key column, a name column and the doc: each column is as wide
 as its widest entry, measured once when the picker opens, and at most a third of the
 panel, and `#:truncate 'tail` cuts the doc. A command's key sequences are joined with ` / `,
-and each sequence is styled `markup.raw.inline` (`ui.text.focus` on the selected row), so a
-`/` key reads apart from the separator. A sequence the key column cuts keeps its style up to
-the `…`.
+and each sequence is styled `markup.raw.inline`, so a `/` key reads apart from the
+separator. A sequence the key column cuts keeps its style up to the `…`.
 
 The keymap is the Picker keymap without `Ctrl-t`, `Ctrl-v` and `Ctrl-s`. The handler runs
 the picked command with `run-command-as-key!` on the pane the picker was opened over,

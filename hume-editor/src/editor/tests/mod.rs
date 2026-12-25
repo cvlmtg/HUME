@@ -608,6 +608,18 @@ fn assert_menu_styles(ed: &mut Editor, rows: &[ExpectedRow]) {
     assert_eq!(shown, expected_rows(&mut ed.view.registry, texts, rows));
 }
 
+/// The text of the picker view's rows: `None` for a row not rendered yet.
+fn picker_view_rows(ed: &Editor) -> Vec<Option<String>> {
+    let guard = ed.state.views.picker.read();
+    guard
+        .as_ref()
+        .expect("picker must be showing")
+        .rows
+        .iter()
+        .map(|row| row.as_ref().map(|row| row.text().to_owned()))
+        .collect()
+}
+
 /// Asserts that the picker view's row `i` carries `rows[i]`'s scope
 /// and spans, and no other span.
 fn assert_picker_styles(ed: &mut Editor, rows: &[ExpectedRow]) {

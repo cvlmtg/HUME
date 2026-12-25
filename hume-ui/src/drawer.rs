@@ -34,7 +34,7 @@ use hume_engine::theme::Theme;
 use hume_engine::theme::ui_scopes;
 use hume_engine::types::Scope;
 
-use crate::list_row::{ListRow, draw_row};
+use crate::list_row::{ListRow, ListStyles, draw_row};
 
 /// Read-side snapshot for `DrawerWidget`: the rows of `hume-editor`'s
 /// `DrawerLayer` that the band shows this frame, and which one is selected.
@@ -88,13 +88,15 @@ impl ChromeProvider for DrawerWidget {
         let guard = self.data.read();
         let Some(state) = guard.as_ref() else { return };
 
-        let style = theme.resolve_by_name(Scope(ui_scopes::MENU));
-        let selected_style = theme.resolve_by_name(Scope(ui_scopes::MENU_SELECTED));
-        canvas.fill_rect_bg(area, style);
+        let styles = ListStyles {
+            base: theme.resolve_by_name(Scope(ui_scopes::MENU)),
+            selected: theme.resolve_by_name(Scope(ui_scopes::MENU_SELECTED)),
+        };
+        canvas.fill_rect_bg(area, styles.base);
         // The frame takes the same cells with `popup-border` off, left as
         // plain background, matching the popup's margin.
         if state.border {
-            super::menu_box::draw_open_box_border(canvas, area, style);
+            super::menu_box::draw_open_box_border(canvas, area, styles.base);
         }
 
         let inner = Rect {
@@ -110,8 +112,7 @@ impl ChromeProvider for DrawerWidget {
                 item.as_deref(),
                 theme,
                 state.selected_row == Some(i),
-                selected_style,
-                style,
+                styles,
             );
         }
     }

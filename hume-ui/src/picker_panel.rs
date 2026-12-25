@@ -30,7 +30,8 @@ use hume_engine::theme::ui_scopes;
 use hume_engine::types::Scope;
 use hume_rope::width::{CursorWindow, chrome_width, fit_prompt};
 
-use super::list_row::{ListRow, draw_row};
+use super::list_row::{ListRow, ListStyles, draw_row};
+use super::menu_box::{FRAME_CELLS, FRAME_EDGE};
 
 /// Maximum panel width/height in terminal cells, before the pane-fraction
 /// clamp. Mirrors `MAX_POPUP_WIDTH`'s role for the popup widget.
@@ -41,14 +42,14 @@ const MAX_PANEL_HEIGHT: u16 = 30;
 /// rows' in a theme written for Helix, which marks the row too. The other rows
 /// are indented by its width.
 const MARKER: &str = "> ";
-const MARKER_WIDTH: u16 = 2;
+const MARKER_WIDTH: u16 = MARKER.len() as u16;
 
 /// Smallest panel `panel_geometry`/`draw_picker_panel` will paint into: a
 /// single shared bound so the two can't drift on what counts as "too small
 /// to render" (one place returned `None`, the other painted a truncated box
 /// for the same input). Its width leaves a row one cell inside the frame,
 /// after the marker.
-const MIN_PANEL_WIDTH: u16 = 5;
+const MIN_PANEL_WIDTH: u16 = FRAME_CELLS + MARKER_WIDTH + 1;
 const MIN_PANEL_HEIGHT: u16 = 4;
 
 /// Rows the border and input line always claim: the top border, the input
@@ -100,13 +101,25 @@ impl PanelGeometry {
     /// Cells one list row's text gets: the inner width, whether or not the
     /// border is drawn, less the selected row's marker.
     pub fn list_width(&self) -> usize {
-        (inner_area(self.rect).width - MARKER_WIDTH) as usize
+        list_area(self.rect).width as usize
     }
 }
 
 /// The panel's area inside its frame: the input line, then the list.
 fn inner_area(outer: Rect) -> Rect {
-    outer.inset(super::menu_box::FRAME_EDGE, super::menu_box::FRAME_EDGE)
+    outer.inset(FRAME_EDGE, FRAME_EDGE)
+}
+
+/// The cells the rows' text takes: the area inside the frame, less the input
+/// line at its top and the marker's column at its left.
+fn list_area(outer: Rect) -> Rect {
+    let inner = inner_area(outer);
+    Rect::new(
+        inner.x + MARKER_WIDTH,
+        inner.y + 1,
+        inner.width - MARKER_WIDTH,
+        inner.height - 1,
+    )
 }
 
 /// Size the panel as a fraction of `pane_area` (width `min(80%, 100 cols)`,
@@ -246,9 +259,9 @@ pub(in crate::picker_panel) fn picker_styles(theme: &Theme) -> PickerStyles {
 /// Layout: row 0 inside the frame is the input line (as much of the query
 /// as fits around its cursor, the cell under the cursor styled
 /// `ui.cursor.primary`, and a right-aligned `matched/total` counter when
-/// it fits); the remaining rows are `state.rows`, with
-/// `state.selected_row` marked and highlighted across the full inner width. `rows` is
-/// never re-windowed here: the store already scrolled it.
+/// it fits); the remaining rows are `state.rows`, with `state.selected_row`
+/// marked and highlighted across the full inner width. `rows` is never
+/// re-windowed here: the store already scrolled it.
 pub(in crate::picker_panel) fn draw_picker_panel(
     canvas: &mut Canvas,
     state: &PickerViewState,
@@ -299,24 +312,24 @@ pub(in crate::picker_panel) fn draw_picker_panel(
 
     // `ui.text` sets no background in most themes, so a row's own style takes
     // the panel's: a selected style without a background shows it.
-    let row_style = styles.background.layer(styles.text);
-    let marker_style = row_style.layer(styles.selected);
+    let list_styles = ListStyles {
+        base: styles.background.layer(styles.text),
+        selected: styles.selected,
+    };
+    let list = list_area(outer);
     for (i, row) in state.rows.iter().take(state.list_rows).enumerate() {
-        // Row 0 of `inner` is the input line (`input_y`); the list starts on
-        // the row below it.
-        let y = inner.y + 1 + i as u16;
+        let y = list.y + i as u16;
         let is_selected = state.selected_row == Some(i);
         if is_selected {
-            canvas.write_text_run(inner_x, y, MARKER, marker_style, inner_right);
+            canvas.write_text_run(inner_x, y, MARKER, list_styles.selected_row(), inner_right);
         }
         draw_row(
             canvas,
-            Rect::new(inner_x + MARKER_WIDTH, y, inner.width - MARKER_WIDTH, 1),
+            Rect::new(list.x, y, list.width, 1),
             row.as_deref(),
             theme,
             is_selected,
-            styles.selected,
-            row_style,
+            list_styles,
         );
     }
 }

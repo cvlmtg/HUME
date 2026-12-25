@@ -65,7 +65,8 @@ struct Ids {
 
 /// A theme styling the drawer, its selected row, [`SELECTED_SPAN_SCOPE`] as
 /// bold and, when `span_style` is set, [`SPAN_SCOPE`], with `default` as its
-/// `ui.text`. It is baked against a registry holding both scopes, whose ids are returned with it.
+/// `ui.text`. It is baked against a registry holding both scopes, whose ids
+/// are returned with it.
 fn drawer_theme(span_style: Option<ResolvedStyle>, default: ResolvedStyle) -> (Theme, Ids) {
     let mut styles = HashMap::from([
         ("ui.menu", colors(DRAWER_FG, DRAWER_BG)),

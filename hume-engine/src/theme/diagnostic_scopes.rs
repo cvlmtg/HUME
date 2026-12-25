@@ -68,29 +68,34 @@ pub fn highlight(severity: DiagSeverity) -> &'static str {
     }
 }
 
+/// The diagnostic severity whose scopes style a message of `severity`.
+/// `Trace` has no counterpart and takes `Hint`, the lowest-noise one.
+fn styled_as(severity: Severity) -> DiagSeverity {
+    match severity {
+        Severity::Info => DiagSeverity::Info,
+        Severity::Warning => DiagSeverity::Warning,
+        Severity::Error => DiagSeverity::Error,
+        Severity::Trace => DiagSeverity::Hint,
+    }
+}
+
 /// Theme scope for a message severity's `[label]` badge in `:messages`:
-/// carries a background fill, no underline. `Trace` reuses `hint`, the
-/// lowest-noise diagnostic severity, since it has no diagnostic counterpart.
+/// carries a background fill, no underline.
 ///
 /// A sub-key of the bare severity name, so a theme that leaves it unset falls
 /// back to that name's plain color. `diagnostic.<severity>` styles the
 /// squiggle under code, whose underline the badge must not take.
 pub fn message_badge(severity: Severity) -> &'static str {
-    match severity {
-        Severity::Info => INFO_BADGE,
-        Severity::Warning => WARNING_BADGE,
-        Severity::Error => ERROR_BADGE,
-        Severity::Trace => HINT_BADGE,
+    match styled_as(severity) {
+        DiagSeverity::Error => ERROR_BADGE,
+        DiagSeverity::Warning => WARNING_BADGE,
+        DiagSeverity::Info => INFO_BADGE,
+        DiagSeverity::Hint => HINT_BADGE,
     }
 }
 
 /// Theme scope for a message severity's text in `:messages`: the bare
-/// severity name, with `Trace` reusing `hint` as in [`message_badge`].
+/// severity name.
 pub fn message_text(severity: Severity) -> &'static str {
-    match severity {
-        Severity::Info => DiagSeverity::Info.name(),
-        Severity::Warning => DiagSeverity::Warning.name(),
-        Severity::Error => DiagSeverity::Error.name(),
-        Severity::Trace => DiagSeverity::Hint.name(),
-    }
+    styled_as(severity).name()
 }
