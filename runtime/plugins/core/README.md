@@ -139,6 +139,27 @@ after the state it was scheduled against has moved on:
   and no-ops if the entry's current generation has since moved on. `lsp`'s locations drawer
   numbers each refresh this way.
 
+### List row scopes
+
+A picker, drawer or menu row names a scope only for what the row or a part of it means,
+never for its look, and each meaning has one scope in every list. `:ls` follows the same
+table.
+
+| Meaning | `'scope` | `'selected-scope` |
+|---|---|---|
+| Unsaved | `diagnostic.warning.message-text` | `diagnostic.warning.message` |
+| Current | `diagnostic.info.message-text` | `diagnostic.info.message` |
+| Saved | `diagnostic.hint.message-text` | `diagnostic.hint.message` |
+| Secondary text, or a column that is only approximate | `comment` | |
+| Severity | `diagnostic.<severity>.message-text` | |
+| Symbol kind | `type` | |
+| Git status | `diff.plus`, `diff.minus`, `diff.delta` | |
+| Keys | `markup.raw.inline` | |
+
+Only a row carries a `'selected-scope`, for the three states. A row that has two of them
+takes the one higher in the table. A span carries none, so on the selected row its text
+takes the row's own style and stays readable in every theme.
+
 ### Debouncing
 
 Work that keeps per-buffer state uses `debounce-by` (keyed) rather than plain `debounce`

@@ -54,7 +54,7 @@ To switch buffers from a key, bind the editor commands `buffer-goto-next`, `buff
 - `Esc` closes it.
 
 ::: details Styling the list in a theme
-The row of a buffer with unsaved changes has the `diagnostic.warning.message-text` scope, and the whole row has `diagnostic.warning.message` when it is the selected row. Otherwise the row of the buffer you are in has `markup.bold`, or `ui.menu.selected` when it is the selected row.
+The row of a buffer with unsaved changes has the `diagnostic.warning.message-text` scope, or `diagnostic.warning.message` when it is the selected row. Otherwise the row of the buffer you are in has `diagnostic.info.message-text`, or `diagnostic.info.message` when it is the selected row.
 :::
 
 To fuzzy-search files and buffers by typing a few characters instead, see [Fuzzy Finder](pickers.md).

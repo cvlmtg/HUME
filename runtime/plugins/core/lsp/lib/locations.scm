@@ -24,14 +24,16 @@
                  (lsp/format-position (hashmap-ref place 'line)
                                       (hashmap-ref place 'grapheme-col-or-wire))))
 
-;; The drawer row: `lsp/place-display`, all of it scoped when its column is a wire count.
+;; The drawer row: `lsp/place-display`, its column dimmed when that is a wire count.
 (define (lsp/place-row place)
   (let ((text (lsp/place-display place (cwd))))
     (if (hashmap-ref place 'buffer)
         text
-        (hash 'text text
-              'spans (list (hash 'start-char 0 'end-char (string-length text)
-                                 'scope "markup.italic" 'selected-scope "ui.menu.selected"))))))
+        (let* ((end (string-length text))
+               (column (lsp/format-column (hashmap-ref place 'grapheme-col-or-wire))))
+          (hash 'text text
+                'spans (list (hash 'start-char (- end (string-length column)) 'end-char end
+                                   'scope "comment")))))))
 
 ;; `counts` and `lines` are keyed by buffer; `lsp/set-places!` fills them.
 (define-record-type <lsp/locations-session>

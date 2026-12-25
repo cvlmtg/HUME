@@ -45,7 +45,7 @@
           (log! 'warning "lsp: the location no longer exists")))))
 
 (define (lsp/symbol-span start end scope)
-  (hash 'start-char start 'end-char end 'scope scope 'selected-scope "ui.text.focus"))
+  (hash 'start-char start 'end-char end 'scope scope))
 
 (define (lsp/symbol-spans row)
   (let* ((text (car row))

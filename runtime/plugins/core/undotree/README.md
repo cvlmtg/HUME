@@ -77,14 +77,13 @@ Each row is, left to right:
   cells. An age in seconds, minutes or hours is at most 3 cells, and an age in days only
   grows with age, so the column fits every row without measuring each one.
 
-Rows are displays, hashmaps of `'text` and `'spans`, styled with these scopes:
+Rows are displays, hashmaps of `'text` and `'spans`, styled with these scopes (see
+[List row scopes](../README.md#list-row-scopes)):
 
-| Part | Scope | `'selected-scope` |
+| Part | `'scope` | The row's `'selected-scope` |
 |---|---|---|
-| The graph, without its padding | `markup.bold` | the row's, or `ui.menu.selected` when it has none |
-| `@` | `diagnostic.warning.message-text` | `diagnostic.warning.message` |
-| `S` | `diagnostic.info.message-text` | `diagnostic.info.message` |
-| The row | | `diagnostic.warning.message` when it has `@`, else `diagnostic.info.message` when it has `S` |
+| `@` | `diagnostic.info.message-text` | `diagnostic.info.message` |
+| `S` | `diagnostic.hint.message-text` | `diagnostic.hint.message`, unless the row has `@` |
 
 Here the current revision is 4 and the saved one is 0:
 

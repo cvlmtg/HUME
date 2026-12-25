@@ -90,15 +90,19 @@ fn rows_mark_current_alternate_and_dirty() {
     ");
 }
 
-/// The current buffer's row is `markup.bold`, and `ui.menu.selected` while
-/// it is the selected row. An unsaved buffer's row is
-/// `diagnostic.warning.message-text`, and while it is the selected row the
-/// whole row, its text included, is `diagnostic.warning.message`. The unsaved
-/// scopes win on the current buffer.
+/// An unsaved buffer's row takes the warning scopes and the current buffer's
+/// the info ones, `.message-text` while the row is not selected and
+/// `.message` while it is. The unsaved scopes win on the current buffer.
 #[test]
-fn rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warning() {
-    const UNSAVED_TEXT: &str = "diagnostic.warning.message-text";
-    const UNSAVED: &str = "diagnostic.warning.message";
+fn rows_scope_the_current_buffer_as_info_and_unsaved_buffers_as_warning() {
+    const UNSAVED: (Option<&str>, Option<&str>) = (
+        Some("diagnostic.warning.message-text"),
+        Some("diagnostic.warning.message"),
+    );
+    const CURRENT: (Option<&str>, Option<&str>) = (
+        Some("diagnostic.info.message-text"),
+        Some("diagnostic.info.message"),
+    );
     let (p1, _t1) = temp_file("file1\n");
     let (p2, _t2) = temp_file("file2\n");
     let mut ed = editor_from("-[h]>ello\n");
@@ -108,41 +112,18 @@ fn rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warning() {
     ed.execute_typed("e", Some(p1.to_str().unwrap())).unwrap();
     ed.execute_typed("e", Some(p2.to_str().unwrap())).unwrap();
     ed.execute_typed("ls", None).unwrap();
-    let len = |ed: &Editor, i: usize| drawer_rows(ed)[i].chars().count();
 
-    let (scratch, current) = (len(&ed, 0), len(&ed, 2));
     assert_drawer_styles(
         &mut ed,
-        &[
-            (
-                (None, Some(UNSAVED)),
-                &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))],
-            ),
-            (NO_ROW_SCOPES, &[]),
-            (
-                NO_ROW_SCOPES,
-                &[(0, current, "markup.bold", Some("ui.menu.selected"))],
-            ),
-        ],
+        &[(UNSAVED, &[]), (NO_ROW_SCOPES, &[]), (CURRENT, &[])],
     );
 
     ed.handle_key(key('d'));
     frame(&mut ed);
 
-    let (scratch, current) = (len(&ed, 0), len(&ed, 2));
     assert_drawer_styles(
         &mut ed,
-        &[
-            (
-                (None, Some(UNSAVED)),
-                &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))],
-            ),
-            (NO_ROW_SCOPES, &[]),
-            (
-                (None, Some(UNSAVED)),
-                &[(0, current, UNSAVED_TEXT, Some(UNSAVED))],
-            ),
-        ],
+        &[(UNSAVED, &[]), (NO_ROW_SCOPES, &[]), (UNSAVED, &[])],
     );
 }
 

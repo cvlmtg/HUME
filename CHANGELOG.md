@@ -60,6 +60,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - Makefiles and Go files indent with tabs, YAML, Elm, Nim and F# with spaces, and `w` takes a whole identifier in CSS and Lisp files. See [Settings HUME ships](user-manual/docs/configuration.md#settings-hume-ships).
 
 ### Panes & interface
+- The current buffer shows in the theme's info color in `:ls` and the buffers picker, where it was bold, and so does the current revision in the undo tree, whose saved revision takes the hint color. The `:diagnostics` list colors each severity mark.
 - New `:tabmove` command moves the current tab to a position, or some places left or right.
 - New `Ctrl-p z` zooms the focused pane to fill its tab, and back. The default statusline shows when a tab is zoomed.
 - After a key such as `g` or `m`, a box lists the keys that can follow. The new `key-hints` option turns it off.

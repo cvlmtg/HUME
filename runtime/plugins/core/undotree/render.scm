@@ -142,24 +142,18 @@
 
 ;; ── Rows ─────────────────────────────────────────────────────────────────────
 
-(define (undotree/span start end scope selected-scope)
-  (hash 'start-char start 'end-char end 'scope scope 'selected-scope selected-scope))
-
-(define undotree/current-scope "diagnostic.warning.message")
-(define undotree/saved-scope "diagnostic.info.message")
-
-(define (undotree/marker-span flag cell scope selected-scope)
+(define (undotree/marker-span flag cell scope)
   (if flag
-      (list (undotree/span cell (+ cell 1) scope selected-scope))
+      (list (hash 'start-char cell 'end-char (+ cell 1) 'scope scope))
       '()))
 
 ;;; See README.md's "Graph" for the scopes.
 (define (undotree/format-row node graph age graph-width age-width)
   (let* ([current? (hashmap-ref node 'current?)]
          [saved? (hashmap-ref node 'saved?)]
-         [marked-scope (cond [current? undotree/current-scope]
-                             [saved? undotree/saved-scope]
-                             [else #f])]
+         [selected-scope (cond [current? "diagnostic.info.message"]
+                               [saved? "diagnostic.hint.message"]
+                               [else #f])]
          [row (hash 'text (string-append
                            " "
                            (string-pad-right graph graph-width)
@@ -169,15 +163,11 @@
                            " "
                            (string-pad age age-width))
                     'spans (append
-                            (list (undotree/span 1 (+ 1 (string-length graph)) "markup.bold"
-                                                 (or marked-scope "ui.menu.selected")))
                             (undotree/marker-span current? (+ graph-width 3)
-                                                  "diagnostic.warning.message-text"
-                                                  undotree/current-scope)
+                                                  "diagnostic.info.message-text")
                             (undotree/marker-span saved? (+ graph-width 4)
-                                                  "diagnostic.info.message-text"
-                                                  undotree/saved-scope)))])
-    (if marked-scope (hashmap-set row 'selected-scope marked-scope) row)))
+                                                  "diagnostic.hint.message-text")))])
+    (if selected-scope (hashmap-set row 'selected-scope selected-scope) row)))
 
 (define-record-type <undotree/rendered>
   (undotree/rendered nodes render row-of current current-node next-change-secs)

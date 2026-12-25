@@ -41,10 +41,16 @@
   (or (hashmap-ref d 'source) (lsp-server-name (hashmap-ref d 'server))))
 
 (define (lsp/diag-row d)
-  (string-append (diagnostic-glyph (hashmap-ref d 'severity)) " "
+  (let* ((severity (hashmap-ref d 'severity))
+         (glyph (diagnostic-glyph severity)))
+    (hash 'text (string-append
+                 glyph " "
                  (lsp/format-position (hashmap-ref d 'start-line) (hashmap-ref d 'grapheme-col)) " "
                  (lsp/diag-origin d) ": "
-                 (lsp/first-line (hashmap-ref d 'message))))
+                 (lsp/first-line (hashmap-ref d 'message)))
+          'spans (list (hash 'start-char 0 'end-char (string-length glyph)
+                             'scope (string-append "diagnostic." (symbol->string severity)
+                                                   ".message-text"))))))
 
 (define-record-type <lsp/diag-drawer>
   (lsp/diag-drawer buffer token)

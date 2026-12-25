@@ -238,11 +238,11 @@ fn references_drawer_measures_open_buffers_and_echoes_wire_columns_for_unopened_
     );
 }
 
-/// An open target's row is plain text, and an unopened target's row, whose
-/// column is the wire `character` 11 shown as `12`, is one `markup.italic`
-/// span over its whole text, `ui.menu.selected` while it is the selected row.
+/// An open target's row is plain text. In an unopened target's row, the
+/// column, which is the wire `character` 11 shown as `12`, is one `comment`
+/// span.
 #[test]
-fn references_drawer_scopes_an_unopened_targets_row_as_markup_italic() {
+fn references_drawer_scopes_an_unopened_targets_column_as_a_comment() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = rig_root(tmp.path());
     let uri = rust_rig_uri(tmp.path());
@@ -264,10 +264,7 @@ fn references_drawer_scopes_an_unopened_targets_row_as_markup_italic() {
         &mut ed,
         &[
             (NO_ROW_SCOPES, &[]),
-            (
-                NO_ROW_SCOPES,
-                &[(0, end, "markup.italic", Some("ui.menu.selected"))],
-            ),
+            (NO_ROW_SCOPES, &[(end - 2, end, "comment", None)]),
         ],
     );
 }

@@ -361,24 +361,17 @@ fn undotree_opens_on_current_revision() {
     assert_eq!(ed.state.input.drawer().unwrap().selected, 0);
 }
 
-const CURRENT: (&str, Option<&str>) = (
-    "diagnostic.warning.message-text",
-    Some("diagnostic.warning.message"),
-);
-const SAVED: (&str, Option<&str>) = (
-    "diagnostic.info.message-text",
-    Some("diagnostic.info.message"),
-);
+const CURRENT_TEXT: &str = "diagnostic.info.message-text";
+const CURRENT: Option<&str> = Some("diagnostic.info.message");
+const SAVED_TEXT: &str = "diagnostic.hint.message-text";
+const SAVED: Option<&str> = Some("diagnostic.hint.message");
 
-/// The graph is `markup.bold`, and takes its row's own style while that row
-/// is the selected one. `@` is `diagnostic.warning.message-text` and
-/// `S` is `diagnostic.info.message-text`, each `.message` in place of
-/// `.message-text` while its row is the selected one, and the selected row
-/// takes the `.message` scope of its marker. The rows are those of
+/// `@` takes the info scope and `S` the hint one, and the selected row takes
+/// the `.message` scope of its marker. The rows are those of
 /// `undotree_opens_on_current_revision`: after the leading space, the graph
 /// column is 3 wide, so `@` sits at char 6 and `S` at char 7.
 #[test]
-fn undotree_scopes_the_graph_and_markers() {
+fn undotree_scopes_the_markers() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut ed, _guard) = setup(tmp.path());
     two_branches(&mut ed);
@@ -388,21 +381,9 @@ fn undotree_scopes_the_graph_and_markers() {
     assert_drawer_styles(
         &mut ed,
         &[
-            (
-                (None, CURRENT.1),
-                &[
-                    (1, 2, "markup.bold", CURRENT.1),
-                    (6, 7, CURRENT.0, CURRENT.1),
-                ],
-            ),
-            (
-                NO_ROW_SCOPES,
-                &[(1, 4, "markup.bold", Some("ui.menu.selected"))],
-            ),
-            (
-                (None, SAVED.1),
-                &[(1, 4, "markup.bold", SAVED.1), (7, 8, SAVED.0, SAVED.1)],
-            ),
+            ((None, CURRENT), &[(6, 7, CURRENT_TEXT, None)]),
+            (NO_ROW_SCOPES, &[]),
+            ((None, SAVED), &[(7, 8, SAVED_TEXT, None)]),
         ],
     );
 }
@@ -419,12 +400,8 @@ fn undotree_scopes_both_markers_on_one_row() {
     assert_drawer_styles(
         &mut ed,
         &[(
-            (None, CURRENT.1),
-            &[
-                (1, 2, "markup.bold", CURRENT.1),
-                (4, 5, CURRENT.0, CURRENT.1),
-                (5, 6, SAVED.0, SAVED.1),
-            ],
+            (None, CURRENT),
+            &[(4, 5, CURRENT_TEXT, None), (5, 6, SAVED_TEXT, None)],
         )],
     );
 }

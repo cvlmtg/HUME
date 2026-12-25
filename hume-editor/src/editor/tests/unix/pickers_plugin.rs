@@ -489,14 +489,8 @@ fn git_modified_rows_keep_and_color_their_status() {
     assert_picker_styles(
         &mut ed,
         &[
-            (
-                NO_ROW_SCOPES,
-                &[(1, 2, "diff.delta", Some("ui.text.focus"))][..],
-            ),
-            (
-                NO_ROW_SCOPES,
-                &[(0, 1, "diff.plus", Some("ui.text.focus"))][..],
-            ),
+            (NO_ROW_SCOPES, &[(1, 2, "diff.delta", None)][..]),
+            (NO_ROW_SCOPES, &[(0, 1, "diff.plus", None)][..]),
         ],
     );
 }
@@ -997,14 +991,18 @@ fn buffers_picker_lists_switches_and_disambiguates() {
     assert!(path.ends_with("a/mod.rs"), "got {path:?}");
 }
 
-/// Rows take `:ls`'s scopes: an unsaved buffer's whole row is
-/// `diagnostic.warning.message-text`, and `diagnostic.warning.message` while
-/// selected, and the current buffer's row is otherwise `markup.bold`, and
-/// `ui.text.focus` while selected.
+/// Rows take `:ls`'s scopes: the warning ones for an unsaved buffer, and
+/// otherwise the info ones for the current buffer.
 #[test]
-fn buffers_picker_rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warning() {
-    const UNSAVED_TEXT: &str = "diagnostic.warning.message-text";
-    const UNSAVED: &str = "diagnostic.warning.message";
+fn buffers_picker_rows_scope_the_current_buffer_as_info_and_unsaved_buffers_as_warning() {
+    const UNSAVED: (Option<&str>, Option<&str>) = (
+        Some("diagnostic.warning.message-text"),
+        Some("diagnostic.warning.message"),
+    );
+    const CURRENT: (Option<&str>, Option<&str>) = (
+        Some("diagnostic.info.message-text"),
+        Some("diagnostic.info.message"),
+    );
     let guard = RuntimeDirs::new();
     let sandbox = Sandbox::new();
     std::fs::write(sandbox.raw().join("one.txt"), "one\n").unwrap();
@@ -1020,38 +1018,13 @@ fn buffers_picker_rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warn
     ed.feed_key(key_esc());
     type_cmd(&mut ed, ":e one.txt");
     type_cmd(&mut ed, ":e two.txt");
-    let row_len = |ed: &Editor, i: usize| {
-        ed.state
-            .views
-            .picker
-            .read()
-            .as_ref()
-            .expect("picker showing")
-            .rows[i]
-            .as_ref()
-            .expect("rendered")
-            .text()
-            .chars()
-            .count()
-    };
 
     ed.feed_key(key('z'));
     ed.feed_key(key('b'));
     frame(&mut ed, 240, 12);
-    let (scratch, current) = (row_len(&ed, 0), row_len(&ed, 2));
     assert_picker_styles(
         &mut ed,
-        &[
-            (
-                (None, Some(UNSAVED)),
-                &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))],
-            ),
-            (NO_ROW_SCOPES, &[]),
-            (
-                NO_ROW_SCOPES,
-                &[(0, current, "markup.bold", Some("ui.text.focus"))],
-            ),
-        ],
+        &[(UNSAVED, &[]), (NO_ROW_SCOPES, &[]), (CURRENT, &[])],
     );
 
     ed.feed_key(key_esc());
@@ -1062,20 +1035,9 @@ fn buffers_picker_rows_scope_the_current_buffer_bold_and_unsaved_buffers_as_warn
     ed.feed_key(key('z'));
     ed.feed_key(key('b'));
     frame(&mut ed, 240, 12);
-    let (scratch, current) = (row_len(&ed, 0), row_len(&ed, 2));
     assert_picker_styles(
         &mut ed,
-        &[
-            (
-                (None, Some(UNSAVED)),
-                &[(0, scratch, UNSAVED_TEXT, Some(UNSAVED))],
-            ),
-            (NO_ROW_SCOPES, &[]),
-            (
-                (None, Some(UNSAVED)),
-                &[(0, current, UNSAVED_TEXT, Some(UNSAVED))],
-            ),
-        ],
+        &[(UNSAVED, &[]), (NO_ROW_SCOPES, &[]), (UNSAVED, &[])],
     );
 }
 

@@ -96,5 +96,8 @@
 
 ;; ── Position formatting ─────────────────────────────────────────────────────
 
+(define (lsp/format-column col)
+  (number->string (+ 1 col)))
+
 (define (lsp/format-position line col)
-  (string-append (number->string (+ 1 line)) ":" (number->string (+ 1 col))))
+  (string-append (number->string (+ 1 line)) ":" (lsp/format-column col)))

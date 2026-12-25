@@ -51,7 +51,7 @@
                      [(char=? c #\space) #f]
                      [else "diff.delta"])])
     (if scope
-        (list (hash 'start-char i 'end-char (+ i 1) 'scope scope 'selected-scope "ui.text.focus"))
+        (list (hash 'start-char i 'end-char (+ i 1) 'scope scope))
         '())))
 
 (define (pickers/git-row entry budget)
@@ -85,14 +85,12 @@
     (cond [(not (buffer-live? buffer)) text]
           [(buffer-dirty? buffer)
            (hash 'text text
-                 'spans (list (hash 'start-char 0 'end-char (string-length text)
-                                    'scope "diagnostic.warning.message-text"
-                                    'selected-scope "diagnostic.warning.message"))
+                 'scope "diagnostic.warning.message-text"
                  'selected-scope "diagnostic.warning.message")]
           [(equal? buffer current)
            (hash 'text text
-                 'spans (list (hash 'start-char 0 'end-char (string-length text)
-                                    'scope "markup.bold" 'selected-scope "ui.text.focus")))]
+                 'scope "diagnostic.info.message-text"
+                 'selected-scope "diagnostic.info.message")]
           [else text])))
 
 (define-command! "pickers/buffers"
@@ -128,8 +126,7 @@
         (let ([end (+ start (string-length (car keys)))])
           (loop (cdr keys)
                 (+ end (string-length pickers/key-separator))
-                (cons (hash 'start-char start 'end-char (min end kept)
-                            'scope "markup.raw.inline" 'selected-scope "ui.text.focus")
+                (cons (hash 'start-char start 'end-char (min end kept) 'scope "markup.raw.inline")
                       spans))))))
 
 (define (pickers/command-row command keys key-cells name-cells)

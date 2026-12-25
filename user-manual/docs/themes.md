@@ -114,7 +114,7 @@ These have no Helix equivalent:
 - `markup.heading.1.text` to `markup.heading.6.text`: the text of a heading in the Markdown preview, which the bundled themes color like `markup.heading.N` and make bold. An unset one falls back to `markup.heading.N`
 - `markup.heading.1.line` to `markup.heading.6.line`: the whole-line background tint behind a heading in the Markdown preview, one per level. Left undefined, they paint nothing
 - `markup.raw.block.line`: the whole-line background tint behind a fenced code block in the Markdown preview. Left undefined, it paints nothing
-- `diagnostic.error.message` / `.warning.message` / `.info.message` / `.hint.message` and their `.message-text` counterparts: the `:messages` log's severity badge and body text
+- `diagnostic.error.message` / `.warning.message` / `.info.message` / `.hint.message` and their `.message-text` counterparts: the `:messages` log's severity badge and body text. Lists use them too, `.message` on the selected row: warning for an unsaved buffer, info for the current buffer or revision, hint for the saved revision, and each severity for its mark in `:diagnostics`
 - `error.diagnostic.inline` / `warning.diagnostic.inline` / `info.diagnostic.inline` / `hint.diagnostic.inline`: the diagnostic summary shown at the end of an offending line. Separate from `diagnostic.error` and friends, which style the squiggle under the code itself, so the summary doesn't pick up that scope's underline. Each falls back to the matching `error`/`warning`/`info`/`hint` gutter color when unset
 
 The bottom drawer, the list panel that shows diagnostics, references and similar lists, has no scope of its own. It takes the menu's: `ui.menu`, and `ui.menu.selected` for the selected row.

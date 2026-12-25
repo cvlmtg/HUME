@@ -69,9 +69,7 @@ Without `core:git-diff` the drawer works the same, and opening it shows a messag
 
 A theme styles the drawer with these scopes:
 
-| Part | Scope | On the selected row |
+| Part | Scope | The whole row, when selected |
 |---|---|---|
-| The graph | `markup.bold` | the whole row's scope, or `ui.menu.selected` when the row has no marker |
-| `@` | `diagnostic.warning.message-text` | `diagnostic.warning.message` |
-| `S` | `diagnostic.info.message-text` | `diagnostic.info.message` |
-| The whole row | | `diagnostic.warning.message` when it has `@`, or `diagnostic.info.message` when it has only `S` |
+| `@` | `diagnostic.info.message-text` | `diagnostic.info.message` |
+| `S` | `diagnostic.hint.message-text` | `diagnostic.hint.message`, unless the row also has `@` |

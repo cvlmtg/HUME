@@ -375,7 +375,7 @@ fn an_option_and_an_element_are_found_without_their_quotes() {
 }
 
 #[test]
-fn a_picker_row_shows_its_page_and_section_in_italics() {
+fn a_picker_row_dims_its_page_and_section() {
     let mut h = help_editor("-[a]>bc\n", 200, 61, true);
 
     help(&mut h.ed, ":help theme");
@@ -388,14 +388,8 @@ fn a_picker_row_shows_its_page_and_section_in_italics() {
     assert_picker_styles(
         &mut h.ed,
         &[
-            (
-                NO_ROW_SCOPES,
-                &[(7, 29, "markup.italic", Some("ui.text.focus"))][..],
-            ),
-            (
-                NO_ROW_SCOPES,
-                &[(7, 17, "markup.italic", Some("ui.text.focus"))][..],
-            ),
+            (NO_ROW_SCOPES, &[(7, 29, "comment", None)][..]),
+            (NO_ROW_SCOPES, &[(7, 17, "comment", None)][..]),
         ],
     );
 }

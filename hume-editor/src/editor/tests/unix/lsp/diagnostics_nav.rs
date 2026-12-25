@@ -557,3 +557,45 @@ fn foreign_replace_kills_refresh_tracking() {
         "tracking died with the replace: our publish must not refresh foreign rows"
     );
 }
+
+/// Each row's severity mark, its first character, takes that severity's
+/// message color.
+#[test]
+fn drawer_rows_color_their_severity_mark() {
+    let DiagSetup {
+        mut ed,
+        _guard,
+        _root,
+        ..
+    } = setup(&[
+        ((0, 0), (0, 2), 1, "an error"),
+        ((1, 0), (1, 2), 2, "a warning"),
+        ((2, 0), (2, 2), 3, "an info"),
+        ((3, 0), (3, 2), 4, "a hint"),
+    ]);
+
+    type_cmd(&mut ed, ":diagnostics");
+    ed.settle();
+
+    assert_drawer_styles(
+        &mut ed,
+        &[
+            (
+                NO_ROW_SCOPES,
+                &[(0, 1, "diagnostic.error.message-text", None)],
+            ),
+            (
+                NO_ROW_SCOPES,
+                &[(0, 1, "diagnostic.warning.message-text", None)],
+            ),
+            (
+                NO_ROW_SCOPES,
+                &[(0, 1, "diagnostic.info.message-text", None)],
+            ),
+            (
+                NO_ROW_SCOPES,
+                &[(0, 1, "diagnostic.hint.message-text", None)],
+            ),
+        ],
+    );
+}

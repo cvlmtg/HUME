@@ -9,12 +9,11 @@ use termina::event::{KeyCode, Modifiers};
 
 use hume_core::{BufferId, HostToken, NonEmpty, Severity, TruncateEnd};
 use hume_engine::pipeline::EngineView;
-use hume_engine::theme::{ScopeRegistry, diagnostic_scopes, ui_scopes};
+use hume_engine::theme::{ScopeRegistry, diagnostic_scopes};
 use hume_engine::types::EditorMode;
-use hume_rope::spanned::SpannedText;
 use hume_scripting::host::{DrawerItems, SetError};
 use hume_scripting::{Rooted, ScriptCall, ScriptValue};
-use hume_ui::list_row::{ListRow, RowScopes, SpanScopes};
+use hume_ui::list_row::{ListRow, RowScopes};
 
 use super::list_row::{RenderCall, RenderedRows, script_rows};
 
@@ -575,9 +574,8 @@ impl EditorState {
 
     /// One `:ls` row per open buffer, and the buffers they name, in row
     /// order. A row's number is the one `:b <n>` resolves. An unsaved
-    /// buffer's row is `diagnostic.warning.message-text`, and the whole row
-    /// `diagnostic.warning.message` while selected. The current buffer's row
-    /// is otherwise `markup.bold`, and `ui.menu.selected` while selected.
+    /// buffer's row takes the warning scopes, and otherwise the current
+    /// buffer's takes the info ones.
     fn buffer_list(&self, current: BufferId, registry: &mut ScopeRegistry) -> BufferList {
         let alternate = self.buffers.second_most_recent();
         let (rows, buffers) = self
@@ -601,33 +599,20 @@ impl EditorState {
                     buf.display_path().unwrap_or_default(),
                 );
                 row.truncate(row.trim_end().len());
-                let whole_row = |row: String, scopes| {
-                    let end = row.chars().count();
-                    ListRow::styled(
-                        SpannedText::new(row, vec![(0, end, scopes)])
-                            .expect("a span over a whole non-empty row fits it"),
-                    )
-                };
-                let row = if unsaved {
-                    let selected = registry.intern(diagnostic_scopes::WARNING_MESSAGE);
-                    let scopes = SpanScopes {
-                        scope: registry.intern(diagnostic_scopes::WARNING_MESSAGE_TEXT),
-                        selected: Some(selected),
-                    };
-                    whole_row(row, scopes).with_scopes(RowScopes {
-                        scope: None,
-                        selected: Some(selected),
-                    })
+                let scopes = if unsaved {
+                    RowScopes {
+                        scope: Some(registry.intern(diagnostic_scopes::WARNING_MESSAGE_TEXT)),
+                        selected: Some(registry.intern(diagnostic_scopes::WARNING_MESSAGE)),
+                    }
                 } else if id == current {
-                    let scopes = SpanScopes {
-                        scope: registry.intern("markup.bold"),
-                        selected: Some(registry.intern(ui_scopes::MENU_SELECTED)),
-                    };
-                    whole_row(row, scopes)
+                    RowScopes {
+                        scope: Some(registry.intern(diagnostic_scopes::INFO_MESSAGE_TEXT)),
+                        selected: Some(registry.intern(diagnostic_scopes::INFO_MESSAGE)),
+                    }
                 } else {
-                    ListRow::plain(row)
+                    RowScopes::default()
                 };
-                (row, id)
+                (ListRow::plain(row).with_scopes(scopes), id)
             })
             .unzip();
         BufferList {
