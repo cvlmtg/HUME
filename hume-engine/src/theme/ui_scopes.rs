@@ -22,6 +22,8 @@ pub const TEXT: &str = "ui.text";
 pub const TEXT_FOCUS: &str = "ui.text.focus";
 pub const SELECTION: &str = "ui.selection";
 pub const SELECTION_PRIMARY: &str = "ui.selection.primary";
+pub const GUTTER: &str = "ui.gutter";
+pub const GUTTER_SELECTED: &str = "ui.gutter.selected";
 pub const LINENR: &str = "ui.linenr";
 pub const LINENR_SELECTED: &str = "ui.linenr.selected";
 pub const STATUSLINE: &str = "ui.statusline";
@@ -65,6 +67,8 @@ pub const ALL: &[&str] = &[
     TEXT_FOCUS,
     SELECTION,
     SELECTION_PRIMARY,
+    GUTTER,
+    GUTTER_SELECTED,
     LINENR,
     LINENR_SELECTED,
     STATUSLINE,

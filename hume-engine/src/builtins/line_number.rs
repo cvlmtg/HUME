@@ -23,9 +23,10 @@ pub enum LineNumberStyle {
 /// Width is computed dynamically: `floor(log10(total_lines)) + 1` digits plus
 /// one space of padding on the right.
 pub struct LineNumberColumn {
-    /// Interned `"ui.linenr"`: every display line but the primary head line.
+    /// Interned `"ui.linenr"`: every display line but the cursor lines.
     default_scope: ScopeId,
-    /// Interned `"ui.linenr.selected"`: the primary selection's head line.
+    /// Interned `"ui.linenr.selected"`: the cursor lines, see
+    /// [`GutterCtx::is_cursor_line`](crate::providers::GutterCtx::is_cursor_line).
     selected_scope: ScopeId,
 }
 
@@ -75,8 +76,7 @@ impl GutterColumn for LineNumberColumn {
             | DisplayLineKind::Virtual { .. }
             | DisplayLineKind::Wrap { .. } => GutterCell::blank(self.default_scope),
             DisplayLineKind::LineStart { line_idx } => {
-                let is_head_line = primary_head_line == Some(line_idx);
-                let scope = if is_head_line {
+                let scope = if ctx.is_cursor_line {
                     self.selected_scope
                 } else {
                     self.default_scope
@@ -91,7 +91,7 @@ impl GutterColumn for LineNumberColumn {
                 let display_num = match (ctx.inputs.line_numbers, primary_head_line) {
                     (LineNumberStyle::Absolute, _) | (_, None) => absolute,
                     // Absolute on the primary selection head line.
-                    (LineNumberStyle::Hybrid, _) if is_head_line => absolute,
+                    (LineNumberStyle::Hybrid, Some(head)) if head == line_idx => absolute,
                     (_, Some(head)) => {
                         (line_idx.index() as isize - head.index() as isize).unsigned_abs()
                     }

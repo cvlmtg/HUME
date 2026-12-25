@@ -23,6 +23,7 @@ fn ctx(rope: &ropey::Rope, sign_width: u8) -> GutterCtx<'_> {
         rope,
         inputs: inputs(sign_width),
         fold: crate::providers::FoldMark::None,
+        is_cursor_line: false,
     }
 }
 
@@ -215,6 +216,8 @@ fn sign_text_truncates_to_column_width_end_to_end() {
         default_gutter_scope: blank_scope,
         gutter: inputs(2),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = crate::render::Canvas::new(&mut buf, theme.ui().invisible, None);
     crate::render::compose_display_line(
@@ -298,6 +301,8 @@ fn zero_width_sign_column_leaves_the_next_column_untouched() {
         default_gutter_scope: blank_scope,
         gutter: inputs(0),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = crate::render::Canvas::new(&mut buf, theme.ui().invisible, None);
     crate::render::compose_display_line(
@@ -525,6 +530,8 @@ fn multi_slot_column_renders_through_compose_gutter() {
         default_gutter_scope: blank_scope,
         gutter: inputs(3),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = crate::render::Canvas::new(&mut buf, theme.ui().invisible, None);
     crate::render::compose_display_line(

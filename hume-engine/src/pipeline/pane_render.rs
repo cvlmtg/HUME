@@ -128,6 +128,8 @@ pub(crate) fn render_pane(
         default_gutter_scope: pane_ctx.default_gutter_scope,
         gutter: pane_ctx.settings.gutter,
         folds: pane_ctx.settings.gutter.folds.then_some(&*fold_starts),
+        cursors: Some(pane_ctx.selections),
+        focused: pane_ctx.focused,
     };
     let mut canvas = render::Canvas::new(grid, pane_ctx.theme.ui().invisible, pane_ctx.dim);
 
@@ -261,6 +263,7 @@ pub(crate) fn render_pane(
     let header_ctx = ComposeCtx {
         horizontal_offset: DisplayLineCol::new(0),
         row: GutterRow::Header,
+        cursors: None,
         ..compose_ctx
     };
     let header_bg = pane_ctx.theme.ui().context.bg;

@@ -201,6 +201,11 @@ pub struct UiScopes {
     pub selection: ResolvedStyle,
     /// Background tint applied to every grapheme on the primary selection head's line.
     pub cursorline: ResolvedStyle,
+    /// Painted over the row's background across the gutter, under its cells'
+    /// own styles. Empty when the theme sets neither `ui.gutter` nor `ui`.
+    pub gutter: ResolvedStyle,
+    /// [`Self::gutter`] on a line a cursor is on. Falls back to it.
+    pub gutter_selected: ResolvedStyle,
     /// Style for virtual / filler text (tilde display lines, virtual display lines).
     pub virtual_text: ResolvedStyle,
     /// Indent-guide column markers.
@@ -509,6 +514,8 @@ impl Theme {
             cursor_insert,
             selection: self.resolve_raw(ui_scopes::SELECTION),
             cursorline: self.resolve_raw(ui_scopes::CURSORLINE_PRIMARY),
+            gutter: self.lookup(ui_scopes::GUTTER).unwrap_or_default(),
+            gutter_selected: self.lookup(ui_scopes::GUTTER_SELECTED).unwrap_or_default(),
             virtual_text: self.resolve_raw(ui_scopes::VIRTUAL_TEXT),
             indent_guide: self.resolve_raw(ui_scopes::VIRTUAL_INDENT_GUIDE),
             invisible: self.resolve_raw(ui_scopes::VIRTUAL_INVISIBLE),

@@ -96,6 +96,7 @@ fn render_test_pane(
         rect: pane_rect,
         settings: &settings,
         settled: &settled,
+        focused: true,
         dim: None,
         default_gutter_scope,
     };

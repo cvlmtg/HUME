@@ -138,7 +138,6 @@ HUME doesn't have the feature these color:
 HUME's interface works differently for these, so put the color in the listed alternative instead:
 
 - `ui.picker.header`, `ui.picker.header.column`, `ui.picker.header.column.active`: HUME's picker has no column headers to style
-- `ui.gutter`, `ui.gutter.selected`: the gutter takes no background of its own; style it with `ui.linenr` and `ui.linenr.selected`
 - `ui.text.inactive`: HUME dims an unfocused pane as a whole instead of theming an inactive state
 - `ui.cursorline.secondary`: only the primary selection's line is tinted, via `ui.cursorline.primary`
 - `ui.background.separator`: HUME's prompt line has no separator rule beneath it
@@ -146,7 +145,7 @@ HUME's interface works differently for these, so put the color in the listed alt
 
 ### Scopes HUME reads differently
 
-`ui.linenr` and `ui.linenr.selected` also color the [fold](syntax-highlighting.md#folding) carets beside the line numbers.
+`ui.linenr.selected` colors the number of every line with a cursor, in the focused pane only. `ui.linenr` and `ui.linenr.selected` also color the [fold](syntax-highlighting.md#folding) carets beside the line numbers.
 
 `ui.window` is the seam between split panes. HUME reads that scope's foreground for the divider glyph. A theme that sets only a background gets the theme's base text color (`ui.text`) for it, the same fallback every other undecorated element uses.
 

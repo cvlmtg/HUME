@@ -650,6 +650,7 @@ impl EngineView {
                 rect,
                 settings,
                 settled,
+                focused: pane_id == focused_pane_id,
                 // Dim non-focused panes so the active one reads clearly at a
                 // glance, independent of `draw_dividers`, which only controls
                 // the seam glyph. Skipped when `ui.background` has no explicit
@@ -740,6 +741,7 @@ pub(crate) struct PaneRenderCtx<'a> {
     pub settings: &'a PaneRenderSettings,
     /// The pane's rows, for the top `viewport` holds, and its layout inputs.
     pub settled: &'a SettledRows,
+    pub focused: bool,
     /// `Some` for non-focused panes: blend every written cell's fg/bg toward
     /// this target by `factor`. `None` for the focused pane.
     pub dim: Option<(Rgb, f32)>,

@@ -122,10 +122,11 @@ pub trait SyntaxSource {
 /// Context passed to `GutterColumn::render_cells` for buffer/syntax access.
 ///
 /// Built once per drawn row (~100 per frame) from per-frame inputs, so it
-/// stays cheap to build. Its one per-line field, `fold`, is a lookup in the
+/// stays cheap to build. Its per-line fields are lookups: `fold` in the
 /// fold marks the render pass reads before its walk, one query per run of
-/// shown lines. Providers that need other per-line data (e.g.
-/// `line_to_byte`) compute it themselves.
+/// shown lines, and `is_cursor_line` in the pane's sorted selections.
+/// Providers that need other per-line data (e.g. `line_to_byte`) compute it
+/// themselves.
 pub struct GutterCtx<'a> {
     pub mode: EditorMode,
     pub row: GutterRow,
@@ -135,6 +136,9 @@ pub struct GutterCtx<'a> {
     /// The fold mark of the line being drawn, [`FoldMark::None`] on every
     /// row but a line's first, and while the fold column is hidden.
     pub fold: FoldMark,
+    /// The row shows a line a cursor of the focused pane is on. `false` on a
+    /// scope header row.
+    pub is_cursor_line: bool,
 }
 
 /// Whether a fold starts on a line, and whether it is closed.

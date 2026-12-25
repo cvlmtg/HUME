@@ -7,7 +7,8 @@ const DEFAULT_SCOPE: ScopeId = ScopeId(0);
 const SELECTED_SCOPE: ScopeId = ScopeId(1);
 
 /// `LineNumberColumn` never reads `rope`, so an empty rope is fine
-/// for every test here; only `primary_head_line` and the style vary.
+/// for every test here; only `primary_head_line` and the style vary. The line
+/// drawn holds no cursor.
 fn ctx(rope: &ropey::Rope, primary_head_line: usize, style: LineNumberStyle) -> GutterCtx<'_> {
     GutterCtx {
         mode: EditorMode::Normal,
@@ -20,6 +21,7 @@ fn ctx(rope: &ropey::Rope, primary_head_line: usize, style: LineNumberStyle) -> 
             ..GutterInputs::default()
         },
         fold: crate::providers::FoldMark::None,
+        is_cursor_line: false,
     }
 }
 
@@ -70,7 +72,6 @@ fn hybrid_head_line_shows_absolute() {
         .next()
         .unwrap();
     assert_eq!(cell.as_str(), "3"); // absolute
-    assert_eq!(cell.scope, SELECTED_SCOPE);
 }
 
 #[test]
@@ -243,4 +244,30 @@ fn no_head_line_numbers_absolutely_unmarked() {
             "{style:?}"
         );
     }
+}
+
+#[test]
+fn a_cursor_line_draws_selected_with_its_own_number() {
+    let lane = LineNumberColumn::new(DEFAULT_SCOPE, SELECTED_SCOPE);
+    let rope = ropey::Rope::new();
+    let cell = |is_cursor_line| {
+        let ctx = GutterCtx {
+            is_cursor_line,
+            ..ctx(&rope, 2, LineNumberStyle::Hybrid)
+        };
+        let kind = DisplayLineKind::LineStart {
+            line_idx: RopeyLine::new(5),
+        };
+        lane.render_cells(kind, &ctx).remove(0)
+    };
+
+    // Relative to the primary head on line 2 either way.
+    assert_eq!(
+        (cell(true).as_str(), cell(true).scope),
+        ("3", SELECTED_SCOPE)
+    );
+    assert_eq!(
+        (cell(false).as_str(), cell(false).scope),
+        ("3", DEFAULT_SCOPE)
+    );
 }

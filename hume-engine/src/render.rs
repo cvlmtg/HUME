@@ -13,7 +13,9 @@ use crate::display_lines::RenderDisplayLine;
 use crate::layout::PaneGeometry;
 use crate::providers::{FoldMark, GutterColumn, GutterCtx, GutterInputs, ProviderId};
 use crate::theme::Theme;
-use crate::types::{CellContent, DisplayLineKind, EditorMode, Grapheme, ResolvedStyle, ScopeId};
+use crate::types::{
+    CellContent, DisplayLineKind, EditorMode, Grapheme, PaintedSelections, ResolvedStyle, ScopeId,
+};
 
 // Stage 4: compose
 
@@ -61,33 +63,21 @@ pub(crate) struct ComposeCtx<'a> {
     /// The fold marks of the lines drawn, `None` while the fold column is
     /// hidden.
     pub folds: Option<&'a FoldStarts>,
+    /// The selections whose cursor lines the gutter marks. `None` on the scope
+    /// header rows, whose gutter keeps the header's background.
+    pub cursors: Option<&'a PaintedSelections>,
+    pub focused: bool,
 }
 
-/// Resolve a gutter cell's scope to a style, layered over the row's
-/// background (cursorline tint or pane bg, whichever `row_bg` already
-/// resolved to).
+/// The style of a gutter cell drawn under `scope`, layered over `base`, the
+/// style of its row's gutter. `base` shows where the theme styles neither
+/// `scope` nor a scope it falls back to.
 ///
 /// `scope` is always already-interned: every gutter provider (`SignSource`,
-/// `LineNumberColumn`) interns at construction, so this is an O(1) `Theme::resolve`
-/// index, never a by-name lookup.
-///
-/// Cursorline/pane bg is the base; the gutter scope style layers on top.
-/// If the scope defines its own bg, it wins; otherwise the row bg shows
-/// through.
-fn gutter_cell_style(
-    scope: ScopeId,
-    theme: &crate::theme::Theme,
-    row_bg: Option<Rgb>,
-) -> ResolvedStyle {
-    let scope_style = theme.resolve(scope);
-    match row_bg {
-        Some(bg) => ResolvedStyle {
-            bg: Some(bg),
-            ..Default::default()
-        }
-        .layer(scope_style),
-        None => scope_style,
-    }
+/// `LineNumberColumn`) interns at construction, so this is an O(1) index,
+/// never a by-name lookup.
+fn gutter_cell_style(scope: ScopeId, theme: &Theme, base: ResolvedStyle) -> ResolvedStyle {
+    base.layer(theme.resolve_layer(scope))
 }
 
 /// Write one display line's gutter cells (all columns) at screen row `y`.
@@ -118,21 +108,40 @@ fn compose_gutter(
     // drawn next to it in the shared terminal buffer (a neighbouring pane,
     // most commonly).
     let pane_right_edge = compose_ctx.pane_rect.right();
+    let line = match line_kind {
+        DisplayLineKind::LineStart { line_idx } | DisplayLineKind::Wrap { line_idx, .. } => {
+            line_idx.to_content(compose_ctx.rope)
+        }
+        DisplayLineKind::Virtual { .. } | DisplayLineKind::Filler => None,
+    };
+    let has_cursor = line.zip(compose_ctx.cursors).map(|(line, cursors)| {
+        cursors.has_cursor_in(hume_rope::lines::line_range(compose_ctx.rope, line))
+    });
     let gutter_ctx = GutterCtx {
         mode: compose_ctx.mode,
         row: compose_ctx.row,
         rope: compose_ctx.rope,
         inputs: compose_ctx.gutter,
-        fold: match (line_kind, compose_ctx.folds) {
-            (DisplayLineKind::LineStart { line_idx }, Some(folds)) => line_idx
-                .to_content(compose_ctx.rope)
-                .map_or(FoldMark::None, |line| folds.mark(line)),
+        fold: match (line_kind, line, compose_ctx.folds) {
+            (DisplayLineKind::LineStart { .. }, Some(line), Some(folds)) => folds.mark(line),
             _ => FoldMark::None,
         },
+        is_cursor_line: compose_ctx.focused && has_cursor == Some(true),
     };
     // Constant for the whole row; resolved once so the per-cell loop and the
     // leftover-width fill below can't drift apart on it.
-    let cell_bg = row_bg.or(compose_ctx.theme.ui().background.bg);
+    let ui = compose_ctx.theme.ui();
+    let default = compose_ctx.theme.default_style();
+    let row_style = ResolvedStyle {
+        fg: default.fg,
+        bg: row_bg.or(ui.background.bg).or(default.bg),
+        ..Default::default()
+    };
+    let base = match has_cursor {
+        Some(true) => row_style.layer(ui.gutter_selected),
+        Some(false) => row_style.layer(ui.gutter),
+        None => row_style,
+    };
     for ((_, lane_provider), &lane_width) in
         compose_ctx.gutter_columns.iter().zip(lane_widths.iter())
     {
@@ -155,7 +164,7 @@ fn compose_gutter(
         for (cell_idx, cell) in cells.iter().enumerate() {
             let is_last = cell_idx == cells.len() - 1;
             let text = cell.as_str();
-            let style = gutter_cell_style(cell.scope, compose_ctx.theme, cell_bg);
+            let style = gutter_cell_style(cell.scope, compose_ctx.theme, base);
 
             // Right-align within usable width. `usable_per_cell` bounds how
             // much of `text` may be written: a builtin column (only
@@ -204,7 +213,7 @@ fn compose_gutter(
         // non-first column with uneven leftover.
         let lane_end = lane_x + lane_width;
         if gutter_x < lane_end {
-            let style = gutter_cell_style(last_scope, compose_ctx.theme, cell_bg);
+            let style = gutter_cell_style(last_scope, compose_ctx.theme, base);
             canvas.fill_glyph_run(gutter_x, y, " ", lane_end - gutter_x, style, lane_end);
         }
         // Providers are a public extension point; their cell-width math

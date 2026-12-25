@@ -115,7 +115,7 @@ const DEFAULT_SC = {
   "ui.cursor.primary.normal": { fg: "black", bg: "light-gray" },
   "ui.cursor.primary.select": { fg: "black", bg: "orange" },
   "ui.cursor.match": { fg: "yellow", bg: "#3a371a", modifiers: ["bold"] }, "ui.selection": { bg: "dark-gray" },
-  "ui.selection.primary": { bg: "gray" }, "ui.cursor.match.search": { fg: "orange", bg: "#3a2a14" }, "ui.linenr": "gray",
+  "ui.selection.primary": { bg: "gray" }, "ui.cursor.match.search": { fg: "orange", bg: "#3a2a14" }, "ui.gutter": "gray", "ui.gutter.selected": "gray", "ui.linenr": "gray",
   "ui.linenr.selected": "yellow",
   "ui.statusline": { fg: "white", bg: "dark-gray" },
   "ui.statusline.active": { fg: "white", bg: "dark-gray" },

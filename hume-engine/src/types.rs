@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use hume_rope::cluster::ClusterStart;
+use hume_rope::cluster::{ClusterRange, ClusterStart};
 use hume_rope::column::{ByteCol, DisplayLineCol};
 use hume_rope::offset::ExclusiveRange;
 
@@ -255,6 +255,14 @@ impl PaintedSelections {
 
     pub fn primary(&self) -> &PaintedSelection {
         &self.items[self.primary]
+    }
+
+    /// A selection's cursor sits in `range`.
+    pub fn has_cursor_in(&self, range: ClusterRange) -> bool {
+        let first = self.items.partition_point(|s| s.cursor < range.start());
+        self.items
+            .get(first)
+            .is_some_and(|s| s.cursor <= range.last())
     }
 
     /// The primary selection's position in [`iter`](Self::iter)'s order.

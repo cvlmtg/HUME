@@ -79,6 +79,8 @@ fn renders_simple_text() {
         default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
@@ -130,6 +132,8 @@ fn filler_rows_have_tilde() {
         default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     render_tilde_fillers(1, &[], &ctx, &mut canvas);
@@ -185,6 +189,8 @@ fn do_compose_display_line(
         default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
@@ -549,6 +555,8 @@ fn indent_guide_hidden_when_indent_guides_is_false() {
         default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
@@ -692,6 +700,8 @@ fn indent_guide_leaves_a_reversed_cursor_cell_visibly_distinct() {
         default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
@@ -865,6 +875,8 @@ fn compose_display_line_dims_cells_inline() {
         default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, Some((Rgb(0, 0, 0), 0.5)));
     compose_display_line(
@@ -922,6 +934,8 @@ fn compose_display_line_dim_leaves_an_uncoloured_cell_alone() {
         default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
+        cursors: None,
+        focused: true,
     };
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, Some((Rgb(0, 0, 0), 0.5)));
     compose_display_line(

@@ -2282,6 +2282,7 @@ mod conceal_bridge;
 mod copy_selection;
 mod count_prefix;
 mod crash_dump;
+mod cursor_line_numbers;
 mod cwd_report;
 mod diff_script;
 mod disk_change;

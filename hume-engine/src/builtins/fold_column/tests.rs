@@ -23,6 +23,7 @@ fn ctx(rope: &ropey::Rope, fold: FoldMark, row: GutterRow) -> GutterCtx<'_> {
         rope,
         inputs: shown(),
         fold,
+        is_cursor_line: false,
     }
 }
 
@@ -81,19 +82,20 @@ fn only_a_line_start_draws_a_mark() {
 }
 
 #[test]
-fn the_primary_head_line_draws_selected() {
-    assert_eq!(
-        cell(line_start(3), FoldMark::Open, body(3)).scope,
-        SELECTED_SCOPE
-    );
-    assert_eq!(
-        cell(line_start(3), FoldMark::Open, body(2)).scope,
-        DEFAULT_SCOPE
-    );
-    assert_eq!(
-        cell(line_start(3), FoldMark::Open, GutterRow::Header).scope,
-        DEFAULT_SCOPE
-    );
+fn a_cursor_line_draws_selected() {
+    let rope = ropey::Rope::new();
+    let scope = |is_cursor_line| {
+        let ctx = GutterCtx {
+            is_cursor_line,
+            ..ctx(&rope, FoldMark::Open, body(0))
+        };
+        FoldColumn::new(DEFAULT_SCOPE, SELECTED_SCOPE)
+            .render_cells(line_start(3), &ctx)
+            .remove(0)
+            .scope
+    };
+    assert_eq!(scope(true), SELECTED_SCOPE);
+    assert_eq!(scope(false), DEFAULT_SCOPE);
 }
 
 #[test]

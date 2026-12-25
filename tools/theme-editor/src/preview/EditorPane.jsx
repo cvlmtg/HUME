@@ -154,16 +154,16 @@ function renderToken(tok, i, tag, theme, fallbackFg, editorBg) {
 // from the matching bare scope (Helix's own gutter-marker name); the row's
 // own word-level change is a nested `diff.plus.word`/`.minus.word` span —
 // same layering as `runtime/plugins/core/git-diff/lib/render.scm`.
-function DiffRows({ theme, BG, FG, lnr, tagStyle }) {
+function DiffRows({ theme, BG, FG, lnr, gutterBg, tagStyle }) {
   return DIFF_SAMPLE.rows.map(row => {
     const rowBg = row.rowScope ? bgc(row.rowScope, theme, BG) : BG;
     const rowFg = row.rowScope ? fgc(row.rowScope, theme, FG) : FG;
     return (
       <div key={row.n} style={{ display: "flex", background: rowBg, minHeight: 20 }}>
-        <span style={{ width: 16, textAlign: "center", color: row.sign ? fgc(row.sign.scope, theme, rowFg) : "transparent", flexShrink: 0, fontSize: 12 }}>
+        <span style={{ width: 16, textAlign: "center", color: row.sign ? fgc(row.sign.scope, theme, rowFg) : "transparent", background: gutterBg, flexShrink: 0, fontSize: 12 }}>
           {row.sign ? row.sign.glyph : "·"}
         </span>
-        <span style={{ display: "inline-block", width: 32, textAlign: "right", paddingRight: 12, color: lnr, userSelect: "none", flexShrink: 0, fontSize: 12 }}>{row.n}</span>
+        <span style={{ display: "inline-block", width: 32, textAlign: "right", paddingRight: 12, color: lnr, background: gutterBg, userSelect: "none", flexShrink: 0, fontSize: 12 }}>{row.n}</span>
         <span style={{ whiteSpace: "pre", color: rowFg }}>
           {row.t.map((tok, i) => renderToken(tok, i, tagStyle(tok[2]), theme, rowFg, rowBg))}
         </span>
@@ -180,13 +180,13 @@ function DiffRows({ theme, BG, FG, lnr, tagStyle }) {
 // Every unfocused pane is forced to Normal mode regardless of the mode
 // buttons above (hume-editor/src/editor/frame.rs:64-68), so its head always
 // takes the plain block-cursor chain, never the active mode's.
-function NeighborPane({ lines, theme, BG, FG, lnr, virtualFg }) {
+function NeighborPane({ lines, theme, BG, FG, lnr, gutterBg, gutterSelBg, virtualFg }) {
   const headStyle = cursorColors("normal", true, theme);
   return (
     <div style={{ flex: 1, minHeight: 0, opacity: 0.5, overflow: "hidden", padding: "4px 0" }}>
       {lines.map(line => (
         <div key={line.n} style={{ display: "flex", padding: "0 8px", minHeight: 20 }}>
-          <span style={{ display: "inline-block", width: 18, textAlign: "right", paddingRight: 8, color: lnr, userSelect: "none", flexShrink: 0, fontSize: 12 }}>{line.n}</span>
+          <span style={{ display: "inline-block", width: 18, textAlign: "right", paddingRight: 8, color: lnr, background: line.t.some(tok => tok[2] === "head") ? gutterSelBg : gutterBg, userSelect: "none", flexShrink: 0, fontSize: 12 }}>{line.n}</span>
           <span style={{ whiteSpace: "pre" }}>
             {line.t.map((tok, i) => (
               <span key={i} style={tokenStyle(tok[1], theme, FG, BG, tok[2] === "head" ? headStyle : null)}>{tok[0]}</span>
@@ -249,6 +249,9 @@ export default function EditorPane({ theme }) {
   const FG = baseFg(theme);
   const lnr = fgc("ui.linenr", theme, FG);
   const lnrS = fgc("ui.linenr.selected", theme, FG);
+  // Under the gutter's own cells and over the cursorline, on text rows only.
+  const gutterBg = bgc("ui.gutter", theme, "transparent");
+  const gutterSelBg = bgc("ui.gutter.selected", theme, "transparent");
   const rowFg = fgc(mode.scope, theme, fgc("ui.statusline", theme, FG));
   const rowBg = bgc(mode.scope, theme, bgc("ui.statusline", theme, BG));
   // No dotted-chain fallback here, unlike every other scope on this row:
@@ -329,7 +332,7 @@ export default function EditorPane({ theme }) {
             {overlay === "picker" && <PickerPanel theme={theme} />}
 
             {isDiff ? (
-              <DiffRows theme={theme} BG={BG} FG={FG} lnr={lnr} tagStyle={tagStyle} />
+              <DiffRows theme={theme} BG={BG} FG={FG} lnr={lnr} gutterBg={gutterBg} tagStyle={tagStyle} />
             ) : (
               <>
                 {/* Scope header rows: the sticky lines' own number and tokens over
@@ -352,10 +355,10 @@ export default function EditorPane({ theme }) {
                   const lineBg = line.rowScope ? bgc(line.rowScope, theme, "transparent") : "transparent";
                   return (
                     <div key={line.n} style={{ display: "flex", padding: "0 12px 0 0", background: isCur ? cursorlineBg : lineBg, minHeight: 20 }}>
-                      <span style={{ width: 16, textAlign: "center", color: d ? fgc(d.sev, theme, FG) : "transparent", flexShrink: 0, fontSize: 12 }}>
+                      <span style={{ width: 16, textAlign: "center", color: d ? fgc(d.sev, theme, FG) : "transparent", background: isCur ? gutterSelBg : gutterBg, flexShrink: 0, fontSize: 12 }}>
                         {d ? "●" : ""}
                       </span>
-                      <span style={{ display: "inline-block", width: 36, textAlign: "right", paddingRight: 12, color: isCur ? lnrS : lnr, userSelect: "none", flexShrink: 0, fontSize: 12 }}>{line.n}</span>
+                      <span style={{ display: "inline-block", width: 36, textAlign: "right", paddingRight: 12, color: isCur ? lnrS : lnr, background: isCur ? gutterSelBg : gutterBg, userSelect: "none", flexShrink: 0, fontSize: 12 }}>{line.n}</span>
                       <span style={{ whiteSpace: "pre" }}>
                         {line.t.length === 0 && <span>{" "}</span>}
                         {line.t.map((tok, i) => renderToken(tok, i, tagStyle(tok[2], d), theme, FG, line.rowScope ? bgc(line.rowScope, theme, BG) : BG))}
@@ -384,9 +387,9 @@ export default function EditorPane({ theme }) {
 
           <VSeam fg={brdFocused} bg={BG} />
           <div style={{ width: 200, flexShrink: 0, display: "flex", flexDirection: "column" }}>
-            <NeighborPane lines={NEIGHBOR_TOP} theme={theme} BG={BG} FG={FG} lnr={lnr} virtualFg={virtualFg} />
+            <NeighborPane lines={NEIGHBOR_TOP} theme={theme} BG={BG} FG={FG} lnr={lnr} gutterBg={gutterBg} gutterSelBg={gutterSelBg} virtualFg={virtualFg} />
             <HSeam fg={brd} bg={BG} />
-            <NeighborPane lines={NEIGHBOR_BOTTOM} theme={theme} BG={BG} FG={FG} lnr={lnr} virtualFg={virtualFg} />
+            <NeighborPane lines={NEIGHBOR_BOTTOM} theme={theme} BG={BG} FG={FG} lnr={lnr} gutterBg={gutterBg} gutterSelBg={gutterSelBg} virtualFg={virtualFg} />
           </div>
         </div>
         {overlay === "drawer" && <DrawerBand theme={theme} />}

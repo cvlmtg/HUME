@@ -17,9 +17,10 @@ const CLOSED: &str = "▸";
 /// Built-in gutter column drawing each line's [`FoldMark`], while
 /// [`GutterInputs::folds`] shows it: the caret and one padding cell.
 pub struct FoldColumn {
-    /// Interned `"ui.linenr"`: every line but the primary head line.
+    /// Interned `"ui.linenr"`: every line but the cursor lines.
     default_scope: ScopeId,
-    /// Interned `"ui.linenr.selected"`: the primary selection's head line.
+    /// Interned `"ui.linenr.selected"`: the cursor lines, see
+    /// [`GutterCtx::is_cursor_line`].
     selected_scope: ScopeId,
 }
 
@@ -43,10 +44,10 @@ impl GutterColumn for FoldColumn {
     }
 
     fn render_cells(&self, kind: DisplayLineKind, ctx: &GutterCtx) -> Vec<GutterCell> {
-        let DisplayLineKind::LineStart { line_idx } = kind else {
+        let DisplayLineKind::LineStart { .. } = kind else {
             return vec![GutterCell::blank(self.default_scope)];
         };
-        let scope = if ctx.row.primary_head_line() == Some(line_idx) {
+        let scope = if ctx.is_cursor_line {
             self.selected_scope
         } else {
             self.default_scope
