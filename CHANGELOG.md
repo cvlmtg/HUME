@@ -67,6 +67,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - New `Ctrl-p z` zooms the focused pane to fill its tab, and back. The default statusline shows when a tab is zoomed.
 - After a key such as `g` or `m`, a box lists the keys that can follow. The new `key-hints` option turns it off.
 - The `:` prompt lists the matching commands as you type, then shows the help of the command you named. The first `Tab` on a command name fills in the first match, whatever `command-completion` is set to.
+- Pickers mark the selected row with `>`, so it stands out in every theme.
 - `core:pickers` adds `H`, a picker that lists the editor commands with their keys and runs the selected one.
 - `:q` closes a split or tab a picker opened on a read-only buffer, rather than showing the file the picker was opened over.
 - A saved session leaves out a pane showing a scratch buffer or a read-only view, such as `:help`'s, instead of reopening that pane on another file.

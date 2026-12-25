@@ -7,11 +7,11 @@ expression: palette_render(100)
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>┌──────────────────────────────────────────────────────────────────────────────┐</>
 <fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│commands: move-</><fg=#3c3836,bg=#bdae93> </><fg=#ebdbb2,bg=#282828>                                                           5/5│</>
-<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│</><fg=#b8bb26,bg=#3c3836>down / j       move-down                   Move cursors down one visual line. </><fg=#ebdbb2,bg=#282828>│</>
-<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│</><fg=#d3869b,bg=#282828>h</><fg=#ebdbb2,bg=#282828> / </><fg=#d3869b,bg=#282828>left</><fg=#ebdbb2,bg=#282828>       move-left                   Move cursors one grapheme to the l…│</>
-<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│</><fg=#d3869b,bg=#282828>k</><fg=#ebdbb2,bg=#282828> / </><fg=#d3869b,bg=#282828>up</><fg=#ebdbb2,bg=#282828>         move-up                     Move cursors up one visual line.   │</>
-<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│</><fg=#d3869b,bg=#282828>l</><fg=#ebdbb2,bg=#282828> / </><fg=#d3869b,bg=#282828>right</><fg=#ebdbb2,bg=#282828>      move-right                  Move cursors one grapheme to the r…│</>
-<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│               remove-primary-selection    Remove the primary selection, prom…│</>
+<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│</><fg=#b8bb26,bg=#3c3836>> down / j       move-down                  Move cursors down one visual line.</><fg=#ebdbb2,bg=#282828>│</>
+<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│  </><fg=#d3869b,bg=#282828>h</><fg=#ebdbb2,bg=#282828> / </><fg=#d3869b,bg=#282828>left</><fg=#ebdbb2,bg=#282828>       move-left                  Move cursors one grapheme to the …│</>
+<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│  </><fg=#d3869b,bg=#282828>k</><fg=#ebdbb2,bg=#282828> / </><fg=#d3869b,bg=#282828>up</><fg=#ebdbb2,bg=#282828>         move-up                    Move cursors up one visual line.  │</>
+<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│  </><fg=#d3869b,bg=#282828>l</><fg=#ebdbb2,bg=#282828> / </><fg=#d3869b,bg=#282828>right</><fg=#ebdbb2,bg=#282828>      move-right                 Move cursors one grapheme to the …│</>
+<fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│                 remove-primary-selection   Remove the primary selection, pro…│</>
 <fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>│                                                                              │</>
 <fg=#928374,bg=#282828>~</><bg=#282828>         </><fg=#ebdbb2,bg=#282828>└──────────────────────────────────────────────────────────────────────────────┘</>
 <fg=#928374,bg=#282828>~</>

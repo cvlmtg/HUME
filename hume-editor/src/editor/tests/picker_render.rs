@@ -107,11 +107,12 @@ fn view_rows(ed: &Editor) -> Vec<Option<String>> {
 }
 
 /// The panel's list rows and the cells one row gets, as this frame laid it
-/// out.
+/// out: the width inside the frame, less the two cells of the selected row's
+/// marker.
 fn panel(ed: &Editor) -> (usize, usize) {
     let guard = ed.state.views.picker.read();
     let state = guard.as_ref().expect("picker must be showing");
-    (state.list_rows, state.rect.inset(1, 1).width as usize)
+    (state.list_rows, state.rect.inset(1, 1).width as usize - 2)
 }
 
 fn row(i: usize) -> Option<String> {
@@ -312,8 +313,8 @@ fn a_row_wider_than_the_budget_is_cut_at_the_truncate_end() {
         view_rows(&ed)[0].clone().unwrap()
     };
 
-    insta::assert_snapshot!(first_row("head"), @"…--------------------------END");
-    insta::assert_snapshot!(first_row("tail"), @"START------------------------…");
+    insta::assert_snapshot!(first_row("head"), @"…------------------------END");
+    insta::assert_snapshot!(first_row("tail"), @"START----------------------…");
 }
 
 #[test]
@@ -328,7 +329,7 @@ fn a_plain_pickers_long_row_is_cut_at_the_truncate_end() {
     );
     frame(&mut ed, WIDTH, HEIGHT);
 
-    insta::assert_snapshot!(view_rows(&ed)[0].clone().unwrap(), @"START------------------------…");
+    insta::assert_snapshot!(view_rows(&ed)[0].clone().unwrap(), @"START----------------------…");
 }
 
 #[test]

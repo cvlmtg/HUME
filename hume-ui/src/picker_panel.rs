@@ -37,11 +37,18 @@ use super::list_row::{ListRow, draw_row};
 const MAX_PANEL_WIDTH: u16 = 100;
 const MAX_PANEL_HEIGHT: u16 = 30;
 
+/// Drawn before the selected row, whose own style can be the same as the other
+/// rows' in a theme written for Helix, which marks the row too. The other rows
+/// are indented by its width.
+const MARKER: &str = "> ";
+const MARKER_WIDTH: u16 = 2;
+
 /// Smallest panel `panel_geometry`/`draw_picker_panel` will paint into: a
 /// single shared bound so the two can't drift on what counts as "too small
 /// to render" (one place returned `None`, the other painted a truncated box
-/// for the same input).
-const MIN_PANEL_WIDTH: u16 = 3;
+/// for the same input). Its width leaves a row one cell inside the frame,
+/// after the marker.
+const MIN_PANEL_WIDTH: u16 = 5;
 const MIN_PANEL_HEIGHT: u16 = 4;
 
 /// Rows the border and input line always claim: the top border, the input
@@ -90,10 +97,10 @@ pub struct PanelGeometry {
 }
 
 impl PanelGeometry {
-    /// Cells one list row gets: the inner width `draw_picker_panel` paints
-    /// rows into, whether or not the border is drawn.
+    /// Cells one list row's text gets: the inner width, whether or not the
+    /// border is drawn, less the selected row's marker.
     pub fn list_width(&self) -> usize {
-        inner_area(self.rect).width as usize
+        (inner_area(self.rect).width - MARKER_WIDTH) as usize
     }
 }
 
@@ -240,7 +247,7 @@ pub(in crate::picker_panel) fn picker_styles(theme: &Theme) -> PickerStyles {
 /// as fits around its cursor, the cell under the cursor styled
 /// `ui.cursor.primary`, and a right-aligned `matched/total` counter when
 /// it fits); the remaining rows are `state.rows`, with
-/// `state.selected_row` highlighted across the full inner width. `rows` is
+/// `state.selected_row` marked and highlighted across the full inner width. `rows` is
 /// never re-windowed here: the store already scrolled it.
 pub(in crate::picker_panel) fn draw_picker_panel(
     canvas: &mut Canvas,
@@ -293,16 +300,21 @@ pub(in crate::picker_panel) fn draw_picker_panel(
     // `ui.text` sets no background in most themes, so a row's own style takes
     // the panel's: a selected style without a background shows it.
     let row_style = styles.background.layer(styles.text);
+    let marker_style = row_style.layer(styles.selected);
     for (i, row) in state.rows.iter().take(state.list_rows).enumerate() {
         // Row 0 of `inner` is the input line (`input_y`); the list starts on
         // the row below it.
         let y = inner.y + 1 + i as u16;
+        let is_selected = state.selected_row == Some(i);
+        if is_selected {
+            canvas.write_text_run(inner_x, y, MARKER, marker_style, inner_right);
+        }
         draw_row(
             canvas,
-            Rect::new(inner_x, y, inner.width, 1),
+            Rect::new(inner_x + MARKER_WIDTH, y, inner.width - MARKER_WIDTH, 1),
             row.as_deref(),
             theme,
-            state.selected_row == Some(i),
+            is_selected,
             styles.selected,
             row_style,
         );

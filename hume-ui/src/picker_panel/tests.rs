@@ -98,8 +98,9 @@ fn geometry_uses_percentage_when_below_caps() {
 
 #[test]
 fn geometry_clamps_to_a_tiny_region_without_panicking() {
-    let geo = panel_geometry(rect(0, 0, 4, 10)).expect("just viable: width 3, height 6");
-    assert_eq!(geo.rect.width, 3);
+    let geo = panel_geometry(rect(0, 0, 7, 10)).expect("just viable: width 5, height 6");
+    assert_eq!(geo.rect.width, 5);
+    assert_eq!(geo.list_width(), 1, "one cell after the marker");
     assert_eq!(geo.rect.height, 6);
     assert_eq!(geo.list_rows, 3);
 }
@@ -112,8 +113,8 @@ fn geometry_none_when_height_below_minimum() {
 
 #[test]
 fn geometry_none_when_width_below_minimum() {
-    // width = 80% of 3 = 2, below the 3-col minimum.
-    assert!(panel_geometry(rect(0, 0, 3, 20)).is_none());
+    // width = 80% of 6 = 4, below the 5-col minimum.
+    assert!(panel_geometry(rect(0, 0, 6, 20)).is_none());
 }
 
 #[test]
@@ -137,7 +138,7 @@ fn draw_picker_panel_clips_overlong_row_to_inner_width() {
         "│",
         "right border must survive an overlong row"
     );
-    insta::assert_snapshot!(symbols_in(&buf, Rect::new(0, 2, 12, 1)), @"│hume-ui/sr│");
+    insta::assert_snapshot!(symbols_in(&buf, Rect::new(0, 2, 12, 1)), @"│  hume-ui/│");
 }
 
 // ── draw_picker_panel ───────────────────────────────────────────────────
@@ -157,8 +158,8 @@ fn draw_picker_panel_border_input_and_rows_snapshot() {
     insta::assert_snapshot!(symbols_in(&buf, geo.rect), @r"
     ┌────────┐
     │ab   2/2│
-    │item0   │
-    │item1   │
+    │> item0 │
+    │  item1 │
     │        │
     └────────┘
     ");
@@ -180,7 +181,7 @@ fn draw_picker_panel_no_border_leaves_plain_margin() {
     insta::assert_snapshot!(symbols_in(&buf, geo.rect), @r"
 
     ab   1/1
-    item0
+    > item0
 
     ");
 }
@@ -222,6 +223,27 @@ fn draw_picker_panel_highlights_selected_row_full_width() {
     for x in 1..=8u16 {
         assert_ne!(buf[(x, 2)].style().bg, Some(Rgb(255, 0, 0)));
     }
+}
+
+/// The marker is the only thing that shows the selected row in a theme whose
+/// `ui.text.focus` is its `ui.text`, so a row not rendered yet has it too.
+#[test]
+fn draw_picker_panel_marks_a_selected_row_that_is_not_rendered_yet() {
+    let mut buf = Grid::new(20, 20);
+    let theme = Theme::default();
+    let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
+    let geo = PanelGeometry {
+        rect: rect(0, 0, 10, 5),
+        list_rows: 2,
+    };
+    let mut s = state("", &["item0"], Some(1), &geo);
+    s.rows.push(None);
+    draw_picker_panel(&mut canvas, &s, styles(), &theme);
+
+    insta::assert_snapshot!(symbols_in(&buf, Rect::new(0, 2, 10, 2)), @r"
+    │  item0 │
+    │>       │
+    ");
 }
 
 #[test]
@@ -488,7 +510,7 @@ fn draw_picker_panel_degenerate_rect_does_not_panic_or_paint() {
     };
     let s = state("q", &["item0"], Some(0), &geo);
     draw_picker_panel(&mut canvas, &s, styles(), &theme);
-    assert_eq!(buf, before, "sub-3x4 outer must not panic or paint");
+    assert_eq!(buf, before, "sub-5x4 outer must not panic or paint");
 }
 
 // ── PickerOverlay ─────────────────────────────────────────────────────────
@@ -629,11 +651,12 @@ fn a_rendered_rows_span_layers_over_ui_text_focus() {
 
     // The list's first row sits below the input row, inside the frame.
     let italic = |x: u16| buf[(x, 2)].style().modifiers.contains(Modifiers::ITALIC);
-    for x in [2, 3] {
+    // Its text starts after the two-cell marker.
+    for x in [4, 5] {
         assert_eq!(buf[(x, 2)].style().bg, Some(focus_bg), "x={x}");
         assert!(italic(x), "span italic at x={x}");
     }
-    assert!(!italic(1) && !italic(4), "outside the span");
+    assert!(!italic(3) && !italic(6), "outside the span");
 }
 
 /// A selected style with no background keeps the panel's, which the row's

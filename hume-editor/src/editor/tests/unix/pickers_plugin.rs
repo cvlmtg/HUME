@@ -469,7 +469,7 @@ fn git_modified_rows_keep_and_color_their_status() {
     ed.feed_key(key('z'));
     ed.feed_key(key('m'));
     drain_until_picker_total(&mut ed, 2);
-    frame(&mut ed, 30, 12);
+    frame(&mut ed, 33, 12);
 
     let rows: Vec<String> = ed
         .state
@@ -515,7 +515,7 @@ fn git_modified_rows_never_split_a_character_at_the_cut() {
     ed.feed_key(key('z'));
     ed.feed_key(key('m'));
     drain_until_picker_total(&mut ed, 1);
-    frame(&mut ed, 30, 12);
+    frame(&mut ed, 33, 12);
 
     let guard = ed.state.views.picker.read();
     let row = guard.as_ref().expect("picker showing").rows[0]
@@ -544,14 +544,14 @@ fn git_modified_rows_below_four_cells_take_the_pickers_own_cut() {
     ed.feed_key(key('z'));
     ed.feed_key(key('m'));
     drain_until_picker_total(&mut ed, 1);
-    frame(&mut ed, 7, 12);
+    frame(&mut ed, 9, 12);
 
     let guard = ed.state.views.picker.read();
     let state = guard.as_ref().expect("picker showing");
     assert_eq!(
         state.rect.inset(1, 1).width,
-        3,
-        "setup: a row gets three cells"
+        5,
+        "setup: a row gets three cells after the marker"
     );
     let row = state.rows[0].as_ref().expect("rendered").text().to_owned();
     insta::assert_snapshot!(row, @"…xt");
