@@ -67,9 +67,9 @@ pub(crate) struct ComposeCtx<'a> {
 /// style of its row's gutter. `base` shows without a `scope`, and where the
 /// theme styles neither `scope` nor a scope it falls back to.
 ///
-/// `scope` is always already-interned: every gutter provider (`SignSource`,
-/// `LineNumberColumn`) interns at construction, so this is an O(1) index,
-/// never a by-name lookup.
+/// `scope` is always already-interned (`LineNumberColumn` takes its scopes
+/// interned, and so does every `Sign`), so this is an O(1) index, never a
+/// by-name lookup.
 fn gutter_cell_style(scope: Option<ScopeId>, theme: &Theme, base: ResolvedStyle) -> ResolvedStyle {
     scope.map_or(base, |scope| base.layer(theme.resolve_layer(scope)))
 }

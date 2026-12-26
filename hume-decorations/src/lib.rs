@@ -4,10 +4,11 @@
 //! highlights, line backgrounds, and conceals. `decorations` is the write half a
 //! plugin's `set-signs!`/`set-inlay-hints!`/etc. populates, plus the
 //! `ChangeSet` remapping that keeps entries positioned through edits;
-//! `signs`/`inline_decorations`/`virtual_lines`/`line_backgrounds`/`conceals`/
+//! `inline_decorations`/`virtual_lines`/`line_backgrounds`/`conceals`/
 //! `highlight_providers` are the read half, each a [`SharedSlot`] handle
 //! `hume-editor`'s per-frame sync writes into
-//! and a provider impl reads during render.
+//! and a provider impl reads during render. Signs are read by
+//! `hume_engine`'s own [`SignColumn`], through a [`SignMap`].
 //!
 //! No type here references `Editor`/`EditorState`: every provider reads
 //! from a handle it was given, never from live editor state.
@@ -20,7 +21,6 @@ pub mod decorations;
 mod highlight_providers;
 mod inline_decorations;
 mod line_backgrounds;
-mod signs;
 mod virtual_lines;
 
 // Flattens the crate's public API to one level: `build_providers`/
@@ -37,7 +37,7 @@ pub use decorations::{
 
 use rustc_hash::FxHashMap;
 
-use hume_engine::builtins::sign_column::{Sign, SignColumn};
+use hume_engine::builtins::sign_column::{Sign, SignColumn, SignMap};
 use hume_engine::lock::SharedSlot;
 use hume_engine::providers::{Conceal, HighlightTier, InlineInsert, ProviderSet, VirtualLine};
 use hume_engine::types::ScopeId;
@@ -48,7 +48,6 @@ use conceals::{ConcealMap, TextConceals};
 use highlight_providers::{PaneHighlights, ScopedHighlightRanges, ScopedHighlighter};
 use inline_decorations::{InlineDecorationMap, InlineDecorationProvider};
 use line_backgrounds::{LineBgMap, TextLineBackgrounds};
-use signs::{SharedSignSource, SignMap};
 use virtual_lines::{PaneVirtualLines, VirtualLineMap};
 
 /// A pane's render-decoration handles, allocated together by
@@ -145,7 +144,7 @@ impl PaneDecorationHandles {
 /// asserts on what a pane's decoration providers actually hold (the raw
 /// per-line map) rather than what a viewport shows. Return cloned data, not
 /// the underlying [`SharedSlot`] handle. This mirrors the `test-util`-gated
-/// accessors on `DecorationStores` below, and lets the `signs`,
+/// accessors on `DecorationStores` below, and lets the
 /// `inline_decorations`, `virtual_lines`, `line_backgrounds` and `conceals`
 /// handle types stay crate-private: nothing outside this crate needs the
 /// handle type itself, only the data it holds at the moment of the read.
@@ -216,9 +215,7 @@ pub fn build_providers(providers: &mut ProviderSet) -> PaneDecorationHandles {
     let eol_text_map: InlineDecorationMap = SharedSlot::new(FxHashMap::default());
     let virtual_line_map: VirtualLineMap = SharedSlot::new(FxHashMap::default());
 
-    providers.add_gutter_column(Box::new(SignColumn::new(Box::new(SharedSignSource::new(
-        signs.clone(),
-    )))));
+    providers.add_gutter_column(Box::new(SignColumn::new(signs.clone())));
 
     providers.add_decoration_source(Box::new(ScopedHighlighter {
         tier: HighlightTier::BracketMatch,

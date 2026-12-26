@@ -333,7 +333,7 @@ impl Editor {
     /// Write per-frame gutter sign data (`set-signs!`, all sources
     /// pre-merged at write time, diagnostics included via `core:lsp`'s own
     /// `"lsp-diagnostics"` source) to every pane's own decoration handle,
-    /// read by that pane's `SharedSignSource`. Stays visible in Insert mode:
+    /// read by that pane's `SignColumn`. Stays visible in Insert mode:
     /// the gutter doesn't crowd the text being typed. Called before each
     /// reveal (`frame.rs`'s `sync_layout_providers`), against the pre-scroll
     /// snapshot (see [`Self::laid_out_panes`]), because whether it placed

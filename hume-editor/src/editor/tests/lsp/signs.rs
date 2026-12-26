@@ -1,5 +1,5 @@
 // Plugin gutter signs (`set-signs!`/`register-sign-source!`): the
-// `update_sign_providers` write side that feeds `SharedSignSource` from the
+// `update_sign_providers` write side that feeds the pane's `SignColumn` from the
 // signs store, plus the sign-source registry (a source's gutter slot is its
 // rank in `DecorationStores::sign_sources`, not anything carried on a
 // `set-signs!` entry) and the auto-collapsing width. Diagnostic signs

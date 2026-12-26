@@ -33,7 +33,7 @@ pub struct LineNumberColumn {
 impl LineNumberColumn {
     /// `default_scope`/`selected_scope` are interned by the caller (once, at
     /// pane construction), the same intern-at-construction contract as every
-    /// other provider (`DecorationSource`, `SignSource`).
+    /// other provider (such as a `DecorationSource`).
     pub fn new(default_scope: ScopeId, selected_scope: ScopeId) -> Self {
         Self {
             default_scope,

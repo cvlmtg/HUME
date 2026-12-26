@@ -27,24 +27,9 @@ fn ctx(rope: &ropey::Rope, sign_width: u8) -> GutterCtx<'_> {
     }
 }
 
-/// One line's worth of signs from a single source. Production has exactly
-/// one `SignSource` per pane (`SharedSignSource`), whose one map entry can
-/// already hold several resolved-slot `Sign`s for a line
-/// (`Editor::update_sign_providers`), so a multi-sign line is one
-/// `signs_for_line` call returning several entries, not several sources.
-struct FixedSign {
-    line: ContentLine,
-    signs: Vec<Sign>,
-}
-
-impl SignSource for FixedSign {
-    fn signs_for_line(&self, line_idx: ContentLine, _ctx: &GutterCtx) -> Vec<Sign> {
-        if line_idx == self.line {
-            self.signs.clone()
-        } else {
-            Vec::new()
-        }
-    }
+/// A sign column whose only signs are `signs`, on `line`.
+fn column_with(line: ContentLine, signs: Vec<Sign>) -> SignColumn {
+    SignColumn::new(SharedSlot::new(FxHashMap::from_iter([(line, signs)])))
 }
 
 #[test]
@@ -52,15 +37,14 @@ fn sign_renders_in_its_own_resolved_slot() {
     let mut registry = ScopeRegistry::new();
     let diag_scope = registry.intern("diagnostic");
 
-    let source = FixedSign {
-        line: ContentLine::new(3),
-        signs: vec![Sign {
+    let lane = column_with(
+        ContentLine::new(3),
+        vec![Sign {
             text: "!".into(),
             scope: diag_scope,
             slot: 1,
         }],
-    };
-    let lane = SignColumn::new(Box::new(source)); // 2 sign slots
+    ); // 2 sign slots
 
     let rope = ropey::Rope::new();
     let cells = lane.render_cells(
@@ -80,7 +64,7 @@ fn sign_renders_in_its_own_resolved_slot() {
 
 #[test]
 fn no_sign_fires_renders_blank() {
-    let lane = SignColumn::new(Box::new(()));
+    let lane = SignColumn::new(SignMap::default());
     let rope = ropey::Rope::new();
     let cell = lane
         .render_cells(
@@ -99,15 +83,14 @@ fn no_sign_fires_renders_blank() {
 fn sign_absent_on_wrap_virtual_and_filler_display_lines() {
     let mut registry = ScopeRegistry::new();
     let scope = registry.intern("diagnostic");
-    let source = FixedSign {
-        line: ContentLine::new(0),
-        signs: vec![Sign {
+    let lane = column_with(
+        ContentLine::new(0),
+        vec![Sign {
             text: "!".into(),
             scope,
             slot: 0,
         }],
-    };
-    let lane = SignColumn::new(Box::new(source));
+    );
     let rope = ropey::Rope::new();
 
     for kind in [
@@ -132,7 +115,7 @@ fn sign_absent_on_wrap_virtual_and_filler_display_lines() {
 
 #[test]
 fn width_is_the_inputs_sign_width_whatever_the_file_size() {
-    let lane = SignColumn::new(Box::new(()));
+    let lane = SignColumn::new(SignMap::default());
     assert_eq!(lane.width(RopeyLine::new(0), inputs(3)), 3);
     assert_eq!(lane.width(RopeyLine::new(999_999), inputs(3)), 3);
     assert_eq!(
@@ -150,15 +133,14 @@ fn sign_text_truncates_to_column_width_end_to_end() {
     // other gutter column. SignColumn adds no truncation of its own.
     let mut registry = ScopeRegistry::new();
     let scope = registry.intern("diagnostic");
-    let source = FixedSign {
-        line: ContentLine::new(0),
-        signs: vec![Sign {
+    let lane = column_with(
+        ContentLine::new(0),
+        vec![Sign {
             text: "▶▶▶".into(),
             scope,
             slot: 0,
         }],
-    };
-    let lane = SignColumn::new(Box::new(source)); // usable = 1 cell
+    ); // usable = 1 cell
 
     let graphemes = vec![crate::types::Grapheme {
         byte_range: crate::test_support::byte_range(0, 1),
@@ -239,7 +221,7 @@ fn zero_width_sign_column_leaves_the_next_column_untouched() {
     let mut registry = ScopeRegistry::new();
     let linenr_scope = registry.intern("ui.linenr");
     let selected_scope = registry.intern("ui.linenr.selected");
-    let empty_lane = SignColumn::new(Box::new(()));
+    let empty_lane = SignColumn::new(SignMap::default());
     let content_lane =
         crate::builtins::line_number::LineNumberColumn::new(linenr_scope, selected_scope);
 
@@ -323,15 +305,14 @@ fn sign_scope_resolves_via_baked_theme() {
     let mut theme = theme_with([("diagnostic.error", fg(Rgb(255, 0, 0)))]);
     theme.bake(&registry);
 
-    let source = FixedSign {
-        line: ContentLine::new(0),
-        signs: vec![Sign {
+    let lane = column_with(
+        ContentLine::new(0),
+        vec![Sign {
             text: "!".into(),
             scope: scope_id,
             slot: 0,
         }],
-    };
-    let lane = SignColumn::new(Box::new(source));
+    );
     let rope = ropey::Rope::new();
     let cell = lane
         .render_cells(
@@ -353,9 +334,9 @@ fn multi_slot_column_places_each_sign_in_its_own_slot() {
     let b = registry.intern("b");
     let c = registry.intern("c");
 
-    let source = FixedSign {
-        line: ContentLine::new(0),
-        signs: vec![
+    let lane = column_with(
+        ContentLine::new(0),
+        vec![
             Sign {
                 text: "!".into(),
                 scope: a,
@@ -373,8 +354,7 @@ fn multi_slot_column_places_each_sign_in_its_own_slot() {
                 slot: 2,
             },
         ],
-    };
-    let lane = SignColumn::new(Box::new(source)); // 2 sign slots
+    ); // 2 sign slots
 
     let rope = ropey::Rope::new();
     let cells = lane.render_cells(
@@ -393,15 +373,14 @@ fn multi_slot_column_pads_with_blank_when_fewer_signs_than_slots() {
     let mut registry = ScopeRegistry::new();
     let a = registry.intern("a");
 
-    let source = FixedSign {
-        line: ContentLine::new(0),
-        signs: vec![Sign {
+    let lane = column_with(
+        ContentLine::new(0),
+        vec![Sign {
             text: "!".into(),
             scope: a,
             slot: 0,
         }],
-    };
-    let lane = SignColumn::new(Box::new(source)); // 2 sign slots
+    ); // 2 sign slots
 
     let rope = ropey::Rope::new();
     let cells = lane.render_cells(
@@ -420,15 +399,14 @@ fn width_one_column_keeps_no_signs() {
     let mut registry = ScopeRegistry::new();
     let a = registry.intern("a");
 
-    let source = FixedSign {
-        line: ContentLine::new(0),
-        signs: vec![Sign {
+    let lane = column_with(
+        ContentLine::new(0),
+        vec![Sign {
             text: "!".into(),
             scope: a,
             slot: 0,
         }],
-    };
-    let lane = SignColumn::new(Box::new(source)); // 0 sign slots
+    ); // 0 sign slots
 
     let rope = ropey::Rope::new();
     let cells = lane.render_cells(
@@ -450,9 +428,9 @@ fn multi_slot_column_renders_through_compose_gutter() {
     let a = registry.intern("a");
     let b = registry.intern("b");
 
-    let source = FixedSign {
-        line: ContentLine::new(0),
-        signs: vec![
+    let lane = column_with(
+        ContentLine::new(0),
+        vec![
             Sign {
                 text: "!".into(),
                 scope: a,
@@ -464,8 +442,7 @@ fn multi_slot_column_renders_through_compose_gutter() {
                 slot: 1,
             },
         ],
-    };
-    let lane = SignColumn::new(Box::new(source)); // 2 sign slots
+    ); // 2 sign slots
 
     let graphemes = vec![crate::types::Grapheme {
         byte_range: crate::test_support::byte_range(0, 1),

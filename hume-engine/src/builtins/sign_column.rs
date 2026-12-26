@@ -1,12 +1,15 @@
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
+
+use crate::lock::SharedSlot;
 use crate::providers::{
     GutterCell, GutterCellContent, GutterColumn, GutterCtx, GutterInputs, GutterRow,
 };
 use crate::types::{DisplayLineKind, ScopeId};
 use hume_rope::line::ContentLine;
 
-/// One sign a `SignSource` renders for a buffer line (diagnostic marker, git
+/// One sign a [`SignColumn`] renders for a buffer line (diagnostic marker, git
 /// change indicator, breakpoint, bookmark, ...).
 #[derive(Clone, Debug)]
 pub struct Sign {
@@ -15,8 +18,8 @@ pub struct Sign {
     /// `Arc<str>`, not `Cow<'static, str>`: the editor's per-frame sign
     /// bridge builds a `Sign` straight from its decoration-store entry's own
     /// `Arc<str>` text (`Editor::update_sign_providers` in `hume-editor`),
-    /// and `render_cells` below moves it into a
-    /// `GutterCellContent::Shared` unchanged. Every hop from the store to
+    /// and `render_cells` below shares it with a
+    /// `GutterCellContent::Shared`. Every hop from the store to
     /// the rendered cell is a refcount bump, never a `String` allocation.
     pub text: Arc<str>,
     /// Already-interned, the same contract as every `DecorationSource`: intern
@@ -31,40 +34,17 @@ pub struct Sign {
     pub slot: u8,
 }
 
-/// A source of signs for buffer lines (diagnostics, git status, breakpoints,
-/// bookmarks, ...). Production wraps exactly one `SignSource`
-/// (`SharedSignSource`, `hume-editor`): every plugin channel's signs are
-/// already merged into its one `line -> Vec<Sign>` map before `SignColumn`
-/// ever sees them (`Editor::update_sign_providers`), so a line with several
-/// signs is one `signs_for_line` call returning several entries, not several
-/// sources each returning one.
-pub trait SignSource {
-    /// Signs for one buffer line. Order doesn't matter: each sign carries
-    /// its own `slot`. Called per `LineStart` display line per frame, so
-    /// implementations should be cheap lookups into their own state (same
-    /// contract as `DecorationSource`).
-    fn signs_for_line(&self, line_idx: hume_rope::line::ContentLine, ctx: &GutterCtx) -> Vec<Sign>;
-}
+/// The signs to draw, by buffer line, shared between a [`SignColumn`] and the
+/// code that replaces them each frame. A line's signs each claim their own
+/// `slot`, in any order; a line without signs has no entry.
+pub type SignMap = SharedSlot<FxHashMap<ContentLine, Vec<Sign>>>;
 
-/// A source with no signs at all, used wherever a test needs an inert
-/// `SignColumn` and doesn't care what fires.
-#[cfg(test)]
-impl SignSource for () {
-    fn signs_for_line(
-        &self,
-        _line_idx: hume_rope::line::ContentLine,
-        _ctx: &GutterCtx,
-    ) -> Vec<Sign> {
-        Vec::new()
-    }
-}
-
-/// Built-in gutter column that places its `SignSource`'s signs into their own
-/// resolved `slot`s. Its width is
+/// Built-in gutter column that places the signs of its [`SignMap`] into their
+/// own resolved `slot`s. Its width is
 /// [`GutterInputs::sign_width`](crate::providers::GutterInputs), one cell per
 /// slot plus a padding cell, so a sign whose slot doesn't fit is hidden.
 pub struct SignColumn {
-    source: Box<dyn SignSource>,
+    signs: SignMap,
 }
 
 impl SignColumn {
@@ -77,8 +57,8 @@ impl SignColumn {
         slots.saturating_add(1)
     }
 
-    pub fn new(source: Box<dyn SignSource>) -> Self {
-        Self { source }
+    pub fn new(signs: SignMap) -> Self {
+        Self { signs }
     }
 }
 
@@ -102,21 +82,19 @@ impl GutterColumn for SignColumn {
 
         let mut cells = vec![GutterCell::blank(); max_signs];
         // `line_idx` is `DisplayLineKind::LineStart`'s ropey-domain field (see its
-        // doc), but `SignSource` deals only in real content. A sign can't
+        // doc), but a `SignMap` holds only real content lines. A sign can't
         // meaningfully attach to the phantom line. Trusted mint, not
         // `RopeyLine::to_content`: a real render walk never emits a
         // `LineStart` this far past content, so there is nothing here to
         // validate against `ctx.rope`, only a domain tag to attach.
         let content_line = ContentLine::new(line_idx.index());
         // This loop places, it never ranks: each sign already carries its
-        // own resolved `slot` (`DecorationStores::signs_in_range`). Two
-        // signs from the source claiming the same slot on one line is a
-        // source bug (undefined which wins; see `SignSource::signs_for_line`'s
-        // contract). A slot `>= max_signs` is dropped.
-        for sign in self.source.signs_for_line(content_line, ctx) {
+        // own resolved `slot` (`DecorationStores::signs_in_range`), which no
+        // other sign of the line claims. A slot `>= max_signs` is dropped.
+        for sign in self.signs.read().get(&content_line).into_iter().flatten() {
             if let Some(cell) = cells.get_mut(sign.slot as usize) {
                 *cell = GutterCell {
-                    content: GutterCellContent::Shared(sign.text),
+                    content: GutterCellContent::Shared(Arc::clone(&sign.text)),
                     scope: Some(sign.scope),
                 };
             }
