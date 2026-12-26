@@ -2447,6 +2447,7 @@ mod settings_effects;
 mod shells;
 mod shift_punctuation;
 mod smart_indent;
+mod statusline_layout;
 mod statusline_script;
 mod structural;
 mod surround;

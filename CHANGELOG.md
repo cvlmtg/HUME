@@ -4,6 +4,7 @@
 
 - The statusline shows how many selections there are and which one is the primary, as in `⌶ 2/5`. If you call `configure-statusline!`, add `"Selections"` to get it.
 - The statusline's search count reads `/ 1/4` instead of `[1/4]`, and `⟳ 1/4` when the search wrapped around.
+- The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.
 
 ## [0.25.0] - 2026-12-26
 

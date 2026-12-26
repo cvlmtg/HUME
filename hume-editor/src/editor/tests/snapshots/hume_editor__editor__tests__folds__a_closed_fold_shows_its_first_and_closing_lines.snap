@@ -19,4 +19,4 @@ expression: snapshot(&mut ed)
 <fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828> 8   </><fg=#ebdbb2,bg=#282828>        </><fg=#b8bb26,bg=#282828>go</><fg=#fe8019,bg=#282828>();</>
 <fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828> 9   </><fg=#ebdbb2,bg=#282828>        </><fg=#b8bb26,bg=#282828>stop</><fg=#fe8019,bg=#282828>();</>
 <fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828>10   </><fg=#ebdbb2,bg=#282828>    </><fg=#fe8019,bg=#282828>}</>
-<fg=#3c3836,bg=#bdae93,bold>     1:1 *scratc… [rust]</><fg=#665c54,bg=#bdae93>│</><fg=#3c3836,bg=#bdae93,bold> NOR</>
+<fg=#3c3836,bg=#bdae93,bold>     1:1 *scrat… [rust] </><fg=#665c54,bg=#bdae93>│</><fg=#3c3836,bg=#bdae93,bold> NOR</>

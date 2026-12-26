@@ -317,6 +317,14 @@ fn section_width(spans: &[(Cow<'_, str>, ResolvedStyle)]) -> u16 {
         .sum()
 }
 
+/// Blank cells kept between two sections that both show something.
+const SECTION_GAP: u16 = 1;
+
+/// The gap a section keeps from its neighbour: none when it shows nothing.
+fn section_gap(spans: &[(Cow<'_, str>, ResolvedStyle)]) -> u16 {
+    if spans.is_empty() { 0 } else { SECTION_GAP }
+}
+
 /// Draw a section's spans left-to-right starting at `x`.
 fn draw_section(
     canvas: &mut Canvas,
@@ -513,9 +521,19 @@ fn render_statusline(
             + section_width(&m_left) as usize
             + section_width(&m_center) as usize
             + section_width(&m_right) as usize;
+        // `FilePath` measured as empty, but its section will show it.
+        let shown_sections = [
+            (left_elems, &m_left),
+            (center_elems, &m_center),
+            (right_elems, &m_right),
+        ]
+        .into_iter()
+        .filter(|(elems, spans)| !spans.is_empty() || elems.contains(&StatusElement::FilePath))
+        .count();
+        let gaps_w = shown_sections.saturating_sub(1) * usize::from(SECTION_GAP);
         // Subtract 1 for the inter-element space that render_section inserts
         // before a non-empty FilePath span (conservatively safe for all cases).
-        let budget = (area.width as usize).saturating_sub(fixed_w + 1);
+        let budget = (area.width as usize).saturating_sub(fixed_w + gaps_w + 1);
         filepath_display = elements::file_path::shorten_path_to_width(&filepath_full, budget);
 
         let left = if left_elems.contains(&StatusElement::FilePath) {
@@ -543,21 +561,27 @@ fn render_statusline(
     let center_w = section_width(&center_spans);
     let right_w = section_width(&right_spans);
 
-    let left_end = left_x + left_w;
+    // Where the section after the left one may start, and where the one before
+    // the right one must end.
+    let left_fence = left_x + left_w + section_gap(&left_spans);
     let right_x = area.right().saturating_sub(right_w);
-    let right_fits = right_x >= left_end;
-    let right_fence = if right_fits { right_x } else { area.right() };
-    let gap = right_fence.saturating_sub(left_end);
+    let right_fits = right_x >= left_fence;
+    let right_fence = if right_fits {
+        right_x.saturating_sub(section_gap(&right_spans))
+    } else {
+        area.right()
+    };
+    let room = right_fence.saturating_sub(left_fence);
     // `Rect::centered`'s own rounding convention (bias up/left on an odd
     // remainder) rather than a second, independently-rounded formula.
-    let center_x = Rect::new(left_end, y, gap, 1).centered(center_w, 1).x;
+    let center_x = Rect::new(left_fence, y, room, 1).centered(center_w, 1).x;
     let center_fits = !center_spans.is_empty()
-        && center_w <= gap
-        && center_x >= left_end
+        && center_w <= room
+        && center_x >= left_fence
         && center_x + center_w <= right_fence;
 
     // Each section is bounded by whatever sits to its right: the left
-    // section stops where the right one starts (or at the row's end when the
+    // section stops short of the right one (or at the row's end when the
     // right section didn't fit), and the right section at the row's end. Only
     // `FilePath` shortens itself to fit, so without these an over-long
     // element would write across its neighbour and off the row.

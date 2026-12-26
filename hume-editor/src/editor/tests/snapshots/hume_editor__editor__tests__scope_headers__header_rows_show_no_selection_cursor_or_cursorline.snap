@@ -17,4 +17,4 @@ expression: snap
 <fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828> 1   </><fg=#ebdbb2,bg=#282828>        </><fg=#fb4934,bg=#282828>let</><fg=#ebdbb2,bg=#282828> v14 </><fg=#d3869b,bg=#282828>=</><fg=#ebdbb2,bg=#282828> </><fg=#d3869b,bg=#282828>14</><fg=#fe8019,bg=#282828>;</>
 <fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828> 2   </><fg=#ebdbb2,bg=#282828>        </><fg=#fb4934,bg=#282828>let</><fg=#ebdbb2,bg=#282828> v15 </><fg=#d3869b,bg=#282828>=</><fg=#ebdbb2,bg=#282828> </><fg=#d3869b,bg=#282828>15</><fg=#fe8019,bg=#282828>;</>
 <fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828> 3   </><fg=#ebdbb2,bg=#282828>        </><fg=#fb4934,bg=#282828>let</><fg=#ebdbb2,bg=#282828> v16 </><fg=#d3869b,bg=#282828>=</><fg=#ebdbb2,bg=#282828> </><fg=#d3869b,bg=#282828>16</><fg=#fe8019,bg=#282828>;</>
-<fg=#3c3836,bg=#bdae93,bold>    16:1 *… [rust]⌶ 2/2 </><fg=#665c54,bg=#bdae93>│</><fg=#3c3836,bg=#bdae93,bold> NOR</>
+<fg=#3c3836,bg=#bdae93,bold>    16:1 … [rust] ⌶ 2/2 </><fg=#665c54,bg=#bdae93>│</><fg=#3c3836,bg=#bdae93,bold> NOR</>
