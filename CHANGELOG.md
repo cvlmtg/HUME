@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.25.0] - 2026-12-26
+
 This is the last beta planned to have breaking changes. After some testing and polishing, the next version will be 1.0.0.
 
 ### Breaking changes
