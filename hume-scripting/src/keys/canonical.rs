@@ -1,9 +1,11 @@
 //! The one form a key takes in the editor, however a terminal, a key spec or a
 //! macro spells it.
 //!
-//! [`CanonicalKey`]'s field is private to this file, so `From<KeyEvent>`,
-//! which always converts, is the only way to build one, and code that takes a
+//! [`CanonicalKey`]'s field is private to this file and every constructor goes
+//! through `From<KeyEvent>`, which always converts, so code that takes a
 //! `CanonicalKey` cannot be handed a key as the terminal reported it.
+
+use std::hash::{Hash, Hasher};
 
 use termina::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, Modifiers};
 
@@ -50,66 +52,8 @@ fn canonical(key: KeyEvent) -> KeyEvent {
     }
 }
 
-/// Tags each [`KeyCode`] variant with a small integer plus payload so
-/// [`encode`] can pack it into a `u64`. `Media`/`Modifier` are fieldless enums,
-/// so casting to `u32` is a plain discriminant read.
-fn encode_key_code(code: KeyCode) -> (u8, u32) {
-    match code {
-        KeyCode::Char(c) => (0, c as u32),
-        KeyCode::Function(n) => (1, n as u32),
-        KeyCode::Media(m) => (2, m as u32),
-        KeyCode::Modifier(m) => (3, m as u32),
-        KeyCode::Enter => (4, 0),
-        KeyCode::Backspace => (5, 0),
-        KeyCode::Tab => (6, 0),
-        KeyCode::Escape => (7, 0),
-        KeyCode::Left => (8, 0),
-        KeyCode::Right => (9, 0),
-        KeyCode::Up => (10, 0),
-        KeyCode::Down => (11, 0),
-        KeyCode::Home => (12, 0),
-        KeyCode::End => (13, 0),
-        KeyCode::BackTab => (14, 0),
-        KeyCode::PageUp => (15, 0),
-        KeyCode::PageDown => (16, 0),
-        KeyCode::Insert => (17, 0),
-        KeyCode::Delete => (18, 0),
-        KeyCode::KeypadBegin => (19, 0),
-        KeyCode::CapsLock => (20, 0),
-        KeyCode::ScrollLock => (21, 0),
-        KeyCode::NumLock => (22, 0),
-        KeyCode::PrintScreen => (23, 0),
-        KeyCode::Pause => (24, 0),
-        KeyCode::Menu => (25, 0),
-        KeyCode::Null => (26, 0),
-    }
-}
-
-/// Injective encoding of a canonical key event's `(code, modifiers)` pair
-/// into a `u64`. `kind`/`state` are excluded because [`canonical`] already
-/// collapses them to fixed values. Injectivity rests on two facts checked
-/// below rather than asserted here: [`encode_key_code`]'s 27 tags are
-/// pairwise distinct (checked by the
-/// `encoding_is_injective_across_key_code_variants` test, since nothing about
-/// a hand-numbered match arm list is compiler-checked), and `modifiers.bits()`
-/// fits in the low 8 bits the tag/payload shift leaves for it (checked by the
-/// `const` assertion below). Termina 0.4.0's `Modifiers` is a `u8` bitflags
-/// using every bit, so this is exact, not a margin.
-fn encode(key: &KeyEvent) -> u64 {
-    let (tag, payload) = encode_key_code(key.code);
-    ((tag as u64) << 40) | ((payload as u64) << 8) | key.modifiers.bits() as u64
-}
-
-// A version bump widening `Modifiers` for a new modifier bit would spill
-// `bits()` past the 8 bits `encode` reserves for it into the payload shift,
-// silently making `Ctrl-Alt-<char>` (say) collide with some other key,
-// caught here at compile time instead of via a runtime collision.
-const _: () = assert!(Modifiers::all().bits() as u64 <= 0xFF);
-
-/// A key in canonical form (`canonical`), and what a binding is looked up
-/// by. termina's `KeyEvent` has no `Hash`, so equality and hashing both read
-/// the `encode`d form and cannot disagree.
-#[derive(Debug, Clone, Copy)]
+/// A key in canonical form (`canonical`), and what a binding is looked up by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CanonicalKey(KeyEvent);
 
 impl CanonicalKey {
@@ -145,23 +89,33 @@ impl CanonicalKey {
     }
 }
 
-impl PartialEq for CanonicalKey {
-    fn eq(&self, other: &Self) -> bool {
-        encode(&self.0) == encode(&other.0)
-    }
-}
-
-impl Eq for CanonicalKey {}
-
-impl std::hash::Hash for CanonicalKey {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        encode(&self.0).hash(state);
+/// By hand because termina's key types have no `Hash`. The fields left out are
+/// the ones `canonical` fixes.
+impl Hash for CanonicalKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let code = self.0.code;
+        std::mem::discriminant(&code).hash(state);
+        match code {
+            KeyCode::Char(c) => c.hash(state),
+            KeyCode::Function(n) => n.hash(state),
+            KeyCode::Media(media) => std::mem::discriminant(&media).hash(state),
+            KeyCode::Modifier(modifier) => std::mem::discriminant(&modifier).hash(state),
+            _ => {}
+        }
+        self.0.modifiers.bits().hash(state);
     }
 }
 
 impl From<KeyEvent> for CanonicalKey {
     fn from(key: KeyEvent) -> Self {
         Self(canonical(key))
+    }
+}
+
+/// The key pressed with no modifier held.
+impl From<KeyCode> for CanonicalKey {
+    fn from(code: KeyCode) -> Self {
+        Self::from(KeyEvent::from(code))
     }
 }
 

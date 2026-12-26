@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use hume_editing::string_literal::StringLiteral;
 use hume_editing::text::BufferText;
-use hume_engine::interval_sweep::{SpanSweep, TieBreak};
+use hume_engine::interval_sweep::SpanSweep;
 use hume_engine::theme::{ScopeRegistry, fallback_chain};
 use hume_engine::types::ScopeId;
 use hume_rope::column::ByteCol;
@@ -240,10 +240,11 @@ impl TreeSitterHighlighter {
     /// `(list . (symbol) @keyword)`. `matches()` yields matches ordered by
     /// each match's root node, so a list-rooted `@keyword` match (root at
     /// the opening paren) is emitted before the symbol-rooted `@variable`
-    /// match nested inside it, and the sweep's `TieBreak::LastPushed`
-    /// then picks `@variable`, losing every keyword/function capture. `captures()` yields captures ordered by
-    /// node position with pattern order as the same-position tiebreak,
-    /// the precedence the queries are written for.
+    /// match nested inside it, and the sweep, where the last pushed wins a
+    /// tie, then picks `@variable`, losing every keyword/function capture.
+    /// `captures()` yields captures ordered by node position with pattern
+    /// order as the same-position tiebreak, the precedence the queries are
+    /// written for.
     pub(crate) fn collect_line_spans(
         &self,
         layer: &SyntaxLayer,
@@ -358,7 +359,7 @@ pub fn layer_highlights_for_line(
             .collect_line_spans(layer, rope, line.start, window.clone(), sweep);
     }
 
-    sweep.flatten_into(TieBreak::LastPushed, out);
+    sweep.flatten_into(out);
 }
 
 #[cfg(test)]

@@ -6,20 +6,11 @@ use hume_rope::offset::ExclusiveRange;
 
 use crate::types::ScopeId;
 
-/// Which of two overlapping spans of equal rank wins.
-#[derive(Clone, Copy)]
-pub enum TieBreak {
-    /// The span pushed first (`hume-editor`'s convention).
-    FirstPushed,
-    /// The span pushed last (`hume-treesitter`'s convention).
-    LastPushed,
-}
-
 /// Flattens the overlapping spans of one line into the sorted,
 /// non-overlapping sequence a single highlight layer must hand the engine.
 ///
-/// [`Self::push`] the spans in any order, then [`Self::flatten_into`]. At each
-/// byte the span of highest rank wins, and a tie goes by the [`TieBreak`].
+/// [`Self::push`] the spans, then [`Self::flatten_into`]. At each
+/// byte the span of highest rank wins, and of a tie the one pushed last.
 /// `R` need not be a priority number itself: `hume-editor` passes
 /// `std::cmp::Reverse<u8>`, so that its lowest priority number wins.
 ///
@@ -56,18 +47,6 @@ struct Span<R> {
     scope: ScopeId,
 }
 
-impl<R: Ord> Span<R> {
-    fn loses_to(&self, other: &Self, tie_break: TieBreak) -> bool {
-        self.rank
-            .cmp(&other.rank)
-            .then_with(|| match tie_break {
-                TieBreak::FirstPushed => other.seq.cmp(&self.seq),
-                TieBreak::LastPushed => self.seq.cmp(&other.seq),
-            })
-            .is_lt()
-    }
-}
-
 impl<R: Ord + Copy> SpanSweep<R> {
     /// Add a span covering `bytes`, which must not be empty.
     pub fn push(&mut self, bytes: ExclusiveRange<ByteCol>, rank: R, scope: ScopeId) {
@@ -95,11 +74,7 @@ impl<R: Ord + Copy> SpanSweep<R> {
     /// Append the pushed spans to `out`, flattened. Touching pieces of one
     /// scope are merged: they arise where a span ends while another of its
     /// scope, overlapping it, goes on.
-    pub fn flatten_into(
-        &mut self,
-        tie_break: TieBreak,
-        out: &mut Vec<(ExclusiveRange<ByteCol>, ScopeId)>,
-    ) {
+    pub fn flatten_into(&mut self, out: &mut Vec<(ExclusiveRange<ByteCol>, ScopeId)>) {
         self.edges.sort_unstable_by_key(|edge| (edge.at, edge.side));
 
         let mut pos = ByteCol::default();
@@ -115,7 +90,7 @@ impl<R: Ord + Copy> SpanSweep<R> {
                 Side::Start => {
                     let index = self
                         .open
-                        .partition_point(|other| other.loses_to(&span, tie_break));
+                        .partition_point(|other| (other.rank, other.seq) < (span.rank, span.seq));
                     self.open.insert(index, span);
                 }
                 Side::End => self.open.retain(|other| other.seq != span.seq),

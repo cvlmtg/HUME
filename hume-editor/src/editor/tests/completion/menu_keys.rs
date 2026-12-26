@@ -5,7 +5,6 @@
 use super::*;
 use crate::editor::host_impl::EditorHostImpl;
 use hume_scripting::host::{PopupKind, UiWrites};
-use termina::event::{KeyCode, Modifiers};
 
 // ── Interaction with the two popup homes ─────────────────────────────────────
 //
@@ -451,7 +450,7 @@ fn left_arrow_dismisses_the_session_immediately() {
     type_chars(&mut ed, "abc");
     open_completion_session(&mut ed, &["abc"]);
 
-    ed.feed_key(KeyEvent::new(KeyCode::Left, Modifiers::NONE).into());
+    ed.feed_key(key_left());
     assert!(ed.state.input.buffer_completion().is_none());
 
     ed.feed_key(key('x'));
@@ -465,7 +464,7 @@ fn right_arrow_then_enter_dismisses_instead_of_swallowing_the_passed_over_char()
     open_completion_session(&mut ed, &["print"]);
     assert!(ed.state.input.buffer_completion().is_some(), "sanity");
 
-    ed.feed_key(KeyEvent::new(KeyCode::Right, Modifiers::NONE).into());
+    ed.feed_key(key_right());
     assert!(ed.state.input.buffer_completion().is_none());
 
     ed.feed_key(key_enter());

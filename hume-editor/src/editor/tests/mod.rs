@@ -1034,11 +1034,11 @@ pub(in crate::editor) fn payload_str(value: &hume_scripting::ScriptValue) -> &st
 
 /// A normal (no modifier) character key event.
 pub(in crate::editor) fn key(ch: char) -> CanonicalKey {
-    KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE).into()
+    KeyCode::Char(ch).into()
 }
 
 fn key_esc() -> CanonicalKey {
-    KeyEvent::new(KeyCode::Escape, Modifiers::NONE).into()
+    KeyCode::Escape.into()
 }
 
 pub(in crate::editor) fn key_ctrl(ch: char) -> CanonicalKey {
@@ -1046,27 +1046,27 @@ pub(in crate::editor) fn key_ctrl(ch: char) -> CanonicalKey {
 }
 
 fn key_enter() -> CanonicalKey {
-    KeyEvent::new(KeyCode::Enter, Modifiers::NONE).into()
+    KeyCode::Enter.into()
 }
 
 fn key_up() -> CanonicalKey {
-    KeyEvent::new(KeyCode::Up, Modifiers::NONE).into()
+    KeyCode::Up.into()
 }
 
 fn key_down() -> CanonicalKey {
-    KeyEvent::new(KeyCode::Down, Modifiers::NONE).into()
+    KeyCode::Down.into()
 }
 
 fn key_pageup() -> CanonicalKey {
-    KeyEvent::new(KeyCode::PageUp, Modifiers::NONE).into()
+    KeyCode::PageUp.into()
 }
 
 fn key_pagedown() -> CanonicalKey {
-    KeyEvent::new(KeyCode::PageDown, Modifiers::NONE).into()
+    KeyCode::PageDown.into()
 }
 
 fn key_tab() -> CanonicalKey {
-    KeyEvent::new(KeyCode::Tab, Modifiers::NONE).into()
+    KeyCode::Tab.into()
 }
 
 fn key_shift_tab() -> CanonicalKey {
@@ -1074,23 +1074,27 @@ fn key_shift_tab() -> CanonicalKey {
 }
 
 pub(in crate::editor) fn key_backspace() -> CanonicalKey {
-    KeyEvent::new(KeyCode::Backspace, Modifiers::NONE).into()
+    KeyCode::Backspace.into()
 }
 
 fn key_delete() -> CanonicalKey {
-    KeyEvent::new(KeyCode::Delete, Modifiers::NONE).into()
+    KeyCode::Delete.into()
 }
 
 pub(in crate::editor) fn key_left() -> CanonicalKey {
-    KeyEvent::new(KeyCode::Left, Modifiers::NONE).into()
+    KeyCode::Left.into()
 }
 
 pub(in crate::editor) fn key_right() -> CanonicalKey {
-    KeyEvent::new(KeyCode::Right, Modifiers::NONE).into()
+    KeyCode::Right.into()
+}
+
+fn key_f2() -> CanonicalKey {
+    KeyCode::Function(2).into()
 }
 
 fn key_end() -> CanonicalKey {
-    KeyEvent::new(KeyCode::End, Modifiers::NONE).into()
+    KeyCode::End.into()
 }
 
 /// A left-button-down mouse event at the given screen coordinates.
@@ -1174,12 +1178,7 @@ fn press(ed: &mut Editor, text: &str) {
 
 /// Bind `keys` to `command` in the global keymap's `mode` layer, as a
 /// user's `bind-key!` would.
-fn bind_global(
-    ed: &mut Editor,
-    mode: hume_core::BindMode,
-    keys: &[CanonicalKey],
-    command: &'static str,
-) {
+fn bind_global(ed: &mut Editor, mode: hume_core::BindMode, keys: &[CanonicalKey], command: &str) {
     ed.state
         .config
         .keymap

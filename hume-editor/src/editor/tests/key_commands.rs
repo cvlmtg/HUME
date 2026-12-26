@@ -6,7 +6,6 @@ use crate::editor::bench::CommandPaletteBench;
 use crate::editor::key_hints::HintTarget;
 use crate::editor::keymap::RESOLVED;
 use hume_core::{BindMode, ConfigOrigin};
-use hume_scripting::CanonicalKey;
 use hume_scripting::host::KeyCommand;
 use pretty_assertions::assert_eq;
 

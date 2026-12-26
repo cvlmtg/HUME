@@ -2,19 +2,12 @@ use super::*;
 use std::cmp::Reverse;
 
 fn run<R: Ord + Copy + Default>(raw: Vec<(usize, usize, R, u16)>) -> Vec<(usize, usize, u16)> {
-    run_tb(raw, TieBreak::LastPushed)
-}
-
-fn run_tb<R: Ord + Copy + Default>(
-    raw: Vec<(usize, usize, R, u16)>,
-    tie_break: TieBreak,
-) -> Vec<(usize, usize, u16)> {
     let mut sweep = SpanSweep::default();
     for (start, end, rank, scope) in raw {
         sweep.push(bytes(start, end), rank, ScopeId(scope));
     }
     let mut out = Vec::new();
-    sweep.flatten_into(tie_break, &mut out);
+    sweep.flatten_into(&mut out);
     out.into_iter()
         .map(|(range, ScopeId(scope))| (range.start.index(), range.end.index(), scope))
         .collect()
@@ -66,23 +59,8 @@ fn reverse_wrapped_rank_makes_the_lower_priority_number_win() {
 }
 
 #[test]
-fn equal_priority_ties_keep_first_pushed_under_that_tie_break() {
-    let got = run_tb(
-        vec![(0, 5, Reverse(1u8), 0), (0, 5, Reverse(1u8), 1)],
-        TieBreak::FirstPushed,
-    );
-    assert_eq!(got, vec![(0, 5, 0)]);
-}
-
-#[test]
-fn equal_rank_ties_keep_last_pushed_under_that_tie_break() {
-    // Same input, opposite `tie_break`: the other span must win instead,
-    // proving the flag actually controls the outcome rather than being
-    // ignored.
-    let got = run_tb(
-        vec![(0, 5, Reverse(1u8), 0), (0, 5, Reverse(1u8), 1)],
-        TieBreak::LastPushed,
-    );
+fn equal_rank_ties_keep_last_pushed() {
+    let got = run(vec![(0, 5, 1u8, 0), (0, 5, 1, 1)]);
     assert_eq!(got, vec![(0, 5, 1)]);
 }
 
@@ -98,11 +76,11 @@ fn a_second_flattening_sees_none_of_the_first_ones_spans() {
     let mut out = Vec::new();
 
     sweep.push(bytes(0, 3), 0u8, ScopeId(0));
-    sweep.flatten_into(TieBreak::LastPushed, &mut out);
+    sweep.flatten_into(&mut out);
     assert_eq!(out, vec![(bytes(0, 3), ScopeId(0))]);
 
     out.clear();
     sweep.push(bytes(10, 12), 0, ScopeId(1));
-    sweep.flatten_into(TieBreak::LastPushed, &mut out);
+    sweep.flatten_into(&mut out);
     assert_eq!(out, vec![(bytes(10, 12), ScopeId(1))]);
 }

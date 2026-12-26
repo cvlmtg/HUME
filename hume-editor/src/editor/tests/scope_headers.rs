@@ -7,6 +7,7 @@
 use super::*;
 use hume_core::{OptionalQuery, QueryFiles};
 use hume_engine::pipeline::Direction;
+use hume_engine::providers::HighlightTier;
 use hume_engine::scope_headers::PaneRow;
 use hume_engine::types::CellContent;
 use hume_grid::{Grid, Position, Rect};
@@ -1362,11 +1363,6 @@ fn header_row_above_the_viewport_draws_search_and_diagnostic_highlights() {
     assert_eq!(style(4).underline, Default::default(), "the space between");
 }
 
-/// The search-match mirror of `pid` as `(line, start byte, end byte)`.
-fn search_match_pieces(ed: &Editor, pid: PaneId) -> Vec<(usize, usize, usize)> {
-    pane_highlight_bytes(ed, pid, hume_engine::providers::HighlightTier::SearchMatch)
-}
-
 /// A match that starts on a line the header rows cover still paints its
 /// part on the first line drawn under them.
 #[test]
@@ -1386,7 +1382,10 @@ fn search_match_starting_above_the_first_body_row_paints_its_part_on_it() {
         "premise: two header rows cover lines 10 and 11, and line 12 is the first under them"
     );
 
-    assert_eq!(search_match_pieces(&ed, pid), [(12, 0, 15)]);
+    assert_eq!(
+        pane_highlight_bytes(&ed, pid, HighlightTier::SearchMatch),
+        [(12, 0, 15)]
+    );
 }
 
 /// A match that starts on a header line paints that header line and the
@@ -1410,7 +1409,10 @@ fn search_match_starting_on_a_header_line_paints_only_the_drawn_lines() {
         "premise: lines 0 and 1 head rows 0 and 1, and the top is line 10"
     );
 
-    assert_eq!(search_match_pieces(&ed, pid), [(0, 5, 8), (1, 0, 12)]);
+    assert_eq!(
+        pane_highlight_bytes(&ed, pid, HighlightTier::SearchMatch),
+        [(0, 5, 8), (1, 0, 12)]
+    );
 }
 
 /// The extra-highlight mirror of a pane covers the lines its rows paint,

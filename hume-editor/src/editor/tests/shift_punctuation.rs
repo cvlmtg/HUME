@@ -95,10 +95,10 @@ fn shift_tab_still_backtab() {
     ed.handle_key(key(':'));
     ed.handle_key(key('w'));
     // Open popup (first candidate), then Tab forward once.
-    ed.handle_key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE).into());
-    ed.handle_key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE).into());
+    ed.handle_key(key_tab());
+    ed.handle_key(key_tab());
     // Shift-Tab back to candidate 0.
-    ed.handle_key(KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT).into());
+    ed.handle_key(key_shift_tab());
     let selected = ed.state.input.completion_selected();
     assert_eq!(selected, Some(0));
 }

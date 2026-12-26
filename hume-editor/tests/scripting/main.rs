@@ -17,6 +17,11 @@ fn host() -> SchemeHost {
     hume::testing::script_host(&Dirs::none())
 }
 
+/// The key that types `ch`, no modifier held.
+fn key(ch: char) -> CanonicalKey {
+    termina::event::KeyCode::Char(ch).into()
+}
+
 /// A host with the repo's real `(hume prelude)` loaded from `runtime/`, as
 /// HUME loads it at startup, so these tests exercise the file plugin authors
 /// get.

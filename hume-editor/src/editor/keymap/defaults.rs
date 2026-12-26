@@ -51,11 +51,11 @@ macro_rules! key {
     // (`$variant:ident`), while `'w'` is a *literal* (`$ch:literal`), so these
     // two arms never overlap even though they look similar.
     ($variant:ident) => {
-        CanonicalKey::from(KeyEvent::new(KeyCode::$variant, Modifiers::NONE))
+        CanonicalKey::from(KeyCode::$variant)
     };
     // Plain character literal
     ($ch:literal) => {
-        CanonicalKey::from(KeyEvent::new(KeyCode::Char($ch), Modifiers::NONE))
+        CanonicalKey::from(KeyCode::Char($ch))
     };
 }
 
@@ -108,7 +108,7 @@ fn build_text_object_trie() -> KeyTrie {
 
     for (chars, inner_name, around_name) in objects {
         for &ch in *chars {
-            let k = CanonicalKey::from(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE));
+            let k = CanonicalKey::from(KeyCode::Char(ch));
             inner_trie.bind_leaf(k, cmd!(*inner_name));
             around_trie.bind_leaf(k, cmd!(*around_name));
         }
@@ -119,7 +119,7 @@ fn build_text_object_trie() -> KeyTrie {
     // (argument) uses the `inner-argument`/`around-argument` names. See
     // `StructuralObject`'s doc.
     for obj in STRUCTURAL_OBJECTS {
-        let k = CanonicalKey::from(KeyEvent::new(KeyCode::Char(obj.key), Modifiers::NONE));
+        let k = CanonicalKey::from(KeyCode::Char(obj.key));
         inner_trie.bind_leaf(k, cmd!(obj.inner));
         around_trie.bind_leaf(k, cmd!(obj.around));
     }
@@ -191,11 +191,8 @@ fn build_goto_trie() -> KeyTrie {
              the \"previous\" bind by uppercasing it",
             obj.key
         );
-        let next = CanonicalKey::from(KeyEvent::new(KeyCode::Char(obj.key), Modifiers::NONE));
-        let prev = CanonicalKey::from(KeyEvent::new(
-            KeyCode::Char(obj.key.to_ascii_uppercase()),
-            Modifiers::NONE,
-        ));
+        let next = CanonicalKey::from(KeyCode::Char(obj.key));
+        let prev = CanonicalKey::from(KeyCode::Char(obj.key.to_ascii_uppercase()));
         t.bind_leaf(next, cmd!(obj.next));
         t.bind_leaf(prev, cmd!(obj.prev));
     }

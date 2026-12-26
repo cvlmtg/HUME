@@ -154,15 +154,9 @@ fn a_read_only_buffer_refuses_before_anything_runs() {
 #[test]
 fn the_prompt_does_not_open_over_another_minibuffer() {
     let mut ed = editor_from("-[abc]>\n");
-    let f2: CanonicalKey = KeyEvent::new(KeyCode::Function(2), Modifiers::NONE).into();
-    ed.state.config.keymap.bind(
-        BindMode::Command,
-        &[f2],
-        "pipe".into(),
-        hume_core::ConfigOrigin::User,
-    );
+    bind_global(&mut ed, BindMode::Command, &[key_f2()], "pipe");
     ed.handle_key(key(':'));
-    ed.handle_key(f2);
+    ed.handle_key(key_f2());
     assert_eq!(prompt_label(&ed).as_deref(), Some(":"));
     assert!(has_error(&ed, "a minibuffer is already open"));
 }
@@ -174,14 +168,8 @@ fn call_refuses_pipe() {
         &mut ed,
         r#"(define-command! "f2-body" "" (lambda (pane) (call! "pipe" pane "sort")))"#,
     );
-    let f2: CanonicalKey = KeyEvent::new(KeyCode::Function(2), Modifiers::NONE).into();
-    ed.state.config.keymap.bind(
-        BindMode::Normal,
-        &[f2],
-        "f2-body".into(),
-        hume_core::ConfigOrigin::User,
-    );
-    ed.handle_key(f2);
+    bind_global(&mut ed, BindMode::Normal, &[key_f2()], "f2-body");
+    ed.handle_key(key_f2());
     assert!(has_error(&ed, "'pipe': runs only from a key"));
     assert!(!ed.doc().is_busy());
 }

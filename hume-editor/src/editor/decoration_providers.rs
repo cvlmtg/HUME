@@ -7,7 +7,7 @@
 use std::cmp::Reverse;
 
 use hume_core::{BufferId, DiagSeverity, PaneId, Side};
-use hume_engine::interval_sweep::{SpanSweep, TieBreak};
+use hume_engine::interval_sweep::SpanSweep;
 use hume_engine::pipeline::{PaneSize, SettledRows};
 use hume_engine::scope_headers::PaintedText;
 use hume_engine::theme::{CURSOR_MATCH, CURSOR_MATCH_SEARCH, diagnostic_scopes, ui_scopes};
@@ -253,11 +253,9 @@ impl Editor {
                 let cluster = hume_rope::cluster::ClusterRange::of(text.full_slice(), match_pos);
                 line_highlights(text, cluster.chars(), bracket_scope).next()
             });
-        if partner.is_some() {
-            self.state.panes.entries[focused]
-                .render
-                .set_bracket(partner);
-        }
+        self.state.panes.entries[focused]
+            .render
+            .set_bracket(partner);
 
         // ── Diagnostic + extra highlights — every pane ───────────────────────
         // Unlike search highlights, these stay visible in
@@ -747,10 +745,11 @@ fn flatten_priority_overlaps(mut raw: Vec<(u8, LineHighlight)>) -> Vec<LineHighl
     let mut flattened = Vec::new();
     for same_line in raw.chunk_by(|(_, a), (_, b)| a.line == b.line) {
         let line = same_line[0].1.line;
-        for (priority, span) in same_line {
+        // Backwards: the sweep gives a tie to the span pushed last.
+        for (priority, span) in same_line.iter().rev() {
             sweep.push(span.bytes, Reverse(*priority), span.scope);
         }
-        sweep.flatten_into(TieBreak::FirstPushed, &mut pieces);
+        sweep.flatten_into(&mut pieces);
         flattened.extend(pieces.drain(..).map(|(bytes, scope)| LineHighlight {
             line,
             bytes,

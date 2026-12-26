@@ -362,20 +362,13 @@ fn case_b_sync_cursor_read_reflects_motion() {
 /// after `d` has recorded a change to repeat. Returns the F2 key.
 fn bind_f2_after_a_delete(ed: &mut Editor, body: &str) -> CanonicalKey {
     use hume_core::BindMode;
-    use termina::event::KeyCode;
 
     attach_script(
         ed,
         &format!(r#"(define-command! "f2-body" "" (lambda (pane) {body}))"#),
     );
-    let f2: CanonicalKey =
-        termina::event::KeyEvent::new(KeyCode::Function(2), termina::event::Modifiers::NONE).into();
-    ed.state.config.keymap.bind(
-        BindMode::Normal,
-        &[f2],
-        "f2-body".into(),
-        hume_core::ConfigOrigin::User,
-    );
+    let f2 = key_f2();
+    bind_global(ed, BindMode::Normal, &[f2], "f2-body");
     ed.feed_key(key('d'));
     assert!(
         ed.state.last_action().is_some(),

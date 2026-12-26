@@ -1,6 +1,7 @@
 use super::*;
 use hume_core::ConfigOrigin;
-use termina::event::{KeyCode, KeyEvent, Modifiers};
+use rustc_hash::FxHashSet;
+use termina::event::KeyCode;
 
 fn global_with(mode: BindMode, keys: &[CanonicalKey], command: &'static str) -> Keymap {
     let mut global = Keymap::empty();
@@ -500,10 +501,6 @@ fn normal_mode_ignores_extend_overrides() {
     );
 }
 
-fn keys_of(keys: &[CanonicalKey]) -> rustc_hash::FxHashSet<CanonicalKey> {
-    keys.iter().copied().collect()
-}
-
 #[test]
 fn child_keys_combine_local_and_global_prefixes() {
     let [buf, _] = hume_core::fresh_ids();
@@ -511,7 +508,7 @@ fn child_keys_combine_local_and_global_prefixes() {
     let local = attached_with(buf, BindMode::Normal, &[key!('G'), key!('H')], "heading");
     assert_eq!(
         local.child_keys(&global, buf, BindMode::Normal, &[key!('G')]),
-        keys_of(&[key!('G'), key!('H')])
+        FxHashSet::from_iter([key!('G'), key!('H')])
     );
 }
 
@@ -530,7 +527,7 @@ fn child_keys_list_every_origin_layer() {
     let local = LocalKeymaps::default();
     assert_eq!(
         local.child_keys(&global, buf, BindMode::Normal, &[g]),
-        keys_of(&[key!('a'), key!('b'), key!('c')])
+        FxHashSet::from_iter([key!('a'), key!('b'), key!('c')])
     );
 }
 
@@ -547,10 +544,10 @@ fn child_keys_in_extend_mode_list_overrides_and_normal_keys() {
     let local = LocalKeymaps::default();
     assert_eq!(
         local.child_keys(&global, buf, BindMode::Extend, &[key!('g')]),
-        keys_of(&[key!('x'), key!('y')])
+        FxHashSet::from_iter([key!('x'), key!('y')])
     );
     assert_eq!(
         local.child_keys(&global, buf, BindMode::Normal, &[key!('g')]),
-        keys_of(&[key!('y')])
+        FxHashSet::from_iter([key!('y')])
     );
 }

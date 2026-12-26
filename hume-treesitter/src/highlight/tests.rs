@@ -6,8 +6,7 @@ fn s(n: u16) -> ScopeId {
 }
 
 /// Run the shared sweep (`hume_engine::interval_sweep`) the same way
-/// `layer_highlights_for_line` does (`TieBreak::LastPushed`),
-/// with every interval at depth 0
+/// `layer_highlights_for_line` does, with every interval at depth 0
 /// (single-layer, as with no injections). `d()` below builds
 /// multi-depth input for the depth-priority tests. Pins tree-sitter's
 /// depth-priority *semantics* against the shared implementation. This crate
@@ -22,7 +21,7 @@ fn run_d(raw: Vec<(usize, usize, ScopeId, u8)>) -> Vec<(usize, usize, ScopeId)> 
         sweep.push(bytes(start, end), depth, scope);
     }
     let mut out = Vec::new();
-    sweep.flatten_into(TieBreak::LastPushed, &mut out);
+    sweep.flatten_into(&mut out);
     out.into_iter()
         .map(|(range, scope)| (range.start.index(), range.end.index(), scope))
         .collect()
@@ -95,22 +94,6 @@ fn same_start_three_way_tie_resolves_by_seq() {
     // rather than an accident of the current sort implementation.
     let got = run(vec![(0, 5, s(0)), (0, 8, s(1)), (0, 6, s(2))]);
     assert_eq!(got, vec![(0, 6, s(2)), (6, 8, s(1))]);
-}
-
-#[test]
-fn a_second_line_sees_none_of_the_first_ones_spans() {
-    // `Syntax` reuses one sweep across lines and frames.
-    let mut sweep = SpanSweep::default();
-    let mut out = Vec::new();
-
-    sweep.push(bytes(0, 3), 0u8, s(0));
-    sweep.flatten_into(TieBreak::LastPushed, &mut out);
-    assert_eq!(out, vec![(bytes(0, 3), s(0))]);
-
-    out.clear();
-    sweep.push(bytes(10, 12), 0, s(1));
-    sweep.flatten_into(TieBreak::LastPushed, &mut out);
-    assert_eq!(out, vec![(bytes(10, 12), s(1))]);
 }
 
 #[test]

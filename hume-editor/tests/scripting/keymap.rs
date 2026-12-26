@@ -15,9 +15,7 @@ fn unbind_key_queues_unbind_effect() {
 
     // Whether 'h' was bound is `Keymap`'s business, not the builtin's;
     // `unbind_sequence_single_key_hides_it` (editor/keymap/tests.rs) owns that.
-    use hume_scripting::CanonicalKey;
-    use termina::event::{KeyCode, KeyEvent};
-    let h_key = CanonicalKey::from(KeyEvent::from(KeyCode::Char('h')));
+    let h_key = key('h');
     assert!(
         matches!(
             effects.as_slice(),
@@ -50,9 +48,6 @@ fn unbind_key_invalid_mode_errors() {
 
 #[test]
 fn prelude_bind_keys_batch_binds_multiple() {
-    use hume_scripting::CanonicalKey;
-    use termina::event::{KeyCode, KeyEvent};
-
     let mut mock = MockHost::new();
     let mut h = prelude_host(&mut mock);
     let effects = h
@@ -64,8 +59,8 @@ fn prelude_bind_keys_batch_binds_multiple() {
         )
         .unwrap();
 
-    let z = CanonicalKey::from(KeyEvent::from(KeyCode::Char('z')));
-    let l = CanonicalKey::from(KeyEvent::from(KeyCode::Char('l')));
+    let z = key('z');
+    let l = key('l');
 
     assert!(
         matches!(
@@ -82,17 +77,14 @@ fn prelude_bind_keys_batch_binds_multiple() {
 
 #[test]
 fn prelude_unbind_keys_batch_removes_bindings() {
-    use hume_scripting::CanonicalKey;
-    use termina::event::{KeyCode, KeyEvent};
-
     let mut mock = MockHost::new();
     let mut h = prelude_host(&mut mock);
     let effects = h
         .eval_source(r#"(unbind-keys! 'normal "h" "l")"#, &mut mock)
         .unwrap();
 
-    let h_key = CanonicalKey::from(KeyEvent::from(KeyCode::Char('h')));
-    let l_key = CanonicalKey::from(KeyEvent::from(KeyCode::Char('l')));
+    let h_key = key('h');
+    let l_key = key('l');
 
     assert!(
         matches!(
@@ -166,10 +158,8 @@ fn the_prelude_makes_its_macros_available_to_init_scm() {
         .eval_init_file(&init_path, 10_000, &mut mock)
         .expect("init.scm using bind-keys! must succeed after prelude is loaded");
 
-    use hume_scripting::CanonicalKey;
-    use termina::event::{KeyCode, KeyEvent};
-    let q = CanonicalKey::from(KeyEvent::from(KeyCode::Char('Q')));
-    let w = CanonicalKey::from(KeyEvent::from(KeyCode::Char('W')));
+    let q = key('Q');
+    let w = key('W');
 
     assert!(
         matches!(

@@ -230,8 +230,7 @@ fn parse_split_key(
     // is what Shift types.
     if let KeyCode::Char(c) = code
         && modifiers == Modifiers::SHIFT
-        && key.modifiers().is_empty()
-        && key.code() == code
+        && key == CanonicalKey::from(code)
         && !c.is_uppercase()
     {
         return Err(format!(
@@ -340,7 +339,7 @@ pub fn parse_key_stream(s: &str) -> Result<Vec<CanonicalKey>, String> {
                 }
                 ch => KeyCode::Char(ch),
             };
-            keys.push(KeyEvent::from(code).into());
+            keys.push(code.into());
             i += ch.len_utf8();
         }
     }
