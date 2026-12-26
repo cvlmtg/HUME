@@ -7,7 +7,9 @@ use hume_engine::types::EditorMode;
 use rustc_hash::{FxHashMap, FxHashSet};
 use termina::event::KeyEvent;
 
-use super::{CanonicalKey, Keymap, KeymapCommand, WalkResult, bind_mode, follow_up_mode};
+use hume_scripting::CanonicalKey;
+
+use super::{Keymap, KeymapCommand, WalkResult, bind_mode, follow_up_mode};
 
 /// Every named keymap, and which buffers each is attached to.
 #[derive(Default)]

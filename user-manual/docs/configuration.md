@@ -325,7 +325,7 @@ A key string is a whitespace-separated list of tokens. Each token is `[modifier-
 | Modifiers | `ctrl-`/`c-`, `shift-`/`s-`, `alt-`/`a-`, `super-`, `hyper-`, `meta-` (case-insensitive, repeatable, any order, short and long forms may be mixed) |
 | Named keys | `space`, `tab`, `ret` / `enter` / `return` / `cr`, `esc` / `escape`, `lt` (`<`), `backspace` / `bs`, `delete` / `del`, `insert` / `ins`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, `f0`–`f255` |
 | Other keys | `capslock`, `scrolllock`, `numlock`, `printscreen`, `pause`, `menu`, `keypadbegin`, `null`; the media keys `mediaplay`, `mediapause`, `mediaplaypause`, `mediareverse`, `mediastop`, `mediafastforward`, `mediarewind`, `mediatracknext`, `mediatrackprevious`, `mediarecord`, `lowervolume`, `raisevolume`, `mutevolume`; a modifier key pressed on its own, `leftshift`, `leftcontrol`, `leftalt`, `leftsuper`, `lefthyper`, `leftmeta`, the same six with `right`, `isolevel3shift` and `isolevel5shift`. Most terminals send these only with the kitty keyboard protocol |
-| Single char | Any single Unicode character. Case is preserved (`"G"` and `"g"` are distinct). An uppercase letter and an explicit `shift-` are equivalent (`"ctrl-X"` and `"ctrl-shift-x"` bind the same key) |
+| Single char | Any single Unicode character. Case is preserved (`"G"` and `"g"` are distinct). An uppercase letter and an explicit `shift-` are equivalent (`"ctrl-X"` and `"ctrl-shift-x"` bind the same key). For any other character, write what Shift types on your keyboard: `"!"`, not `"shift-1"`, which is an error |
 
 Examples: `"ctrl-j"`, `"shift-tab"`, `"ctrl-shift-left"`, and multi-key sequences such as `"g e"`, `"m i w"`, `"ctrl-p h"`.
 

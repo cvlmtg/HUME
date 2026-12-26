@@ -5,7 +5,8 @@
 
 use std::any::Any;
 
-use termina::event::{KeyEvent, MouseEvent};
+use hume_scripting::CanonicalKey;
+use termina::event::MouseEvent;
 
 use hume_core::{PaneId, Severity};
 use hume_engine::pipeline::EngineView;
@@ -37,7 +38,7 @@ pub(in crate::editor) struct LayerRef {
 /// A paste is not one: it takes [`Layer::paste_handler`]'s route, which needs
 /// only the editor state, so code holding no `Editor` can paste too.
 pub(in crate::editor) enum InputEvent {
-    Key(KeyEvent),
+    Key(CanonicalKey),
     Mouse(MouseEvent),
 }
 

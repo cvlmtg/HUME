@@ -3,7 +3,8 @@
 //! layer's `sticky_popup` slot instead, never its own layer; see
 //! [`super::stack::Layer::sticky_popup_slot`]'s doc.
 
-use termina::event::{KeyCode, KeyEvent, Modifiers};
+use hume_scripting::CanonicalKey;
+use termina::event::{KeyCode, Modifiers};
 
 use hume_core::HostToken;
 use hume_engine::pipeline::{EngineView, ScreenLayout};
@@ -252,7 +253,7 @@ pub(in crate::editor) fn popup_input(ed: &mut Editor, r: LayerRef, ev: InputEven
             return;
         }
     };
-    if let Some(down) = half_page_key(&key) {
+    if let Some(down) = half_page_key(key) {
         let rows = popup_rows(ed);
         if let Some(popup) = ed.state.input.popup_mut()
             && scroll_box(&mut popup.scroll, down, rows)
@@ -307,11 +308,11 @@ pub(super) fn boxed_popup_rows(state: &hume_ui::popup::PopupState) -> (usize, us
 /// Whether `key` pages by half a window: `Some(true)` for Ctrl-d,
 /// `Some(false)` for Ctrl-u, `None` for any other key. Every layer that
 /// pages (a scrollable box, completion, the drawer) decodes them here.
-pub(super) fn half_page_key(key: &KeyEvent) -> Option<bool> {
-    if !key.modifiers.contains(Modifiers::CONTROL) {
+pub(super) fn half_page_key(key: CanonicalKey) -> Option<bool> {
+    if !key.modifiers().contains(Modifiers::CONTROL) {
         return None;
     }
-    match key.code {
+    match key.code() {
         KeyCode::Char('d') => Some(true),
         KeyCode::Char('u') => Some(false),
         _ => None,

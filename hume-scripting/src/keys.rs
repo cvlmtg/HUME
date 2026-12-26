@@ -10,7 +10,8 @@
 //! - Otherwise any single Unicode character (`f`, `G`, `<`).
 //!
 //! Every key a terminal can send has a name, so [`key_name`] spells any key
-//! as a token that parses back to it.
+//! as a token that parses back to it. Both sides hold keys in the form
+//! [`CanonicalKey`] gives them.
 //!
 //! ```text
 //! "ctrl-x"    -> [Char('x') | CONTROL]
@@ -19,6 +20,10 @@
 //! ```
 
 use termina::event::{KeyCode, KeyEvent, MediaKeyCode, ModifierKeyCode, Modifiers};
+
+pub use canonical::CanonicalKey;
+
+mod canonical;
 
 /// Parse a key-sequence string into a `Vec<KeyEvent>`.
 ///
@@ -49,7 +54,7 @@ pub fn ctrl_ignored_after(prefix: &[KeyEvent]) -> bool {
 /// argument in the error. Shared by `insert-key!` (one key, no destination
 /// for a sequence) and `picker-show!`/`picker-show-live!`'s keymap (one chord
 /// dispatched at a time).
-pub(crate) fn single_key(spec: &str, ctx_name: &str) -> Result<KeyEvent, String> {
+pub(crate) fn single_key(spec: &str, ctx_name: &str) -> Result<CanonicalKey, String> {
     let mut keys = parse_key_sequence(spec)
         .map_err(|e| format!("{ctx_name}: invalid key spec '{spec}': {e}"))?;
     if keys.len() != 1 {
@@ -57,7 +62,7 @@ pub(crate) fn single_key(spec: &str, ctx_name: &str) -> Result<KeyEvent, String>
             "{ctx_name}: key spec '{spec}' must name exactly one key, not a sequence"
         ));
     }
-    Ok(keys.remove(0))
+    Ok(keys.remove(0).into())
 }
 
 /// Each modifier's spellings, matched case-insensitively. The first is the
@@ -201,13 +206,18 @@ fn parse_split_key(token: &str, modifiers: Modifiers, key_name: &str) -> Result<
     }
 
     let code = parse_key_code(key_name)?;
-    // Terminal input reports Shift-Tab as `BackTab`, not `Tab | SHIFT`.
-    let code = if code == KeyCode::Tab && modifiers.contains(Modifiers::SHIFT) {
-        KeyCode::BackTab
-    } else {
-        code
-    };
-    Ok(KeyEvent::new(code, modifiers))
+    // What Shift makes of these characters depends on the keyboard layout.
+    if let KeyCode::Char(c) = code
+        && modifiers == Modifiers::SHIFT
+        && c != ' '
+        && !c.is_ascii_alphabetic()
+        && !c.is_uppercase()
+    {
+        return Err(format!(
+            "key token '{token}': write the character Shift types instead, without the modifier"
+        ));
+    }
+    Ok(CanonicalKey::from(KeyEvent::new(code, modifiers)).key())
 }
 
 /// Map a bare key name to a [`KeyCode`].
@@ -329,8 +339,9 @@ pub fn key_name(key: &KeyEvent) -> String {
 pub fn key_stream_text(keys: &[KeyEvent]) -> String {
     let mut text = String::new();
     for key in keys {
-        let plain = spelled_modifiers(key).is_empty();
-        match key.code {
+        let canonical = CanonicalKey::from(*key);
+        let plain = canonical.modifiers().is_empty();
+        match canonical.code() {
             KeyCode::Char('<') if plain => text.push_str("<lt>"),
             KeyCode::Char(c) if plain => text.push(c),
             _ => {
@@ -343,25 +354,16 @@ pub fn key_stream_text(keys: &[KeyEvent]) -> String {
     text
 }
 
-/// The modifiers [`key_name`] spells for `key`.
-fn spelled_modifiers(key: &KeyEvent) -> Modifiers {
-    let modifiers = key.modifiers - Modifiers::CAPS_LOCK - Modifiers::NUM_LOCK;
-    match key.code {
-        KeyCode::Char(c) if c.is_ascii_uppercase() => modifiers - Modifiers::SHIFT,
-        KeyCode::BackTab => modifiers | Modifiers::SHIFT,
-        _ => modifiers,
-    }
-}
-
 /// Append [`key_name`] of `key` to `out`.
 fn push_key_name(out: &mut String, key: &KeyEvent) {
-    let modifiers = spelled_modifiers(key);
+    let key = CanonicalKey::from(*key);
+    let modifiers = key.modifiers();
     for (modifier, spellings) in MODIFIER_PREFIXES {
         if modifiers.contains(*modifier) {
             out.push_str(spellings[0]);
         }
     }
-    match key.code {
+    match key.code() {
         KeyCode::Char(c) if c != ' ' => out.push(c),
         KeyCode::BackTab => out.push_str("tab"),
         KeyCode::Function(n) => {

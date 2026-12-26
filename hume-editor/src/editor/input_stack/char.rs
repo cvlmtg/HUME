@@ -24,7 +24,6 @@ use termina::event::{KeyCode, MouseEventKind};
 use super::super::commands::{self, PendingDispatch};
 use super::super::error::CommandError;
 use super::super::event::PendingWork;
-use super::super::input::is_plain;
 use super::super::paste_plan::PlannedPaste;
 use super::super::replay::{Answer, InputOpener, InputScope, PendingAnswer, ReplayRefusal};
 use super::super::{Editor, EditorState};
@@ -274,8 +273,8 @@ pub(in crate::editor) fn read_char(state: &mut EditorState, view: &EngineView, r
 fn char_input(ed: &mut Editor, r: LayerRef, ev: InputEvent) {
     let read = match ev {
         InputEvent::Key(key) => {
-            let plain = is_plain(key.modifiers);
-            match key.code {
+            let plain = key.is_plain();
+            match key.code() {
                 KeyCode::Char(ch) => Some((ch, plain)),
                 KeyCode::Enter => Some(('\n', plain)),
                 KeyCode::Tab => Some(('\t', plain)),

@@ -6,7 +6,7 @@
 //! async opener (a script callback answering an earlier request) first checks
 //! whether the stack has moved since. Each method states its own gate.
 
-use termina::event::KeyEvent;
+use crate::keys::CanonicalKey;
 
 use hume_core::{HostToken, NonEmpty, PopupLayout, TruncateEnd};
 use hume_rope::spanned::SpannedText;
@@ -84,7 +84,7 @@ hume_core::named_enum! {
 /// it names, and the binding.
 pub struct PickerBinding {
     pub spec: String,
-    pub key: KeyEvent,
+    pub key: CanonicalKey,
     pub binding: PickerProc,
 }
 

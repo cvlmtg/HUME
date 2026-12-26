@@ -324,7 +324,7 @@ pub(in crate::editor) fn menu_input(ed: &mut Editor, r: LayerRef, ev: InputEvent
             return;
         }
     };
-    match key.code {
+    match key.code() {
         KeyCode::Char('j') | KeyCode::Down => {
             let menu = ed
                 .state

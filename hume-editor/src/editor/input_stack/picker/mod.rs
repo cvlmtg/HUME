@@ -18,7 +18,6 @@ use termina::event::Event as TerminalEvent;
 use super::super::commands::half_page;
 use super::super::error::CommandError;
 use super::super::event::PendingWork;
-use super::super::keymap::CanonicalKey;
 use super::super::paste_plan::PlannedPaste;
 use super::super::pipe_run::{WaitEvent, wait_event};
 use super::super::replay::{
@@ -28,6 +27,7 @@ use super::super::replay::{
 use super::super::{Editor, EditorState};
 use super::paste::PastedText;
 use super::stack::{InputEvent, Layer, LayerHandler, LayerRef, PasteHandler};
+use hume_scripting::CanonicalKey;
 
 pub(in crate::editor) use session::{PickerItem, PickerSession, picker_items};
 
@@ -551,21 +551,20 @@ pub(in crate::editor) fn picker_input(ed: &mut Editor, r: LayerRef, ev: InputEve
     let InputEvent::Key(key) = ev else {
         return;
     };
-    let canonical = CanonicalKey::from(key);
     let session = picker_mut(&mut ed.state, r);
-    match session.binding_for(canonical).cloned() {
+    match session.binding_for(key).cloned() {
         Some(PickerProc::OnPicker(binding)) => {
             let token = session.token();
             ed.state.queue_picker_key(
-                PickerKeyRun::new(token, canonical, None),
+                PickerKeyRun::new(token, key, None),
                 picker_call(binding, Some(token)),
             );
         }
         Some(PickerProc::OnItem(binding)) if session.rows_due() => {
-            session.wait(canonical, binding);
+            session.wait(key, binding);
         }
         Some(PickerProc::OnItem(binding)) => {
-            let (run, call) = item_run(session, canonical, binding);
+            let (run, call) = item_run(session, key, binding);
             ed.state.queue_picker_key(run, call);
         }
         None => {

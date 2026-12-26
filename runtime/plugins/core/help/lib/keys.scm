@@ -24,8 +24,12 @@
           [(= (string-length name) 1) name]
           [else #f])))
 
+;;; Whether `name` is one letter from a to z.
+(define (help/lowercase-ascii? name)
+  (and (= (string-length name) 1) (char<=? #\a (string-ref name 0) #\z)))
+
 ;;; The key `token` names, as `bind-key!` reads one, spelled one way: its
-;;; modifiers in `help/modifiers`' order, and no shift on an uppercase letter.
+;;; modifiers in `help/modifiers`' order, and shift with a letter as the uppercase letter.
 ;;; `#f` when it names none.
 (define (help/parse-key token)
   (let loop ([rest token] [mods '()])
@@ -36,9 +40,10 @@
                 (cons (car (find (lambda (modifier) (member prefix (cdr modifier))) help/modifiers)) mods))
           (let ([name (help/key-name rest)])
             (and name
-                 (let ([mods (if (and (= (string-length name) 1) (char<=? #\A (string-ref name 0) #\Z))
-                                 (delete "shift" mods)
-                                 mods)])
+                 (let* ([name (if (and (member "shift" mods) (help/lowercase-ascii? name)) (string-upcase name) name)]
+                        [mods (if (and (= (string-length name) 1) (char-upper-case? (string-ref name 0)))
+                                  (delete "shift" mods)
+                                  mods)])
                    (apply string-append
                           (append (filter-map (lambda (modifier)
                                                 (and (member (car modifier) mods)

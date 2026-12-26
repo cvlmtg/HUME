@@ -1,46 +1,53 @@
-//! Canonical binding identity for key events.
+//! The one form a key takes in the editor, however a terminal, a key spec or a
+//! macro spells it.
 //!
-//! `CanonicalKey`'s field is private to this file (not just to `keymap`), so
-//! `From<KeyEvent>` (which always canonicalizes) is the only way anywhere
-//! in the crate to construct one. That makes "every `CanonicalKey` is
-//! canonical" a compiler-enforced invariant rather than a convention each new
-//! consumer (the trie, `PickerSession::actions`, …) has to uphold by hand.
+//! [`CanonicalKey`]'s field is private to this file, so `From<KeyEvent>`,
+//! which always converts, is the only way to build one, and code that takes a
+//! `CanonicalKey` cannot be handed a key as the terminal reported it.
 
 use termina::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, Modifiers};
 
-use crate::editor::input::LOCK_MODIFIERS;
+/// Caps Lock and Num Lock: states a terminal may report on a key, not
+/// modifiers held with it.
+const LOCK_MODIFIERS: Modifiers = Modifiers::CAPS_LOCK.union(Modifiers::NUM_LOCK);
 
-/// `KeyEvent`'s `PartialEq`/`Hash` impls perform no case normalization, so
-/// binding lookups normalize uppercase char ⇔ `SHIFT` explicitly at this
-/// boundary, and give `BackTab` the `SHIFT` terminals always report with it,
-/// so `key!(BackTab)` names Shift-Tab. `Tab | SHIFT` becomes `BackTab | SHIFT`,
-/// the key terminals send for it and the one the key parser makes of
-/// `shift-tab`. Also scrubs fields that never
-/// participate in binding identity:
-/// `kind` (a kitty autorepeat is a `Repeat` event, not `Press`; held keys
-/// must keep matching the same binding under `REPORT_EVENT_TYPES`), protocol
-/// `state`, and the [`LOCK_MODIFIERS`] bits.
-fn canonical(mut key: KeyEvent) -> KeyEvent {
-    key.kind = KeyEventKind::Press;
-    key.state = KeyEventState::NONE;
-    key.modifiers -= LOCK_MODIFIERS;
-    if key.code == KeyCode::Tab && key.modifiers.contains(Modifiers::SHIFT) {
-        key.code = KeyCode::BackTab;
-    }
-    if key.code == KeyCode::BackTab {
-        key.modifiers |= Modifiers::SHIFT;
-    }
-    if let KeyCode::Char(c) = key.code {
-        if c.is_ascii_uppercase() {
-            key.modifiers |= Modifiers::SHIFT;
-        } else if key.modifiers.contains(Modifiers::SHIFT) {
-            // No-op for punctuation and other non-alphabetic chars: shifted
-            // punctuation (e.g. `:`) stays distinct from its unshifted form,
-            // matching what terminals actually deliver.
-            key.code = KeyCode::Char(c.to_ascii_uppercase());
+/// Puts `key` in canonical form.
+///
+/// A character says by itself whether Shift made it, so an uppercase letter
+/// carries no SHIFT, and neither does a character with no other modifier.
+/// WezTerm reports the `é` an Italian keyboard types with Shift-è as
+/// `é | SHIFT`: only the layout knows what Shift does to a key, so the
+/// character is taken as it came. An ASCII letter is the exception, for a
+/// terminal that sends the unshifted key: `a | SHIFT` is `A` on every layout.
+/// Caps Lock is ignored, so `a | SHIFT` is `A` with it on too.
+/// Shift-Space keeps its SHIFT, which nothing else tells.
+///
+/// With another modifier held, a character that is not a letter keeps SHIFT:
+/// it may be the key's unshifted one, and `ctrl-shift-1` is not `ctrl-1`.
+///
+/// Shift-Tab is `BackTab | SHIFT`, as terminals send it. `kind` (a held key
+/// is a `Repeat`), `state` and [`LOCK_MODIFIERS`] are cleared.
+fn canonical(key: KeyEvent) -> KeyEvent {
+    let mut modifiers = key.modifiers - LOCK_MODIFIERS;
+    let shift = modifiers.contains(Modifiers::SHIFT);
+    let code = match key.code {
+        KeyCode::Tab if shift => KeyCode::BackTab,
+        KeyCode::Char(c) if shift => KeyCode::Char(c.to_ascii_uppercase()),
+        code => code,
+    };
+    match code {
+        KeyCode::BackTab => modifiers |= Modifiers::SHIFT,
+        KeyCode::Char(c) if c.is_uppercase() || (modifiers == Modifiers::SHIFT && c != ' ') => {
+            modifiers -= Modifiers::SHIFT;
         }
+        _ => {}
     }
-    key
+    KeyEvent {
+        code,
+        modifiers,
+        kind: KeyEventKind::Press,
+        state: KeyEventState::NONE,
+    }
 }
 
 /// Tags each [`KeyCode`] variant with a small integer plus payload so
@@ -99,19 +106,35 @@ fn encode(key: &KeyEvent) -> u64 {
 // caught here at compile time instead of via a runtime collision.
 const _: () = assert!(Modifiers::all().bits() as u64 <= 0xFF);
 
-/// A binding identity: a canonical event ([`canonical`]). termina's
-/// `KeyEvent` has no `Hash` and no case-normalized equality, which binding
-/// lookup needs, so equality and hashing both read its [`encode`]d form and
-/// cannot disagree. `From<KeyEvent>` is the only way to build one.
+/// A key in canonical form (`canonical`), and what a binding is looked up
+/// by. termina's `KeyEvent` has no `Hash`, so equality and hashing both read
+/// the `encode`d form and cannot disagree.
 #[derive(Debug, Clone, Copy)]
-pub(in crate::editor) struct CanonicalKey(KeyEvent);
+pub struct CanonicalKey(KeyEvent);
 
 impl CanonicalKey {
-    /// The canonical event: an uppercase letter carries SHIFT, Shift-Tab is
-    /// `BackTab | SHIFT`, and the event kind, state and lock bits are
-    /// cleared.
-    pub(in crate::editor) fn key(&self) -> KeyEvent {
+    pub fn key(self) -> KeyEvent {
         self.0
+    }
+
+    pub fn code(self) -> KeyCode {
+        self.0.code
+    }
+
+    pub fn modifiers(self) -> Modifiers {
+        self.0.modifiers
+    }
+
+    /// Whether the key stands for its own character: no modifier but Shift is
+    /// held. An unbound key types its character in Insert mode, a prompt or a
+    /// picker only when this holds.
+    pub fn is_plain(self) -> bool {
+        (self.0.modifiers - Modifiers::SHIFT).is_empty()
+    }
+
+    /// The key without `modifiers` held.
+    pub fn without(self, modifiers: Modifiers) -> Self {
+        Self::from(KeyEvent::new(self.0.code, self.0.modifiers - modifiers))
     }
 }
 

@@ -2,6 +2,7 @@
 //! Normal/Extend mode), plus [`handle_normal`], the Normal-mode key handler
 //! `base_input` dispatches into.
 
+use hume_scripting::CanonicalKey;
 use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use hume_core::{BindMode, BufferId, Count};
@@ -13,7 +14,7 @@ use hume_scripting::ctrl_ignored_after;
 use super::super::commands::cmd_clear_search;
 use super::super::dispatch::CmdCtx;
 use super::super::error::CommandError;
-use super::super::keymap::{CanonicalKey, WalkResult, follow_up_mode};
+use super::super::keymap::{WalkResult, follow_up_mode};
 use super::super::paste_plan::PlannedPaste;
 use super::super::{Editor, EditorState};
 use super::char::{CharRead, MacroRead, read_char};
@@ -213,31 +214,19 @@ fn paste_over_selections(
 
 // ── Normal mode ───────────────────────────────────────────────────────────
 
-fn handle_normal(ed: &mut Editor, key: KeyEvent) {
+fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
     let buffer = ed.focused_buffer_id();
     if ed.state.pending.started_outside(buffer) {
         ed.state.pending.clear();
     }
 
     // ── Key normalization ─────────────────────────────────────────────────
-    // The canonical form puts a letter's shifted-ness in its case, so a
-    // terminal that reports Shift-p as Char('p') + SHIFT still runs `P`.
-    let mut key = CanonicalKey::from(key).key();
     if ctrl_ignored_after(ed.state.pending.keys()) {
-        key.modifiers -= Modifiers::CONTROL;
-    }
-    // Terminals that enable DISAMBIGUATE_ESCAPE_CODES but do not fully honor
-    // REPORT_ALTERNATE_KEYS (WezTerm among them) report shifted punctuation
-    // as Char(':') + SHIFT, while `:` is bound as Char(':') + NONE. The char
-    // already says it is shifted, so a lone SHIFT is dropped from any Char.
-    // With another modifier held SHIFT stays, and so does Shift-Tab's, which
-    // is a BackTab.
-    if key.modifiers == Modifiers::SHIFT && matches!(key.code, KeyCode::Char(_)) {
-        key.modifiers = Modifiers::NONE;
+        key = key.without(Modifiers::CONTROL);
     }
 
     // ── Hard-reset on Esc ─────────────────────────────────────────────────
-    if key.code == KeyCode::Escape {
+    if key.code() == KeyCode::Escape {
         ed.state.pending.clear();
         // Esc exits Extend mode; Normal is the reset state.
         ed.state.input.set_extend(false);
@@ -267,8 +256,8 @@ fn handle_normal(ed: &mut Editor, key: KeyEvent) {
     // Both are ignored while a replay is in progress, and `q` while recording,
     // so a macro cannot nest.
     // `"` triggers the register-prefix: the next char names the target register.
-    if ed.state.pending.keys().is_empty() && key.modifiers == Modifiers::NONE {
-        match key.code {
+    if ed.state.pending.keys().is_empty() && key.modifiers() == Modifiers::NONE {
+        match key.code() {
             KeyCode::Char(d @ '0'..='9') if d != '0' || ed.state.pending.count().is_typed() => {
                 ed.state.pending.type_digit(d as u32 - '0' as u32);
                 return;
@@ -337,14 +326,14 @@ fn handle_normal(ed: &mut Editor, key: KeyEvent) {
     // binding. If found, reuse that result directly (no second walk).
     // If NoMatch, strip CONTROL and re-walk only on kitty terminals.
     let (resolved, ctrl_extend) =
-        if key.modifiers.contains(Modifiers::CONTROL) && ed.state.pending.keys().is_empty() {
-            let explicit = ed.resolve_keys(BindMode::Normal, &[key]);
+        if key.modifiers().contains(Modifiers::CONTROL) && ed.state.pending.keys().is_empty() {
+            let explicit = ed.resolve_keys(BindMode::Normal, &[key.key()]);
             match explicit {
                 WalkResult::NoMatch if ed.kitty_enabled => {
                     // Kitty mode: strip CONTROL, re-walk as extend. Only proceed if the
                     // resolved command is extendable. This prevents e.g. Ctrl-u running
                     // "undo" (not a motion) as a one-shot extend.
-                    let bare = KeyEvent::new(key.code, Modifiers::NONE);
+                    let bare = KeyEvent::new(key.code(), Modifiers::NONE);
                     ed.state.pending.push(bare, buffer);
                     let resolved = ed.resolve_keys(BindMode::Normal, ed.state.pending.keys());
                     let ctrl_extend = match &resolved {
@@ -380,13 +369,13 @@ fn handle_normal(ed: &mut Editor, key: KeyEvent) {
                 // follow-up keypress can complete the trie walk.
                 WalkResult::Leaf(_) => (explicit, false),
                 WalkResult::Interior => {
-                    ed.state.pending.push(key, buffer);
+                    ed.state.pending.push(key.key(), buffer);
                     (explicit, false)
                 }
             }
         } else {
-            let mode = follow_up_mode(ed.state.mode(), &key);
-            ed.state.pending.push(key, buffer);
+            let mode = follow_up_mode(ed.state.mode(), &key.key());
+            ed.state.pending.push(key.key(), buffer);
             (
                 ed.resolve_keys(mode, ed.state.pending.keys()),
                 ed.state.pending.ctrl_extend(),

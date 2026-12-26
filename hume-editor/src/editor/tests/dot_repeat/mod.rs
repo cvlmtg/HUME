@@ -4,7 +4,7 @@ use crate::editor::settings::WordSelectsWhitespace;
 
 /// `i` is the recorded unbound key `ch`.
 fn is_key(i: &Input, ch: char) -> bool {
-    matches!(i, Input::Key(k) if k.code == KeyCode::Char(ch))
+    matches!(i, Input::Key(k) if k.code() == KeyCode::Char(ch))
 }
 
 /// `i` is the recorded binding of `name`.

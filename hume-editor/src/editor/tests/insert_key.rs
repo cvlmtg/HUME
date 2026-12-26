@@ -45,6 +45,16 @@ fn insert_key_runs_auto_pairs() {
     assert_eq!(state(&ed), "hello(-[)]>\n");
 }
 
+/// `insert-key!` reads a chord as `bind-key!` does: `shift-a` is `A`.
+#[test]
+fn insert_key_types_a_shifted_letter_in_uppercase() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ed = editor_from("-[x]>\n");
+    bind_insert_key(&mut ed, tmp.path(), "z", r#"(insert-key! pane "shift-a")"#);
+    ed.feed_keys([key('i'), key('z')]);
+    assert_eq!(state(&ed), "A-[x]>\n");
+}
+
 /// Calling `insert-key!` from a command dispatched outside Insert mode
 /// refuses instead of touching the buffer: it has no key's default
 /// behaviour to fall back to when no Insert dispatch is in flight.

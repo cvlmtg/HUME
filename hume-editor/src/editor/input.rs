@@ -1,24 +1,12 @@
 //! Where terminal input enters the editor: a key, a mouse event or a
 //! paste, interactively or one key at a time from the headless runner.
 
-use termina::event::{Event as TerminalEvent, KeyEvent, KeyEventKind, Modifiers};
+use termina::event::{Event as TerminalEvent, KeyEvent, KeyEventKind};
 
 use super::Editor;
 use super::event::EditorEvent;
 use super::input_stack::{InputEvent, PastedText};
-
-/// Caps Lock and Num Lock: states a terminal may report on a key, not
-/// modifiers held with it. Neither a binding nor [`is_plain`] reads them.
-pub(in crate::editor) const LOCK_MODIFIERS: Modifiers =
-    Modifiers::CAPS_LOCK.union(Modifiers::NUM_LOCK);
-
-/// Whether a key held with `modifiers` stands for its own character: no
-/// modifier but Shift is held, [`LOCK_MODIFIERS`] aside. An unbound key
-/// types its character in Insert mode, a prompt or a picker only when this
-/// holds.
-pub(in crate::editor) fn is_plain(modifiers: Modifiers) -> bool {
-    (modifiers - Modifiers::SHIFT - LOCK_MODIFIERS).is_empty()
-}
+use hume_scripting::CanonicalKey;
 
 impl Editor {
     /// Process one key event: dispatch it, wait for a pipe run it started,
@@ -112,7 +100,10 @@ impl Editor {
         }
     }
 
+    /// Dispatch one key, in the form every layer and the macro being recorded
+    /// read keys in.
     pub(in crate::editor) fn handle_key(&mut self, key: KeyEvent) {
+        let key = CanonicalKey::from(key);
         debug_assert!(
             !self.state.recording_scope.is_set(),
             "nothing in the scope slot outlives the call that set it"
@@ -152,7 +143,7 @@ impl Editor {
         // Runs after the whole `dispatch_input` stack walk, so a key captured
         // into the macro is whatever the topmost layer actually consumed:
         // Insert, Command, Search, or any overlay layer above them.
-        self.state.macros.record(key);
+        self.state.macros.record(key.key());
 
         // Runs after macro recording so the `.` key itself is captured,
         // but the replayed command executes as a fresh dispatch with &mut Editor.

@@ -553,7 +553,7 @@ fn insert_key_gives_the_host_the_one_chord_of_its_spec_to_the_focused_pane() {
         editor.calls,
         [Call::InsertKey {
             pane: editor.pane(),
-            key: KeyEvent::new(KeyCode::Char('x'), Modifiers::CONTROL),
+            key: KeyEvent::new(KeyCode::Char('x'), Modifiers::CONTROL).into(),
         }]
     );
     assert_eq!(

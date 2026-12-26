@@ -7,13 +7,10 @@ use termina::event::{KeyCode, Modifiers};
 // On terminals that enable DISAMBIGUATE_ESCAPE_CODES but do not fully honour
 // REPORT_ALTERNATE_KEYS (e.g. older WezTerm builds), shifted punctuation like
 // `:`, `$`, `?` arrives as Char(x) + SHIFT. Every keymap binding for a printable
-// is stored as Char(x) + NONE, so without normalization these keys miss the trie
-// and are silently swallowed in Normal/Extend mode.
+// is stored as Char(x) + NONE, so they reach it only once `CanonicalKey` has
+// dropped the SHIFT the character tells by itself.
 //
-// `handle_normal` strips the redundant SHIFT bit for any Char when SHIFT is the
-// only modifier. These tests lock that behaviour for the regression class
-// reported when running HUME on WezTerm (where `:` did nothing but `i`/`a`
-// worked and `:` typed fine in Insert mode).
+// `typed_characters.rs` covers the other modes and keyboard layouts.
 
 /// A shifted printable: Char(ch) + SHIFT, mirroring what the decoder delivers
 /// on terminals with DISAMBIGUATE but incomplete REPORT_ALTERNATE_KEYS.
@@ -52,6 +49,40 @@ fn a_lowercase_letter_with_shift_runs_the_uppercase_binding() {
     let mut ed = editor_from("-[h]>ello world\n");
     ed.handle_key(key_shift('a'));
     assert_eq!(state(&ed), "hello world-[\n]>");
+}
+
+/// Every place that types a character reads Shift-a, reported as Char('a') +
+/// SHIFT, as `A`.
+#[test]
+fn a_lowercase_letter_with_shift_types_the_uppercase_letter() {
+    let mut ed = editor_from("-[x]>\n");
+    ed.feed_keys([key('i'), key_shift('a')]);
+    assert_eq!(state(&ed), "A-[x]>\n", "Insert mode");
+
+    let mut ed = editor_from("-[x]>\n");
+    ed.feed_keys([key('r'), key_shift('a')]);
+    assert_eq!(state(&ed), "-[A]>\n", "a character argument");
+
+    for prompt in [':', '/'] {
+        let mut ed = editor_from("-[x]>\n");
+        ed.feed_keys([key(prompt), key_shift('a')]);
+        assert_eq!(ed.state.minibuf().unwrap().line().text(), "A", "{prompt}");
+    }
+}
+
+/// A recorded macro spells the letter the key typed.
+#[test]
+fn a_macro_records_a_lowercase_letter_with_shift_as_the_uppercase_letter() {
+    let mut ed = editor_from("-[x]>\n");
+    ed.feed_keys([
+        key('Q'),
+        key('3'),
+        key('i'),
+        key_shift('a'),
+        key_esc(),
+        key('Q'),
+    ]);
+    assert_eq!(reg(&ed, '3'), vec!["iA<esc>"]);
 }
 
 /// The one-shot extend of Ctrl-Shift-w runs `W`, however the terminal

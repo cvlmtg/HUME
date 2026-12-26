@@ -5,12 +5,12 @@
 use hume_core::{BufferId, BufferTarget, NonEmpty, PaneRef};
 use hume_platform::path::AbsolutePath;
 use hume_rope::column::CharCol;
-use termina::event::KeyEvent;
 
 use super::EditorHostImpl;
 use crate::editor::buffer::offsets::widened_to_clusters;
 use crate::editor::commands;
 use crate::editor::input_stack::PastedText;
+use hume_scripting::CanonicalKey;
 use hume_scripting::host::{
     CharTextEdit, EditWrites, FocusedHandle, PasteAudience, PasteQuestion, PasteReads, ShownHandle,
 };
@@ -122,7 +122,7 @@ impl<'a> EditWrites for EditorHostImpl<'a> {
             .map_err(|e| e.message().to_owned())
     }
 
-    fn insert_key(&mut self, pane: FocusedHandle, key: KeyEvent) -> Result<(), String> {
+    fn insert_key(&mut self, pane: FocusedHandle, key: CanonicalKey) -> Result<(), String> {
         let fp = self.focused(pane)?;
         let entry = self
             .state
@@ -143,7 +143,7 @@ impl<'a> EditWrites for EditorHostImpl<'a> {
         if !commands::insert_default_key(self.state, self.view, &entry, fp, key) {
             return Err(format!(
                 "{:?} has no default Insert-mode behaviour",
-                key.code
+                key.code()
             ));
         }
         Ok(())

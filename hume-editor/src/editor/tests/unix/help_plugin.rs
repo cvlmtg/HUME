@@ -672,6 +672,38 @@ fn every_spelling_of_a_key_finds_the_command_it_runs_by_default() {
     );
 }
 
+/// Shift with a letter is the uppercase letter, whichever way the query, the
+/// binding or the manual writes it.
+#[test]
+fn shift_with_a_letter_finds_the_uppercase_key() {
+    let bound: [(&str, &[&str]); 2] = [
+        ("ctrl-shift-k", &["ctrl-shift-k", "ctrl-K", "ctrl-shift-K"]),
+        ("É", &["É", "shift-É"]),
+    ];
+    for (key, queries) in bound {
+        let mut h = help_editor("-[a]>bc\n", 200, 61, true);
+        run(
+            &mut h.ed,
+            h._tmp.path(),
+            &format!("(bind-key! 'normal \"{key}\" \"increment\")"),
+        );
+        for query in queries {
+            help(&mut h.ed, &format!(":help {query}"));
+            assert_eq!(
+                shown(&h.ed),
+                EDITOR_COMMANDS,
+                "{query}: {:?}",
+                error_log(&h.ed)
+            );
+            assert_eq!(
+                cursor_line(&h.ed),
+                line_of(EDITOR_COMMANDS, "#### `increment`"),
+                "{query}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_rebound_key_offers_its_default_and_its_current_command() {
     let mut h = help_editor("-[a]>bc\n", 200, 61, true);

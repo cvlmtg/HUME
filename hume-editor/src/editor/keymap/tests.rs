@@ -486,10 +486,7 @@ fn walk_resolves_repeat_kind_key_like_press() {
 
 #[test]
 fn bind_shift_lowercase_and_uppercase_are_the_same_binding() {
-    // `bind-key!`'s "shift-a" / "S-a" spelling parses to
-    // Char('a')+SHIFT (see hume-scripting's `keys.rs`); a plain "A" bind
-    // string and live uppercase keypresses both resolve to Char('A')+SHIFT
-    // once canonicalized. All three must be the same trie entry.
+    // A terminal may report the key either way; both are the one trie entry.
     let mut km = Keymap::default();
     km.bind(
         BindMode::Normal,

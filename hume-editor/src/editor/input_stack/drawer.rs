@@ -476,7 +476,7 @@ pub(in crate::editor) fn drawer_input(ed: &mut Editor, r: LayerRef, ev: InputEve
     // `move_drawer_selection`, collapsed to one borrow instead of one per
     // key, mirroring `picker_input`'s own step table.
     let half_page_step = half_page(drawer_visible_rows(ed, r)) as isize;
-    let step: Option<isize> = half_page_key(&key)
+    let step: Option<isize> = half_page_key(key)
         .map(|down| {
             if down {
                 half_page_step
@@ -484,9 +484,9 @@ pub(in crate::editor) fn drawer_input(ed: &mut Editor, r: LayerRef, ev: InputEve
                 -half_page_step
             }
         })
-        .or_else(|| match key.code {
-            KeyCode::Down if key.modifiers == Modifiers::NONE => Some(1),
-            KeyCode::Up if key.modifiers == Modifiers::NONE => Some(-1),
+        .or_else(|| match key.code() {
+            KeyCode::Down if key.modifiers() == Modifiers::NONE => Some(1),
+            KeyCode::Up if key.modifiers() == Modifiers::NONE => Some(-1),
             _ => None,
         });
     if let Some(delta) = step {
@@ -494,7 +494,7 @@ pub(in crate::editor) fn drawer_input(ed: &mut Editor, r: LayerRef, ev: InputEve
         return;
     }
 
-    match key.code {
+    match key.code() {
         KeyCode::Enter => select_row(ed, r),
         KeyCode::Escape => {
             ed.state.truncate_layers(&ed.view, r);

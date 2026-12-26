@@ -6,10 +6,10 @@
 
 use std::rc::Rc;
 
+use crate::keys::CanonicalKey;
 use hume_core::{BufferId, BufferTarget, PaneRef};
 use hume_platform::path::AbsolutePath;
 use hume_rope::position_encoding::PositionEncoding;
-use termina::event::KeyEvent;
 
 use super::{FocusedHandle, ShownHandle};
 
@@ -150,7 +150,7 @@ pub trait EditWrites {
     /// binding dispatches (a hook or timer would edit untracked by
     /// dot-repeat), or when `key` has no default Insert-mode behaviour (an
     /// arrow, Esc, an unhandled Ctrl-chord, …).
-    fn insert_key(&mut self, pane: FocusedHandle, key: KeyEvent) -> Result<(), String>;
+    fn insert_key(&mut self, pane: FocusedHandle, key: CanonicalKey) -> Result<(), String>;
 
     /// `(paste-text! pane text)`: pastes `values` into whatever has focus,
     /// through the path a terminal paste takes. Several values are placed at

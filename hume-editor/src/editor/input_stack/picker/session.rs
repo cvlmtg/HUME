@@ -19,10 +19,10 @@ use hume_scripting::{Callback, Rooted, ScriptValue};
 use hume_ui::list_row::ListRow;
 
 use super::super::super::fuzzy::{FuzzyMatcher, FuzzyProfile};
-use super::super::super::keymap::CanonicalKey;
 use super::super::super::line_input::{LineEdit, LineInput};
 use super::super::super::replay::{Choice, Picked};
 use super::super::list_row::{RenderCall, RenderedRows};
+use hume_scripting::CanonicalKey;
 
 /// One row in a picker: a display string matched against the query and an
 /// opaque payload handed to a keymap binding verbatim: a script's own
@@ -276,10 +276,7 @@ impl PickerSession {
         population: Population,
         mode: PickerMode,
     ) -> Result<Self, String> {
-        let keys: Vec<CanonicalKey> = keymap
-            .iter()
-            .map(|entry| CanonicalKey::from(entry.key))
-            .collect();
+        let keys: Vec<CanonicalKey> = keymap.iter().map(|entry| entry.key).collect();
         for (i, key) in keys.iter().enumerate() {
             if let Some(first) = keys[..i].iter().position(|seen| seen == key) {
                 return Err(format!(
@@ -657,10 +654,7 @@ impl PickerSession {
     /// `set_query`) a type error instead of a silent desync between the
     /// visible query and a live source.
     #[must_use = "queue this via queue_script_call, or the query-change notification is skipped"]
-    pub(in crate::editor) fn edit_query(
-        &mut self,
-        key: termina::event::KeyEvent,
-    ) -> Option<Callback> {
+    pub(in crate::editor) fn edit_query(&mut self, key: CanonicalKey) -> Option<Callback> {
         if self.query.edit(key) != LineEdit::Changed {
             return None;
         }

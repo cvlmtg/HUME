@@ -40,10 +40,10 @@ use super::dispatch::CmdCtx;
 use super::edit_session::InsertSession;
 use super::input_stack::char::{AfterRead, CharRead};
 use super::input_stack::{PaneSnapshot, PastedText};
-use super::keymap::CanonicalKey;
 use super::pipe_run::RunId;
 use super::registry::{Dispatchable, MappableCommand};
 use super::{Editor, EditorState, Mode, commands};
+use hume_scripting::CanonicalKey;
 
 pub(in crate::editor) mod capture;
 mod model;

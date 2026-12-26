@@ -7,11 +7,9 @@ use std::rc::Rc;
 use hume_core::{CommandArg, Count};
 use hume_ops::register::Pieces;
 
-use termina::event::KeyEvent;
-
 use super::{BindingId, SelectionStep};
 use crate::editor::input_stack::PastedText;
-use crate::editor::keymap::CanonicalKey;
+use hume_scripting::CanonicalKey;
 
 /// The user's choice at one interactive input: a character read, a picker,
 /// a prompt or a menu. Its place is taken when the input opens, so answers
@@ -134,7 +132,7 @@ impl Choice {
 pub(crate) enum Input {
     /// A key with no Insert keymap binding: one run of its *default*
     /// behaviour (`commands::insert_default_key`), never a keymap walk.
-    Key(KeyEvent),
+    Key(CanonicalKey),
     /// A paste
     /// ([`EditorState::record_paste`](crate::editor::EditorState::record_paste)),
     /// replayed as one bulk insert rather than synthetic per-char keys: a

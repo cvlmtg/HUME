@@ -1,5 +1,6 @@
 pub(in crate::editor) mod history;
 
+use hume_scripting::CanonicalKey;
 use std::ops::Range;
 
 use hume_grid::Rect;
@@ -194,14 +195,14 @@ impl MiniBuffer {
     /// mode-specific logic.
     pub(super) fn handle_key(
         &mut self,
-        key: termina::event::KeyEvent,
+        key: CanonicalKey,
         history: &mut HistoryStore,
     ) -> MiniBufferEvent {
         use termina::event::{KeyCode, Modifiers};
 
-        match key.code {
+        match key.code() {
             KeyCode::Escape => MiniBufferEvent::Cancel,
-            KeyCode::Char('c') if key.modifiers.contains(Modifiers::CONTROL) => {
+            KeyCode::Char('c') if key.modifiers().contains(Modifiers::CONTROL) => {
                 MiniBufferEvent::Cancel
             }
             KeyCode::Enter => {
@@ -219,7 +220,7 @@ impl MiniBuffer {
             KeyCode::Up | KeyCode::Down => {
                 let recalled = self.history.and_then(|kind| {
                     let ring = history.get(kind);
-                    if key.code == KeyCode::Up {
+                    if key.code() == KeyCode::Up {
                         ring.prev(&mut self.walk, self.line.text())
                     } else {
                         ring.next(&mut self.walk)
@@ -273,7 +274,7 @@ pub(in crate::editor) fn minibuf_input(
             ed.fall_through(r, InputEvent::Mouse(mouse));
             None
         }
-        InputEvent::Key(key) if key.code == termina::event::KeyCode::Tab => {
+        InputEvent::Key(key) if key.code() == termina::event::KeyCode::Tab => {
             ed.start_minibuf_completion();
             None
         }
@@ -297,7 +298,7 @@ pub(in crate::editor) fn command_line_input(
     ev: InputEvent,
 ) -> Option<MiniBufferEvent> {
     if let InputEvent::Key(key) = ev
-        && let WalkResult::Leaf(binding) = ed.resolve_keys(BindMode::Command, &[key])
+        && let WalkResult::Leaf(binding) = ed.resolve_keys(BindMode::Command, &[key.key()])
     {
         if let Some(cmd) = ed.resolve_mappable(binding.name.as_ref()) {
             dispatch_command_line_key(ed, cmd);

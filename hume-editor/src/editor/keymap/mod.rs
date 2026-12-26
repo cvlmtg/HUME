@@ -17,13 +17,12 @@
 //! empty; plugins fill it. So does the `command` trie, the keys bound in the
 //! command mode prompt.
 
-mod canonical;
 #[macro_use]
 mod defaults;
 mod local;
 use defaults::{default_extend_keymap, default_insert_keymap, default_normal_keymap};
 
-pub(in crate::editor) use canonical::CanonicalKey;
+use hume_scripting::CanonicalKey;
 #[cfg(test)]
 pub(in crate::editor) use local::RESOLVED;
 pub(in crate::editor) use local::{BoundSequence, LocalKeymaps, UnknownKeymap};

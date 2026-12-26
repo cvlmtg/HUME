@@ -2,9 +2,8 @@ use std::ops::Range;
 
 use hume_rope::grapheme::{next_str_boundary, prev_str_boundary, str_cluster_start};
 use hume_rope::width::{CursorWindow, window_around_cursor};
-use termina::event::{KeyCode, KeyEvent, Modifiers};
-
-use super::input::is_plain;
+use hume_scripting::CanonicalKey;
+use termina::event::{KeyCode, Modifiers};
 
 /// What a key did to a [`LineInput`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,17 +59,17 @@ impl LineInput {
 
     /// Applies one line key: `Backspace` deletes the grapheme before the
     /// cursor, `Ctrl-w` the word before it (see [`word_boundary_back`]), a
-    /// character with no modifier but Shift ([`is_plain`]) types at the
+    /// character with no modifier but Shift ([`CanonicalKey::is_plain`]) types at the
     /// cursor, and `Left`/`Right` move it one grapheme. A deletion with
     /// nothing before the cursor and a move past either end are
     /// [`LineEdit::Ignored`], as is any other key.
-    pub(in crate::editor) fn edit(&mut self, key: KeyEvent) -> LineEdit {
-        match key.code {
+    pub(in crate::editor) fn edit(&mut self, key: CanonicalKey) -> LineEdit {
+        match key.code() {
             KeyCode::Backspace => self.delete_back_to(prev_str_boundary(&self.text, self.cursor)),
-            KeyCode::Char('w') if key.modifiers.contains(Modifiers::CONTROL) => {
+            KeyCode::Char('w') if key.modifiers().contains(Modifiers::CONTROL) => {
                 self.delete_back_to(word_boundary_back(&self.text, self.cursor))
             }
-            KeyCode::Char(ch) if is_plain(key.modifiers) => {
+            KeyCode::Char(ch) if key.is_plain() => {
                 self.splice(self.cursor..self.cursor, ch.encode_utf8(&mut [0; 4]));
                 LineEdit::Changed
             }

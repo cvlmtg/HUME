@@ -8,7 +8,7 @@
 //! `commands::insert_default_key`. See that function's own doc (`commands/
 //! insert_keys.rs`) for why it's a free function rather than inlined here.
 
-use termina::event::KeyEvent;
+use hume_scripting::CanonicalKey;
 
 use hume_core::{BindMode, BufferId, PaneId};
 use hume_engine::pipeline::EngineView;
@@ -145,11 +145,11 @@ fn insert_paste(
 /// (`commands::insert_default_key`). Either way, records the key as the
 /// input it was: a binding by its name, so `.` re-runs the binding, an
 /// unbound key as itself, so `.` re-runs its default behaviour.
-fn handle_insert(ed: &mut Editor, key: KeyEvent) {
+fn handle_insert(ed: &mut Editor, key: CanonicalKey) {
     // Only Esc, Ctrl-c, arrows, and user bindings live in the insert trie;
     // plain chars, Tab, Enter, Backspace, and Delete fall through to their
     // default behaviour below.
-    let trie_result = ed.resolve_keys(BindMode::Insert, &[key]);
+    let trie_result = ed.resolve_keys(BindMode::Insert, &[key.key()]);
     match trie_result {
         WalkResult::Leaf(cmd) => {
             // A bound command edits through `commands::run_body`, never

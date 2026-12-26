@@ -20,7 +20,7 @@ use hume_ui::picker_panel::panel_geometry;
 fn binding(key: KeyEvent, name: &str) -> PickerBinding {
     PickerBinding {
         spec: name.to_string(),
-        key,
+        key: key.into(),
         binding: PickerProc::OnItem(hume_scripting::Callback::for_test(marker(name))),
     }
 }

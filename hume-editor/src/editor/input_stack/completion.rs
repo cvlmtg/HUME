@@ -469,7 +469,7 @@ fn completion_input_buffer(ed: &mut Editor, r: LayerRef, ev: InputEvent) {
         .at::<BufferCompletionLayer>(r)
         .is_some_and(|l| !l.session.is_empty());
     if has_matches {
-        if let Some(down) = half_page_key(&key) {
+        if let Some(down) = half_page_key(key) {
             let screen = ed.state.screen_layout(&ed.view);
             let rows = ed
                 .resolve_completion_overlays(&screen, None)
@@ -483,7 +483,7 @@ fn completion_input_buffer(ed: &mut Editor, r: LayerRef, ev: InputEvent) {
                 return;
             }
         }
-        match key.code {
+        match key.code() {
             KeyCode::Tab | KeyCode::Down => {
                 move_buffer_completion_selection(ed, r, true);
                 return;
@@ -508,7 +508,7 @@ fn completion_input_buffer(ed: &mut Editor, r: LayerRef, ev: InputEvent) {
     // tokens correctly tracked. Walked before delegating, since the
     // command itself may reload the keymap.
     let is_command = matches!(
-        ed.resolve_keys(BindMode::Insert, &[key]),
+        ed.resolve_keys(BindMode::Insert, &[key.key()]),
         WalkResult::Leaf(_)
     );
     ed.fall_through(r, InputEvent::Key(key));
@@ -545,7 +545,7 @@ fn completion_input_minibuf(ed: &mut Editor, r: LayerRef, ev: InputEvent) {
             return;
         }
     };
-    match key.code {
+    match key.code() {
         KeyCode::Tab => {
             move_minibuf_completion_selection(ed, r, true);
             ed.state.apply_minibuf_candidate(r);

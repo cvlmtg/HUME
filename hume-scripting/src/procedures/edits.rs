@@ -4,9 +4,9 @@
 
 use std::rc::Rc;
 
+use crate::keys::CanonicalKey;
 use hume_core::{BufferId, BufferTarget, PaneRef, Severity};
 use hume_rope::position_encoding::PositionEncoding;
-use termina::event::KeyEvent;
 
 use crate::Rooted;
 use crate::host::{CharTextEdit, FocusedHandle, PasteAudience, ShownHandle, WireTextEdit};
@@ -248,7 +248,7 @@ pub(crate) fn goto_revision(
 pub(crate) fn insert_key(
     run: &mut RunState<'_>,
     pane: FocusedHandle,
-    key: KeyEvent,
+    key: CanonicalKey,
 ) -> Result<(), String> {
     run.host.live_write()?.edits()?.insert_key(pane, key)
 }

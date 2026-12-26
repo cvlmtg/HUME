@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::keys::CanonicalKey;
 use hume_core::{
     AnswerEnd, BufferId, BufferOptionWrite, BufferTarget, Claim, ConfigOrigin, DiagSeverity,
     GrammarSource, HostToken, LanguageLists, LanguageOptionText, LspFeature, NonEmpty, OnUnsaved,
@@ -26,7 +27,6 @@ use hume_platform::path::{AbsolutePath, display_form, relative_to};
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_rope::position_encoding::PositionEncoding;
-use termina::event::KeyEvent;
 
 use super::null_host::{CommandStoreHost, EmptyLspHost, NullHost};
 use crate::GrammarReg;
@@ -157,7 +157,7 @@ pub(crate) enum Call {
     },
     InsertKey {
         pane: PaneRef,
-        key: KeyEvent,
+        key: CanonicalKey,
     },
     PasteText {
         pane: PaneRef,
@@ -1417,7 +1417,7 @@ impl EditWrites for RecordingHost {
         Ok(())
     }
 
-    fn insert_key(&mut self, pane: FocusedHandle, key: KeyEvent) -> Result<(), String> {
+    fn insert_key(&mut self, pane: FocusedHandle, key: CanonicalKey) -> Result<(), String> {
         let pane = self.focused(pane)?;
         self.calls.push(Call::InsertKey { pane, key });
         Ok(())

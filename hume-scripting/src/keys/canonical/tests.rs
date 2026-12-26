@@ -5,26 +5,54 @@ use termina::event::{
 
 // ── canonical() ────────────────────────────────────────────────────────────
 
-#[test]
-fn canonical_uppercase_char_gains_shift() {
-    let k = canonical(KeyEvent::new(KeyCode::Char('G'), Modifiers::NONE));
-    assert_eq!(k, KeyEvent::new(KeyCode::Char('G'), Modifiers::SHIFT));
+fn canonical_char(c: char, modifiers: Modifiers) -> (KeyCode, Modifiers) {
+    let key = canonical(KeyEvent::new(KeyCode::Char(c), modifiers));
+    (key.code, key.modifiers)
 }
 
 #[test]
-fn canonical_shift_lowercase_char_becomes_uppercase() {
-    let k = canonical(KeyEvent::new(KeyCode::Char('g'), Modifiers::SHIFT));
-    assert_eq!(k, KeyEvent::new(KeyCode::Char('G'), Modifiers::SHIFT));
+fn a_character_with_shift_alone_loses_the_shift() {
+    for c in ['G', 'É', 'Д', 'é', 'ß', ':', '1', '°', '中'] {
+        assert_eq!(
+            canonical_char(c, Modifiers::SHIFT),
+            (KeyCode::Char(c), Modifiers::NONE),
+            "{c}"
+        );
+    }
 }
 
 #[test]
-fn canonical_shift_punctuation_is_unchanged() {
-    // Punctuation has no case to normalize: SHIFT+':' stays distinct from
-    // plain ':'. (The lone-SHIFT strip in `handle_normal` handles the
-    // partially-compliant-terminal gap for punctuation; that's a separate
-    // mechanism from this trie-identity normalization.)
-    let k = canonical(KeyEvent::new(KeyCode::Char(':'), Modifiers::SHIFT));
-    assert_eq!(k, KeyEvent::new(KeyCode::Char(':'), Modifiers::SHIFT));
+fn an_ascii_letter_with_shift_is_its_uppercase() {
+    for others in [Modifiers::NONE, Modifiers::CONTROL, Modifiers::ALT] {
+        for c in ['g', 'G'] {
+            assert_eq!(
+                canonical_char(c, others | Modifiers::SHIFT),
+                (KeyCode::Char('G'), others),
+                "{c} {others:?}"
+            );
+        }
+    }
+}
+
+/// Another modifier leaves a character that may be unshifted its SHIFT.
+#[test]
+fn a_chord_keeps_the_shift_its_character_does_not_tell() {
+    let chord = Modifiers::CONTROL | Modifiers::SHIFT;
+    for c in ['1', ';', 'è'] {
+        assert_eq!(canonical_char(c, chord), (KeyCode::Char(c), chord), "{c}");
+    }
+    assert_eq!(
+        canonical_char('È', chord),
+        (KeyCode::Char('È'), Modifiers::CONTROL)
+    );
+}
+
+#[test]
+fn shift_space_keeps_its_shift() {
+    assert_eq!(
+        canonical_char(' ', Modifiers::SHIFT),
+        (KeyCode::Char(' '), Modifiers::SHIFT)
+    );
 }
 
 #[test]
@@ -231,7 +259,7 @@ fn key_names_tell_binding_identities_apart() {
             modifier_sets.iter().map(move |&modifiers| {
                 let raw = KeyEvent::new(code, modifiers);
                 let identity = CanonicalKey::from(raw);
-                (raw, identity, hume_scripting::key_name(&identity.key()))
+                (raw, identity, crate::keys::key_name(&identity.key()))
             })
         })
         .collect();
@@ -427,9 +455,9 @@ fn every_key_reads_back_from_its_stream_text() {
                         modifiers: Modifiers::from_bits_retain(bits),
                         state,
                     };
-                    let text = hume_scripting::key_stream_text(&[key]);
+                    let text = crate::keys::key_stream_text(&[key]);
                     assert!(!text.chars().any(char::is_control), "{key:?}: {text:?}");
-                    let read = hume_scripting::parse_key_stream(&text)
+                    let read = crate::keys::parse_key_stream(&text)
                         .unwrap_or_else(|e| panic!("{key:?}: {text:?}: {e}"));
                     assert_eq!(
                         read.iter()
@@ -446,12 +474,12 @@ fn every_key_reads_back_from_its_stream_text() {
     }
     for n in 0..=u8::MAX {
         let key = KeyEvent::from(KeyCode::Function(n));
-        let read = hume_scripting::parse_key_stream(&hume_scripting::key_stream_text(&[key]));
+        let read = crate::keys::parse_key_stream(&crate::keys::key_stream_text(&[key]));
         assert_eq!(read, Ok(vec![key]));
     }
 
-    let text = hume_scripting::key_stream_text(&every);
-    let read = hume_scripting::parse_key_stream(&text).expect("the whole sequence reads back");
+    let text = crate::keys::key_stream_text(&every);
+    let read = crate::keys::parse_key_stream(&text).expect("the whole sequence reads back");
     assert!(
         read.into_iter()
             .map(CanonicalKey::from)

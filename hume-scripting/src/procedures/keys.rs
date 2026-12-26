@@ -4,7 +4,7 @@ use hume_core::{BindMode, BufferId};
 use termina::event::{KeyEvent, Modifiers};
 
 use crate::host::KeymapTarget;
-use crate::keys::{ctrl_ignored_after, key_sequence_name, parse_key_sequence};
+use crate::keys::{CanonicalKey, ctrl_ignored_after, key_sequence_name, parse_key_sequence};
 use crate::run_state::RunState;
 use crate::types::Effect;
 
@@ -24,11 +24,12 @@ fn keymap_target(run: &RunState<'_>, keymap: Option<String>) -> Result<KeymapTar
 /// ignores there ([`ctrl_ignored_after`]): no key press could reach it.
 fn refuse_ignored_ctrl(keys: &[KeyEvent], key_str: &str) -> Result<(), String> {
     let mut plain = Vec::with_capacity(keys.len());
-    for &(mut key) in keys {
-        if ctrl_ignored_after(&plain) {
-            key.modifiers -= Modifiers::CONTROL;
-        }
-        plain.push(key);
+    for &key in keys {
+        plain.push(if ctrl_ignored_after(&plain) {
+            CanonicalKey::from(key).without(Modifiers::CONTROL).key()
+        } else {
+            key
+        });
     }
     if plain == keys {
         return Ok(());

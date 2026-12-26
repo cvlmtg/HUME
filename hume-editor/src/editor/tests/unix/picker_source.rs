@@ -82,7 +82,12 @@ fn a_query_with_a_colon_matches_a_line_whose_nul_shows_as_one() {
     let mut ed = editor_from("-[a]>bc\n");
     open_test_picker(&mut ed, &[]);
     for ch in "a:b".chars() {
-        let _ = ed.state.input.picker_mut().unwrap().edit_query(key(ch));
+        let _ = ed
+            .state
+            .input
+            .picker_mut()
+            .unwrap()
+            .edit_query(key(ch).into());
     }
 
     attach_sh(&mut ed, "printf 'a\\000b\\nc\\n'", vec![0]);
@@ -103,7 +108,12 @@ fn a_query_with_a_colon_matches_a_line_whose_nul_shows_as_one() {
 fn coalesced_push_reranks_against_the_live_query() {
     let mut ed = editor_from("-[a]>bc\n");
     open_test_picker(&mut ed, &[]);
-    let _ = ed.state.input.picker_mut().unwrap().edit_query(key('z'));
+    let _ = ed
+        .state
+        .input
+        .picker_mut()
+        .unwrap()
+        .edit_query(key('z').into());
 
     attach_sh(&mut ed, "printf 'abc\\nxyz\\n'", vec![0]);
 
@@ -393,7 +403,12 @@ fn a_stale_sources_late_batch_keeps_the_query_its_rows_answer() {
     open_live_test_picker(&mut ed);
     let picker_total = |ed: &Editor| ed.state.input.picker().map_or(0, |p| p.total_len());
     let render_query = |ed: &Editor| ed.state.input.picker().unwrap().render_query().to_owned();
-    let _ = ed.state.input.picker_mut().unwrap().edit_query(key('a'));
+    let _ = ed
+        .state
+        .input
+        .picker_mut()
+        .unwrap()
+        .edit_query(key('a').into());
     let dir = tempfile::tempdir().unwrap();
     let gate = ShellGate::new(dir.path().join("gate"));
 
@@ -405,7 +420,12 @@ fn a_stale_sources_late_batch_keeps_the_query_its_rows_answer() {
     drain_sources_until(&mut ed, |ed| picker_total(ed) == 1);
     assert_eq!(render_query(&ed), "a");
 
-    let _ = ed.state.input.picker_mut().unwrap().edit_query(key('b'));
+    let _ = ed
+        .state
+        .input
+        .picker_mut()
+        .unwrap()
+        .edit_query(key('b').into());
     gate.open();
     drain_sources_until(&mut ed, |ed| picker_total(ed) == 2);
     assert_eq!(render_query(&ed), "a");
@@ -432,9 +452,19 @@ fn a_stale_sources_late_batch_keeps_the_query_its_rows_answer() {
 fn a_stale_sources_first_batch_leaves_the_requery_out() {
     let mut ed = editor_from("-[a]>bc\n");
     open_live_test_picker(&mut ed);
-    let _ = ed.state.input.picker_mut().unwrap().edit_query(key('a'));
+    let _ = ed
+        .state
+        .input
+        .picker_mut()
+        .unwrap()
+        .edit_query(key('a').into());
     attach_sh(&mut ed, "printf 'first\\n'", vec![0]);
-    let _ = ed.state.input.picker_mut().unwrap().edit_query(key('b'));
+    let _ = ed
+        .state
+        .input
+        .picker_mut()
+        .unwrap()
+        .edit_query(key('b').into());
 
     drain_sources_until(&mut ed, |ed| {
         ed.state.input.picker().is_some_and(|p| p.total_len() == 1)

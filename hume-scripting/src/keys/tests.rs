@@ -134,7 +134,25 @@ fn ctrl_modifier() {
 
 #[test]
 fn shift_modifier() {
-    assert_eq!(parse("shift-k").unwrap(), vec![shift(KeyCode::Char('k'))]);
+    assert_eq!(parse("shift-k").unwrap(), vec![key(KeyCode::Char('K'))]);
+    assert_eq!(parse("shift-É").unwrap(), vec![key(KeyCode::Char('É'))]);
+    assert_eq!(
+        parse("shift-space").unwrap(),
+        vec![shift(KeyCode::Char(' '))]
+    );
+}
+
+/// What Shift makes of these keys depends on the keyboard layout, so the
+/// spec must name the character itself. With another modifier the key is a
+/// chord of its own.
+#[test]
+fn shift_on_a_character_only_the_layout_can_shift_is_refused() {
+    for spec in ["shift-1", "shift-;", "shift-è", "s-lt", "g shift-ß"] {
+        let error = parse(spec).unwrap_err();
+        assert!(error.contains("write the character"), "{spec}: {error}");
+    }
+    let chord = KeyEvent::new(KeyCode::Char('1'), Modifiers::CONTROL | Modifiers::SHIFT);
+    assert_eq!(parse("ctrl-shift-1").unwrap(), vec![chord]);
 }
 
 #[test]
@@ -151,19 +169,13 @@ fn short_modifiers_in_key_sequence() {
 
 #[test]
 fn mixed_long_and_short_modifiers() {
-    let expected = vec![KeyEvent::new(
-        KeyCode::Char('k'),
-        Modifiers::CONTROL | Modifiers::SHIFT,
-    )];
+    let expected = vec![ctrl(KeyCode::Char('K'))];
     assert_eq!(parse("c-shift-k").unwrap(), expected);
 }
 
 #[test]
 fn ctrl_shift_combo() {
-    let expected = vec![KeyEvent::new(
-        KeyCode::Char('k'),
-        Modifiers::CONTROL | Modifiers::SHIFT,
-    )];
+    let expected = vec![ctrl(KeyCode::Char('K'))];
     assert_eq!(parse("ctrl-shift-k").unwrap(), expected);
 }
 
@@ -362,7 +374,10 @@ fn stream_empty_is_ok() {
 
 #[test]
 fn a_single_key_is_the_one_chord_of_its_spec() {
-    assert_eq!(single_key("ctrl-x", "key"), Ok(ctrl(KeyCode::Char('x'))));
+    assert_eq!(
+        single_key("ctrl-x", "key"),
+        Ok(ctrl(KeyCode::Char('x')).into())
+    );
 }
 
 #[test]
@@ -452,7 +467,6 @@ const NAMED: &[&str] = &[
     "ctrl-X",
     "alt-x",
     "ctrl-alt-x",
-    "ctrl-shift-x",
     "shift-space",
     "ctrl-space",
     "ctrl--",
@@ -481,12 +495,12 @@ fn key_name_parses_back_to_the_key() {
     }
 }
 
-/// An uppercase letter's SHIFT is implied by its case, so a binding lookup's
-/// canonical `G | SHIFT` reads the same as the `G` a binding spells.
+/// A key as the terminal reported it is named as the key a binding spells.
 #[test]
-fn key_name_drops_the_shift_an_uppercase_letter_implies() {
-    let canonical = KeyEvent::new(KeyCode::Char('G'), Modifiers::SHIFT);
-    assert_eq!(key_name(&canonical), key_name(&key(KeyCode::Char('G'))));
+fn key_name_drops_the_shift_a_character_tells_by_itself() {
+    for ch in ['G', 'É', 'é', ':', '1'] {
+        assert_eq!(key_name(&shift(KeyCode::Char(ch))), ch.to_string());
+    }
 }
 
 #[test]
@@ -495,14 +509,7 @@ fn key_name_spells_aliases_one_way() {
         .iter()
         .map(|spelling| key_name(&parse_single_key(spelling).unwrap()))
         .collect();
-    insta::assert_snapshot!(names.join(" "), @"ret ret esc < del ctrl-shift-k shift-tab");
-}
-
-/// Only an ASCII letter's case implies SHIFT, as in a binding lookup.
-#[test]
-fn key_name_keeps_the_shift_of_a_non_ascii_uppercase_letter() {
-    let parsed = parse_single_key("shift-É").unwrap();
-    assert_eq!(parse_single_key(&key_name(&parsed)).unwrap(), parsed);
+    insta::assert_snapshot!(names.join(" "), @"ret ret esc < del ctrl-K shift-tab");
 }
 
 /// A character with no modifier is itself, `<` aside; every other key is its
@@ -530,6 +537,6 @@ fn a_key_stream_spells_characters_as_themselves_and_other_keys_by_name() {
     ];
     insta::assert_snapshot!(
         key_stream_text(&keys),
-        @"i <esc><ctrl-a><lt>><ret><tab>A<shift-É><ctrl->><alt-<><shift-tab><f13>éx<meta-x>"
+        @"i <esc><ctrl-a><lt>><ret><tab>AÉ<ctrl->><alt-<><shift-tab><f13>éx<meta-x>"
     );
 }

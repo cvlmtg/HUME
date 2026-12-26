@@ -54,7 +54,8 @@ pub use command_procs::{CallableProc, CommandProc, TypedProc};
 pub use host::{PendingCompletionSource, PendingTarget};
 pub use ids::{DocPos, DocRange, DocUri, ServerRef};
 pub use keys::{
-    ctrl_ignored_after, key_name, key_sequence_name, key_stream_text, parse_key_stream,
+    CanonicalKey, ctrl_ignored_after, key_name, key_sequence_name, key_stream_text,
+    parse_key_stream,
 };
 pub use lazy::PluginStatus;
 pub use rooted::{Callback, Rooted, ScriptCall};

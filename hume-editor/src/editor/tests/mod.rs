@@ -2416,6 +2416,7 @@ mod terminator;
 mod theme_loading;
 mod timers;
 mod triggers;
+mod typed_characters;
 mod typed_settings;
 mod undo_levels;
 mod undo_persist;

@@ -339,17 +339,17 @@ pub(in crate::editor) fn confirm_input(ed: &mut Editor, r: LayerRef, ev: InputEv
     };
     let confirm = *ed.state.take_layer::<ConfirmLayer>(&ed.view, r);
 
-    let pressed = (key.modifiers == Modifiers::NONE)
+    let pressed = (key.modifiers() == Modifiers::NONE)
         .then(|| {
             confirm
                 .action
                 .choices()
                 .iter()
-                .find(|c| key.code == KeyCode::Char(c.key))
+                .find(|c| key.code() == KeyCode::Char(c.key))
                 .map(|c| c.answer)
         })
         .flatten();
-    let escaped = key.code == KeyCode::Escape;
+    let escaped = key.code() == KeyCode::Escape;
 
     let bid = confirm.action.buffer();
     let answer = pressed.or_else(|| escaped.then(|| confirm.action.on_escape()).flatten());
