@@ -51,7 +51,7 @@ fn receive(ed: &mut Editor, bytes: &str) {
 
 /// Runs `check` with each character of [`TYPED`], a report of it, and a name
 /// for the pair.
-fn each_report(check: impl Fn(char, &str, &str)) {
+fn each_report(mut check: impl FnMut(char, &str, &str)) {
     for &(ch, reports) in TYPED {
         for report in reports {
             check(ch, report, &format!("{ch} as {report:?}"));
@@ -66,8 +66,7 @@ fn insert_mode_types_it_and_repeats_it() {
         for bytes in ["i", report, "\x1b", "."] {
             receive(&mut ed, bytes);
         }
-        let text = ed.doc().text().to_string();
-        assert_eq!(text, format!("{ch}{ch}x\n"), "{name}");
+        assert_eq!(text(&ed), format!("{ch}{ch}x\n"), "{name}");
     });
 }
 
@@ -77,7 +76,7 @@ fn insert_mode_pairs_a_shifted_bracket() {
         let mut ed = editor_from("-[\n]>");
         receive(&mut ed, "i");
         receive(&mut ed, report);
-        assert_eq!(ed.doc().text().to_string(), "{}\n", "{report:?}");
+        assert_eq!(text(&ed), "{}\n", "{report:?}");
     }
 }
 
@@ -87,20 +86,12 @@ fn replace_and_find_take_it() {
         let mut ed = editor_from("-[x]>\n");
         receive(&mut ed, "r");
         receive(&mut ed, report);
-        assert_eq!(ed.doc().text().to_string(), format!("{ch}\n"), "{name}");
+        assert_eq!(text(&ed), format!("{ch}\n"), "{name}");
 
         let mut ed = editor_from(&format!("-[x]>xx{ch}x\n"));
         receive(&mut ed, "f");
         receive(&mut ed, report);
-        let found = editor_from(&format!("-[x]>xx{ch}x\n"))
-            .doc()
-            .text()
-            .to_string();
-        assert_eq!(
-            state(&ed),
-            found.replacen(&format!("{ch}"), &format!("-[{ch}]>"), 1),
-            "{name}"
-        );
+        assert_eq!(state(&ed), format!("xxx-[{ch}]>x\n"), "{name}");
     });
 }
 
@@ -111,8 +102,7 @@ fn every_prompt_types_it() {
             let mut ed = editor_from("-[x]>\n");
             receive(&mut ed, prompt);
             receive(&mut ed, report);
-            let minibuf = ed.state.minibuf().expect("the prompt is open");
-            assert_eq!(minibuf.line().text(), ch.to_string(), "{prompt} {name}");
+            assert_eq!(minibuf_input(&ed), ch.to_string(), "{prompt} {name}");
         }
     });
 }
@@ -132,13 +122,7 @@ fn a_picker_query_types_it() {
 fn a_picker_binding_runs_on_it() {
     each_report(|ch, report, name| {
         let mut ed = editor_from("-[x]>\n");
-        let binding = hume_scripting::host::PickerBinding {
-            spec: ch.to_string(),
-            key: key(ch).into(),
-            binding: hume_scripting::host::PickerProc::OnItem(hume_scripting::Callback::for_test(
-                marker("bound"),
-            )),
-        };
+        let binding = picker_binding(key(ch), "bound");
         open_test_session(&mut ed, &["one"], vec![binding], Default::default());
         receive(&mut ed, report);
         let picker = ed.state.input.picker().expect("the picker is open");
@@ -155,25 +139,31 @@ fn a_binding_of_every_mode_runs_on_it() {
         ("i", "insert"),
         (":", "command"),
     ] {
+        // A digit in Normal and Extend mode is a count.
+        let counts = |ch: char| ch.is_ascii_digit() && matches!(mode, "normal" | "extend");
+        let source: String = TYPED
+            .iter()
+            .filter(|(ch, _)| !counts(*ch))
+            .map(|(ch, _)| {
+                let id = u32::from(*ch);
+                format!(
+                    r#"(define-command! "probe-{id}" "" (lambda (pane) (log! 'warning "{ch}")))
+                       (bind-key! '{mode} "{ch}" "probe-{id}")"#
+                )
+            })
+            .collect();
+        let tmp = tempfile::tempdir().unwrap();
+        let mut ed = editor_from("-[x]>\n");
+        receive(&mut ed, enter);
+        run(&mut ed, tmp.path(), &source);
+        let mut ran = Vec::new();
         each_report(|ch, report, name| {
-            // A digit in Normal and Extend mode is a count.
-            if ch.is_ascii_digit() && matches!(mode, "normal" | "extend") {
+            if counts(ch) {
                 return;
             }
-            let tmp = tempfile::tempdir().unwrap();
-            let mut ed = editor_from("-[x]>\n");
-            receive(&mut ed, enter);
-            let source = format!(
-                r#"(define-command! "probe" "" (lambda (pane) (log! 'warning "probe ran")))
-                   (bind-key! '{mode} "{ch}" "probe")"#
-            );
-            run(&mut ed, tmp.path(), &source);
             receive(&mut ed, report);
-            assert_eq!(
-                log_at(&ed, Severity::Warning),
-                ["probe ran"],
-                "{mode} {name}"
-            );
+            ran.push(ch.to_string());
+            assert_eq!(warning_log(&ed), ran, "{mode} {name}");
         });
     }
 }
@@ -187,8 +177,7 @@ fn a_macro_records_it_as_itself_and_replays_it() {
         }
         assert_eq!(reg(&ed, '3'), [format!("i{ch}<esc>")], "{name}");
         ed.feed_keys([key('q'), key('3')]);
-        let text = ed.doc().text().to_string();
-        assert_eq!(text, format!("{ch}{ch}x\n"), "{name}");
+        assert_eq!(text(&ed), format!("{ch}{ch}x\n"), "{name}");
     });
 }
 
@@ -219,7 +208,7 @@ fn a_release_types_nothing() {
     for bytes in ["i", "\x1b[232:233;2:3u", "\x1b[97;1:3u"] {
         receive(&mut ed, bytes);
     }
-    assert_eq!(ed.doc().text().to_string(), "x\n");
+    assert_eq!(text(&ed), "x\n");
 }
 
 /// A character typed with Ctrl, Alt or Super held is a chord, not text.
@@ -234,6 +223,6 @@ fn a_chord_types_nothing() {
         let mut ed = editor_from("-[x]>\n");
         receive(&mut ed, "i");
         receive(&mut ed, bytes);
-        assert_eq!(ed.doc().text().to_string(), "x\n", "{bytes:?}");
+        assert_eq!(text(&ed), "x\n", "{bytes:?}");
     }
 }

@@ -449,8 +449,8 @@ fn walk_resolves_uppercase_leaf_regardless_of_incoming_shift_bit() {
         },
     );
     // A non-conformant kitty terminal delivers the uppercase codepoint
-    // with SHIFT still set (see `handle_normal`'s doc comment); a clean
-    // delivery omits it. Both must resolve to the same leaf.
+    // with SHIFT still set; a clean delivery omits it. Both must resolve to the
+    // same leaf.
     let non_conformant = KeyEvent::new(KeyCode::Char('I'), Modifiers::SHIFT);
     let clean = KeyEvent::new(KeyCode::Char('I'), Modifiers::NONE);
     assert!(matches!(

@@ -81,14 +81,7 @@ fn a_nul_inside_a_line_shows_as_a_colon_but_the_payload_keeps_it() {
 fn a_query_with_a_colon_matches_a_line_whose_nul_shows_as_one() {
     let mut ed = editor_from("-[a]>bc\n");
     open_test_picker(&mut ed, &[]);
-    for ch in "a:b".chars() {
-        let _ = ed
-            .state
-            .input
-            .picker_mut()
-            .unwrap()
-            .edit_query(key(ch).into());
-    }
+    type_chars(&mut ed, "a:b");
 
     attach_sh(&mut ed, "printf 'a\\000b\\nc\\n'", vec![0]);
 
@@ -108,12 +101,7 @@ fn a_query_with_a_colon_matches_a_line_whose_nul_shows_as_one() {
 fn coalesced_push_reranks_against_the_live_query() {
     let mut ed = editor_from("-[a]>bc\n");
     open_test_picker(&mut ed, &[]);
-    let _ = ed
-        .state
-        .input
-        .picker_mut()
-        .unwrap()
-        .edit_query(key('z').into());
+    type_chars(&mut ed, "z");
 
     attach_sh(&mut ed, "printf 'abc\\nxyz\\n'", vec![0]);
 

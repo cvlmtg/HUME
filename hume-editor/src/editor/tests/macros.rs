@@ -774,9 +774,8 @@ fn dot_inside_macro_replay_fires_drain() {
     );
 }
 
-/// A key delivered as its uppercase codepoint with SHIFT still set (per
-/// `handle_normal`'s doc comment) records as the letter, and replays as a
-/// clean press of it resolves.
+/// A key delivered as its uppercase codepoint with SHIFT still set
+/// records as the letter, and replays as a clean press of it resolves.
 #[test]
 fn macro_replay_resolves_non_conformant_shift_delivery_like_clean_press() {
     let non_conformant_i = KeyEvent::new(KeyCode::Char('I'), Modifiers::SHIFT);

@@ -29,8 +29,7 @@ fn colon_enters_command_mode_when_shift_set() {
     assert_eq!(ed.state.minibuf().unwrap().line().text(), "");
 }
 
-/// Broadening the SHIFT strip to all chars must not break the alphabetic
-/// case. `A` delivered as Char('A') + SHIFT must resolve to the `A` binding
+/// `A` delivered as Char('A') + SHIFT must resolve to the `A` binding
 /// (insert-at-line-end), entering Insert mode.
 #[test]
 fn shift_a_still_inserts_at_line_end() {
@@ -49,40 +48,6 @@ fn a_lowercase_letter_with_shift_runs_the_uppercase_binding() {
     let mut ed = editor_from("-[h]>ello world\n");
     ed.handle_key(key_shift('a'));
     assert_eq!(state(&ed), "hello world-[\n]>");
-}
-
-/// Every place that types a character reads Shift-a, reported as Char('a') +
-/// SHIFT, as `A`.
-#[test]
-fn a_lowercase_letter_with_shift_types_the_uppercase_letter() {
-    let mut ed = editor_from("-[x]>\n");
-    ed.feed_keys([key('i'), key_shift('a')]);
-    assert_eq!(state(&ed), "A-[x]>\n", "Insert mode");
-
-    let mut ed = editor_from("-[x]>\n");
-    ed.feed_keys([key('r'), key_shift('a')]);
-    assert_eq!(state(&ed), "-[A]>\n", "a character argument");
-
-    for prompt in [':', '/'] {
-        let mut ed = editor_from("-[x]>\n");
-        ed.feed_keys([key(prompt), key_shift('a')]);
-        assert_eq!(ed.state.minibuf().unwrap().line().text(), "A", "{prompt}");
-    }
-}
-
-/// A recorded macro spells the letter the key typed.
-#[test]
-fn a_macro_records_a_lowercase_letter_with_shift_as_the_uppercase_letter() {
-    let mut ed = editor_from("-[x]>\n");
-    ed.feed_keys([
-        key('Q'),
-        key('3'),
-        key('i'),
-        key_shift('a'),
-        key_esc(),
-        key('Q'),
-    ]);
-    assert_eq!(reg(&ed, '3'), vec!["iA<esc>"]);
 }
 
 /// The one-shot extend of Ctrl-Shift-w runs `W`, however the terminal
@@ -122,9 +87,7 @@ fn question_enters_search_when_shift_set() {
     assert_eq!(state(&ed), "ab -[ab]> ab\n");
 }
 
-/// Regression guard: Shift-Tab arrives as KeyCode::BackTab + SHIFT (not a
-/// Char), so the SHIFT strip must leave it untouched and the completion
-/// back-cycle stays intact.
+/// Shift-Tab, delivered as BackTab + SHIFT, cycles the completion back.
 #[test]
 fn shift_tab_still_backtab() {
     let mut ed = editor_from("-[h]>ello\n");

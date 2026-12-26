@@ -895,6 +895,18 @@ fn open_drawer_via_host(ed: &mut Editor, items: &[&str]) -> hume_core::HostToken
         .expect("drawer-show-list! must open, not read as stale")
 }
 
+/// A picker keymap entry that runs the callback `name` marks on the selected
+/// row.
+fn picker_binding(key: KeyEvent, name: &str) -> hume_scripting::host::PickerBinding {
+    hume_scripting::host::PickerBinding {
+        spec: name.to_string(),
+        key: key.into(),
+        binding: hume_scripting::host::PickerProc::OnItem(hume_scripting::Callback::for_test(
+            marker(name),
+        )),
+    }
+}
+
 /// Opens a picker over `items`, each its own payload, with `keymap` and
 /// `opts`, through `picker::open_picker` directly (bypassing Scheme).
 fn open_test_session(

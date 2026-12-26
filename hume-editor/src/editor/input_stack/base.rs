@@ -220,7 +220,7 @@ fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
         ed.state.pending.clear();
     }
 
-    // ── Key normalization ─────────────────────────────────────────────────
+    // Ctrl may stay held after a Ctrl prefix.
     if ctrl_ignored_after(ed.state.pending.keys()) {
         key = key.without(Modifiers::CONTROL);
     }

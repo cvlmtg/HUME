@@ -276,19 +276,17 @@ impl PickerSession {
         population: Population,
         mode: PickerMode,
     ) -> Result<Self, String> {
-        let keys: Vec<CanonicalKey> = keymap.iter().map(|entry| entry.key).collect();
-        for (i, key) in keys.iter().enumerate() {
-            if let Some(first) = keys[..i].iter().position(|seen| seen == key) {
+        for (i, entry) in keymap.iter().enumerate() {
+            if let Some(first) = keymap[..i].iter().find(|seen| seen.key == entry.key) {
                 return Err(format!(
                     "keymap: \"{}\" and \"{}\" name the same key",
-                    keymap[first].spec, keymap[i].spec
+                    first.spec, entry.spec
                 ));
             }
         }
-        let keymap = keys
+        let keymap = keymap
             .into_iter()
-            .zip(keymap)
-            .map(|(key, entry)| (key, entry.binding))
+            .map(|entry| (entry.key, entry.binding))
             .collect();
         let PickerCommonOpts {
             prompt,

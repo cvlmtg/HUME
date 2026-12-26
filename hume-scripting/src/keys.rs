@@ -206,18 +206,21 @@ fn parse_split_key(token: &str, modifiers: Modifiers, key_name: &str) -> Result<
     }
 
     let code = parse_key_code(key_name)?;
-    // What Shift makes of these characters depends on the keyboard layout.
+    let key = CanonicalKey::from(KeyEvent::new(code, modifiers));
+    // The canonical form lost the Shift and kept the character: what Shift
+    // makes of it depends on the keyboard layout. An uppercase letter already
+    // is what Shift types.
     if let KeyCode::Char(c) = code
         && modifiers == Modifiers::SHIFT
-        && c != ' '
-        && !c.is_ascii_alphabetic()
+        && key.modifiers().is_empty()
+        && key.code() == code
         && !c.is_uppercase()
     {
         return Err(format!(
             "key token '{token}': write the character Shift types instead, without the modifier"
         ));
     }
-    Ok(CanonicalKey::from(KeyEvent::new(code, modifiers)).key())
+    Ok(key.key())
 }
 
 /// Map a bare key name to a [`KeyCode`].
@@ -323,12 +326,11 @@ pub fn parse_key_stream(s: &str) -> Result<Vec<KeyEvent>, String> {
 
 /// The spelling `bind-key!` takes for `key`, the inverse of
 /// `parse_key_sequence` on one token: modifiers in `MODIFIER_PREFIXES`
-/// order, one name per key where the parser takes aliases. An uppercase
-/// ASCII letter's SHIFT is implied by its case, so `G | SHIFT` is `G`. Caps
-/// Lock and Num Lock are states, not modifiers, and are not spelled.
+/// order, one name per key where the parser takes aliases. `key` is spelled
+/// in its [`CanonicalKey`] form.
 pub fn key_name(key: &KeyEvent) -> String {
     let mut name = String::new();
-    push_key_name(&mut name, key);
+    push_key_name(&mut name, (*key).into());
     name
 }
 
@@ -339,9 +341,9 @@ pub fn key_name(key: &KeyEvent) -> String {
 pub fn key_stream_text(keys: &[KeyEvent]) -> String {
     let mut text = String::new();
     for key in keys {
-        let canonical = CanonicalKey::from(*key);
-        let plain = canonical.modifiers().is_empty();
-        match canonical.code() {
+        let key = CanonicalKey::from(*key);
+        let plain = key.modifiers().is_empty();
+        match key.code() {
             KeyCode::Char('<') if plain => text.push_str("<lt>"),
             KeyCode::Char(c) if plain => text.push(c),
             _ => {
@@ -355,8 +357,7 @@ pub fn key_stream_text(keys: &[KeyEvent]) -> String {
 }
 
 /// Append [`key_name`] of `key` to `out`.
-fn push_key_name(out: &mut String, key: &KeyEvent) {
-    let key = CanonicalKey::from(*key);
+fn push_key_name(out: &mut String, key: CanonicalKey) {
     let modifiers = key.modifiers();
     for (modifier, spellings) in MODIFIER_PREFIXES {
         if modifiers.contains(*modifier) {
@@ -388,7 +389,7 @@ pub fn key_sequence_name(keys: impl IntoIterator<Item = KeyEvent>) -> String {
         if !name.is_empty() {
             name.push(' ');
         }
-        push_key_name(&mut name, &key);
+        push_key_name(&mut name, key.into());
     }
     name
 }

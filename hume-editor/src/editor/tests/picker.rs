@@ -11,19 +11,9 @@ use crate::editor::input_stack::PickerSession;
 use crate::editor::input_stack::picker;
 use hume_engine::pipeline::RenderContext;
 use hume_grid::Rect;
-use hume_scripting::host::{
-    PickerBinding, PickerCommonOpts, PickerOpts, PickerProc, PickerStep, UiWrites,
-};
+use hume_scripting::host::{PickerCommonOpts, PickerOpts, PickerStep, UiWrites};
 use hume_scripting::{Rooted, ScriptValue};
 use hume_ui::picker_panel::panel_geometry;
-
-fn binding(key: KeyEvent, name: &str) -> PickerBinding {
-    PickerBinding {
-        spec: name.to_string(),
-        key: key.into(),
-        binding: PickerProc::OnItem(hume_scripting::Callback::for_test(marker(name))),
-    }
-}
 
 fn open_test_picker_with_on_close(ed: &mut Editor, items: &[&str], on_close: &str) {
     open_test_session(
@@ -262,7 +252,7 @@ fn bound_key_queues_its_binding_with_the_selected_payload_and_the_token() {
     open_test_session(
         &mut ed,
         &["one", "two"],
-        vec![binding(key_ctrl('t'), "ctrl-t")],
+        vec![picker_binding(key_ctrl('t'), "ctrl-t")],
         PickerOpts::default(),
     );
     let token = ed.state.input.picker().unwrap().token();
@@ -289,7 +279,7 @@ fn bound_key_with_nothing_matching_hands_its_binding_false() {
     open_test_session(
         &mut ed,
         &["foo", "bar"],
-        vec![binding(key_enter(), "enter")],
+        vec![picker_binding(key_enter(), "enter")],
         PickerOpts::default(),
     );
     for ch in "zzz".chars() {
@@ -308,7 +298,7 @@ fn bound_plain_character_runs_its_binding_instead_of_typing() {
     open_test_session(
         &mut ed,
         &["one"],
-        vec![binding(key('j'), "j")],
+        vec![picker_binding(key('j'), "j")],
         PickerOpts::default(),
     );
 
@@ -324,7 +314,7 @@ fn bound_backspace_runs_its_binding_instead_of_deleting() {
     open_test_session(
         &mut ed,
         &["one"],
-        vec![binding(key_backspace(), "backspace")],
+        vec![picker_binding(key_backspace(), "backspace")],
         PickerOpts::default(),
     );
     ed.feed_key(key('o'));
@@ -341,7 +331,7 @@ fn bound_ctrl_w_runs_its_binding_instead_of_deleting() {
     open_test_session(
         &mut ed,
         &["one"],
-        vec![binding(key_ctrl('w'), "ctrl-w")],
+        vec![picker_binding(key_ctrl('w'), "ctrl-w")],
         PickerOpts::default(),
     );
     ed.feed_key(key('o'));
@@ -358,7 +348,7 @@ fn a_binding_reaches_its_key_however_the_terminal_reports_case() {
     open_test_session(
         &mut ed,
         &["one"],
-        vec![binding(
+        vec![picker_binding(
             KeyEvent::new(KeyCode::Char('j'), Modifiers::SHIFT),
             "J",
         )],
@@ -374,8 +364,8 @@ fn a_binding_reaches_its_key_however_the_terminal_reports_case() {
 #[test]
 fn two_specs_naming_one_key_refuse_to_open() {
     let keymap = vec![
-        binding(key_ctrl('n'), "ctrl-n"),
-        binding(key_ctrl('n'), "c-n"),
+        picker_binding(key_ctrl('n'), "ctrl-n"),
+        picker_binding(key_ctrl('n'), "c-n"),
     ];
     let Err(err) = PickerSession::new(keymap, PickerOpts::default(), Vec::new()) else {
         panic!("a keymap naming one key twice must not open a picker");
