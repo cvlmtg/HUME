@@ -224,7 +224,7 @@ Press `z` then a second key:
 
 ## Pane prefix (`Ctrl-p`)
 
-Press `Ctrl-p` then a second key:
+Press `Ctrl-p` then a second key. You can keep `Ctrl` held for the second key: `Ctrl-p Ctrl-h` is `Ctrl-p h`.
 
 | Key | Command | Kitty | Action |
 |-----|---------|:-----:|--------|

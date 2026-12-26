@@ -202,6 +202,14 @@ fn a_bad_mode_a_bad_sequence_and_a_long_insert_binding_are_refused() {
             "unrecognised key name '<NOTAKEY>'",
         ),
         (
+            r#"(bind-key! 'normal "ctrl-p ctrl-x" "delete" #:keymap "md")"#,
+            r#"Ctrl is ignored on a key after a Ctrl key: write "ctrl-p x", not "ctrl-p ctrl-x""#,
+        ),
+        (
+            r#"(unbind-key! 'normal "ctrl-p ctrl-x" #:keymap "md")"#,
+            r#"Ctrl is ignored on a key after a Ctrl key: write "ctrl-p x", not "ctrl-p ctrl-x""#,
+        ),
+        (
             r#"(bind-key! 'normal 5 "delete" #:keymap "md")"#,
             "key: expected a string 5",
         ),

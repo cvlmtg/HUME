@@ -329,6 +329,8 @@ A key string is a whitespace-separated list of tokens. Each token is `[modifier-
 
 Examples: `"ctrl-j"`, `"shift-tab"`, `"ctrl-shift-left"`, and multi-key sequences such as `"g e"`, `"m i w"`, `"ctrl-p h"`.
 
+In a sequence, `Ctrl` is ignored on the keys after a `Ctrl` key, so it can stay held: `"ctrl-p h"` also runs for `Ctrl-p Ctrl-h`. Write those keys without `ctrl-`: `"ctrl-p ctrl-h"` is an error.
+
 ::: tip Binding the backslash key
 In Scheme string literals `\` is the escape character, so to bind the `\` key write it escaped: `"\\"`, not `"\"`:
 

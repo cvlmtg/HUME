@@ -64,8 +64,8 @@ impl Editor {
     /// Lay out [`Self::key_hints`] in the key-hint box, or clear it. Each
     /// row shows its command's [summary](MappableCommand::summary), the
     /// plugin of one not loaded yet, or why a key can't run the name; a
-    /// further group shows `+…`. The title is the keys pressed so far, as
-    /// typed.
+    /// further group shows `+…`. The title is the keys
+    /// [pressed so far](super::input_stack::base::PendingInput::pressed).
     pub(in crate::editor) fn sync_key_hints_view(&self, screen: &ScreenLayout) {
         let hints = self.key_hints();
         let view = (!hints.is_empty()).then(|| {

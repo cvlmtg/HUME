@@ -25,14 +25,40 @@ use termina::event::{KeyCode, KeyEvent, MediaKeyCode, ModifierKeyCode, Modifiers
 /// The string is a whitespace-separated list of key tokens, each
 /// `[modifier-]* key_name` as the module doc describes.
 ///
-/// Returns an error string if the sequence is empty or any token is
-/// unrecognised.
+/// Returns an error string if the sequence is empty, any token is
+/// unrecognised, or a key has a Ctrl that [`ctrl_ignored_after`] the keys
+/// before it.
 pub(crate) fn parse_key_sequence(s: &str) -> Result<Vec<KeyEvent>, String> {
     let s = s.trim();
     if s.is_empty() {
         return Err("key sequence must not be empty".to_string());
     }
-    s.split_whitespace().map(parse_single_key).collect()
+    let keys: Vec<KeyEvent> = s
+        .split_whitespace()
+        .map(parse_single_key)
+        .collect::<Result<_, _>>()?;
+    let mut plain = keys.clone();
+    for (i, key) in plain.iter_mut().enumerate() {
+        if ctrl_ignored_after(&keys[..i]) {
+            key.modifiers -= Modifiers::CONTROL;
+        }
+    }
+    if plain != keys {
+        return Err(format!(
+            "Ctrl is ignored on a key after a Ctrl key: write {:?}, not {s:?}",
+            key_sequence_name(plain)
+        ));
+    }
+    Ok(keys)
+}
+
+/// Whether Ctrl is ignored on a key that follows `prefix` in a sequence, so
+/// it can stay held after a prefix such as `Ctrl-p`. Each key of `prefix`
+/// opens a group; one of them bound under Ctrl is enough.
+pub fn ctrl_ignored_after(prefix: &[KeyEvent]) -> bool {
+    prefix
+        .iter()
+        .any(|key| key.modifiers.contains(Modifiers::CONTROL))
 }
 
 /// A key spec (`bind-key!`'s own syntax, decoded via [`parse_key_sequence`])

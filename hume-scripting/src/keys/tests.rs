@@ -53,6 +53,41 @@ fn three_key_sequence() {
     );
 }
 
+/// Each refusal names the sequence to write, without the ignored Ctrl.
+#[test]
+fn ctrl_on_a_key_after_a_ctrl_key_is_refused() {
+    for (spec, plain) in [
+        ("ctrl-p ctrl-x", "ctrl-p x"),
+        ("c-p c-X", "ctrl-p X"),
+        ("ctrl-p a ctrl-b", "ctrl-p a b"),
+        ("space ctrl-w ctrl-v", "space ctrl-w v"),
+        ("ctrl-p ctrl-alt-x", "ctrl-p alt-x"),
+    ] {
+        assert_eq!(
+            parse(spec),
+            Err(format!(
+                "Ctrl is ignored on a key after a Ctrl key: write {plain:?}, not {spec:?}"
+            ))
+        );
+    }
+}
+
+#[test]
+fn ctrl_is_kept_where_no_ctrl_key_comes_before_it() {
+    assert_eq!(
+        parse("z ctrl-f").unwrap(),
+        vec![key(KeyCode::Char('z')), ctrl(KeyCode::Char('f'))]
+    );
+    assert_eq!(
+        parse("space ctrl-w v").unwrap(),
+        vec![
+            key(KeyCode::Char(' ')),
+            ctrl(KeyCode::Char('w')),
+            key(KeyCode::Char('v')),
+        ]
+    );
+}
+
 #[test]
 fn named_key_esc() {
     assert_eq!(parse("esc").unwrap(), vec![key(KeyCode::Escape)]);

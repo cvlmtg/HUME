@@ -8,11 +8,12 @@ use hume_core::{BindMode, BufferId, Count};
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
 use hume_ops::MotionMode;
+use hume_scripting::ctrl_ignored_after;
 
 use super::super::commands::cmd_clear_search;
 use super::super::dispatch::CmdCtx;
 use super::super::error::CommandError;
-use super::super::keymap::{WalkResult, follow_up_mode};
+use super::super::keymap::{CanonicalKey, WalkResult, follow_up_mode};
 use super::super::paste_plan::PlannedPaste;
 use super::super::{Editor, EditorState};
 use super::char::{CharRead, MacroRead, read_char};
@@ -110,8 +111,8 @@ impl PendingInput {
                 || self.sequence.is_some())
     }
 
-    /// The keys as the user typed them. A kitty one-shot Ctrl prefix is
-    /// stored as its bare key, so its CONTROL comes back here.
+    /// The keys as `bind-key!` spells them, with the CONTROL of a kitty
+    /// one-shot Ctrl prefix, which is stored as its bare key.
     pub(in crate::editor) fn pressed(&self) -> impl Iterator<Item = KeyEvent> + '_ {
         let ctrl_extend = self.ctrl_extend();
         self.keys().iter().enumerate().map(move |(i, &key)| {
@@ -212,6 +213,20 @@ fn paste_over_selections(
 // ── Normal mode ───────────────────────────────────────────────────────────
 
 fn handle_normal(ed: &mut Editor, key: KeyEvent) {
+    let buffer = ed.focused_buffer_id();
+    if ed.state.pending.started_outside(buffer) {
+        ed.state.pending.clear();
+    }
+
+    // ── Ctrl held inside a Ctrl group ─────────────────────────────────────
+    // The canonical form keeps the case of a letter reported as lowercase +
+    // SHIFT, which the SHIFT normalization below would lose.
+    let key = if ctrl_ignored_after(ed.state.pending.keys()) {
+        CanonicalKey::from(KeyEvent::new(key.code, key.modifiers - Modifiers::CONTROL)).key()
+    } else {
+        key
+    };
+
     // ── Kitty SHIFT normalization ─────────────────────────────────────────
     // The kitty keyboard protocol reports shifted keys as Char('Q') / Char(':')
     // / Char('$') with Modifiers::SHIFT. DISAMBIGUATE_ESCAPE_CODES keeps the
@@ -241,11 +256,6 @@ fn handle_normal(ed: &mut Editor, key: KeyEvent) {
     } else {
         key
     };
-
-    let buffer = ed.focused_buffer_id();
-    if ed.state.pending.started_outside(buffer) {
-        ed.state.pending.clear();
-    }
 
     // ── Hard-reset on Esc ─────────────────────────────────────────────────
     if key.code == KeyCode::Escape {
