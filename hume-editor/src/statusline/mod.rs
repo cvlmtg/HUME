@@ -9,7 +9,7 @@ use hume_engine::render::Canvas;
 use crate::editor::{EditorState, MinibufView};
 use colors::EditorColors;
 use hume_core::BufferId;
-use hume_rope::width::chrome_width;
+use hume_rope::width::{ELLIPSIS, ELLIPSIS_WIDTH, chrome_width};
 use hume_scripting::host::DiagnosticCounts;
 
 pub(crate) mod colors;
@@ -497,10 +497,10 @@ fn render_statusline(
 
     // ── FilePath two-pass sizing ──────────────────────────────────────────────
     // The FilePath element is flexible: it shrinks when the row is narrow.
-    // Measure pass: render with FilePath = "" to find the total fixed width.
+    // Measure pass: render with a one-cell FilePath, so that its section has
+    // the padding and spacing of the final one, to find the total fixed width.
     // Final pass: shorten the path to the remaining budget, then render for
-    // real, but only the section(s) that actually place `FilePath`. It
-    // contributes no width to a section that doesn't contain it, so that
+    // real, but only the section(s) that actually place `FilePath`. Any other
     // section's measure-pass spans are already its final ones; re-rendering
     // it again would just reallocate every other element's `Cow` a second
     // time for an identical result.
@@ -514,26 +514,23 @@ fn render_statusline(
             pad_right(render_section(right_elems, editor, colors, ""), colors),
         )
     } else {
-        let m_left = left_section(left_elems, editor, colors, "");
-        let m_center = render_section(center_elems, editor, colors, "");
-        let m_right = pad_right(render_section(right_elems, editor, colors, ""), colors);
+        let m_left = left_section(left_elems, editor, colors, ELLIPSIS);
+        let m_center = render_section(center_elems, editor, colors, ELLIPSIS);
+        let m_right = pad_right(
+            render_section(right_elems, editor, colors, ELLIPSIS),
+            colors,
+        );
         let fixed_w = usize::from(left_x - area.x)
             + section_width(&m_left) as usize
             + section_width(&m_center) as usize
             + section_width(&m_right) as usize;
-        // `FilePath` measured as empty, but its section will show it.
-        let shown_sections = [
-            (left_elems, &m_left),
-            (center_elems, &m_center),
-            (right_elems, &m_right),
-        ]
-        .into_iter()
-        .filter(|(elems, spans)| !spans.is_empty() || elems.contains(&StatusElement::FilePath))
-        .count();
+        let shown_sections = [&m_left, &m_center, &m_right]
+            .into_iter()
+            .filter(|spans| !spans.is_empty())
+            .count();
         let gaps_w = shown_sections.saturating_sub(1) * usize::from(SECTION_GAP);
-        // Subtract 1 for the inter-element space that render_section inserts
-        // before a non-empty FilePath span (conservatively safe for all cases).
-        let budget = (area.width as usize).saturating_sub(fixed_w + gaps_w + 1);
+        // The measured path's own cell goes to the real one.
+        let budget = (area.width as usize + ELLIPSIS_WIDTH).saturating_sub(fixed_w + gaps_w);
         filepath_display = elements::file_path::shorten_path_to_width(&filepath_full, budget);
 
         let left = if left_elems.contains(&StatusElement::FilePath) {
@@ -561,24 +558,17 @@ fn render_statusline(
     let center_w = section_width(&center_spans);
     let right_w = section_width(&right_spans);
 
-    // Where the section after the left one may start, and where the one before
-    // the right one must end.
+    // Where the section after the left one may start.
     let left_fence = left_x + left_w + section_gap(&left_spans);
     let right_x = area.right().saturating_sub(right_w);
     let right_fits = right_x >= left_fence;
+    // Where the section before the right one must end.
     let right_fence = if right_fits {
         right_x.saturating_sub(section_gap(&right_spans))
     } else {
         area.right()
     };
     let room = right_fence.saturating_sub(left_fence);
-    // `Rect::centered`'s own rounding convention (bias up/left on an odd
-    // remainder) rather than a second, independently-rounded formula.
-    let center_x = Rect::new(left_fence, y, room, 1).centered(center_w, 1).x;
-    let center_fits = !center_spans.is_empty()
-        && center_w <= room
-        && center_x >= left_fence
-        && center_x + center_w <= right_fence;
 
     // Each section is bounded by whatever sits to its right: the left
     // section stops short of the right one (or at the row's end when the
@@ -589,7 +579,10 @@ fn render_statusline(
     if right_fits {
         draw_section(canvas, &right_spans, right_x, y, area.right());
     }
-    if center_fits {
+    if center_w <= room {
+        // `Rect::centered`'s own rounding convention (bias up/left on an odd
+        // remainder) rather than a second, independently-rounded formula.
+        let center_x = Rect::new(left_fence, y, room, 1).centered(center_w, 1).x;
         draw_section(canvas, &center_spans, center_x, y, right_fence);
     }
 }
@@ -605,8 +598,8 @@ pub(crate) fn render_element<'a>(
     seg: &StatusElement,
     editor: &'a HumeStatusline<'_>,
     colors: &EditorColors,
-    // Pre-computed text for the FilePath element. "" = render as empty (measure
-    // pass); any other string = use verbatim (already shortened by caller).
+    // Text for the FilePath element, used verbatim: the caller has already
+    // shortened it.
     filepath_text: &'a str,
 ) -> (Cow<'a, str>, ResolvedStyle) {
     match seg {

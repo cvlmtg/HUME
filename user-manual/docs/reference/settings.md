@@ -197,14 +197,7 @@ Available elements:
 | `"ReadOnly"` | `[RO]` indicator |
 | `"Diagnostics"` | Error and warning counts from the language server, at or above `lsp-diagnostics-min-severity` |
 
-The default is equivalent to:
-
-```scheme
-(configure-statusline!
-  '("Position" "FilePath" "Language" "ReadOnly" "DirtyIndicator")
-  '()
-  '("Pipe" "MacroRecording" "SearchMatches" "Selections" "Diagnostics" "Zoom" "KittyProtocol" "Separator" "Mode"))
-```
+See [Statusline](../configuration.md#statusline) in Configuration for the default layout.
 
 ### Custom elements
 

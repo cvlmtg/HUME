@@ -10,7 +10,7 @@ use hume_rope::width::{ELLIPSIS, ELLIPSIS_WIDTH, chrome_width, truncate_to_width
 
 /// The `FilePath` element does not implement [`super::StatuslineElement`]:
 /// its content isn't read from `Editor` directly, but computed externally by
-/// `render_statusline`'s two-pass sizing pass (measure with `""`, then
+/// `render_statusline`'s two-pass sizing pass (measure with a one-cell path, then
 /// [`shorten_path_to_width`] against the remaining budget) and handed in as
 /// `filepath_text`.
 pub(in crate::statusline) fn render<'a>(

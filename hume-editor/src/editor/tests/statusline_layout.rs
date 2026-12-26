@@ -25,11 +25,8 @@ fn sections_never_touch_at_any_width() {
         "Selections|FilePath|Mode",
         "Selections||FilePath",
     ] {
-        let (text, sels) = parse_state("-{a}>\n-[b]>\n");
-        let mut ed = Editor::for_testing_file(
-            test_fixtures::testing::state(text, sels),
-            crate::editor::buffer::BufferFile::at("/some/dir/long_file_name.txt"),
-        );
+        let mut ed = editor_with_path("a\nb\n", "/some/dir/long_file_name.txt");
+        select_marked(&mut ed, "-{a}>\n-[b]>\n");
         run_set(&mut ed, &format!("global statusline={sections}")).expect("valid sections");
 
         let mut shown = 0;
@@ -56,4 +53,14 @@ fn a_shortened_path_leaves_one_blank_cell_before_the_right_section() {
     run_set(&mut ed, "global statusline=FilePath||Mode").expect("valid sections");
     let row = statusline_row(&mut ed, 24);
     assert!(row.contains("… NOR"), "got {row:?}");
+}
+
+/// With nothing beside it, a shortened path in the center takes the whole row.
+#[test]
+fn a_shortened_path_alone_in_the_center_fills_the_row() {
+    let mut ed = editor_with_path("a\n", "/some/dir/long_file_name.txt");
+    run_set(&mut ed, "global statusline=|FilePath|").expect("valid sections");
+    // `/s/d/long_file_name.txt` is 23 cells, one more than the row.
+    let row = statusline_row(&mut ed, 22);
+    assert_eq!(row.trim(), row, "blank cell at an edge");
 }

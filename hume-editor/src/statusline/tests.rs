@@ -629,23 +629,6 @@ fn diagnostics_element_idle_with_no_diagnostics_is_empty() {
     assert!(text.is_empty(), "expected empty, got {text:?}");
 }
 
-// ── center_x arithmetic ───────────────────────────────────────────────────
-
-#[test]
-fn center_x_does_not_overflow_when_wider_than_the_gap() {
-    // `render_statusline` computes `center_x` via `Rect::centered` on a
-    // `room`-wide span; when `center_w` exceeds it, `centered` clamps its own
-    // width to `room` rather than the caller's, so this must not panic and
-    // must never place `center_x` before `left_fence`, the same safety
-    // `center_fits`'s separate `center_w <= room` check relies on rather than
-    // trusting this arithmetic to reject an oversized `center_w` itself.
-    let left_fence: u16 = 5;
-    let room: u16 = 2;
-    let center_w: u16 = 10;
-    let center_x = Rect::new(left_fence, 0, room, 1).centered(center_w, 1).x;
-    assert!(center_x >= left_fence);
-}
-
 // ── shorten_path_to_width ─────────────────────────────────────────────────
 
 #[test]
