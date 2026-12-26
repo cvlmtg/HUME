@@ -415,10 +415,8 @@ fn multiline_search_match_splits_into_per_line_highlight_spans() {
     // Every span shares the one search-match scope (`ScopedHighlighter`
     // carries it per-span now, not fixed on the provider), dropped here
     // since this test is about span geometry, not scope resolution.
-    let matches: Vec<(usize, usize, usize)> = pane_highlights(&ed, pid, HighlightTier::SearchMatch)
-        .into_iter()
-        .map(|(line, start, end, _)| (line.index(), start.index(), end.index()))
-        .collect();
+    let matches: Vec<(usize, usize, usize)> =
+        pane_highlight_bytes(&ed, pid, HighlightTier::SearchMatch);
     assert_eq!(
         matches,
         vec![(0, 2, 3), (1, 0, 3)],

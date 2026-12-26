@@ -798,14 +798,14 @@ pub fn advance_byte_point(row: usize, byte_col: ByteCol, inserted: &str) -> (usi
     }
 }
 
-/// Yield `(line, byte_start, byte_end)` for each line the *non-empty*
-/// `range` char range covers at least one char of content on, clipped to
-/// that line's own content (up to but excluding its trailing `\n`). Caller
-/// must check `!range.is_empty()` first.
+/// Yield each line the char range `range` covers at least one char of
+/// content on, with the bytes it covers there, clipped to that line's own
+/// content (up to but excluding its trailing `\n`). An empty range yields
+/// nothing.
 ///
-/// A single-line range yields one triple, byte-identical to converting
+/// A single-line range yields one item, byte-identical to converting
 /// `range.start`/`range.end` directly with [`char_to_line_byte`]. A
-/// multi-line range yields one triple per line it covers content on. The
+/// multi-line range yields one item per line it covers content on. The
 /// clip point is the `\n` char's own position, not
 /// [`next_line_start`]. The latter is the *next* line's start, which
 /// `char_to_line_byte` would resolve to the wrong line (byte 0 of the line
@@ -822,14 +822,13 @@ pub fn advance_byte_point(row: usize, byte_col: ByteCol, inserted: &str) -> (usi
 pub fn line_segments(
     rope: &Rope,
     range: ExclusiveRange<CharOffset>,
-) -> impl Iterator<Item = (ContentLine, ByteCol, ByteCol)> + '_ {
+) -> impl Iterator<Item = (ContentLine, ExclusiveRange<ByteCol>)> + '_ {
     // Converts the exclusive bound to the range's own last char, only to
     // find which *line* that char is on (`char_to_line` below), never used
     // as a cursor or slice position, so landing mid-cluster (a combining
-    // mark can't cross the line it's on) is harmless here. Never underflows:
-    // the caller-checked `!range.is_empty()` precondition puts `range.end`
-    // at `>= 1`.
-    let last_char = range.end.retreat(1);
+    // mark can't cross the line it's on) is harmless here. Saturating for an
+    // empty range at the text's start.
+    let last_char = range.end.retreat_saturating(1);
     let start_line = rope.char_to_line(range.start.index());
     let end_line = rope.char_to_line(last_char.index());
     (start_line..=end_line).filter_map(move |line_idx| {
@@ -849,7 +848,10 @@ pub fn line_segments(
         let line_start_byte = rope.line_to_byte(line_idx);
         let byte_start = rope.char_to_byte(seg_start.index()) - line_start_byte;
         let byte_end = rope.char_to_byte(seg_end.index()) - line_start_byte;
-        Some((line, ByteCol::new(byte_start), ByteCol::new(byte_end)))
+        Some((
+            line,
+            ExclusiveRange::new(ByteCol::new(byte_start), ByteCol::new(byte_end)),
+        ))
     })
 }
 

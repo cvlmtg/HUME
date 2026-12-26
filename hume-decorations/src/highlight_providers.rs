@@ -20,10 +20,17 @@ use hume_rope::column::ByteCol;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::ExclusiveRange;
 
-/// Shared per-frame highlight data carrying a per-range scope:
-/// `(line_idx, byte_start, byte_end, scope)`, written once per frame and read
-/// during the engine's per-line render loop.
-pub(crate) type ScopedHighlightRanges = SharedSlot<Vec<(ContentLine, ByteCol, ByteCol, ScopeId)>>;
+/// The `bytes` of `line` drawn in `scope`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineHighlight {
+    pub line: ContentLine,
+    pub bytes: ExclusiveRange<ByteCol>,
+    pub scope: ScopeId,
+}
+
+/// Shared per-frame highlights, sorted by line, written once per frame and
+/// read during the engine's per-line render loop.
+pub(crate) type SharedHighlights = SharedSlot<Vec<LineHighlight>>;
 
 /// The highlight buffers every pane owns beside its extra highlights, which
 /// [`crate::TextDecorationHandles`] holds.
@@ -34,9 +41,9 @@ pub(crate) type ScopedHighlightRanges = SharedSlot<Vec<(ContentLine, ByteCol, By
 /// other pane's rendering.
 #[derive(Default)]
 pub(crate) struct PaneHighlights {
-    pub(crate) bracket: ScopedHighlightRanges,
-    pub(crate) search: ScopedHighlightRanges,
-    pub(crate) diagnostics: ScopedHighlightRanges,
+    pub(crate) bracket: SharedHighlights,
+    pub(crate) search: SharedHighlights,
+    pub(crate) diagnostics: SharedHighlights,
 }
 
 /// Highlights a set of byte ranges at a fixed tier, each carrying its own
@@ -50,8 +57,7 @@ pub(crate) struct PaneHighlights {
 /// diagnostics/extra.
 pub(crate) struct ScopedHighlighter {
     pub(crate) tier: HighlightTier,
-    /// Shared data: `(line_idx, byte_start, byte_end, scope)` for each highlight.
-    pub(crate) data: ScopedHighlightRanges,
+    pub(crate) data: SharedHighlights,
 }
 
 impl DecorationSource for ScopedHighlighter {
@@ -61,16 +67,16 @@ impl DecorationSource for ScopedHighlighter {
 
     fn decorations_for_line(&self, line_idx: ContentLine, out: &mut Vec<Decoration>) {
         let data = self.data.read();
-        let start = data.partition_point(|&(l, _, _, _)| l < line_idx);
-        for &(l, byte_start, byte_end, scope) in &data[start..] {
-            if l != line_idx {
-                break;
-            }
-            out.push(Decoration::Highlight {
-                range: ExclusiveRange::new(byte_start, byte_end),
-                scope,
-                tier: self.tier,
-            });
-        }
+        let start = data.partition_point(|highlight| highlight.line < line_idx);
+        out.extend(
+            data[start..]
+                .iter()
+                .take_while(|highlight| highlight.line == line_idx)
+                .map(|highlight| Decoration::Highlight {
+                    range: highlight.bytes,
+                    scope: highlight.scope,
+                    tier: self.tier,
+                }),
+        );
     }
 }

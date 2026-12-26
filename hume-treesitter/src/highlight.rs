@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use hume_editing::string_literal::StringLiteral;
 use hume_editing::text::BufferText;
+use hume_engine::interval_sweep::{SpanSweep, TieBreak};
 use hume_engine::theme::{ScopeRegistry, fallback_chain};
 use hume_engine::types::ScopeId;
 use hume_rope::column::ByteCol;
@@ -224,10 +225,9 @@ impl TreeSitterHighlighter {
     }
 
     /// Append `layer`'s raw (line-relative) highlight intervals for the
-    /// line at `line_start..line_end` into `raw`, tagged with the layer's
-    /// depth for `flatten_overlaps`'s depth-first priority. Does not flatten
-    /// overlaps; the caller merges every layer covering the line before
-    /// flattening once.
+    /// line starting at `line_start` into `sweep`, ranked by the layer's
+    /// depth. Does not flatten overlaps; the caller merges every layer
+    /// covering the line before flattening once.
     ///
     /// A capture whose pattern's `#is?`/`#is-not? local` disagrees with the
     /// layer's locals is left out. Each resolved local reference starting on
@@ -240,9 +240,8 @@ impl TreeSitterHighlighter {
     /// `(list . (symbol) @keyword)`. `matches()` yields matches ordered by
     /// each match's root node, so a list-rooted `@keyword` match (root at
     /// the opening paren) is emitted before the symbol-rooted `@variable`
-    /// match nested inside it, and `flatten_overlaps`'s last-pushed-wins
-    /// same-range tiebreak then picks `@variable`, silently losing every
-    /// keyword/function capture. `captures()` yields captures ordered by
+    /// match nested inside it, and the sweep's `TieBreak::LastPushed`
+    /// then picks `@variable`, losing every keyword/function capture. `captures()` yields captures ordered by
     /// node position with pattern order as the same-position tiebreak,
     /// the precedence the queries are written for.
     pub(crate) fn collect_line_spans(
@@ -251,7 +250,7 @@ impl TreeSitterHighlighter {
         rope: &ropey::Rope,
         line_start: usize,
         window: Range<usize>,
-        raw: &mut Vec<(ByteCol, ByteCol, u8, ScopeId)>,
+        sweep: &mut SpanSweep<u8>,
     ) {
         let mut cursor = self.cursor.lock().expect("query cursor lock poisoned");
         cursor.set_byte_range(window.clone());
@@ -266,12 +265,11 @@ impl TreeSitterHighlighter {
             let start = abs_start.max(window.start);
             let end = abs_end.min(window.end);
             if start < end {
-                raw.push((
+                let bytes = ExclusiveRange::new(
                     ByteCol::new(start - line_start),
                     ByteCol::new(end - line_start),
-                    layer.depth,
-                    scope,
-                ));
+                );
+                sweep.push(bytes, layer.depth, scope);
             }
         };
         let mut captures = cursor.captures(&self.query, root, RopeProvider(rope));
@@ -323,15 +321,10 @@ pub fn string_literals(
 /// `line_idx`, each cut to it, across every syntax layer that covers the
 /// line.
 ///
-/// Collects each covering layer's raw captures (tagged with the layer's
-/// depth) then flattens once via [`hume_engine::interval_sweep::flatten_overlapping_spans`]
-/// (`TieBreak::LastPushed`: deepest layer wins, then last-opened within the
-/// same depth: `stack` stays sorted ascending by `(depth, seq)`, so
-/// `stack.last()` is always the highest-priority active span regardless of
-/// collection order; a nested injection's captures can be collected before
-/// or after its parent's, only `depth` determines priority). `raw`/`stack`/
-/// `events` are caller-owned scratch (`Syntax`'s `FlattenScratch`), cleared
-/// on entry.
+/// Collects each covering layer's raw captures, ranked by the layer's depth,
+/// then flattens them once through `sweep`, the caller's to reuse across
+/// lines. The deepest layer wins, whichever layer was collected first, and
+/// within one depth the last capture collected.
 ///
 /// Every call runs the query from the tree root, clipped by
 /// `set_byte_range` to the window, rather than batching one query per
@@ -343,20 +336,15 @@ pub fn string_literals(
 /// flattened; the query cursor still steps every child of each node it
 /// descends, so a line that is one flat node of many children costs a step
 /// per child whatever the window.
-// Each argument is a separate input or a caller-owned scratch buffer.
-#[allow(clippy::too_many_arguments)]
 pub fn layer_highlights_for_line(
     layers: &SyntaxLayers,
     line_idx: hume_rope::line::ContentLine,
     window: ExclusiveRange<ByteCol>,
     rope: &ropey::Rope,
-    raw: &mut Vec<(ByteCol, ByteCol, u8, ScopeId)>,
-    stack: &mut Vec<(u8, u32, ScopeId)>,
-    events: &mut Vec<(ByteCol, bool, u32, u8, ScopeId)>,
+    sweep: &mut SpanSweep<u8>,
     out: &mut Vec<(ExclusiveRange<ByteCol>, ScopeId)>,
 ) {
     let (line, covering) = layers.covering_line(rope, line_idx);
-    raw.clear();
     // Cut to the line's content, its newline excluded. An empty byte range
     // is tree-sitter's "no range": the whole tree.
     let Some(window) = window.intersection(hume_rope::lines::line_bytes(rope, line_idx)) else {
@@ -367,16 +355,10 @@ pub fn layer_highlights_for_line(
         layer
             .bundle
             .highlighter
-            .collect_line_spans(layer, rope, line.start, window.clone(), raw);
+            .collect_line_spans(layer, rope, line.start, window.clone(), sweep);
     }
 
-    hume_engine::interval_sweep::flatten_overlapping_spans(
-        raw,
-        stack,
-        events,
-        out,
-        hume_engine::interval_sweep::TieBreak::LastPushed,
-    );
+    sweep.flatten_into(TieBreak::LastPushed, out);
 }
 
 #[cfg(test)]

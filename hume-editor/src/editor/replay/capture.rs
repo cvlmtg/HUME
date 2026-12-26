@@ -131,7 +131,7 @@ pub(in crate::editor) struct DotCapture {
 /// borrowed from the input stack; a broken chain comes back as the warning
 /// to report.
 pub(in crate::editor) fn finalize_dot_capture(
-    recording: &mut Option<Recording>,
+    recording: &mut Option<Box<Recording>>,
     session: &InsertSession,
     cap: DotCapture,
 ) -> Result<(), String> {

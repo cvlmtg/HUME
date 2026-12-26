@@ -21,6 +21,7 @@ use crate::editor::pane_state::PaneView;
 use crate::editor::search::SearchPattern;
 use crate::editor::settings::EditorSettings;
 use hume_core::{BufferId, ConfigOrigin, Count, GrammarSource, PaneId, QueryFiles, Severity};
+use hume_decorations::LineHighlight;
 use hume_editing::selection::{EditView, SelectionSet};
 use hume_editing::text::BufferText;
 use hume_engine::pipeline::EngineView;
@@ -1274,13 +1275,32 @@ fn pane_highlights(
     ed: &Editor,
     pid: PaneId,
     tier: hume_engine::providers::HighlightTier,
-) -> Vec<(
-    hume_rope::line::ContentLine,
-    hume_rope::column::ByteCol,
-    hume_rope::column::ByteCol,
-    ScopeId,
-)> {
+) -> Vec<LineHighlight> {
     ed.state.panes.entries[pid].render.highlights(tier)
+}
+
+/// [`pane_highlights`] without their scopes, as `(line, start byte, end
+/// byte)`.
+fn pane_highlight_bytes(
+    ed: &Editor,
+    pid: PaneId,
+    tier: hume_engine::providers::HighlightTier,
+) -> Vec<(usize, usize, usize)> {
+    pane_highlights(ed, pid, tier)
+        .into_iter()
+        .map(|LineHighlight { line, bytes, .. }| {
+            (line.index(), bytes.start.index(), bytes.end.index())
+        })
+        .collect()
+}
+
+/// The highlight of bytes `start..end` of `line` in `scope`.
+fn line_highlight(line: usize, start: usize, end: usize, scope: ScopeId) -> LineHighlight {
+    LineHighlight {
+        line: hume_rope::line::ContentLine::new(line),
+        bytes: hume_rope::offset::ExclusiveRange::new(bc(start), bc(end)),
+        scope,
+    }
 }
 
 /// The sign column's gutter width for pane `pid`.

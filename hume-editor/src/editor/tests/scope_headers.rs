@@ -1364,10 +1364,7 @@ fn header_row_above_the_viewport_draws_search_and_diagnostic_highlights() {
 
 /// The search-match mirror of `pid` as `(line, start byte, end byte)`.
 fn search_match_pieces(ed: &Editor, pid: PaneId) -> Vec<(usize, usize, usize)> {
-    pane_highlights(ed, pid, hume_engine::providers::HighlightTier::SearchMatch)
-        .into_iter()
-        .map(|(line, start, end, _)| (line.index(), start.index(), end.index()))
-        .collect()
+    pane_highlight_bytes(ed, pid, hume_engine::providers::HighlightTier::SearchMatch)
 }
 
 /// A match that starts on a line the header rows cover still paints its
@@ -1450,7 +1447,7 @@ fn paint_mirrors_cover_at_most_the_viewport_plus_one_row_and_the_header_lines() 
         .render
         .highlights(hume_engine::providers::HighlightTier::Extra)
         .iter()
-        .map(|&(line, ..)| line.index())
+        .map(|span| span.line.index())
         .collect();
     covered.dedup();
 

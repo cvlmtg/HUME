@@ -1,24 +1,22 @@
 use super::*;
 use std::cmp::Reverse;
 
-fn run<R: Ord + Copy>(raw: Vec<(usize, usize, R, u16)>) -> Vec<(usize, usize, u16)> {
+fn run<R: Ord + Copy + Default>(raw: Vec<(usize, usize, R, u16)>) -> Vec<(usize, usize, u16)> {
     run_tb(raw, TieBreak::LastPushed)
 }
 
-fn run_tb<R: Ord + Copy>(
+fn run_tb<R: Ord + Copy + Default>(
     raw: Vec<(usize, usize, R, u16)>,
     tie_break: TieBreak,
 ) -> Vec<(usize, usize, u16)> {
-    let mut raw = raw
-        .into_iter()
-        .map(|(start, end, rank, scope)| (ByteCol::new(start), ByteCol::new(end), rank, scope))
-        .collect();
-    let mut stack = Vec::new();
-    let mut events = Vec::new();
+    let mut sweep = SpanSweep::default();
+    for (start, end, rank, scope) in raw {
+        sweep.push(bytes(start, end), rank, ScopeId(scope));
+    }
     let mut out = Vec::new();
-    flatten_overlapping_spans(&mut raw, &mut stack, &mut events, &mut out, tie_break);
+    sweep.flatten_into(tie_break, &mut out);
     out.into_iter()
-        .map(|(range, scope)| (range.start.index(), range.end.index(), scope))
+        .map(|(range, ScopeId(scope))| (range.start.index(), range.end.index(), scope))
         .collect()
 }
 
@@ -95,31 +93,16 @@ fn disjoint_spans_leave_the_gap_unemitted() {
 }
 
 #[test]
-fn scratch_reuse_across_calls_leaves_no_stale_events() {
-    let mut stack = Vec::new();
-    let mut events = Vec::new();
+fn a_second_flattening_sees_none_of_the_first_ones_spans() {
+    let mut sweep = SpanSweep::default();
     let mut out = Vec::new();
 
-    let mut first: Vec<(ByteCol, ByteCol, u8, u16)> =
-        vec![(ByteCol::new(0), ByteCol::new(3), 0, 0)];
-    flatten_overlapping_spans(
-        &mut first,
-        &mut stack,
-        &mut events,
-        &mut out,
-        TieBreak::LastPushed,
-    );
-    assert_eq!(out, vec![(bytes(0, 3), 0)]);
+    sweep.push(bytes(0, 3), 0u8, ScopeId(0));
+    sweep.flatten_into(TieBreak::LastPushed, &mut out);
+    assert_eq!(out, vec![(bytes(0, 3), ScopeId(0))]);
 
     out.clear();
-    let mut second: Vec<(ByteCol, ByteCol, u8, u16)> =
-        vec![(ByteCol::new(10), ByteCol::new(12), 0, 1)];
-    flatten_overlapping_spans(
-        &mut second,
-        &mut stack,
-        &mut events,
-        &mut out,
-        TieBreak::LastPushed,
-    );
-    assert_eq!(out, vec![(bytes(10, 12), 1)]);
+    sweep.push(bytes(10, 12), 0, ScopeId(1));
+    sweep.flatten_into(TieBreak::LastPushed, &mut out);
+    assert_eq!(out, vec![(bytes(10, 12), ScopeId(1))]);
 }

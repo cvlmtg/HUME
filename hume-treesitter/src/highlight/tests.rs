@@ -1,5 +1,3 @@
-use hume_engine::interval_sweep::{TieBreak, flatten_overlapping_spans};
-
 use super::*;
 use crate::test_support::fixture_highlights;
 
@@ -8,8 +6,8 @@ fn s(n: u16) -> ScopeId {
 }
 
 /// Run the shared sweep (`hume_engine::interval_sweep`) the same way
-/// `layer_highlights_for_line` does (`TieBreak::LastPushed`, `(start, end,
-/// depth, scope)` field order), with every interval at depth 0
+/// `layer_highlights_for_line` does (`TieBreak::LastPushed`),
+/// with every interval at depth 0
 /// (single-layer, as with no injections). `d()` below builds
 /// multi-depth input for the depth-priority tests. Pins tree-sitter's
 /// depth-priority *semantics* against the shared implementation. This crate
@@ -19,20 +17,12 @@ fn run(raw: Vec<(usize, usize, ScopeId)>) -> Vec<(usize, usize, ScopeId)> {
 }
 
 fn run_d(raw: Vec<(usize, usize, ScopeId, u8)>) -> Vec<(usize, usize, ScopeId)> {
-    let mut raw: Vec<(ByteCol, ByteCol, u8, ScopeId)> = raw
-        .into_iter()
-        .map(|(s, e, scope, d)| (ByteCol::new(s), ByteCol::new(e), d, scope))
-        .collect();
-    let mut stack = Vec::new();
-    let mut events = Vec::new();
+    let mut sweep = SpanSweep::default();
+    for (start, end, scope, depth) in raw {
+        sweep.push(bytes(start, end), depth, scope);
+    }
     let mut out = Vec::new();
-    flatten_overlapping_spans(
-        &mut raw,
-        &mut stack,
-        &mut events,
-        &mut out,
-        TieBreak::LastPushed,
-    );
+    sweep.flatten_into(TieBreak::LastPushed, &mut out);
     out.into_iter()
         .map(|(range, scope)| (range.start.index(), range.end.index(), scope))
         .collect()
@@ -108,36 +98,18 @@ fn same_start_three_way_tie_resolves_by_seq() {
 }
 
 #[test]
-fn scratch_reuse_across_calls_leaves_no_stale_events() {
-    // `events`/`stack` are caller-owned scratch reused
-    // across calls (mirroring TsState in the real highlighter). A second,
-    // disjoint call through the same scratch must not see the first
-    // call's intervals leak through.
-    let mut stack = Vec::new();
-    let mut events = Vec::new();
+fn a_second_line_sees_none_of_the_first_ones_spans() {
+    // `Syntax` reuses one sweep across lines and frames.
+    let mut sweep = SpanSweep::default();
     let mut out = Vec::new();
 
-    let mut first: Vec<(ByteCol, ByteCol, u8, ScopeId)> =
-        vec![(ByteCol::new(0), ByteCol::new(3), 0, s(0))];
-    flatten_overlapping_spans(
-        &mut first,
-        &mut stack,
-        &mut events,
-        &mut out,
-        TieBreak::LastPushed,
-    );
+    sweep.push(bytes(0, 3), 0u8, s(0));
+    sweep.flatten_into(TieBreak::LastPushed, &mut out);
     assert_eq!(out, vec![(bytes(0, 3), s(0))]);
 
     out.clear();
-    let mut second: Vec<(ByteCol, ByteCol, u8, ScopeId)> =
-        vec![(ByteCol::new(10), ByteCol::new(12), 0, s(1))];
-    flatten_overlapping_spans(
-        &mut second,
-        &mut stack,
-        &mut events,
-        &mut out,
-        TieBreak::LastPushed,
-    );
+    sweep.push(bytes(10, 12), 0, s(1));
+    sweep.flatten_into(TieBreak::LastPushed, &mut out);
     assert_eq!(out, vec![(bytes(10, 12), s(1))]);
 }
 

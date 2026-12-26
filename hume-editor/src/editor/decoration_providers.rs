@@ -4,17 +4,21 @@
 //! Driven by `prepare_frame`'s decoration syncs, and for the providers that
 //! change layout also by `Editor::settle_views` before each input.
 
+use std::cmp::Reverse;
+
 use hume_core::{BufferId, DiagSeverity, PaneId, Side};
+use hume_engine::interval_sweep::{SpanSweep, TieBreak};
 use hume_engine::pipeline::{PaneSize, SettledRows};
 use hume_engine::scope_headers::PaintedText;
 use hume_engine::theme::{CURSOR_MATCH, CURSOR_MATCH_SEARCH, diagnostic_scopes, ui_scopes};
 use hume_engine::types::EditorMode;
 
 use super::Editor;
-use hume_decorations::{Anchored, ConcealEntry, ConcealEntrySpan, ExtraHighlightEntry};
+use hume_decorations::{
+    Anchored, ConcealEntry, ConcealEntrySpan, ExtraHighlightEntry, LineHighlight,
+};
 use hume_engine::providers::{Conceal, ConcealSpan, conceal_ranges_overlap};
 use hume_ops::pair::{matching_bracket, matching_bracket_beside};
-use hume_rope::column::ByteCol;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange, InclusiveRange};
 
@@ -207,11 +211,11 @@ impl Editor {
             let mut spans = Vec::new();
             for range in p.painted.lines().map(|painted| painted.chars) {
                 for piece in range.clip_sorted(matches, |span| span.chars()) {
-                    push_match_highlight_lines(text, piece, search_scope, &mut spans);
+                    spans.extend(line_highlights(text, piece, search_scope));
                 }
             }
             // The provider reads by line: painted lines come in text order.
-            debug_assert!(spans.is_sorted_by_key(|&(line, start, ..)| (line, start)));
+            debug_assert!(spans.is_sorted_by_key(|span| (span.line, span.bytes.start)));
             self.state.panes.entries[pid].render.set_search(spans);
         }
 
@@ -232,7 +236,7 @@ impl Editor {
         let text = self.doc().text();
         let pbs = self.state.panes.entries.shown(&self.view.panes, focused);
         let primary = pbs.view(text).primary();
-        let partner_span = panes
+        let partner = panes
             .iter()
             .find(|p| p.pid == focused)
             .and_then(|p| p.painted.body_hull())
@@ -247,15 +251,12 @@ impl Editor {
                 // The whole cluster holding the partner bracket, which never
                 // holds a line break, so it is one segment.
                 let cluster = hume_rope::cluster::ClusterRange::of(text.full_slice(), match_pos);
-                text.columns().segments(cluster.chars()).next()
+                line_highlights(text, cluster.chars(), bracket_scope).next()
             });
-        if let Some((line, byte, byte_end)) = partner_span {
-            self.state.panes.entries[focused].render.set_bracket(Some((
-                line,
-                byte,
-                byte_end,
-                bracket_scope,
-            )));
+        if partner.is_some() {
+            self.state.panes.entries[focused]
+                .render
+                .set_bracket(partner);
         }
 
         // ── Diagnostic + extra highlights — every pane ───────────────────────
@@ -289,20 +290,18 @@ impl Editor {
                             .for_range_unsorted(bid, hull, floor)
                     });
                     for d in painted {
+                        // The most severe diagnostic wins an overlap.
+                        let priority = d.severity.rank();
+                        let scope = diag_scopes[usize::from(priority)];
                         for piece in p.painted.clip(ExclusiveRange::new(d.start, d.end)) {
-                            // The most severe diagnostic wins an overlap.
-                            push_priority_highlight_lines(
-                                text,
-                                piece,
-                                d.severity.rank(),
-                                diag_scopes[usize::from(d.severity.rank())],
-                                &mut raw,
+                            raw.extend(
+                                line_highlights(text, piece, scope).map(|span| (priority, span)),
                             );
                         }
                     }
                     let mut spans = flatten_priority_overlaps(raw);
                     if !on_insert_line {
-                        spans.retain(|&(line, ..)| Some(line) != p.insert_line);
+                        spans.retain(|span| Some(span.line) != p.insert_line);
                     }
                     spans
                 };
@@ -649,7 +648,7 @@ pub(in crate::editor) fn extra_highlight_spans<'e, I>(
     text: &hume_editing::text::BufferText,
     entries: impl IntoIterator<Item = &'e ExtraHighlightEntry>,
     shown: impl Fn(ExclusiveRange<CharOffset>) -> I,
-) -> Vec<(ContentLine, ByteCol, ByteCol, hume_engine::types::ScopeId)>
+) -> Vec<LineHighlight>
 where
     I: Iterator<Item = ExclusiveRange<CharOffset>>,
 {
@@ -663,7 +662,7 @@ where
     pieces.sort_by_key(|&(start, ..)| start);
     let mut raw = Vec::new();
     for (_, piece, scope) in pieces {
-        push_priority_highlight_lines(text, piece, 0, scope, &mut raw);
+        raw.extend(line_highlights(text, piece, scope).map(|span| (0, span)));
     }
     flatten_priority_overlaps(raw)
 }
@@ -714,131 +713,51 @@ pub(in crate::editor) fn first_per_line<T>(
     by_line
 }
 
-/// Push one `(line, byte_start, byte_end, scope)` quadruple per line `range`
-/// touches, all sharing `scope`. See [`ColumnView::segments`](hume_editing::text::ColumnView::segments).
-fn push_match_highlight_lines(
+/// `range` drawn in `scope`, as one highlight per line it covers content on.
+fn line_highlights(
     text: &hume_editing::text::BufferText,
     range: ExclusiveRange<CharOffset>,
     scope: hume_engine::types::ScopeId,
-    data: &mut Vec<(
-        hume_rope::line::ContentLine,
-        ByteCol,
-        ByteCol,
-        hume_engine::types::ScopeId,
-    )>,
-) {
-    if range.is_empty() {
-        return;
-    }
-    data.extend(
-        text.columns()
-            .segments(range)
-            .map(|(l, s, e)| (l, s, e, scope)),
-    );
+) -> impl Iterator<Item = LineHighlight> + '_ {
+    text.columns()
+        .segments(range)
+        .map(move |(line, bytes)| LineHighlight { line, bytes, scope })
 }
 
-/// Push one `(line, byte_start, byte_end, priority, scope)` quintuple per
-/// line `range` touches. See [`ColumnView::segments`](hume_editing::text::ColumnView::segments); `priority` and `scope` are
-/// carried through unchanged for [`flatten_priority_overlaps`] to resolve
-/// same-line overlaps from (lower `priority` wins; see that function).
-fn push_priority_highlight_lines(
-    text: &hume_editing::text::BufferText,
-    range: ExclusiveRange<CharOffset>,
-    priority: u8,
-    scope: hume_engine::types::ScopeId,
-    data: &mut Vec<(
-        hume_rope::line::ContentLine,
-        ByteCol,
-        ByteCol,
-        u8,
-        hume_engine::types::ScopeId,
-    )>,
-) {
-    if range.is_empty() {
-        return;
-    }
-    data.extend(
-        text.columns()
-            .segments(range)
-            .map(|(l, s, e)| (l, s, e, priority, scope)),
-    );
-}
-
-/// Flattens overlapping same-line `(start, end, priority, scope)` spans
-/// (already split per-line by [`push_priority_highlight_lines`]) into the
+/// Flattens overlapping highlights, each given with its priority, into the
 /// sorted, non-overlapping sequence the engine's `Decoration::Highlight`
 /// contract requires: a single source's own output must not overlap itself
 /// (cross-tier layering, e.g. diagnostics vs. search matches, is
 /// handled automatically by the engine's per-tier `HighlightStack`; this
 /// only resolves overlaps *within* one tier, e.g. two diagnostics on the
-/// same line). One line's worth of spans at a time through
-/// [`hume_engine::interval_sweep::flatten_overlapping_spans`], the same
-/// event-sweep `hume-treesitter/src/highlight.rs` uses for nested injection
-/// layers. `Reverse<priority>` makes "lower priority number wins" read as
-/// "highest rank wins" with no inversion arithmetic. Of two spans of one
-/// priority, the one starting earlier wins, and of two starting together
-/// the one pushed to `raw` first: `raw` is sorted stably by start, then
-/// swept with `TieBreak::FirstPushed`, pinned by
-/// `overlapping_extra_highlights_from_two_sources_resolve_alphabetically`
-/// (`raw`'s push order comes from `extra_highlights_starting_before`'s
-/// ascending source-name order). `raw` need not be pre-sorted.
+/// same line).
 ///
-/// Takes `raw` by value and returns the flattened spans; the caller assigns
-/// the result straight into its target `Vec` (a brief write-lock for the
-/// assignment alone) instead of holding a write guard across the whole
-/// sweep.
-fn flatten_priority_overlaps(
-    mut raw: Vec<(
-        hume_rope::line::ContentLine,
-        ByteCol,
-        ByteCol,
-        u8,
-        hume_engine::types::ScopeId,
-    )>,
-) -> Vec<(
-    hume_rope::line::ContentLine,
-    ByteCol,
-    ByteCol,
-    hume_engine::types::ScopeId,
-)> {
-    use hume_engine::interval_sweep::{TieBreak, flatten_overlapping_spans};
-    use std::cmp::Reverse;
+/// The lowest priority number wins. Of two highlights of one priority, the
+/// one starting earlier wins, and of two starting together the one that comes
+/// first in `raw`, pinned by
+/// `overlapping_extra_highlights_from_two_sources_resolve_alphabetically`
+/// (`raw`'s order comes from `extra_highlights_starting_before`'s
+/// ascending source-name order). `raw` need not be sorted.
+fn flatten_priority_overlaps(mut raw: Vec<(u8, LineHighlight)>) -> Vec<LineHighlight> {
+    // Stable, so highlights starting together stay in the order given.
+    raw.sort_by_key(|(_, span)| (span.line, span.bytes.start));
 
-    let mut out = Vec::new();
-    if raw.is_empty() {
-        return out;
-    }
-    raw.sort_by_key(|&(line, start, _, _, _)| (line, start));
-
-    let mut group: Vec<(ByteCol, ByteCol, Reverse<u8>, hume_engine::types::ScopeId)> = Vec::new();
-    let mut stack = Vec::new();
-    let mut events = Vec::new();
-    let mut line_out = Vec::new();
-    let mut i = 0;
-    while i < raw.len() {
-        let line = raw[i].0;
-        let mut j = i;
-        group.clear();
-        while j < raw.len() && raw[j].0 == line {
-            let (_, start, end, priority, scope) = raw[j];
-            group.push((start, end, Reverse(priority), scope));
-            j += 1;
+    let mut sweep = SpanSweep::default();
+    let mut pieces = Vec::new();
+    let mut flattened = Vec::new();
+    for same_line in raw.chunk_by(|(_, a), (_, b)| a.line == b.line) {
+        let line = same_line[0].1.line;
+        for (priority, span) in same_line {
+            sweep.push(span.bytes, Reverse(*priority), span.scope);
         }
-        flatten_overlapping_spans(
-            &mut group,
-            &mut stack,
-            &mut events,
-            &mut line_out,
-            TieBreak::FirstPushed,
-        );
-        out.extend(
-            line_out
-                .drain(..)
-                .map(|(range, scope)| (line, range.start, range.end, scope)),
-        );
-        i = j;
+        sweep.flatten_into(TieBreak::FirstPushed, &mut pieces);
+        flattened.extend(pieces.drain(..).map(|(bytes, scope)| LineHighlight {
+            line,
+            bytes,
+            scope,
+        }));
     }
-    out
+    flattened
 }
 
 #[cfg(test)]

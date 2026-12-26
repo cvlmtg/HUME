@@ -150,7 +150,7 @@ pub struct SyntaxLayers {
     /// `install` for that *same* generation replaces them under an unchanged
     /// value.
     ///
-    /// `Mutex` for the reason `Syntax::span_scratch` is one: the collection
+    /// `Mutex` for the reason `Syntax::span_sweep` is one: the collection
     /// entry point takes `&SyntaxLayers`, so the editor's dispatch path needs
     /// no `&mut` and no signature change to reach it.
     ///

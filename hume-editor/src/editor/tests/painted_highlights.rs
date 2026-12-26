@@ -25,10 +25,7 @@ fn long_line_editor(at: &[usize]) -> Editor {
 /// end byte)`.
 fn painted(ed: &mut Editor, tier: HighlightTier) -> Vec<(usize, usize, usize)> {
     render(ed);
-    pane_highlights(ed, ed.view.focused_pane(), tier)
-        .into_iter()
-        .map(|(line, start, end, _)| (line.index(), start.index(), end.index()))
-        .collect()
+    pane_highlight_bytes(ed, ed.view.focused_pane(), tier)
 }
 
 fn diagnostic(start: usize, end: usize) -> crate::editor::lsp::diagnostics::StoredDiag {
@@ -120,7 +117,7 @@ fn a_highlight_cut_by_the_window_keeps_its_place_among_those_it_overlaps() {
     render(&mut ed);
     let scopes: Vec<_> = pane_highlights(&ed, ed.view.focused_pane(), HighlightTier::Extra)
         .into_iter()
-        .map(|(_, _, _, scope)| scope)
+        .map(|span| span.scope)
         .collect();
     assert_eq!(scopes, [second]);
 }

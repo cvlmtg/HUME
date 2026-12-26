@@ -890,18 +890,13 @@ fn rust_function_highlight_snapshot() {
             .layers()
             .expect("engine syntax layers must be installed");
         let rope = ed.state.buffers.get(bid).text().rope();
-        let mut raw = Vec::new();
-        let mut stack = Vec::new();
-        let mut events = Vec::new();
         let mut spans = Vec::new();
         layer_highlights_for_line(
             layers,
             hume_rope::line::ContentLine::new(1),
             hume_rope::lines::line_bytes(rope, hume_rope::line::ContentLine::new(1)),
             rope,
-            &mut raw,
-            &mut stack,
-            &mut events,
+            &mut hume_engine::interval_sweep::SpanSweep::default(),
             &mut spans,
         );
         assert!(

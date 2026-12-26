@@ -468,6 +468,26 @@ pub(in crate::editor) struct DeferredChange {
     sources: Weak<()>,
 }
 
+/// End `change` as `outcome` says, whether `slot` holds it or it is further
+/// down the chain of changes held to put back.
+fn settle(slot: &mut Option<Box<Recording>>, change: &DeferredChange, outcome: DeferredOutcome) {
+    let Some(rec) = slot else {
+        return;
+    };
+    if !rec.is(&change.sources) {
+        if let Settling::Awaiting(prev) = &mut rec.settling {
+            settle(prev, change, outcome);
+        }
+        return;
+    }
+    let Settling::Awaiting(prev) = std::mem::replace(&mut rec.settling, Settling::Settled) else {
+        unreachable!("a deferred change awaits its work from the end of its body until settled")
+    };
+    if outcome == DeferredOutcome::Withdrawn {
+        *slot = prev;
+    }
+}
+
 /// How the work a [`DeferredChange`] waits on ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::editor) enum DeferredOutcome {
@@ -486,32 +506,6 @@ impl Recording {
             next_binding: 0,
             settling: Settling::Body,
         }
-    }
-
-    /// Settle `change` if it is this change or one the chain of changes this
-    /// one holds to put back reaches. `Some(replacement)` when this change
-    /// itself was withdrawn: what its holder puts in its place.
-    fn settle(
-        &mut self,
-        change: &DeferredChange,
-        outcome: DeferredOutcome,
-    ) -> Option<Option<Box<Recording>>> {
-        if self.is(&change.sources) {
-            let Settling::Awaiting(prev) = std::mem::replace(&mut self.settling, Settling::Settled)
-            else {
-                unreachable!(
-                    "a deferred change awaits its work from the end of its body until settled"
-                )
-            };
-            return (outcome == DeferredOutcome::Withdrawn).then_some(prev);
-        }
-        let Settling::Awaiting(Some(prev)) = &mut self.settling else {
-            return None;
-        };
-        if let Some(replacement) = prev.settle(change, outcome) {
-            self.settling = Settling::Awaiting(replacement);
-        }
-        None
     }
 
     /// Forget every pick's payload, here and in the change this one holds
@@ -864,7 +858,7 @@ impl EditorState {
     /// The settled change `.` would replay, for test inspection.
     #[cfg(test)]
     pub(in crate::editor) fn last_action(&self) -> Option<&RepeatableAction> {
-        self.recording.as_ref().map(Recording::action)
+        self.recording.as_deref().map(Recording::action)
     }
 
     /// Start recording a fresh change for [`record_change`]: install a new
@@ -872,7 +866,7 @@ impl EditorState {
     /// first answer. Returns the recording it replaced, which
     /// [`Self::end_change`] restores if the change is discarded, and the
     /// scope its command body runs in.
-    fn begin_change(&mut self, change: NewChange) -> (Option<Recording>, RecordingScope) {
+    fn begin_change(&mut self, change: NewChange) -> (Option<Box<Recording>>, RecordingScope) {
         let action = RepeatableAction {
             command: change.command,
             count: change.count,
@@ -886,7 +880,7 @@ impl EditorState {
             source: rec.open_ticket(),
             slot: AnswerSlot::Command,
         };
-        (self.recording.replace(rec), body)
+        (self.recording.replace(Box::new(rec)), body)
     }
 
     /// Settle the change [`Self::begin_change`] installed, once its body
@@ -896,7 +890,7 @@ impl EditorState {
     /// body ended. A discarded one restores `prev`, so a refused body leaves
     /// nothing behind. A kept change whose body deferred the decision holds
     /// `prev` until its work settles it.
-    fn end_change(&mut self, prev: Option<Recording>, succeeded: bool) {
+    fn end_change(&mut self, prev: Option<Box<Recording>>, succeeded: bool) {
         let Some(rec) = self
             .recording
             .as_mut()
@@ -906,7 +900,7 @@ impl EditorState {
             return;
         };
         rec.settling = match std::mem::replace(&mut rec.settling, Settling::Settled) {
-            Settling::Deferred => Settling::Awaiting(prev.map(Box::new)),
+            Settling::Deferred => Settling::Awaiting(prev),
             _ => Settling::Settled,
         };
     }
@@ -941,11 +935,7 @@ impl EditorState {
         change: DeferredChange,
         outcome: DeferredOutcome,
     ) {
-        if let Some(rec) = self.recording.as_mut()
-            && let Some(replacement) = rec.settle(&change, outcome)
-        {
-            self.recording = replacement.map(|prev| *prev);
-        }
+        settle(&mut self.recording, &change, outcome);
     }
 
     /// The recording the open Insert session holds a source on, while it
@@ -1020,14 +1010,16 @@ impl EditorState {
     pub(in crate::editor) fn open_scope_source(&mut self) -> Option<SourceTicket> {
         let scope = self.recording_scope.running()?;
         self.recording
-            .as_ref()
+            .as_deref()
             .filter(|rec| rec.feeds(&scope.source))
             .map(Recording::open_ticket)
     }
 
     /// The recording `ticket` was opened on, if it is still current.
     fn current_recording(&mut self, ticket: &SourceTicket) -> Option<&mut Recording> {
-        self.recording.as_mut().filter(|rec| rec.opened(ticket))
+        self.recording
+            .as_deref_mut()
+            .filter(|rec| rec.opened(ticket))
     }
 
     /// Record `answer` in the place `ticket` took, if that recording is
@@ -1542,11 +1534,11 @@ impl Editor {
 
 /// The recording `session` holds a source on, while it accepts input.
 fn session_feed<'a>(
-    recording: &'a mut Option<Recording>,
+    recording: &'a mut Option<Box<Recording>>,
     session: &InsertSession,
 ) -> Option<&'a mut Recording> {
     let ticket = session.recording()?;
-    recording.as_mut().filter(|rec| rec.feeds(ticket))
+    recording.as_deref_mut().filter(|rec| rec.feeds(ticket))
 }
 
 /// Why `.` could not answer an input a re-run change opened. It names no

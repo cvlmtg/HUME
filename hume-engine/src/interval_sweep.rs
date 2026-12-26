@@ -1,122 +1,135 @@
-//! Event-sweep flattener for overlapping same-scan-unit spans; see
-//! [`flatten_overlapping_spans`]'s doc for why the wrapper.
+//! Event sweep that flattens the overlapping highlight spans of one line; see
+//! [`SpanSweep`].
 
 use hume_rope::column::ByteCol;
 use hume_rope::offset::ExclusiveRange;
 
-/// Which span wins when two spans have exactly equal `rank` and overlap;
-/// see [`flatten_overlapping_spans`]. The two current callers
-/// disagree, so this is a real two-case distinction, not a speculative
-/// flag: `hume-treesitter` wants the most-recently-collected (nested)
-/// layer to win a tie; `hume-editor` wants the span it pushed first to win,
-/// pushing spans by start and those starting together by source name,
-/// pinned by
-/// `overlapping_extra_highlights_from_two_sources_resolve_alphabetically`.
+use crate::types::ScopeId;
+
+/// Which of two overlapping spans of equal rank wins.
 #[derive(Clone, Copy)]
 pub enum TieBreak {
-    /// The span pushed to `raw` first wins (`hume-editor`'s convention).
+    /// The span pushed first (`hume-editor`'s convention).
     FirstPushed,
-    /// The span pushed to `raw` last wins (`hume-treesitter`'s convention).
+    /// The span pushed last (`hume-treesitter`'s convention).
     LastPushed,
 }
 
-/// Flattens overlapping `(start, end, rank, scope)` spans (all sharing one
-/// scan unit: one line, one byte range, whatever the caller means by
-/// "overlapping") into the sorted, non-overlapping `(range, scope)`
-/// sequence a single rendering layer's contract requires: its own output
-/// must not overlap itself. Positions are a highlight layer's line-relative
-/// bytes. At each position, the span with the
-/// highest-`R`-per-`Ord` wins (`R` need not be a priority number directly:
-/// `hume-editor`'s caller passes `std::cmp::Reverse<u8>` so its "lower
-/// priority number wins" convention becomes "highest `Reverse` value wins"
-/// with no inversion arithmetic); a rank tie resolves per `tie_break`.
+/// Flattens the overlapping spans of one line into the sorted,
+/// non-overlapping sequence a single highlight layer must hand the engine.
 ///
-/// `raw` need not be pre-sorted; drained (left empty) on return. `stack`/
-/// `events` are caller-owned scratch, reused across calls to avoid a fresh
-/// allocation per call on a hot path (`hume-treesitter`'s highlighter runs
-/// this per visible line, every frame). Both must be empty on entry, and
-/// are empty again on return. Adjacent output segments sharing one scope
-/// are merged into one. They can arise when an overlapping span ends while
-/// another of the same scope is still active (e.g. A=[0,5), B=[3,8): at pos
-/// 5, A ends and B continues, producing (3,5,B) then (5,8,B) without this
-/// merge pass).
-pub fn flatten_overlapping_spans<R: Ord + Copy, S: PartialEq + Copy>(
-    raw: &mut Vec<(ByteCol, ByteCol, R, S)>,
-    stack: &mut Vec<(R, u32, S)>,
-    events: &mut Vec<(ByteCol, bool, u32, R, S)>,
-    out: &mut Vec<(ExclusiveRange<ByteCol>, S)>,
-    tie_break: TieBreak,
-) {
-    debug_assert!(stack.is_empty());
-    debug_assert!(events.is_empty());
-    if raw.is_empty() {
-        return;
-    }
+/// [`Self::push`] the spans in any order, then [`Self::flatten_into`]. At each
+/// byte the span of highest rank wins, and a tie goes by the [`TieBreak`].
+/// `R` need not be a priority number itself: `hume-editor` passes
+/// `std::cmp::Reverse<u8>`, so that its lowest priority number wins.
+///
+/// Empty again after each flattening, with its buffers kept for the next: the
+/// tree-sitter highlighter runs one per visible line, every frame.
+#[derive(Default)]
+pub struct SpanSweep<R> {
+    edges: Vec<Edge<R>>,
+    /// The spans open where the sweep stands, the winning one last. Only
+    /// filled while flattening.
+    open: Vec<Span<R>>,
+}
 
-    // Build a sorted event list: (pos, is_end, seq, rank, scope). `seq`
-    // orders a rank tie: the span's index within `raw`, or its mirror
-    // image (`u32::MAX - index`) under `TieBreak::FirstPushed`, so that the
-    // fixed "highest seq wins" rule below (shared with the rank ordering)
-    // reads as "first pushed wins" from the caller's perspective without a
-    // second, divergent comparison path. Unique either way: end events
-    // pop the exact matching start by this same value, never ambiguous,
-    // unlike matching by scope value when two active spans share a scope.
-    // End events sort before start events at the same position so a
-    // closing span is popped before a new one is pushed at the same byte.
-    for (index, &(start, end, rank, scope)) in raw.iter().enumerate() {
-        let seq = match tie_break {
-            TieBreak::LastPushed => index as u32,
-            TieBreak::FirstPushed => u32::MAX - index as u32,
+/// Where a span starts or ends.
+struct Edge<R> {
+    at: ByteCol,
+    side: Side,
+    span: Span<R>,
+}
+
+/// Ordered so that at one byte, a span ending there closes before the next
+/// one opens.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Side {
+    End,
+    Start,
+}
+
+#[derive(Clone, Copy)]
+struct Span<R> {
+    rank: R,
+    /// Unique to the span, and higher the later it was pushed.
+    seq: usize,
+    scope: ScopeId,
+}
+
+impl<R: Ord> Span<R> {
+    fn loses_to(&self, other: &Self, tie_break: TieBreak) -> bool {
+        self.rank
+            .cmp(&other.rank)
+            .then_with(|| match tie_break {
+                TieBreak::FirstPushed => other.seq.cmp(&self.seq),
+                TieBreak::LastPushed => self.seq.cmp(&other.seq),
+            })
+            .is_lt()
+    }
+}
+
+impl<R: Ord + Copy> SpanSweep<R> {
+    /// Add a span covering `bytes`, which must not be empty.
+    pub fn push(&mut self, bytes: ExclusiveRange<ByteCol>, rank: R, scope: ScopeId) {
+        debug_assert!(
+            bytes.start < bytes.end,
+            "an empty span would close before it opens: {bytes:?}"
+        );
+        let span = Span {
+            rank,
+            seq: self.edges.len(),
+            scope,
         };
-        events.push((start, false, seq, rank, scope));
-        events.push((end, true, seq, rank, scope));
+        self.edges.push(Edge {
+            at: bytes.start,
+            side: Side::Start,
+            span,
+        });
+        self.edges.push(Edge {
+            at: bytes.end,
+            side: Side::End,
+            span,
+        });
     }
-    raw.clear();
-    // Sort purely by (pos, ends-before-starts). Priority among
-    // simultaneously active spans is resolved by the sorted-stack insertion
-    // below, not by event processing order.
-    events.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
 
-    let mut pos = ByteCol::default();
-    for &(event_pos, is_end, seq, rank, scope) in events.iter() {
-        // Emit the gap before this event using the currently active
-        // (highest rank, then highest seq) scope.
-        if let Some(&(_, _, active_scope)) = stack.last()
-            && pos < event_pos
-        {
-            out.push((ExclusiveRange::new(pos, event_pos), active_scope));
-        }
-        pos = event_pos;
+    /// Append the pushed spans to `out`, flattened. Touching pieces of one
+    /// scope are merged: they arise where a span ends while another of its
+    /// scope, overlapping it, goes on.
+    pub fn flatten_into(
+        &mut self,
+        tie_break: TieBreak,
+        out: &mut Vec<(ExclusiveRange<ByteCol>, ScopeId)>,
+    ) {
+        self.edges.sort_unstable_by_key(|edge| (edge.at, edge.side));
 
-        if is_end {
-            let idx = stack.iter().position(|&(r, s, _)| r == rank && s == seq);
-            debug_assert!(
-                idx.is_some(),
-                "end event with no matching start on the stack: a zero-width \
-                 span would sort its end before its own start at the same \
-                 position; callers must filter those out before collection"
-            );
-            if let Some(idx) = idx {
-                stack.remove(idx);
+        let mut pos = ByteCol::default();
+        for Edge { at, side, span } in self.edges.drain(..) {
+            if let Some(winner) = self.open.last()
+                && pos < at
+            {
+                out.push((ExclusiveRange::new(pos, at), winner.scope));
             }
-        } else {
-            // Insert in ascending (rank, seq) order so `stack.last()` stays
-            // the highest-ranked active span regardless of arrival order.
-            let insert_at = stack.partition_point(|&(r, s, _)| (r, s) < (rank, seq));
-            stack.insert(insert_at, (rank, seq, scope));
-        }
-    }
-    stack.clear();
-    events.clear();
+            pos = at;
 
-    out.dedup_by(|next, prev| {
-        if prev.1 == next.1 && prev.0.end == next.0.start {
-            prev.0.end = next.0.end; // extend the retained segment
-            true
-        } else {
-            false
+            match side {
+                Side::Start => {
+                    let index = self
+                        .open
+                        .partition_point(|other| other.loses_to(&span, tie_break));
+                    self.open.insert(index, span);
+                }
+                Side::End => self.open.retain(|other| other.seq != span.seq),
+            }
         }
-    });
+
+        out.dedup_by(|(next, next_scope), (prev, prev_scope)| {
+            let touching = next_scope == prev_scope && prev.end == next.start;
+            if touching {
+                prev.end = next.end;
+            }
+            touching
+        });
+    }
 }
 
 #[cfg(test)]

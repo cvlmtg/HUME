@@ -303,7 +303,7 @@ fn extend_painted(
                 let (_, at) = hume_rope::lines::char_to_line_byte(rope, start);
                 ExclusiveRange::new(at, at)
             },
-            |(_, from, to)| ExclusiveRange::new(from, to),
+            |(_, bytes)| bytes,
         );
     painted.push(PaintedLine { line, bytes, chars });
 }

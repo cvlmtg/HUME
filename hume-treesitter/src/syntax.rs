@@ -6,6 +6,7 @@ use crate::layers::SyntaxLayers;
 use hume_core::BufferId;
 use hume_editing::edit::TextChange;
 use hume_editing::text::BufferText;
+use hume_engine::interval_sweep::SpanSweep;
 use hume_engine::types::ScopeId;
 use hume_rope::column::ByteCol;
 use hume_rope::line::ContentLine;
@@ -15,17 +16,6 @@ use tree_sitter::QueryCursor;
 use crate::edits::{ChangeEdits, input_edits_from_changeset, whole_text_edit};
 use crate::parse_worker::{ParseDone, ParseOutcome, ParseRequest};
 use crate::registry::{GrammarBundle, GrammarSnapshot, LanguageId};
-
-/// Scratch for `layer_highlights_for_line`'s overlap flattener, reused
-/// across lines and frames. Behind a `Mutex` because renders reach
-/// `spans_in` through `&Syntax` (same uncontended single-threaded
-/// pattern as `TreeSitterHighlighter::cursor`).
-#[derive(Default)]
-pub(crate) struct FlattenScratch {
-    raw: Vec<(ByteCol, ByteCol, u8, ScopeId)>,
-    stack: Vec<(u8, u32, ScopeId)>,
-    events: Vec<(ByteCol, bool, u32, u8, ScopeId)>,
-}
 
 /// The last value stamped on a [`Syntax`]'s committed layers, shared by every
 /// attachment so that no two installs, of one buffer or of two, carry the same
@@ -175,7 +165,7 @@ pub struct Syntax {
     /// calls. Lives here (not per-frame in the engine) because it survives
     /// `install`: `SyntaxLayers` is rebuilt wholesale on every install,
     /// `Syntax` is not.
-    span_scratch: Mutex<FlattenScratch>,
+    span_sweep: Mutex<SpanSweep<u8>>,
     /// The query cursor `header_lines` and `fold_starts` run every layer's
     /// queries on, reused across calls. Lives on `Syntax` because it
     /// survives `install`, which rebuilds `SyntaxLayers`.
@@ -193,7 +183,7 @@ impl Syntax {
             pending_edits: Vec::new(),
             in_flight: None,
             min_snapshot_generation: 0,
-            span_scratch: Mutex::new(FlattenScratch::default()),
+            span_sweep: Mutex::new(SpanSweep::default()),
             line_cursor: Mutex::new(QueryCursor::new()),
         }
     }
@@ -665,12 +655,8 @@ impl hume_engine::providers::SyntaxSource for Syntax {
         let Some(layers) = self.layers() else {
             return;
         };
-        let mut scratch = self
-            .span_scratch
-            .lock()
-            .expect("span scratch lock poisoned");
-        let FlattenScratch { raw, stack, events } = &mut *scratch;
-        layer_highlights_for_line(layers, line_idx, bytes, rope, raw, stack, events, out);
+        let mut sweep = self.span_sweep.lock().expect("span sweep lock poisoned");
+        layer_highlights_for_line(layers, line_idx, bytes, rope, &mut sweep, out);
     }
 
     /// Every layer covering `line` answers through its `context.scm`, or,

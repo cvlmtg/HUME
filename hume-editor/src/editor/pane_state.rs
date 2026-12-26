@@ -15,8 +15,14 @@
 use std::num::NonZeroUsize;
 
 use hume_core::{BufferId, PaneId};
+use hume_decorations::PaneDecorationHandles;
+use hume_engine::builtins::fold_column::FoldColumn;
+use hume_engine::builtins::line_number::LineNumberColumn;
 use hume_engine::folds::Fold;
+use hume_engine::pane::{DEFAULT_WRAP_STYLE, Pane, WrapMode};
 use hume_engine::pipeline::{EngineView, PanePool, UnattachedPane};
+use hume_engine::providers::{ProviderId, ProviderSet};
+use hume_engine::theme::{ScopeRegistry, ui_scopes};
 use slotmap::SecondaryMap;
 
 use super::Editor;
@@ -408,10 +414,10 @@ pub(in crate::editor) struct PaneEntry {
     pub(in crate::editor) jumps: JumpList,
     /// The handles feeding the pane's highlight, sign, inlay-hint and
     /// virtual-line providers (see `build_pane`).
-    pub(in crate::editor) render: hume_decorations::PaneDecorationHandles,
+    pub(in crate::editor) render: PaneDecorationHandles,
     /// The pane's fold column, which a press on a caret toggles through.
     /// `None` for a pane drawing no gutter.
-    pub(in crate::editor) fold_lane: Option<hume_engine::providers::ProviderId>,
+    pub(in crate::editor) fold_lane: Option<ProviderId>,
 }
 
 impl PaneEntry {
@@ -634,34 +640,25 @@ impl PaneView {
 /// `commands::effective_wrap_mode`. The gutter's seeded style never reaches a
 /// frame, since `prepare_frame` syncs `gutter-line-numbers` before each render.
 fn build_pane(
-    registry: &mut hume_engine::theme::ScopeRegistry,
+    registry: &mut ScopeRegistry,
     buffer_id: BufferId,
     chrome: PaneChrome,
-) -> (
-    hume_engine::pane::Pane,
-    hume_decorations::PaneDecorationHandles,
-    Option<hume_engine::providers::ProviderId>,
-) {
-    let mut providers = hume_engine::providers::ProviderSet::new();
+) -> (Pane, PaneDecorationHandles, Option<ProviderId>) {
+    let mut providers = ProviderSet::new();
     let decoration_handles = hume_decorations::build_providers(&mut providers);
-    let mut pane = hume_engine::pane::Pane::new(buffer_id);
+    let mut pane = Pane::new(buffer_id);
     let fold_lane = match chrome {
         PaneChrome::Full => {
-            let linenr_scope = registry.intern(hume_engine::theme::ui_scopes::LINENR);
-            let linenr_selected_scope =
-                registry.intern(hume_engine::theme::ui_scopes::LINENR_SELECTED);
-            providers.add_gutter_column(Box::new(
-                hume_engine::builtins::line_number::LineNumberColumn::new(
-                    linenr_scope,
-                    linenr_selected_scope,
-                ),
-            ));
-            let fold_lane = providers.add_gutter_column(Box::new(
-                hume_engine::builtins::fold_column::FoldColumn::new(
-                    linenr_scope,
-                    linenr_selected_scope,
-                ),
-            ));
+            let linenr_scope = registry.intern(ui_scopes::LINENR);
+            let linenr_selected_scope = registry.intern(ui_scopes::LINENR_SELECTED);
+            providers.add_gutter_column(Box::new(LineNumberColumn::new(
+                linenr_scope,
+                linenr_selected_scope,
+            )));
+            let fold_lane = providers.add_gutter_column(Box::new(FoldColumn::new(
+                linenr_scope,
+                linenr_selected_scope,
+            )));
             pane.providers = providers;
             Some(fold_lane)
         }
@@ -711,12 +708,12 @@ impl Editor {
     /// The focused pane's effective wrap mode: pane override → buffer
     /// override → global default (see `commands::effective_wrap_mode`).
     #[cfg(test)]
-    pub(in crate::editor) fn focused_wrap_mode(&self) -> hume_engine::pane::WrapMode {
+    pub(in crate::editor) fn focused_wrap_mode(&self) -> WrapMode {
         self.pane_wrap_mode(self.view.focused_pane())
     }
 
     /// `pid`'s effective wrap mode for the buffer it currently views.
-    fn pane_wrap_mode(&self, pid: PaneId) -> hume_engine::pane::WrapMode {
+    fn pane_wrap_mode(&self, pid: PaneId) -> WrapMode {
         let pane = &self.view.panes[pid];
         let doc = self.state.buffers.get(pane.buffer_id());
         super::commands::effective_wrap_mode(doc, &self.state.settings, pane)
@@ -743,11 +740,7 @@ impl Editor {
     /// Zeroes horizontal scroll (meaningless once wrapped) on any actual
     /// change to the pane's *effective* mode. See `toggle_wrap`'s doc for
     /// the full rationale, shared by both functions.
-    pub(in crate::editor) fn set_wrap_override(
-        &mut self,
-        fp: FocusedPane,
-        mode: hume_engine::pane::WrapMode,
-    ) {
+    pub(in crate::editor) fn set_wrap_override(&mut self, fp: FocusedPane, mode: WrapMode) {
         let pid = fp.pid();
         let before = self.pane_wrap_mode(pid);
         let pane = &mut self.view.panes[pid];
@@ -780,8 +773,6 @@ impl Editor {
     /// clamps an out-of-range slot. A slot that pointed at an `after` virtual
     /// line can stay in range and land on a wrap display line instead.
     pub(in crate::editor) fn toggle_wrap(&mut self, fp: FocusedPane) -> bool {
-        use hume_engine::pane::{DEFAULT_WRAP_STYLE, WrapMode};
-
         let pid = fp.pid();
         let now_wrapping = if self.pane_wrap_mode(pid).is_wrapping() {
             let pane = &mut self.view.panes[pid];

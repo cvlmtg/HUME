@@ -847,14 +847,14 @@ fn grapheme_col_in_line_is_the_inverse_of_place_grapheme_column() {
 }
 
 #[test]
-fn line_segments_yields_one_triple_per_line_covered() {
+fn line_segments_yields_one_item_per_line_covered() {
     // "abc\ndef\nghi\n": a range spanning all of line 0's "abc" through
     // line 2's "gh" covers content on three lines.
     let buf = rope("abc\ndef\nghi\n");
     let start = line_start_char(&buf, RopeyLine::new(0));
     let end = co(line_start_char(&buf, RopeyLine::new(2)).index() + 2); // through "gh" on line 2
     let segs: Vec<_> = line_segments(&buf, ExclusiveRange::new(start, end))
-        .map(|(l, s, e)| (l.index(), s.index(), e.index()))
+        .map(|(line, bytes)| (line.index(), bytes.start.index(), bytes.end.index()))
         .collect();
     assert_eq!(segs, vec![(0, 0, 3), (1, 0, 3), (2, 0, 2)]);
 }
@@ -865,15 +865,24 @@ fn line_segments_skips_a_line_the_range_only_touches_at_its_own_newline() {
     // one past 'c') and continuing onto line 1 covers zero chars of line
     // 0's content: an LSP diagnostic anchored at end-of-line looks exactly
     // like this. Only line 1's segment should be yielded: a zero-width
-    // (3, 3) triple for line 0 would sort its end before its own start once
+    // 3..3 item for line 0 would sort its end before its own start once
     // downstream flattening builds start/end events from it.
     let buf = rope("abc\ndef\n");
     let start = co(line_start_char(&buf, RopeyLine::new(0)).index() + 3); // line 0's own '\n'
     let end = co(line_start_char(&buf, RopeyLine::new(1)).index() + 2); // through "de" on line 1
     let segs: Vec<_> = line_segments(&buf, ExclusiveRange::new(start, end))
-        .map(|(l, s, e)| (l.index(), s.index(), e.index()))
+        .map(|(line, bytes)| (line.index(), bytes.start.index(), bytes.end.index()))
         .collect();
     assert_eq!(segs, vec![(1, 0, 2)]);
+}
+
+#[test]
+fn line_segments_of_an_empty_range_yields_nothing() {
+    let buf = rope("abc\ndef\n");
+    for at in [0, 2, 3, 4, 8] {
+        let segs: Vec<_> = line_segments(&buf, ExclusiveRange::new(co(at), co(at))).collect();
+        assert_eq!(segs, [], "empty range at char {at}");
+    }
 }
 
 // ── next_line_start_byte ──────────────────────────────────────────────────
@@ -945,8 +954,14 @@ fn line_segments_report_utf8_byte_columns_per_line() {
     assert_eq!(
         got,
         vec![
-            (ContentLine::new(0), ByteCol::new(0), ByteCol::new(5)),
-            (ContentLine::new(1), ByteCol::new(0), ByteCol::new(5)),
+            (
+                ContentLine::new(0),
+                ExclusiveRange::new(ByteCol::new(0), ByteCol::new(5))
+            ),
+            (
+                ContentLine::new(1),
+                ExclusiveRange::new(ByteCol::new(0), ByteCol::new(5))
+            ),
         ]
     );
 }

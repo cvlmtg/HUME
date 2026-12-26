@@ -34,6 +34,7 @@ pub use decorations::{
     Anchored, ConcealEntry, ConcealEntrySpan, DecorationStores, EolTextEntry, ExtraHighlightEntry,
     InlayHintEntry, LineBgEntry, RangeAnchored, SignEntry, SourceStore, VirtualLineEntry,
 };
+pub use highlight_providers::LineHighlight;
 
 use rustc_hash::FxHashMap;
 
@@ -41,11 +42,10 @@ use hume_engine::builtins::sign_column::{Sign, SignColumn, SignMap};
 use hume_engine::lock::SharedSlot;
 use hume_engine::providers::{Conceal, HighlightTier, InlineInsert, ProviderSet, VirtualLine};
 use hume_engine::types::ScopeId;
-use hume_rope::column::ByteCol;
 use hume_rope::line::ContentLine;
 
 use conceals::{ConcealMap, TextConceals};
-use highlight_providers::{PaneHighlights, ScopedHighlightRanges, ScopedHighlighter};
+use highlight_providers::{PaneHighlights, ScopedHighlighter, SharedHighlights};
 use inline_decorations::{InlineDecorationMap, InlineDecorationProvider};
 use line_backgrounds::{LineBgMap, TextLineBackgrounds};
 use virtual_lines::{PaneVirtualLines, VirtualLineMap};
@@ -79,14 +79,14 @@ pub struct PaneDecorationHandles {
 /// [`build_text_providers`]. A pane holds the same set inside its
 /// [`PaneDecorationHandles`].
 pub struct TextDecorationHandles {
-    extra: ScopedHighlightRanges,
+    extra: SharedHighlights,
     line_backgrounds: LineBgMap,
     conceals: ConcealMap,
 }
 
 impl TextDecorationHandles {
-    pub fn set_extra(&self, spans: Vec<(ContentLine, ByteCol, ByteCol, ScopeId)>) {
-        self.extra.set(spans);
+    pub fn set_extra(&self, highlights: Vec<LineHighlight>) {
+        self.extra.set(highlights);
     }
 
     pub fn set_line_backgrounds(&self, by_line: FxHashMap<ContentLine, ScopeId>) {
@@ -125,18 +125,18 @@ impl PaneDecorationHandles {
         self.virtual_lines.set(by_line);
     }
 
-    pub fn set_search(&self, spans: Vec<(ContentLine, ByteCol, ByteCol, ScopeId)>) {
-        self.highlights.search.set(spans);
+    pub fn set_search(&self, highlights: Vec<LineHighlight>) {
+        self.highlights.search.set(highlights);
     }
 
-    pub fn set_diagnostics(&self, spans: Vec<(ContentLine, ByteCol, ByteCol, ScopeId)>) {
-        self.highlights.diagnostics.set(spans);
+    pub fn set_diagnostics(&self, highlights: Vec<LineHighlight>) {
+        self.highlights.diagnostics.set(highlights);
     }
 
     /// At most one bracket match per pane: `None` blanks it (every
     /// unfocused pane, and the focused one in Insert mode).
-    pub fn set_bracket(&self, span: Option<(ContentLine, ByteCol, ByteCol, ScopeId)>) {
-        self.highlights.bracket.set(span.into_iter().collect());
+    pub fn set_bracket(&self, highlight: Option<LineHighlight>) {
+        self.highlights.bracket.set(highlight.into_iter().collect());
     }
 }
 
@@ -156,7 +156,7 @@ impl PaneDecorationHandles {
     /// of this store's four plugin/cursor-driven tiers) and panics if asked
     /// for: no test needs it, so a silent empty result would hide a wrong
     /// tier passed in rather than naming it.
-    pub fn highlights(&self, tier: HighlightTier) -> Vec<(ContentLine, ByteCol, ByteCol, ScopeId)> {
+    pub fn highlights(&self, tier: HighlightTier) -> Vec<LineHighlight> {
         let data = match tier {
             HighlightTier::BracketMatch => &self.highlights.bracket,
             HighlightTier::SearchMatch => &self.highlights.search,
@@ -255,7 +255,7 @@ pub fn build_providers(providers: &mut ProviderSet) -> PaneDecorationHandles {
 /// ones a text drawn outside a pane takes, and [`build_providers`] registers
 /// for every pane.
 pub fn build_text_providers(providers: &mut ProviderSet) -> TextDecorationHandles {
-    let extra = ScopedHighlightRanges::default();
+    let extra = SharedHighlights::default();
     let line_backgrounds: LineBgMap = SharedSlot::new(FxHashMap::default());
     let conceals: ConcealMap = SharedSlot::new(FxHashMap::default());
     providers.add_decoration_source(Box::new(ScopedHighlighter {

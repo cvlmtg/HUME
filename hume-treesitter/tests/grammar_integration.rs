@@ -2,6 +2,7 @@ use std::io::Write;
 use std::sync::Arc;
 
 use hume_core::{ConfigOrigin, GrammarSource, QueryFiles};
+use hume_engine::interval_sweep::SpanSweep;
 use hume_engine::theme::ScopeRegistry;
 use hume_treesitter::grammar::LoadedGrammar;
 use hume_treesitter::highlight::layer_highlights_for_line;
@@ -67,18 +68,13 @@ fn highlights_for_line(
         sites: InjectionSites::default(),
         locals: Default::default(),
     }]);
-    let mut raw = Vec::new();
-    let mut stack = Vec::new();
-    let mut events = Vec::new();
     let mut out = Vec::new();
     layer_highlights_for_line(
         &layers,
         line_idx,
         hume_rope::lines::line_bytes(rope, line_idx),
         rope,
-        &mut raw,
-        &mut stack,
-        &mut events,
+        &mut SpanSweep::default(),
         &mut out,
     );
     out.into_iter()
@@ -214,7 +210,7 @@ fn highlights_for_line_correct_on_nonzero_line() {
     );
 }
 
-// Shared-start priority in flatten_overlaps's sweep-line: `@keyword` ("fn")
+// Shared-start priority in the `SpanSweep`: `@keyword` ("fn")
 // and `@function` (the whole item) both start at byte 0; the later-collected
 // interval at the same depth wins its region, trimming the earlier one to
 // start where the winner ends.
@@ -251,7 +247,7 @@ fn highlight_overlap_shorter_wins_at_shared_start() {
 }
 
 // Two captures over the identical byte range collapse to one span via
-// flatten_overlaps's sweep-line stack: the later-collected interval fully
+// the `SpanSweep`'s open spans: the later-collected interval fully
 // supersedes the earlier one occupying the same range, rather than emitting
 // both.
 // Mutation gate: breaking that stack-based supersession emits two
@@ -287,7 +283,7 @@ fn highlight_overlap_fully_contained_is_dropped() {
 // @function)`. `foo`'s identifier node is nested inside the call_expression
 // match's root, so a `matches()`-based collector emits the call-rooted
 // `@function` capture ahead of the identifier-rooted `@variable` capture,
-// and flatten_overlaps's same-range last-pushed-wins then picks `@variable`,
+// and the `SpanSweep`'s same-range last-pushed-wins then picks `@variable`,
 // silently losing every keyword/function capture in real-world queries.
 // `captures()` orders by node position with pattern order as the tiebreak,
 // so the later pattern (`@function`) must win here.

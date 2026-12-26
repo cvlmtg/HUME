@@ -85,9 +85,7 @@ fn sign_and_buffer_text_use_different_scopes_for_the_same_severity() {
         .render
         .highlights(HighlightTier::Diagnostic);
     assert!(
-        highlights
-            .iter()
-            .any(|&(_, _, _, scope)| scope == text_scope),
+        highlights.iter().any(|span| span.scope == text_scope),
         "buffer-text diagnostic highlight must carry the editing-area scope"
     );
 }

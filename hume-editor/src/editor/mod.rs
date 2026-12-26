@@ -325,7 +325,7 @@ pub(crate) struct EditorState {
     pub(super) visual_move_target_display_cols: Vec<hume_editing::selection::StickyDisplayCol>,
     /// The change currently being recorded, and the last one settled; `.`
     /// replays the settled one.
-    pub(in crate::editor) recording: Option<replay::Recording>,
+    pub(in crate::editor) recording: Option<Box<replay::Recording>>,
     /// The code running now, if any: a recorded change's command body or an
     /// input's callback, set through [`replay::with_recording_scope`], or an
     /// Insert key's binding, set through [`replay::dispatch_insert_key`],

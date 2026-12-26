@@ -173,7 +173,7 @@ impl<'a> ColumnView<'a> {
     pub fn segments(
         self,
         range: ExclusiveRange<CharOffset>,
-    ) -> impl Iterator<Item = (ContentLine, ByteCol, ByteCol)> + 'a {
+    ) -> impl Iterator<Item = (ContentLine, ExclusiveRange<ByteCol>)> + 'a {
         hume_rope::lines::line_segments(self.0.rope(), range)
     }
 }

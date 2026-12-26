@@ -408,7 +408,7 @@ fn group_sites(
 
     // FxHashMap iteration order is arbitrary, so sort combined groups by their
     // (pattern_index, language) key so layer order (and thus same-depth `seq`
-    // priority in `flatten_overlaps`) is stable across parses.
+    // priority in `SpanSweep`) is stable across parses.
     let mut combined: Vec<_> = combined.into_iter().collect();
     combined.sort_unstable_by_key(|&(key, _)| key);
 

@@ -10,10 +10,7 @@ use hume_engine::providers::HighlightTier;
 /// `(line, start byte, end byte)`.
 fn bracket_spans(ed: &mut Editor) -> Vec<(usize, usize, usize)> {
     render(ed);
-    pane_highlights(ed, ed.view.focused_pane(), HighlightTier::BracketMatch)
-        .into_iter()
-        .map(|(line, start, end, _)| (line.index(), start.index(), end.index()))
-        .collect()
+    pane_highlight_bytes(ed, ed.view.focused_pane(), HighlightTier::BracketMatch)
 }
 
 /// A `w`-motion-style selection ends on the whitespace following a bracket,
