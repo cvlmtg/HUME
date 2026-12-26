@@ -125,7 +125,6 @@ pub(crate) fn render_pane(
         pane_rect: pane_ctx.rect,
         theme: pane_ctx.theme,
         rope: pane_ctx.rope,
-        default_gutter_scope: pane_ctx.default_gutter_scope,
         gutter: pane_ctx.settings.gutter,
         folds: pane_ctx.settings.gutter.folds.then_some(&*fold_starts),
         cursors: Some(pane_ctx.selections),

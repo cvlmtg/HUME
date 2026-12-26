@@ -39,7 +39,6 @@ fn render_test_pane(
     theme: &Theme,
     pane_rect: Rect,
     wrap_mode: WrapMode,
-    default_gutter_scope: ScopeId,
 ) -> Grid {
     let settings = PaneRenderSettings {
         mode: EditorMode::Normal,
@@ -98,7 +97,6 @@ fn render_test_pane(
         settled: &settled,
         focused: true,
         dim: None,
-        default_gutter_scope,
     };
     let mut buf = Grid::new(pane_rect.width, pane_rect.height);
     render_pane(
@@ -158,14 +156,7 @@ fn virtual_display_line_resolves_grapheme_scope_and_falls_back_to_virtual_text()
         .add_decoration_source(Box::new(ScopedVirtualLine { scope: hint_scope }));
 
     let pane_rect = rect(0, 0, 20, 5);
-    let buf = render_test_pane(
-        &mut pane,
-        &rope,
-        &theme,
-        pane_rect,
-        WrapMode::None,
-        crate::types::ScopeId(0),
-    );
+    let buf = render_test_pane(&mut pane, &rope, &theme, pane_rect, WrapMode::None);
 
     let scoped_cell = buf.cell(0, 0).unwrap();
     assert_eq!(
@@ -243,14 +234,7 @@ fn virtual_display_line_resolves_scopes_from_segments_given_out_of_order() {
         .add_decoration_source(Box::new(UnsortedScopedVirtualLine { scopes }));
 
     let pane_rect = rect(0, 0, 20, 5);
-    let buf = render_test_pane(
-        &mut pane,
-        &rope,
-        &theme,
-        pane_rect,
-        WrapMode::None,
-        crate::types::ScopeId(0),
-    );
+    let buf = render_test_pane(&mut pane, &rope, &theme, pane_rect, WrapMode::None);
 
     for (x, color) in colors.into_iter().enumerate() {
         let cell = buf.cell(x as u16, 0).unwrap();
@@ -301,7 +285,6 @@ fn render_wrapped_pane_with_virtual_text(
         &theme,
         pane_rect,
         WrapMode::Soft { width: 4 },
-        crate::types::ScopeId(0),
     )
 }
 
@@ -448,7 +431,6 @@ fn render_pane_with_n_before_lines(top_slot: u16, n: usize, height: u16) -> Grid
         &theme,
         pane_rect,
         WrapMode::Soft { width: 10 },
-        crate::types::ScopeId(0),
     )
 }
 
@@ -515,9 +497,9 @@ impl crate::providers::GutterColumn for ProviderIdReportingGutter {
                 content: crate::providers::GutterCellContent::Text(std::borrow::Cow::Owned(
                     provider_id.to_string(),
                 )),
-                scope: crate::types::ScopeId(0),
+                scope: None,
             },
-            _ => crate::providers::GutterCell::blank(crate::types::ScopeId(0)),
+            _ => crate::providers::GutterCell::blank(),
         };
         vec![cell]
     }
@@ -537,19 +519,11 @@ fn virtual_line_provider_id_is_stamped_by_pipeline_not_self_reported() {
             line: ContentLine::new(0),
         }));
 
-    let mut registry = crate::theme::ScopeRegistry::new();
-    let default_gutter_scope = registry.intern("ui.linenr");
+    let registry = crate::theme::ScopeRegistry::new();
     let mut theme = Theme::default();
     theme.bake(&registry);
     let pane_rect = rect(0, 0, 10, 3);
-    let buf = render_test_pane(
-        &mut pane,
-        &rope,
-        &theme,
-        pane_rect,
-        WrapMode::None,
-        default_gutter_scope,
-    );
+    let buf = render_test_pane(&mut pane, &rope, &theme, pane_rect, WrapMode::None);
 
     // Gutter width 5 -> usable 4 columns; a small real_id fits comfortably.
     let gutter_text: String = (0..4).map(|x| cell_symbol(&buf, x, 0)).collect();
@@ -587,7 +561,6 @@ fn cjk_heavy_viewport_fills_every_row_no_premature_filler() {
         &theme,
         pane_rect,
         WrapMode::Soft { width: 20 },
-        crate::types::ScopeId(0),
     );
 
     let expected = ["中", "中", " ", "中"];
@@ -615,14 +588,7 @@ fn scrolled_pane_renders_from_top_line_onward() {
 
     let theme = Theme::default();
     let pane_rect = rect(0, 0, 20, 5);
-    let buf = render_test_pane(
-        &mut pane,
-        &rope,
-        &theme,
-        pane_rect,
-        WrapMode::None,
-        crate::types::ScopeId(0),
-    );
+    let buf = render_test_pane(&mut pane, &rope, &theme, pane_rect, WrapMode::None);
 
     assert_eq!(cell_symbol(&buf, 0, 0), "c");
     assert_eq!(cell_symbol(&buf, 1, 0), "d");
@@ -654,7 +620,7 @@ fn filler_display_line_gutter_shows_gutter_content_not_stale_blank() {
                 content: crate::providers::GutterCellContent::Text(std::borrow::Cow::Borrowed(
                     text,
                 )),
-                scope: crate::types::ScopeId(0),
+                scope: None,
             }]
         }
     }
@@ -665,19 +631,11 @@ fn filler_display_line_gutter_shows_gutter_content_not_stale_blank() {
     let mut pane = Pane::new(bid);
     pane.providers.add_gutter_column(Box::new(MarkerGutter));
 
-    let mut registry = crate::theme::ScopeRegistry::new();
-    let default_gutter_scope = registry.intern("ui.linenr");
+    let registry = crate::theme::ScopeRegistry::new();
     let mut theme = Theme::default();
     theme.bake(&registry);
     let pane_rect = rect(0, 0, 20, 3);
-    let buf = render_test_pane(
-        &mut pane,
-        &rope,
-        &theme,
-        pane_rect,
-        WrapMode::None,
-        default_gutter_scope,
-    );
+    let buf = render_test_pane(&mut pane, &rope, &theme, pane_rect, WrapMode::None);
 
     // Display line 1 is a Filler display line (past the single real line):
     // its gutter must show the column's own Filler rendering ("~g"), not

@@ -11,7 +11,7 @@ use hume_rope::spanned::SpannedText;
 use crate::render::Canvas;
 
 use crate::builtins::line_number::LineNumberStyle;
-use crate::types::{DisplayLineKind, EditorMode, Scope, ScopeId};
+use crate::types::{DisplayLineKind, EditorMode, ScopeId};
 
 // Provider ID
 
@@ -210,18 +210,10 @@ pub trait GutterColumn {
 #[derive(Clone, Debug)]
 pub struct GutterCell {
     pub content: GutterCellContent,
-    pub scope: ScopeId,
+    /// Styles the cell over its row's gutter, and `None` leaves it in the
+    /// gutter's own style.
+    pub scope: Option<ScopeId>,
 }
-
-/// Default/blank gutter scope name: the fallback every built-in gutter
-/// column (line numbers, unfilled sign slots) renders under when it has
-/// nothing more specific to say. `pub`, not `pub(crate)`: one source so the
-/// literal can't drift across crates. Every
-/// caller interns this once (at pane/view construction) and carries the
-/// resulting `ScopeId`, the same intern-at-construction contract as
-/// `DecorationSource`, so the per-cell hot path in `compose_gutter` never
-/// falls back to a by-name lookup.
-pub const DEFAULT_GUTTER_SCOPE: Scope = Scope(crate::theme::ui_scopes::LINENR);
 
 /// What a gutter cell displays.
 ///
@@ -249,10 +241,11 @@ impl GutterCellContent {
 }
 
 impl GutterCell {
-    pub fn blank(scope: ScopeId) -> Self {
+    /// A cell with nothing to show, in the gutter's own style.
+    pub fn blank() -> Self {
         Self {
             content: GutterCellContent::Blank,
-            scope,
+            scope: None,
         }
     }
 
@@ -303,7 +296,7 @@ pub struct VirtualLine {
 /// line. Participates in wrapping, as a unit. Used for inlay hints,
 /// ghost text, and inline type annotations.
 ///
-/// `scope` is an already-interned [`ScopeId`], not a [`Scope`] name: providers
+/// `scope` is an already-interned [`ScopeId`], not a [`Scope`](crate::types::Scope) name: providers
 /// intern their scopes at construction time (same contract as every
 /// `DecorationSource`), since the per-grapheme hot path in
 /// `format_buffer_line`/`style_display_line` must stay index-based, never touching the

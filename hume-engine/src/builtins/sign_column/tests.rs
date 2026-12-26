@@ -51,7 +51,6 @@ impl SignSource for FixedSign {
 fn sign_renders_in_its_own_resolved_slot() {
     let mut registry = ScopeRegistry::new();
     let diag_scope = registry.intern("diagnostic");
-    let blank_scope = registry.intern("ui.linenr");
 
     let source = FixedSign {
         line: ContentLine::new(3),
@@ -61,7 +60,7 @@ fn sign_renders_in_its_own_resolved_slot() {
             slot: 1,
         }],
     };
-    let lane = SignColumn::new(Box::new(source), blank_scope); // 2 sign slots
+    let lane = SignColumn::new(Box::new(source)); // 2 sign slots
 
     let rope = ropey::Rope::new();
     let cells = lane.render_cells(
@@ -76,14 +75,12 @@ fn sign_renders_in_its_own_resolved_slot() {
         "!",
         "sign lands in its own resolved slot 1"
     );
-    assert_eq!(cells[1].scope, diag_scope);
+    assert_eq!(cells[1].scope, Some(diag_scope));
 }
 
 #[test]
 fn no_sign_fires_renders_blank() {
-    let mut registry = ScopeRegistry::new();
-    let blank_scope = registry.intern("ui.linenr");
-    let lane = SignColumn::new(Box::new(()), blank_scope);
+    let lane = SignColumn::new(Box::new(()));
     let rope = ropey::Rope::new();
     let cell = lane
         .render_cells(
@@ -102,7 +99,6 @@ fn no_sign_fires_renders_blank() {
 fn sign_absent_on_wrap_virtual_and_filler_display_lines() {
     let mut registry = ScopeRegistry::new();
     let scope = registry.intern("diagnostic");
-    let blank_scope = registry.intern("ui.linenr");
     let source = FixedSign {
         line: ContentLine::new(0),
         signs: vec![Sign {
@@ -111,7 +107,7 @@ fn sign_absent_on_wrap_virtual_and_filler_display_lines() {
             slot: 0,
         }],
     };
-    let lane = SignColumn::new(Box::new(source), blank_scope);
+    let lane = SignColumn::new(Box::new(source));
     let rope = ropey::Rope::new();
 
     for kind in [
@@ -136,9 +132,7 @@ fn sign_absent_on_wrap_virtual_and_filler_display_lines() {
 
 #[test]
 fn width_is_the_inputs_sign_width_whatever_the_file_size() {
-    let mut registry = ScopeRegistry::new();
-    let blank_scope = registry.intern("ui.linenr");
-    let lane = SignColumn::new(Box::new(()), blank_scope);
+    let lane = SignColumn::new(Box::new(()));
     assert_eq!(lane.width(RopeyLine::new(0), inputs(3)), 3);
     assert_eq!(lane.width(RopeyLine::new(999_999), inputs(3)), 3);
     assert_eq!(
@@ -156,7 +150,6 @@ fn sign_text_truncates_to_column_width_end_to_end() {
     // other gutter column. SignColumn adds no truncation of its own.
     let mut registry = ScopeRegistry::new();
     let scope = registry.intern("diagnostic");
-    let blank_scope = registry.intern("ui.linenr");
     let source = FixedSign {
         line: ContentLine::new(0),
         signs: vec![Sign {
@@ -165,7 +158,7 @@ fn sign_text_truncates_to_column_width_end_to_end() {
             slot: 0,
         }],
     };
-    let lane = SignColumn::new(Box::new(source), blank_scope); // usable = 1 cell
+    let lane = SignColumn::new(Box::new(source)); // usable = 1 cell
 
     let graphemes = vec![crate::types::Grapheme {
         byte_range: crate::test_support::byte_range(0, 1),
@@ -213,7 +206,6 @@ fn sign_text_truncates_to_column_width_end_to_end() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: blank_scope,
         gutter: inputs(2),
         folds: None,
         cursors: None,
@@ -245,11 +237,11 @@ fn sign_text_truncates_to_column_width_end_to_end() {
 #[test]
 fn zero_width_sign_column_leaves_the_next_column_untouched() {
     let mut registry = ScopeRegistry::new();
-    let blank_scope = registry.intern("ui.linenr");
+    let linenr_scope = registry.intern("ui.linenr");
     let selected_scope = registry.intern("ui.linenr.selected");
-    let empty_lane = SignColumn::new(Box::new(()), blank_scope);
+    let empty_lane = SignColumn::new(Box::new(()));
     let content_lane =
-        crate::builtins::line_number::LineNumberColumn::new(blank_scope, selected_scope);
+        crate::builtins::line_number::LineNumberColumn::new(linenr_scope, selected_scope);
 
     let graphemes = vec![crate::types::Grapheme {
         byte_range: crate::test_support::byte_range(0, 1),
@@ -298,7 +290,6 @@ fn zero_width_sign_column_leaves_the_next_column_untouched() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: blank_scope,
         gutter: inputs(0),
         folds: None,
         cursors: None,
@@ -329,7 +320,6 @@ fn zero_width_sign_column_leaves_the_next_column_untouched() {
 fn sign_scope_resolves_via_baked_theme() {
     let mut registry = ScopeRegistry::new();
     let scope_id = registry.intern("diagnostic.error");
-    let blank_scope = registry.intern("ui.linenr");
     let mut theme = theme_with([("diagnostic.error", fg(Rgb(255, 0, 0)))]);
     theme.bake(&registry);
 
@@ -341,7 +331,7 @@ fn sign_scope_resolves_via_baked_theme() {
             slot: 0,
         }],
     };
-    let lane = SignColumn::new(Box::new(source), blank_scope);
+    let lane = SignColumn::new(Box::new(source));
     let rope = ropey::Rope::new();
     let cell = lane
         .render_cells(
@@ -353,7 +343,7 @@ fn sign_scope_resolves_via_baked_theme() {
         .into_iter()
         .next()
         .unwrap();
-    assert_eq!(theme.resolve(cell.scope).fg, Some(Rgb(255, 0, 0)));
+    assert_eq!(theme.resolve(cell.scope.unwrap()).fg, Some(Rgb(255, 0, 0)));
 }
 
 #[test]
@@ -362,7 +352,6 @@ fn multi_slot_column_places_each_sign_in_its_own_slot() {
     let a = registry.intern("a");
     let b = registry.intern("b");
     let c = registry.intern("c");
-    let blank_scope = registry.intern("ui.linenr");
 
     let source = FixedSign {
         line: ContentLine::new(0),
@@ -385,7 +374,7 @@ fn multi_slot_column_places_each_sign_in_its_own_slot() {
             },
         ],
     };
-    let lane = SignColumn::new(Box::new(source), blank_scope); // 2 sign slots
+    let lane = SignColumn::new(Box::new(source)); // 2 sign slots
 
     let rope = ropey::Rope::new();
     let cells = lane.render_cells(
@@ -403,7 +392,6 @@ fn multi_slot_column_places_each_sign_in_its_own_slot() {
 fn multi_slot_column_pads_with_blank_when_fewer_signs_than_slots() {
     let mut registry = ScopeRegistry::new();
     let a = registry.intern("a");
-    let blank_scope = registry.intern("ui.linenr");
 
     let source = FixedSign {
         line: ContentLine::new(0),
@@ -413,7 +401,7 @@ fn multi_slot_column_pads_with_blank_when_fewer_signs_than_slots() {
             slot: 0,
         }],
     };
-    let lane = SignColumn::new(Box::new(source), blank_scope); // 2 sign slots
+    let lane = SignColumn::new(Box::new(source)); // 2 sign slots
 
     let rope = ropey::Rope::new();
     let cells = lane.render_cells(
@@ -431,7 +419,6 @@ fn multi_slot_column_pads_with_blank_when_fewer_signs_than_slots() {
 fn width_one_column_keeps_no_signs() {
     let mut registry = ScopeRegistry::new();
     let a = registry.intern("a");
-    let blank_scope = registry.intern("ui.linenr");
 
     let source = FixedSign {
         line: ContentLine::new(0),
@@ -441,7 +428,7 @@ fn width_one_column_keeps_no_signs() {
             slot: 0,
         }],
     };
-    let lane = SignColumn::new(Box::new(source), blank_scope); // 0 sign slots
+    let lane = SignColumn::new(Box::new(source)); // 0 sign slots
 
     let rope = ropey::Rope::new();
     let cells = lane.render_cells(
@@ -462,7 +449,6 @@ fn multi_slot_column_renders_through_compose_gutter() {
     let mut registry = ScopeRegistry::new();
     let a = registry.intern("a");
     let b = registry.intern("b");
-    let blank_scope = registry.intern("ui.linenr");
 
     let source = FixedSign {
         line: ContentLine::new(0),
@@ -479,7 +465,7 @@ fn multi_slot_column_renders_through_compose_gutter() {
             },
         ],
     };
-    let lane = SignColumn::new(Box::new(source), blank_scope); // 2 sign slots
+    let lane = SignColumn::new(Box::new(source)); // 2 sign slots
 
     let graphemes = vec![crate::types::Grapheme {
         byte_range: crate::test_support::byte_range(0, 1),
@@ -527,7 +513,6 @@ fn multi_slot_column_renders_through_compose_gutter() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: blank_scope,
         gutter: inputs(3),
         folds: None,
         cursors: None,

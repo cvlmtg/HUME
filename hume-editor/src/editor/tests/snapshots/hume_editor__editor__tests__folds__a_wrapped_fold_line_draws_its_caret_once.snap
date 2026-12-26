@@ -11,9 +11,9 @@ expression: snapshot(&mut ed)
 <fg=#5d564e,bg=#282828>~</>
 <fg=#5d564e,bg=#282828>~</>
 <fg=#fabd2f,bg=#282828>──────────────────────────────</>
-<fg=#665c54,bg=#3c3836>  </><fg=#fabd2f,bg=#3c3836>1 ▸ </><fg=#3c3836,bg=#bdae93>f</><fg=#fb4934,bg=#3c3836>n</><fg=#ebdbb2,bg=#3c3836> </><fg=#b8bb26,bg=#3c3836>long_name</><fg=#fe8019,bg=#3c3836>(</><fg=#83a598,bg=#3c3836,italic>first</><fg=#fe8019,bg=#3c3836>:</><fg=#ebdbb2,bg=#3c3836> </><fg=#fabd2f,bg=#3c3836>u32</><fg=#fe8019,bg=#3c3836>,</>
-<fg=#665c54,bg=#3c3836>      </><fg=#ebdbb2,bg=#3c3836> </><fg=#83a598,bg=#3c3836,italic>second</><fg=#fe8019,bg=#3c3836>:</><fg=#ebdbb2,bg=#3c3836> </><fg=#fabd2f,bg=#3c3836>u32</><fg=#fe8019,bg=#3c3836>)</><fg=#ebdbb2,bg=#3c3836> </><fg=#fe8019,bg=#3c3836>{</>
-<fg=#665c54,bg=#282828>  4   </><fg=#fe8019,bg=#282828>}</>
+<fg=#ebdbb2,bg=#3c3836>  </><fg=#fabd2f,bg=#3c3836>1 ▸ </><fg=#3c3836,bg=#bdae93>f</><fg=#fb4934,bg=#3c3836>n</><fg=#ebdbb2,bg=#3c3836> </><fg=#b8bb26,bg=#3c3836>long_name</><fg=#fe8019,bg=#3c3836>(</><fg=#83a598,bg=#3c3836,italic>first</><fg=#fe8019,bg=#3c3836>:</><fg=#ebdbb2,bg=#3c3836> </><fg=#fabd2f,bg=#3c3836>u32</><fg=#fe8019,bg=#3c3836>,</>
+<fg=#ebdbb2,bg=#3c3836>       </><fg=#83a598,bg=#3c3836,italic>second</><fg=#fe8019,bg=#3c3836>:</><fg=#ebdbb2,bg=#3c3836> </><fg=#fabd2f,bg=#3c3836>u32</><fg=#fe8019,bg=#3c3836>)</><fg=#ebdbb2,bg=#3c3836> </><fg=#fe8019,bg=#3c3836>{</>
+<fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828>4   </><fg=#fe8019,bg=#282828>}</>
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>

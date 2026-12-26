@@ -9,11 +9,11 @@ use slotmap::{SecondaryMap, SlotMap};
 
 use crate::display_lines::DisplayLineInputs;
 use crate::pane::Pane;
-use crate::providers::{ChromeProvider, DEFAULT_GUTTER_SCOPE, OverlayProvider, SyntaxSource};
+use crate::providers::{ChromeProvider, OverlayProvider, SyntaxSource};
 use crate::scope_headers::{PaintedText, PaneRows};
 use crate::style::StyleScratch;
 use crate::theme::{ScopeRegistry, Theme};
-use crate::types::{EditorMode, ScopeId};
+use crate::types::EditorMode;
 
 mod geometry;
 mod pane_pool;
@@ -213,10 +213,6 @@ pub struct EngineView {
     /// Session-wide scope registry. Providers intern their scopes here.
     /// See [`Theme::bake_if_stale`] for when it gets baked.
     pub registry: ScopeRegistry,
-    /// `DEFAULT_GUTTER_SCOPE` interned once at construction, carried on
-    /// `PaneRenderCtx`/`ComposeCtx` so gutter composition never falls back to
-    /// a by-name lookup on the per-cell hot path.
-    default_gutter_scope: ScopeId,
     /// `None` until [`Self::set_chrome`], when no chrome but the statusline
     /// can take rows.
     chrome: Option<Chrome>,
@@ -242,8 +238,7 @@ impl EngineView {
     pub fn new(theme: Theme, terminal: Rect) -> (Self, FocusKey) {
         let panes = PanePool::with_key();
         let buffers = SlotMap::with_key();
-        let mut registry = ScopeRegistry::new();
-        let default_gutter_scope = registry.intern(DEFAULT_GUTTER_SCOPE.0);
+        let registry = ScopeRegistry::new();
         let focus_key = NEXT_FOCUS_KEY.fetch_add(1, Ordering::Relaxed);
         let view = Self {
             // Replaced before the first render.
@@ -253,7 +248,6 @@ impl EngineView {
             buffers,
             theme,
             registry,
-            default_gutter_scope,
             chrome: None,
             overlays: Vec::new(),
             drawn: DrawnLayout::default(),
@@ -660,7 +654,6 @@ impl EngineView {
                     .then_some(self.theme.ui().background.bg)
                     .flatten()
                     .map(|bg| (bg, PANE_DIM_FACTOR)),
-                default_gutter_scope: self.default_gutter_scope,
             };
             render_pane(&mut pane_ctx, scratch, line_store, header_layout, grid);
             self.drawn.record_pane(pane_id, rect);
@@ -745,6 +738,4 @@ pub(crate) struct PaneRenderCtx<'a> {
     /// `Some` for non-focused panes: blend every written cell's fg/bg toward
     /// this target by `factor`. `None` for the focused pane.
     pub dim: Option<(Rgb, f32)>,
-    /// See `EngineView::default_gutter_scope`.
-    pub default_gutter_scope: ScopeId,
 }

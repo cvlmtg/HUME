@@ -45,7 +45,7 @@ impl GutterColumn for FoldColumn {
 
     fn render_cells(&self, kind: DisplayLineKind, ctx: &GutterCtx) -> Vec<GutterCell> {
         let DisplayLineKind::LineStart { .. } = kind else {
-            return vec![GutterCell::blank(self.default_scope)];
+            return vec![GutterCell::blank()];
         };
         let scope = if ctx.is_cursor_line {
             self.selected_scope
@@ -57,7 +57,12 @@ impl GutterColumn for FoldColumn {
             FoldMark::Closed => GutterCellContent::Text(CLOSED.into()),
             FoldMark::None => GutterCellContent::Blank,
         };
-        vec![GutterCell { content, scope }]
+        // Scoped without a caret too: the column's background is then the same
+        // beside every line number.
+        vec![GutterCell {
+            content,
+            scope: Some(scope),
+        }]
     }
 }
 

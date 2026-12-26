@@ -18,7 +18,7 @@ impl GutterColumn for OverlongGutter {
             content: crate::providers::GutterCellContent::Text(std::borrow::Cow::Borrowed(
                 "TOOLONG",
             )),
-            scope: crate::types::ScopeId(0),
+            scope: None,
         }]
     }
 }
@@ -46,8 +46,7 @@ fn gutter_text_wider_than_column_is_truncated_not_bled_into_content() {
         height: 1,
     };
     let mut buf = make_test_buf(10, 1);
-    let mut registry = crate::theme::ScopeRegistry::new();
-    let default_gutter_scope = registry.intern("ui.linenr");
+    let registry = crate::theme::ScopeRegistry::new();
     let mut theme = Theme::default();
     theme.bake(&registry);
     let lane_widths = vec![4u16];
@@ -65,7 +64,6 @@ fn gutter_text_wider_than_column_is_truncated_not_bled_into_content() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope,
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -123,8 +121,7 @@ fn gutter_overflow_does_not_bleed_into_neighbouring_pane() {
     for x in 0..11u16 {
         poke(&mut buf, x, 0, "Z");
     }
-    let mut registry = crate::theme::ScopeRegistry::new();
-    let default_gutter_scope = registry.intern("ui.linenr");
+    let registry = crate::theme::ScopeRegistry::new();
     let mut theme = Theme::default();
     theme.bake(&registry);
     let lane_widths = vec![4u16];
@@ -142,7 +139,6 @@ fn gutter_overflow_does_not_bleed_into_neighbouring_pane() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope,
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -188,7 +184,7 @@ impl GutterColumn for LeftoverGutter {
             .iter()
             .map(|s| crate::providers::GutterCell {
                 content: crate::providers::GutterCellContent::Text(std::borrow::Cow::Borrowed(s)),
-                scope: crate::types::ScopeId(0),
+                scope: None,
             })
             .collect()
     }
@@ -209,7 +205,7 @@ impl GutterColumn for ExactFillGutter {
     ) -> Vec<crate::providers::GutterCell> {
         vec![crate::providers::GutterCell {
             content: crate::providers::GutterCellContent::Text(std::borrow::Cow::Borrowed("N")),
-            scope: crate::types::ScopeId(0),
+            scope: None,
         }]
     }
 }
@@ -250,8 +246,7 @@ fn second_column_leftover_is_painted_and_next_column_starts_on_boundary() {
     for x in 0..10u16 {
         poke(&mut buf, x, 0, "Z");
     }
-    let mut registry = crate::theme::ScopeRegistry::new();
-    let default_gutter_scope = registry.intern("ui.linenr");
+    let registry = crate::theme::ScopeRegistry::new();
     let mut theme = Theme::default();
     theme.bake(&registry);
     let lane_widths = vec![2u16, 6u16];
@@ -269,7 +264,6 @@ fn second_column_leftover_is_painted_and_next_column_starts_on_boundary() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope,
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -323,7 +317,7 @@ impl GutterColumn for HugeGutter {
     ) -> Vec<crate::providers::GutterCell> {
         vec![crate::providers::GutterCell {
             content: crate::providers::GutterCellContent::Text(std::borrow::Cow::Borrowed("N")),
-            scope: crate::types::ScopeId(0),
+            scope: None,
         }]
     }
 }
@@ -355,8 +349,7 @@ fn gutter_wider_than_pane_does_not_bleed_past_the_pane_right_edge() {
     for x in 0..12u16 {
         poke(&mut buf, x, 0, "Z");
     }
-    let mut registry = crate::theme::ScopeRegistry::new();
-    let default_gutter_scope = registry.intern("ui.linenr");
+    let registry = crate::theme::ScopeRegistry::new();
     let mut theme = Theme::default();
     theme.bake(&registry);
     let lane_widths = vec![20u16];
@@ -374,7 +367,6 @@ fn gutter_wider_than_pane_does_not_bleed_past_the_pane_right_edge() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope,
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -419,7 +411,7 @@ impl GutterColumn for OwnedIconGutter {
             content: crate::providers::GutterCellContent::Text(std::borrow::Cow::Owned(
                 "AB".to_string(),
             )),
-            scope: crate::types::ScopeId(0),
+            scope: None,
         }]
     }
 }
@@ -439,7 +431,7 @@ impl GutterColumn for StaticIconGutter {
     ) -> Vec<crate::providers::GutterCell> {
         vec![crate::providers::GutterCell {
             content: crate::providers::GutterCellContent::Text(std::borrow::Cow::Borrowed("AB")),
-            scope: crate::types::ScopeId(0),
+            scope: None,
         }]
     }
 }
@@ -464,8 +456,7 @@ fn owned_gutter_icon_renders_identically_to_static_one() {
             height: 1,
         };
         let mut buf = make_test_buf(7, 1);
-        let mut registry = crate::theme::ScopeRegistry::new();
-        let default_gutter_scope = registry.intern("ui.linenr");
+        let registry = crate::theme::ScopeRegistry::new();
         let mut theme = Theme::default();
         theme.bake(&registry);
         let lane_widths = vec![3u16];
@@ -483,7 +474,6 @@ fn owned_gutter_icon_renders_identically_to_static_one() {
             pane_rect,
             theme: &theme,
             rope: &rope,
-            default_gutter_scope,
             gutter: crate::providers::GutterInputs::default(),
             folds: None,
             cursors: None,
@@ -540,10 +530,10 @@ impl GutterColumn for FirstCharGutter {
                     content: crate::providers::GutterCellContent::Text(std::borrow::Cow::Owned(
                         first_char.to_string(),
                     )),
-                    scope: crate::types::ScopeId(0),
+                    scope: None,
                 }
             }
-            _ => crate::providers::GutterCell::blank(crate::types::ScopeId(0)),
+            _ => crate::providers::GutterCell::blank(),
         };
         vec![cell]
     }
@@ -578,8 +568,7 @@ fn gutter_column_reads_rope_via_ctx() {
         height: 2,
     };
     let mut buf = make_test_buf(12, 2);
-    let mut registry = crate::theme::ScopeRegistry::new();
-    let default_gutter_scope = registry.intern("ui.linenr");
+    let registry = crate::theme::ScopeRegistry::new();
     let mut theme = Theme::default();
     theme.bake(&registry);
     let lane_widths = vec![2u16];
@@ -596,7 +585,6 @@ fn gutter_column_reads_rope_via_ctx() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope,
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,

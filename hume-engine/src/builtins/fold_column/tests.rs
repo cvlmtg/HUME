@@ -94,8 +94,8 @@ fn a_cursor_line_draws_selected() {
             .remove(0)
             .scope
     };
-    assert_eq!(scope(true), SELECTED_SCOPE);
-    assert_eq!(scope(false), DEFAULT_SCOPE);
+    assert_eq!(scope(true), Some(SELECTED_SCOPE));
+    assert_eq!(scope(false), Some(DEFAULT_SCOPE));
 }
 
 #[test]

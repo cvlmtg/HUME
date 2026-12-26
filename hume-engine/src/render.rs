@@ -52,12 +52,6 @@ pub(crate) struct ComposeCtx<'a> {
     /// so gutter providers (git-signs, diagnostics) can query buffer content
     /// without pre-owning it.
     pub rope: &'a ropey::Rope,
-    /// `DEFAULT_GUTTER_SCOPE` ("ui.linenr"), interned once at
-    /// `EngineView::new`: the fallback scope `compose_gutter` resolves
-    /// under when a cell/column has nothing more specific to say. Threaded
-    /// in rather than re-interned here: the per-cell hot path only ever
-    /// does an O(1) `ScopeId` index.
-    pub default_gutter_scope: ScopeId,
     /// The gutter's settings for this pane.
     pub gutter: GutterInputs,
     /// The fold marks of the lines drawn, `None` while the fold column is
@@ -70,14 +64,14 @@ pub(crate) struct ComposeCtx<'a> {
 }
 
 /// The style of a gutter cell drawn under `scope`, layered over `base`, the
-/// style of its row's gutter. `base` shows where the theme styles neither
-/// `scope` nor a scope it falls back to.
+/// style of its row's gutter. `base` shows without a `scope`, and where the
+/// theme styles neither `scope` nor a scope it falls back to.
 ///
 /// `scope` is always already-interned: every gutter provider (`SignSource`,
 /// `LineNumberColumn`) interns at construction, so this is an O(1) index,
 /// never a by-name lookup.
-fn gutter_cell_style(scope: ScopeId, theme: &Theme, base: ResolvedStyle) -> ResolvedStyle {
-    base.layer(theme.resolve_layer(scope))
+fn gutter_cell_style(scope: Option<ScopeId>, theme: &Theme, base: ResolvedStyle) -> ResolvedStyle {
+    scope.map_or(base, |scope| base.layer(theme.resolve_layer(scope)))
 }
 
 /// Write one display line's gutter cells (all columns) at screen row `y`.
@@ -160,7 +154,7 @@ fn compose_gutter(
         // may be written before truncation.
         let n_cells = cells.len().max(1);
         let usable_per_cell = lane_width.saturating_sub(1) / n_cells as u16;
-        let mut last_scope: ScopeId = compose_ctx.default_gutter_scope;
+        let mut last_scope = None;
         for (cell_idx, cell) in cells.iter().enumerate() {
             let is_last = cell_idx == cells.len() - 1;
             let text = cell.as_str();

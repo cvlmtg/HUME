@@ -206,30 +206,19 @@ impl PaneDecorationHandles {
 /// inlay hints, so a diagnostic's per-line summary sorts to the right of an
 /// inlay hint landing at the same byte offset.
 ///
-/// `linenr_scope` must be the same `ScopeId` the caller also hands its
-/// line-number gutter column: this crate has no `ScopeRegistry` access of
-/// its own to intern `hume_engine::providers::DEFAULT_GUTTER_SCOPE` itself,
-/// and a blank sign slot rendering under a different `ScopeId` than the
-/// line-number column's row-fill fallback would silently disagree on
-/// styling.
-///
 /// Single source of truth for the decoration half of pane construction, so
 /// every pane's decoration providers render identically regardless of which
 /// creation site built it.
-pub fn build_providers(
-    providers: &mut ProviderSet,
-    linenr_scope: ScopeId,
-) -> PaneDecorationHandles {
+pub fn build_providers(providers: &mut ProviderSet) -> PaneDecorationHandles {
     let highlights = PaneHighlights::default();
     let signs: SignMap = SharedSlot::new(FxHashMap::default());
     let inlay_hint_map: InlineDecorationMap = SharedSlot::new(FxHashMap::default());
     let eol_text_map: InlineDecorationMap = SharedSlot::new(FxHashMap::default());
     let virtual_line_map: VirtualLineMap = SharedSlot::new(FxHashMap::default());
 
-    providers.add_gutter_column(Box::new(SignColumn::new(
-        Box::new(SharedSignSource::new(signs.clone())),
-        linenr_scope,
-    )));
+    providers.add_gutter_column(Box::new(SignColumn::new(Box::new(SharedSignSource::new(
+        signs.clone(),
+    )))));
 
     providers.add_decoration_source(Box::new(ScopedHighlighter {
         tier: HighlightTier::BracketMatch,

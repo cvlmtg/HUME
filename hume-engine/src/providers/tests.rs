@@ -36,7 +36,7 @@ impl GutterColumn for DummyGutter {
         0
     }
     fn render_cells(&self, _: crate::types::DisplayLineKind, _: &GutterCtx) -> Vec<GutterCell> {
-        vec![GutterCell::blank(ScopeId(0))]
+        vec![GutterCell::blank()]
     }
 }
 
@@ -45,7 +45,7 @@ impl GutterColumn for DummyGutter {
 fn num_str(n: usize) -> String {
     GutterCell {
         content: GutterCellContent::from_number(n),
-        scope: ScopeId(0),
+        scope: Some(ScopeId(0)),
     }
     .as_str()
     .to_owned()
@@ -73,10 +73,10 @@ fn from_number_large() {
 fn gutter_cell_text_and_blank() {
     let s = GutterCell {
         content: GutterCellContent::Text(Cow::Borrowed("abc")),
-        scope: ScopeId(0),
+        scope: Some(ScopeId(0)),
     };
     assert_eq!(s.as_str(), "abc");
-    let b = GutterCell::blank(ScopeId(0));
+    let b = GutterCell::blank();
     assert_eq!(b.as_str(), " ");
 }
 
@@ -144,7 +144,7 @@ impl GutterColumn for Lane {
         self.0
     }
     fn render_cells(&self, _: crate::types::DisplayLineKind, _: &GutterCtx) -> Vec<GutterCell> {
-        vec![GutterCell::blank(ScopeId(0))]
+        vec![GutterCell::blank()]
     }
 }
 

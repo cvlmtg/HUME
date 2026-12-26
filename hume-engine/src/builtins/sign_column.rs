@@ -65,10 +65,6 @@ impl SignSource for () {
 /// slot plus a padding cell, so a sign whose slot doesn't fit is hidden.
 pub struct SignColumn {
     source: Box<dyn SignSource>,
-    /// Interned `"ui.linenr"`: unfilled sign slots render blank under this
-    /// scope, same fallback `LineNumberColumn` uses for its own non-content
-    /// display lines. Interned by the caller at pane construction.
-    blank_scope: ScopeId,
 }
 
 impl SignColumn {
@@ -81,11 +77,8 @@ impl SignColumn {
         slots.saturating_add(1)
     }
 
-    pub fn new(source: Box<dyn SignSource>, blank_scope: ScopeId) -> Self {
-        Self {
-            source,
-            blank_scope,
-        }
+    pub fn new(source: Box<dyn SignSource>) -> Self {
+        Self { source }
     }
 }
 
@@ -101,13 +94,13 @@ impl GutterColumn for SignColumn {
             // Wrap/Virtual/Filler display lines and header rows never carry a
             // sign: one blank cell per configured slot so `compose_gutter`'s
             // cell count matches the column's width.
-            return vec![GutterCell::blank(self.blank_scope); max_signs];
+            return vec![GutterCell::blank(); max_signs];
         };
         if max_signs == 0 {
             return Vec::new();
         }
 
-        let mut cells = vec![GutterCell::blank(self.blank_scope); max_signs];
+        let mut cells = vec![GutterCell::blank(); max_signs];
         // `line_idx` is `DisplayLineKind::LineStart`'s ropey-domain field (see its
         // doc), but `SignSource` deals only in real content. A sign can't
         // meaningfully attach to the phantom line. Trusted mint, not
@@ -124,7 +117,7 @@ impl GutterColumn for SignColumn {
             if let Some(cell) = cells.get_mut(sign.slot as usize) {
                 *cell = GutterCell {
                     content: GutterCellContent::Shared(sign.text),
-                    scope: sign.scope,
+                    scope: Some(sign.scope),
                 };
             }
         }

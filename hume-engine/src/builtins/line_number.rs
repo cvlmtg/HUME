@@ -23,7 +23,7 @@ pub enum LineNumberStyle {
 /// Width is computed dynamically: `floor(log10(total_lines)) + 1` digits plus
 /// one space of padding on the right.
 pub struct LineNumberColumn {
-    /// Interned `"ui.linenr"`: every display line but the cursor lines.
+    /// Interned `"ui.linenr"`: the numbers of every line but the cursor lines.
     default_scope: ScopeId,
     /// Interned `"ui.linenr.selected"`: the cursor lines, see
     /// [`GutterCtx::is_cursor_line`](crate::providers::GutterCtx::is_cursor_line).
@@ -74,7 +74,7 @@ impl GutterColumn for LineNumberColumn {
         let cell = match kind {
             DisplayLineKind::Filler
             | DisplayLineKind::Virtual { .. }
-            | DisplayLineKind::Wrap { .. } => GutterCell::blank(self.default_scope),
+            | DisplayLineKind::Wrap { .. } => GutterCell::blank(),
             DisplayLineKind::LineStart { line_idx } => {
                 let scope = if ctx.is_cursor_line {
                     self.selected_scope
@@ -99,7 +99,7 @@ impl GutterColumn for LineNumberColumn {
 
                 GutterCell {
                     content: GutterCellContent::from_number(display_num),
-                    scope,
+                    scope: Some(scope),
                 }
             }
         };

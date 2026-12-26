@@ -141,6 +141,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - The tab bar takes the statusline's colors in a Helix theme that doesn't set `ui.bufferline`, as in Helix.
 - With several cursors, the line number of each cursor's line is highlighted, not only the primary's. Unfocused panes highlight none.
 - `ui.gutter` and `ui.gutter.selected` style the gutter, as in Helix.
+- `ui.linenr` colors only the line numbers, as in Helix. In `solarized_dark` and `solarized_light` the sign column no longer changes background where it has a sign.
 
 ## [0.24.0] - 2026-12-12
 

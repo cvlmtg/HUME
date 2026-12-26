@@ -2,7 +2,7 @@ use super::*;
 use crate::providers::GutterCell;
 use crate::providers::GutterColumn;
 use crate::providers::GutterCtx;
-use crate::types::{DisplayLineKind, ScopeId};
+use crate::types::DisplayLineKind;
 
 /// A gutter column three columns wide, whatever the line count.
 struct FixedWidthGutter;
@@ -12,7 +12,7 @@ impl GutterColumn for FixedWidthGutter {
         3
     }
     fn render_cells(&self, _: DisplayLineKind, _: &GutterCtx) -> Vec<GutterCell> {
-        vec![GutterCell::blank(ScopeId(0))]
+        vec![GutterCell::blank()]
     }
 }
 

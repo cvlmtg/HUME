@@ -240,7 +240,7 @@ fn no_head_line_numbers_absolutely_unmarked() {
             .unwrap();
         assert_eq!(
             (cell.as_str(), cell.scope),
-            ("5", DEFAULT_SCOPE),
+            ("5", Some(DEFAULT_SCOPE)),
             "{style:?}"
         );
     }
@@ -264,10 +264,10 @@ fn a_cursor_line_draws_selected_with_its_own_number() {
     // Relative to the primary head on line 2 either way.
     assert_eq!(
         (cell(true).as_str(), cell(true).scope),
-        ("3", SELECTED_SCOPE)
+        ("3", Some(SELECTED_SCOPE))
     );
     assert_eq!(
         (cell(false).as_str(), cell(false).scope),
-        ("3", DEFAULT_SCOPE)
+        ("3", Some(DEFAULT_SCOPE))
     );
 }

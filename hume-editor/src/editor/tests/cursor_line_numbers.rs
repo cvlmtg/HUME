@@ -94,3 +94,54 @@ fn the_gutter_scopes_style_the_gutter_of_every_text_row() {
     let [with_number, _] = gutter_bgs(&[("ui.gutter", plain), ("ui.linenr", number)]);
     assert_eq!(with_number[3], number);
 }
+
+/// `ui.linenr`'s background is the line numbers' alone: a sign cell shows the
+/// gutter's, with a sign or without, and so does the number column where it
+/// has no number.
+#[test]
+fn a_gutter_cell_with_nothing_to_show_takes_the_gutters_style() {
+    let bg = |n| ResolvedStyle {
+        bg: Some(Rgb(n, n, n)),
+        ..Default::default()
+    };
+    let (pane, plain, number) = (bg(1), bg(2), bg(3));
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ed = editor_from(&format!("-[a]>\nb\n{}\n", "c".repeat(80)));
+    let pid = vsplit_focused(&mut ed);
+    pin_wrap(&mut ed, hume_engine::pane::WrapMode::Soft { width: 0 });
+    run(
+        &mut ed,
+        tmp.path(),
+        r#"(define-command! "mark" ""
+             (lambda (pane)
+               (register-sign-source! pane "linter" 1)
+               (set-signs! pane "linter"
+                 (list (hashmap (make-default-comparator) 'line 1 'text "!" 'scope "sign")))))"#,
+    );
+    ed.execute_keymap_command("mark", Count::typed(1), false);
+    ed.view.theme = Theme::new(
+        [
+            ("ui.background", pane),
+            ("ui.gutter", plain),
+            ("ui.linenr", number),
+        ]
+        .into(),
+    );
+    let buf = ed.render_to_buf(hume_grid::Rect::new(0, 0, 120, 25));
+
+    let (rect, gutter) = drawn_pane(&ed, &buf, pid);
+    let cell = |x: u16, row: u16| &buf[(rect.x + x, rect.y + row)];
+    let bg_of = |x, row| ResolvedStyle {
+        bg: cell(x, row).style().bg,
+        ..Default::default()
+    };
+    // Lines 1 and 2, the wrapped row of line 2, and below the text.
+    let rows = [1, 2, 3, 4];
+    assert_eq!(rows.map(|row| cell(0, row).text()), ["!", " ", " ", "~"]);
+    assert_eq!(rows.map(|row| bg_of(0, row)), [plain, plain, plain, pane]);
+    let last = gutter - 1;
+    assert_eq!(
+        rows.map(|row| bg_of(last, row)),
+        [number, number, plain, pane]
+    );
+}

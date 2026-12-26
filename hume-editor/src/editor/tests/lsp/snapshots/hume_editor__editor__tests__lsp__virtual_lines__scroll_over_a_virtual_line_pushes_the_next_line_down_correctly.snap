@@ -2,10 +2,10 @@
 source: hume-editor/src/editor/tests/lsp/virtual_lines.rs
 expression: snap
 ---
-<fg=#665c54,bg=#282828>  1 </><fg=#ebdbb2,bg=#282828>aaa</>
-<fg=#665c54,bg=#282828>    </><fg=#928374,bg=#282828>hint</>
-<fg=#665c54,bg=#3c3836>  </><fg=#fabd2f,bg=#3c3836>2 </><fg=#ebdbb2,bg=#3c3836>bb</><fg=#3c3836,bg=#bdae93>b</>
-<fg=#665c54,bg=#282828>  1 </><fg=#ebdbb2,bg=#282828>ccc</>
+<fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828>1 </><fg=#ebdbb2,bg=#282828>aaa</>
+<fg=#ebdbb2,bg=#282828>    </><fg=#928374,bg=#282828>hint</>
+<fg=#ebdbb2,bg=#3c3836>  </><fg=#fabd2f,bg=#3c3836>2 </><fg=#ebdbb2,bg=#3c3836>bb</><fg=#3c3836,bg=#bdae93>b</>
+<fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828>1 </><fg=#ebdbb2,bg=#282828>ccc</>
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>

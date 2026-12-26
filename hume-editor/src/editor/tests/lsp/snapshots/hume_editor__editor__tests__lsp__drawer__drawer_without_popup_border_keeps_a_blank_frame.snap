@@ -2,7 +2,7 @@
 source: hume-editor/src/editor/tests/lsp/drawer.rs
 expression: render_two_row_drawer(false)
 ---
-<fg=#665c54,bg=#3c3836>  </><fg=#fabd2f,bg=#3c3836>1 </><fg=#ebdbb2,bg=#665c54>hell</><fg=#3c3836,bg=#bdae93>o</>
+<fg=#ebdbb2,bg=#3c3836>  </><fg=#fabd2f,bg=#3c3836>1 </><fg=#ebdbb2,bg=#665c54>hell</><fg=#3c3836,bg=#bdae93>o</>
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>

@@ -2,9 +2,7 @@ use super::*;
 use crate::pane::Viewport;
 use crate::test_support::{dc, line_0_display_line, render_display_line};
 use crate::theme::Theme;
-use crate::types::{
-    CellContent, DisplayLine, DisplayLineKind, Grapheme, Modifiers, ResolvedStyle, ScopeId,
-};
+use crate::types::{CellContent, DisplayLine, DisplayLineKind, Grapheme, Modifiers, ResolvedStyle};
 use hume_grid::{Grid, Rect, Rgb};
 use hume_rope::line::RopeyLine;
 
@@ -76,7 +74,6 @@ fn renders_simple_text() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -129,7 +126,6 @@ fn filler_rows_have_tilde() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -186,7 +182,6 @@ fn do_compose_display_line(
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -552,7 +547,6 @@ fn indent_guide_hidden_when_indent_guides_is_false() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -697,7 +691,6 @@ fn indent_guide_leaves_a_reversed_cursor_cell_visibly_distinct() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -872,7 +865,6 @@ fn compose_display_line_dims_cells_inline() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,
@@ -931,7 +923,6 @@ fn compose_display_line_dim_leaves_an_uncoloured_cell_alone() {
         pane_rect,
         theme: &theme,
         rope: &rope,
-        default_gutter_scope: ScopeId(0),
         gutter: crate::providers::GutterInputs::default(),
         folds: None,
         cursors: None,

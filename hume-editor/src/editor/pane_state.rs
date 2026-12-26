@@ -642,19 +642,12 @@ fn build_pane(
     hume_decorations::PaneDecorationHandles,
     Option<hume_engine::providers::ProviderId>,
 ) {
-    // Interns the engine's own `DEFAULT_GUTTER_SCOPE` constant rather than
-    // repeating the "ui.linenr" literal here: the two must resolve to the
-    // same scope: `compose_gutter`'s own fallback
-    // (`EngineView::default_gutter_scope`) interns that same constant, and a
-    // blank sign slot / line-number cell rendering under a different
-    // `ScopeId` than the row-fill fallback would silently disagree on
-    // styling.
-    let linenr_scope = registry.intern(hume_engine::providers::DEFAULT_GUTTER_SCOPE.0);
     let mut providers = hume_engine::providers::ProviderSet::new();
-    let decoration_handles = hume_decorations::build_providers(&mut providers, linenr_scope);
+    let decoration_handles = hume_decorations::build_providers(&mut providers);
     let mut pane = hume_engine::pane::Pane::new(buffer_id);
     let fold_lane = match chrome {
         PaneChrome::Full => {
+            let linenr_scope = registry.intern(hume_engine::theme::ui_scopes::LINENR);
             let linenr_selected_scope =
                 registry.intern(hume_engine::theme::ui_scopes::LINENR_SELECTED);
             providers.add_gutter_column(Box::new(
