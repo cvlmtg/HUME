@@ -209,7 +209,7 @@ fn popup_content(
         return PopupContent::plain(text);
     };
     theme.bake_if_stale(registry);
-    let base = theme.resolve_by_name(Scope(ui_scopes::POPUP));
+    let base = theme.resolve_box(Scope(ui_scopes::POPUP));
     PopupContent::styled(styled_lines(
         syntax.text.rope(),
         &syntax.syntax,

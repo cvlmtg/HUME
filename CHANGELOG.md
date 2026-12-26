@@ -137,6 +137,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - A live picker whose source fills it with `picker-push!` stops showing "refreshing" once its rows arrive.
 - The selected row of a list, such as the current buffer's in `:ls`, stays readable in themes that color bold or italic text.
 - The selected row of a menu, drawer or picker keeps the list's own text or background color when the theme's selected style doesn't set one, rather than taking the terminal's.
+- A menu, drawer or popup whose scope sets only a background, as in `nord`, takes the theme's text color, rather than the terminal's.
 - The tab bar takes the statusline's colors in a Helix theme that doesn't set `ui.bufferline`, as in Helix.
 - With several cursors, the line number of each cursor's line is highlighted, not only the primary's. Unfocused panes highlight none.
 - `ui.gutter` and `ui.gutter.selected` style the gutter, as in Helix.

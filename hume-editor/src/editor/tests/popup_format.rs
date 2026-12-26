@@ -132,6 +132,28 @@ fn a_hidden_range_drops_its_chars() {
     assert_eq!(rows[0].runs, [runs("abcd", base())]);
 }
 
+/// A theme's `ui.popup` may set a background alone: a highlighted popup's
+/// text then takes the color of `ui.text`.
+#[test]
+fn a_popup_scope_without_a_text_color_takes_the_themes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ed = markdown_editor();
+    ed.view.theme = Theme::new(std::collections::HashMap::from([
+        ("ui.text", style(Some(BLUE), None)),
+        ("ui.popup", style(None, Some(BLACK))),
+    ]));
+    define(
+        &mut ed,
+        tmp.path(),
+        "ab",
+        "(hashmap (make-default-comparator))",
+    );
+    assert_eq!(
+        shown_rows(&mut ed)[0].runs,
+        [runs("ab", style(Some(BLUE), Some(BLACK)))]
+    );
+}
+
 #[test]
 fn offsets_count_a_crlf_break_as_one_char() {
     // The formatter gets "ab\ncd ef\n": char 5 is the space after "cd".

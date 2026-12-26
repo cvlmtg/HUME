@@ -280,3 +280,32 @@ fn a_row_not_rendered_yet_paints_only_its_highlight() {
         assert_eq!(grid[(x, plain_y)].style().bg, Some(DRAWER_BG), "x={x}");
     }
 }
+
+/// A theme's `ui.menu` may set a background alone: the drawer's text and
+/// border then take the color of `ui.text`.
+#[test]
+fn a_drawer_scope_without_a_text_color_takes_the_themes() {
+    let bg_only = |bg| ResolvedStyle {
+        bg: Some(bg),
+        ..Default::default()
+    };
+    let text = ResolvedStyle {
+        fg: Some(DRAWER_FG),
+        modifiers: Modifiers::BOLD,
+        ..Default::default()
+    };
+    let theme = Theme::new(HashMap::from([
+        ("ui.text", text),
+        ("ui.menu", bg_only(DRAWER_BG)),
+        ("ui.menu.selected", bg_only(SELECTED_BG)),
+    ]));
+    let row = || ListRow::plain("ab".to_string());
+    let area = Rect::new(0, 0, 10, 3);
+    let mut grid = Grid::new(10, 3);
+    render(&theme, vec![row(), row()], true, &mut grid, area);
+
+    let style = |x, y| grid[(x, y)].style();
+    assert_eq!(style(0, 0), colors(DRAWER_FG, DRAWER_BG), "border");
+    assert_eq!(style(1, 1), colors(DRAWER_FG, SELECTED_BG), "selected row");
+    assert_eq!(style(1, 2), colors(DRAWER_FG, DRAWER_BG), "other row");
+}

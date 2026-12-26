@@ -8,7 +8,7 @@ expression: snap
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>
 <fg=#928374,bg=#282828>~</>
-<bg=#3c3836>  M</>
-<bg=#3c3836> M  Select the uppercase word (WORD) u…</>
+<fg=#ebdbb2,bg=#3c3836>  M</>
+<fg=#ebdbb2,bg=#3c3836> M  Select the uppercase word (WORD) u…</>
 
 <fg=#3c3836,bg=#bdae93,bold>     1:1 *scratch*                </><fg=#665c54,bg=#bdae93>│</><fg=#3c3836,bg=#bdae93,bold> NOR</>

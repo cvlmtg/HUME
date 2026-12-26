@@ -713,3 +713,34 @@ fn a_styled_rows_fill_covers_its_inner_width() {
         "the frame keeps the base"
     );
 }
+
+/// A theme's box scopes may set a background alone: the text, border and
+/// scrollbar thumb then take the color of `ui.text`.
+#[test]
+fn a_box_scope_without_a_text_color_takes_the_themes() {
+    let bg_only = ResolvedStyle {
+        bg: Some(MENU_BG),
+        ..Default::default()
+    };
+    let text = ResolvedStyle {
+        fg: Some(MENU_FG),
+        modifiers: Modifiers::BOLD,
+        ..Default::default()
+    };
+    let theme = Theme::new(std::collections::HashMap::from([
+        ("ui.text", text),
+        ("ui.menu", bg_only),
+        ("ui.popup", bg_only),
+    ]));
+    let expected = ResolvedStyle {
+        fg: Some(MENU_FG),
+        ..bg_only
+    };
+    for (name, styles) in [
+        ("menu", MenuBoxStyles::menu(&theme)),
+        ("popup", MenuBoxStyles::popup(&theme)),
+    ] {
+        assert_eq!(styles.base, expected, "{name}");
+        assert_eq!(styles.scroll, expected, "{name} thumb");
+    }
+}

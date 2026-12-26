@@ -35,18 +35,17 @@ pub(crate) struct MenuBoxStyles {
 impl MenuBoxStyles {
     /// A menu's styles: `ui.menu` and `ui.menu.scroll`.
     pub(crate) fn menu(theme: &Theme) -> Self {
-        let by = |name| theme.resolve_by_name(Scope(name));
         Self {
-            base: by(ui_scopes::MENU),
-            scroll: by(ui_scopes::MENU_SCROLL),
+            base: theme.resolve_box(Scope(ui_scopes::MENU)),
+            scroll: theme.resolve_box(Scope(ui_scopes::MENU_SCROLL)),
         }
     }
 
     /// A popup's styles: `ui.popup` and `ui.popup.scroll`.
     pub(crate) fn popup(theme: &Theme) -> Self {
         Self {
-            base: theme.resolve_by_name(Scope(ui_scopes::POPUP)),
-            scroll: theme.resolve_by_name(Scope(ui_scopes::POPUP_SCROLL)),
+            base: theme.resolve_box(Scope(ui_scopes::POPUP)),
+            scroll: theme.resolve_box(Scope(ui_scopes::POPUP_SCROLL)),
         }
     }
 }

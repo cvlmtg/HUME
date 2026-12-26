@@ -89,7 +89,7 @@ impl ChromeProvider for DrawerWidget {
         let Some(state) = guard.as_ref() else { return };
 
         let styles = ListStyles {
-            base: theme.resolve_by_name(Scope(ui_scopes::MENU)),
+            base: theme.resolve_box(Scope(ui_scopes::MENU)),
             selected: theme.resolve_by_name(Scope(ui_scopes::MENU_SELECTED)),
         };
         canvas.fill_rect_bg(area, styles.base);

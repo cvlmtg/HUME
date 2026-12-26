@@ -466,6 +466,18 @@ impl Theme {
         self.resolve_raw(scope.0)
     }
 
+    /// The style of a box or band drawn over the panes in `scope`, such as a
+    /// menu or a popup. A color `scope` leaves unset is the one `ui.text`
+    /// sets, as in the panes, rather than the terminal's.
+    pub fn resolve_box(&self, scope: Scope) -> ResolvedStyle {
+        ResolvedStyle {
+            fg: self.default.fg,
+            bg: self.default.bg,
+            ..Default::default()
+        }
+        .layer(self.resolve_by_name(scope))
+    }
+
     /// Whether this exact scope name has an entry, from the theme or a script.
     pub fn has_entry(&self, key: &str) -> bool {
         self.entry(key).is_some()
