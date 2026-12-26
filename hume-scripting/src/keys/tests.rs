@@ -53,41 +53,6 @@ fn three_key_sequence() {
     );
 }
 
-/// Each refusal names the sequence to write, without the ignored Ctrl.
-#[test]
-fn ctrl_on_a_key_after_a_ctrl_key_is_refused() {
-    for (spec, plain) in [
-        ("ctrl-p ctrl-x", "ctrl-p x"),
-        ("c-p c-X", "ctrl-p X"),
-        ("ctrl-p a ctrl-b", "ctrl-p a b"),
-        ("space ctrl-w ctrl-v", "space ctrl-w v"),
-        ("ctrl-p ctrl-alt-x", "ctrl-p alt-x"),
-    ] {
-        assert_eq!(
-            parse(spec),
-            Err(format!(
-                "Ctrl is ignored on a key after a Ctrl key: write {plain:?}, not {spec:?}"
-            ))
-        );
-    }
-}
-
-#[test]
-fn ctrl_is_kept_where_no_ctrl_key_comes_before_it() {
-    assert_eq!(
-        parse("z ctrl-f").unwrap(),
-        vec![key(KeyCode::Char('z')), ctrl(KeyCode::Char('f'))]
-    );
-    assert_eq!(
-        parse("space ctrl-w v").unwrap(),
-        vec![
-            key(KeyCode::Char(' ')),
-            ctrl(KeyCode::Char('w')),
-            key(KeyCode::Char('v')),
-        ]
-    );
-}
-
 #[test]
 fn named_key_esc() {
     assert_eq!(parse("esc").unwrap(), vec![key(KeyCode::Escape)]);
@@ -402,10 +367,14 @@ fn a_single_key_is_the_one_chord_of_its_spec() {
 
 #[test]
 fn a_single_key_refuses_a_sequence_and_a_spec_that_does_not_parse_naming_the_argument() {
-    assert_eq!(
-        single_key("g h", "key"),
-        Err("key: key spec 'g h' must name exactly one key, not a sequence".to_owned())
-    );
+    for spec in ["g h", "ctrl-x ctrl-s"] {
+        assert_eq!(
+            single_key(spec, "key"),
+            Err(format!(
+                "key: key spec '{spec}' must name exactly one key, not a sequence"
+            ))
+        );
+    }
     let unparsed = single_key("not-a-real-key", "key").unwrap_err();
     assert!(
         unparsed.starts_with("key: invalid key spec 'not-a-real-key': "),

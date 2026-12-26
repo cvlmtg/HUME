@@ -1,9 +1,10 @@
 //! The keymap procedures.
 
 use hume_core::{BindMode, BufferId};
+use termina::event::{KeyEvent, Modifiers};
 
 use crate::host::KeymapTarget;
-use crate::keys::parse_key_sequence;
+use crate::keys::{ctrl_ignored_after, key_sequence_name, parse_key_sequence};
 use crate::run_state::RunState;
 use crate::types::Effect;
 
@@ -17,6 +18,25 @@ fn keymap_target(run: &RunState<'_>, keymap: Option<String>) -> Result<KeymapTar
             Ok(KeymapTarget::Global)
         }
     }
+}
+
+/// Refuses `keys`, parsed from `key_str`, when one has a Ctrl the editor
+/// ignores there ([`ctrl_ignored_after`]): no key press could reach it.
+fn refuse_ignored_ctrl(keys: &[KeyEvent], key_str: &str) -> Result<(), String> {
+    let mut plain = Vec::with_capacity(keys.len());
+    for &(mut key) in keys {
+        if ctrl_ignored_after(&plain) {
+            key.modifiers -= Modifiers::CONTROL;
+        }
+        plain.push(key);
+    }
+    if plain == keys {
+        return Ok(());
+    }
+    Err(format!(
+        "Ctrl is ignored on a key after a Ctrl key: write {:?}, not {key_str:?}",
+        key_sequence_name(plain)
+    ))
 }
 
 /// Binds the key sequence `key_str` in `mode` to the command `command`, in
@@ -44,6 +64,7 @@ pub(crate) fn bind_key(
             mode.name()
         ));
     }
+    refuse_ignored_ctrl(&keys, key_str)?;
     let origin = run.registration_origin();
     run.push_effect(Effect::BindKey {
         mode,
@@ -66,6 +87,7 @@ pub(crate) fn unbind_key(
 ) -> Result<(), String> {
     let keymap = keymap_target(run, keymap)?;
     let keys = parse_key_sequence(key_str)?;
+    refuse_ignored_ctrl(&keys, key_str)?;
     let origin = run.registration_origin();
     run.push_effect(Effect::UnbindKey {
         mode,

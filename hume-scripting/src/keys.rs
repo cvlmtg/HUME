@@ -25,31 +25,14 @@ use termina::event::{KeyCode, KeyEvent, MediaKeyCode, ModifierKeyCode, Modifiers
 /// The string is a whitespace-separated list of key tokens, each
 /// `[modifier-]* key_name` as the module doc describes.
 ///
-/// Returns an error string if the sequence is empty, any token is
-/// unrecognised, or a key has a Ctrl that [`ctrl_ignored_after`] the keys
-/// before it.
+/// Returns an error string if the sequence is empty or any token is
+/// unrecognised.
 pub(crate) fn parse_key_sequence(s: &str) -> Result<Vec<KeyEvent>, String> {
     let s = s.trim();
     if s.is_empty() {
         return Err("key sequence must not be empty".to_string());
     }
-    let keys: Vec<KeyEvent> = s
-        .split_whitespace()
-        .map(parse_single_key)
-        .collect::<Result<_, _>>()?;
-    let mut plain = keys.clone();
-    for (i, key) in plain.iter_mut().enumerate() {
-        if ctrl_ignored_after(&keys[..i]) {
-            key.modifiers -= Modifiers::CONTROL;
-        }
-    }
-    if plain != keys {
-        return Err(format!(
-            "Ctrl is ignored on a key after a Ctrl key: write {:?}, not {s:?}",
-            key_sequence_name(plain)
-        ));
-    }
-    Ok(keys)
+    s.split_whitespace().map(parse_single_key).collect()
 }
 
 /// Whether Ctrl is ignored on a key that follows `prefix` in a sequence, so

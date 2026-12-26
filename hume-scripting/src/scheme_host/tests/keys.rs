@@ -194,20 +194,16 @@ fn a_bad_mode_a_bad_sequence_and_a_long_insert_binding_are_refused() {
             r#"a 'command binding takes a single key, got "ctrl-x a""#,
         ),
         (
+            r#"(bind-key! 'insert "ctrl-x ctrl-s" "delete" #:keymap "md")"#,
+            r#"a 'insert binding takes a single key, got "ctrl-x ctrl-s""#,
+        ),
+        (
             r#"(bind-key! 'normal "<NOTAKEY>" "delete" #:keymap "md")"#,
             "unrecognised key name '<NOTAKEY>'",
         ),
         (
             r#"(unbind-key! 'normal "<NOTAKEY>" #:keymap "md")"#,
             "unrecognised key name '<NOTAKEY>'",
-        ),
-        (
-            r#"(bind-key! 'normal "ctrl-p ctrl-x" "delete" #:keymap "md")"#,
-            r#"Ctrl is ignored on a key after a Ctrl key: write "ctrl-p x", not "ctrl-p ctrl-x""#,
-        ),
-        (
-            r#"(unbind-key! 'normal "ctrl-p ctrl-x" #:keymap "md")"#,
-            r#"Ctrl is ignored on a key after a Ctrl key: write "ctrl-p x", not "ctrl-p ctrl-x""#,
         ),
         (
             r#"(bind-key! 'normal 5 "delete" #:keymap "md")"#,
@@ -219,6 +215,55 @@ fn a_bad_mode_a_bad_sequence_and_a_long_insert_binding_are_refused() {
         ),
     ] {
         assert_eq!(refusal_on(&mut host, &mut editor, call), text, "{call}");
+    }
+}
+
+/// Each refusal names the sequence to write, without the ignored Ctrl.
+#[test]
+fn ctrl_on_a_key_after_a_ctrl_key_is_refused() {
+    let mut host = editor_host();
+    let mut editor = RecordingHost::new();
+    for (spec, plain) in [
+        ("ctrl-p ctrl-x", "ctrl-p x"),
+        ("c-p c-X", "ctrl-p X"),
+        ("ctrl-p a ctrl-b", "ctrl-p a b"),
+        ("space ctrl-w ctrl-v", "space ctrl-w v"),
+        ("ctrl-p ctrl-alt-x", "ctrl-p alt-x"),
+    ] {
+        for call in [
+            format!(r#"(bind-key! 'normal {spec:?} "delete" #:keymap "md")"#),
+            format!(r#"(unbind-key! 'normal {spec:?} #:keymap "md")"#),
+        ] {
+            assert_eq!(
+                refusal_on(&mut host, &mut editor, &call),
+                format!("Ctrl is ignored on a key after a Ctrl key: write {plain:?}, not {spec:?}"),
+                "{call}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ctrl_is_kept_where_no_ctrl_key_comes_before_it() {
+    let ctrl = |c| KeyEvent::new(KeyCode::Char(c), Modifiers::CONTROL);
+    let effects = init_effects(
+        r#"(bind-key! 'normal "z ctrl-f" "delete")
+           (bind-key! 'normal "space ctrl-w v" "delete")"#,
+    );
+    let [last, middle] = effects.as_slice() else {
+        panic!("two effects: {effects:?}");
+    };
+    for (effect, keys) in [
+        (last, &[key('z'), ctrl('f')][..]),
+        (middle, &[key(' '), ctrl('w'), key('v')][..]),
+    ] {
+        assert_bind(
+            effect,
+            BindMode::Normal,
+            keys,
+            "delete",
+            &KeymapTarget::Global,
+        );
     }
 }
 

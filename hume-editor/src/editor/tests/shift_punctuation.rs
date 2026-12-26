@@ -45,6 +45,29 @@ fn shift_a_still_inserts_at_line_end() {
     assert_eq!(state(&ed), "hello world-[\n]>");
 }
 
+/// A terminal that sends no alternate key reports Shift-a as Char('a') +
+/// SHIFT: it runs the `A` binding, not the `a` one.
+#[test]
+fn a_lowercase_letter_with_shift_runs_the_uppercase_binding() {
+    let mut ed = editor_from("-[h]>ello world\n");
+    ed.handle_key(key_shift('a'));
+    assert_eq!(state(&ed), "hello world-[\n]>");
+}
+
+/// The one-shot extend of Ctrl-Shift-w runs `W`, however the terminal
+/// reports the letter: `w` would stop at the dot.
+#[test]
+fn a_one_shot_extend_keeps_the_case_of_a_shifted_letter() {
+    for ch in ['W', 'w'] {
+        let mut ed = editor_from_kitty("-[a]> foo.bar\n");
+        ed.handle_key(KeyEvent::new(
+            KeyCode::Char(ch),
+            Modifiers::CONTROL | Modifiers::SHIFT,
+        ));
+        assert_eq!(state(&ed), "-[a foo.bar]>\n", "{ch}");
+    }
+}
+
 /// `}` delivered as Char('}') + SHIFT must still run goto-next-paragraph.
 #[test]
 fn close_brace_goto_next_paragraph_when_shift_set() {

@@ -125,6 +125,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - The `s` preview keeps its selections while the pattern is briefly invalid, rather than flashing back to the original selection.
 - When `s` drops the primary selection, the next selection becomes the primary, rather than the first in the buffer.
 - An unbound `Ctrl` key drops the count typed before it on every terminal, not only those with the kitty keyboard protocol.
+- `Shift` with a letter runs the uppercase key on terminals that report it as the lowercase letter with `Shift` held, rather than the lowercase key.
 - Replacing the text of a syntax-highlighted read-only view with a shorter one no longer crashes the editor.
 - Unbinding a sequence such as `g g` leaves a binding of `g` alone working, rather than turning it off too.
 - `--keys` takes a key stream that starts with `-`.

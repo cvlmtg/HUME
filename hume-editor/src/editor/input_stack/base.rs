@@ -111,8 +111,9 @@ impl PendingInput {
                 || self.sequence.is_some())
     }
 
-    /// The keys as `bind-key!` spells them, with the CONTROL of a kitty
-    /// one-shot Ctrl prefix, which is stored as its bare key.
+    /// The pending keys, to show the user. A kitty one-shot Ctrl prefix,
+    /// stored as its bare key, has its CONTROL back; a Ctrl ignored inside a
+    /// Ctrl group is left out.
     pub(in crate::editor) fn pressed(&self) -> impl Iterator<Item = KeyEvent> + '_ {
         let ctrl_extend = self.ctrl_extend();
         self.keys().iter().enumerate().map(move |(i, &key)| {
@@ -218,44 +219,22 @@ fn handle_normal(ed: &mut Editor, key: KeyEvent) {
         ed.state.pending.clear();
     }
 
-    // ── Ctrl held inside a Ctrl group ─────────────────────────────────────
-    // The canonical form keeps the case of a letter reported as lowercase +
-    // SHIFT, which the SHIFT normalization below would lose.
-    let key = if ctrl_ignored_after(ed.state.pending.keys()) {
-        CanonicalKey::from(KeyEvent::new(key.code, key.modifiers - Modifiers::CONTROL)).key()
-    } else {
-        key
-    };
-
-    // ── Kitty SHIFT normalization ─────────────────────────────────────────
-    // The kitty keyboard protocol reports shifted keys as Char('Q') / Char(':')
-    // / Char('$') with Modifiers::SHIFT. DISAMBIGUATE_ESCAPE_CODES keeps the
-    // physically-held SHIFT in the modifier field; REPORT_ALTERNATE_KEYS is what
-    // makes compliant terminals strip it again. WezTerm and other terminals
-    // enable DISAMBIGUATE but do not fully honor REPORT_ALTERNATE_KEYS, so
-    // shifted punctuation (`:`, `$`, `?`, `{`, …) arrives as Char(x) + SHIFT and
-    // misses its Char(x) + NONE trie binding, silently swallowing `:`, `$`,
-    // `?` etc. in Normal/Extend mode.
-    //
-    // For HUME's purposes the shifted-ness is already encoded in the char
-    // itself (every printable binding in the keymap is stored as Char(x) +
-    // NONE; no binding distinguishes via SHIFT), so the SHIFT bit is redundant
-    // for any Char and is stripped here. This covers both kitty's letter
-    // reporting and the shifted-punctuation gap on partially-compliant terminals.
-    //
-    // Only strip SHIFT when it is the *only* modifier. Ctrl-Shift combinations
-    // (e.g. Ctrl-X, Ctrl-}) keep CONTROL so they match their explicit Ctrl
-    // bindings; Shift-Tab arrives as KeyCode::BackTab (not Char), so it is
-    // untouched and keeps its SHIFT bit for the completion back-cycle.
-    let key = if key.modifiers == Modifiers::SHIFT {
-        if let KeyCode::Char(_) = key.code {
-            KeyEvent::new(key.code, Modifiers::NONE)
-        } else {
-            key
-        }
-    } else {
-        key
-    };
+    // ── Key normalization ─────────────────────────────────────────────────
+    // The canonical form puts a letter's shifted-ness in its case, so a
+    // terminal that reports Shift-p as Char('p') + SHIFT still runs `P`.
+    let mut key = CanonicalKey::from(key).key();
+    if ctrl_ignored_after(ed.state.pending.keys()) {
+        key.modifiers -= Modifiers::CONTROL;
+    }
+    // Terminals that enable DISAMBIGUATE_ESCAPE_CODES but do not fully honor
+    // REPORT_ALTERNATE_KEYS (WezTerm among them) report shifted punctuation
+    // as Char(':') + SHIFT, while `:` is bound as Char(':') + NONE. The char
+    // already says it is shifted, so a lone SHIFT is dropped from any Char.
+    // With another modifier held SHIFT stays, and so does Shift-Tab's, which
+    // is a BackTab.
+    if key.modifiers == Modifiers::SHIFT && matches!(key.code, KeyCode::Char(_)) {
+        key.modifiers = Modifiers::NONE;
+    }
 
     // ── Hard-reset on Esc ─────────────────────────────────────────────────
     if key.code == KeyCode::Escape {
