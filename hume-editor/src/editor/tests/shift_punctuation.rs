@@ -15,7 +15,7 @@ use termina::event::{KeyCode, Modifiers};
 /// A shifted printable: Char(ch) + SHIFT, mirroring what the decoder delivers
 /// on terminals with DISAMBIGUATE but incomplete REPORT_ALTERNATE_KEYS.
 fn key_shift(ch: char) -> CanonicalKey {
-    KeyEvent::new(KeyCode::Char(ch), Modifiers::SHIFT).into()
+    CanonicalKey::new(KeyCode::Char(ch), Modifiers::SHIFT)
 }
 
 /// `:` delivered as Char(':') + SHIFT must still enter command mode.
@@ -56,9 +56,10 @@ fn a_lowercase_letter_with_shift_runs_the_uppercase_binding() {
 fn a_one_shot_extend_keeps_the_case_of_a_shifted_letter() {
     for ch in ['W', 'w'] {
         let mut ed = editor_from_kitty("-[a]> foo.bar\n");
-        ed.handle_key(
-            KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::SHIFT).into(),
-        );
+        ed.handle_key(CanonicalKey::new(
+            KeyCode::Char(ch),
+            Modifiers::CONTROL | Modifiers::SHIFT,
+        ));
         assert_eq!(state(&ed), "-[a foo.bar]>\n", "{ch}");
     }
 }

@@ -524,7 +524,7 @@ fn completion_survives_a_config_reload() {
 #[test]
 fn a_run_waits_only_for_ctrl_c_and_resizes() {
     assert!(matches!(
-        wait_event(&TerminalEvent::Key(key_ctrl('c').key())),
+        wait_event(&terminal_key(key_ctrl('c'))),
         Some(WaitEvent::Interrupt)
     ));
     let size = WindowSize {
@@ -537,11 +537,13 @@ fn a_run_waits_only_for_ctrl_c_and_resizes() {
         wait_event(&TerminalEvent::WindowResized(size)),
         Some(WaitEvent::Resized)
     ));
-    let mut release = key_ctrl('c').key();
-    release.kind = KeyEventKind::Release;
+    let release = KeyEvent {
+        kind: KeyEventKind::Release,
+        ..KeyEvent::new(KeyCode::Char('c'), Modifiers::CONTROL)
+    };
     for left_queued in [
         TerminalEvent::Key(release),
-        TerminalEvent::Key(key('u').key()),
+        terminal_key(key('u')),
         TerminalEvent::FocusIn,
     ] {
         assert!(

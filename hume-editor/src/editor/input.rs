@@ -1,7 +1,7 @@
 //! Where terminal input enters the editor: a key, a mouse event or a
 //! paste, interactively or one key at a time from the headless runner.
 
-use termina::event::{Event as TerminalEvent, KeyEventKind};
+use termina::event::Event as TerminalEvent;
 
 use super::Editor;
 use super::event::EditorEvent;
@@ -42,33 +42,47 @@ impl Editor {
     /// iteration, at the top, and `settle()`'s own fixpoint is where a focus
     /// change made here (or by a hook handler, or by non-interactive Scheme/
     /// LSP code) is observed and turned into `OnBufferEnter`. New input
-    /// paths should still route through here: it's what marks
-    /// `message_logged_this_input` for `settle()`'s disk check to honour
-    /// below.
+    /// paths should still route through here, or through
+    /// [`Self::noting_messages`] when they hold a key already read.
     ///
-    /// Sets `message_logged_this_input` whenever this dispatch itself logged
-    /// a new warning or error: a command that fails after moving focus
-    /// (`:qa` landing on the first dirty buffer) must keep its own message on
-    /// screen instead of losing it to an unrelated disk-change confirm the
-    /// next `settle()` might open. `settle()` clears the flag once that
-    /// drain has run; see `EditorState::message_logged_this_input`'s doc for
-    /// why the window spans both calls.
+    /// The release of a key does nothing, and leaves the note an earlier
+    /// event made of its messages. Releases arrive only with the kitty
+    /// keyboard protocol (its `REPORT_EVENT_TYPES` flag).
     pub(crate) fn handle_input(&mut self, ev: TerminalEvent) {
-        let totals_before = self.state.message_log.totals();
         match ev {
-            TerminalEvent::Key(k) => self.handle_key(k.into()),
-            TerminalEvent::Mouse(m) => {
-                self.state.end_mouse_drag_on(m.kind);
-                self.dispatch_input(InputEvent::Mouse(m))
+            TerminalEvent::Key(event) => {
+                if let Some(key) = CanonicalKey::pressed(event) {
+                    self.noting_messages(|ed| ed.handle_key(key));
+                }
             }
-            TerminalEvent::Paste(s) => self.handle_terminal_paste(s),
+            TerminalEvent::Mouse(m) => self.noting_messages(|ed| {
+                ed.state.end_mouse_drag_on(m.kind);
+                ed.dispatch_input(InputEvent::Mouse(m));
+            }),
+            TerminalEvent::Paste(s) => self.noting_messages(|ed| ed.handle_terminal_paste(s)),
             // Regaining focus is one of the external-file-change check's
             // trigger points (alongside buffer-enter and `:checktime`); see
             // `DiskCheckTrigger::Ambient`. `FocusOut` needs no handling:
             // there's nothing to check until focus returns.
-            TerminalEvent::FocusIn => self.state.queue_event(EditorEvent::OnFocusGained),
+            TerminalEvent::FocusIn => {
+                self.noting_messages(|ed| ed.state.queue_event(EditorEvent::OnFocusGained));
+            }
             _ => {}
         }
+    }
+
+    /// Runs `dispatch`, the handling of one input event, and sets
+    /// `message_logged_this_input` to whether it logged a new warning or
+    /// error, for `settle()`'s disk check to honour: a command that fails
+    /// after moving focus (`:qa` landing on the first dirty buffer) must keep
+    /// its own message on screen instead of losing it to an unrelated
+    /// disk-change confirm the next `settle()` might open. `settle()` clears
+    /// the flag once that drain has run; see
+    /// `EditorState::message_logged_this_input`'s doc for why the window
+    /// spans both calls.
+    pub(in crate::editor) fn noting_messages(&mut self, dispatch: impl FnOnce(&mut Self)) {
+        let totals_before = self.state.message_log.totals();
+        dispatch(self);
         // A grammar this dispatch failed to load, or loaded without part of
         // its queries, is reported as its message.
         self.state.report_grammar_loads();
@@ -78,15 +92,8 @@ impl Editor {
     /// Handle one non-resize terminal event read by [`Self::run_loop`].
     pub(in crate::editor) fn dispatch_terminal_event(&mut self, ev: TerminalEvent) {
         match ev {
-            // Release events arrive only with kitty keyboard protocol
-            // (REPORT_EVENT_TYPES flag). Ignore them; we act on Press and
-            // Repeat (held key). Without kitty all events are Press anyway.
-            TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => {
-                self.handle_input(TerminalEvent::Key(key));
-                self.sync_search_cache();
-            }
-            TerminalEvent::Paste(text) => {
-                self.handle_input(TerminalEvent::Paste(text));
+            ev @ (TerminalEvent::Key(_) | TerminalEvent::Paste(_)) => {
+                self.handle_input(ev);
                 self.sync_search_cache();
             }
             // Regaining focus raises `OnFocusGained` (see `handle_input`,

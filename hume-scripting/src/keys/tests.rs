@@ -10,16 +10,16 @@ fn stream(s: &str) -> Result<Vec<CanonicalKey>, String> {
 }
 
 fn key(code: KeyCode) -> CanonicalKey {
-    KeyEvent::new(code, Modifiers::NONE).into()
+    code.into()
 }
 fn ctrl(code: KeyCode) -> CanonicalKey {
-    KeyEvent::new(code, Modifiers::CONTROL).into()
+    CanonicalKey::new(code, Modifiers::CONTROL)
 }
 fn shift(code: KeyCode) -> CanonicalKey {
-    KeyEvent::new(code, Modifiers::SHIFT).into()
+    CanonicalKey::new(code, Modifiers::SHIFT)
 }
 fn alt(code: KeyCode) -> CanonicalKey {
-    KeyEvent::new(code, Modifiers::ALT).into()
+    CanonicalKey::new(code, Modifiers::ALT)
 }
 
 #[test]
@@ -107,13 +107,10 @@ fn function_keys_take_every_number_a_terminal_can_send() {
 fn super_hyper_and_meta_are_modifiers() {
     assert_eq!(
         parse("super-hyper-meta-x").unwrap(),
-        vec![
-            KeyEvent::new(
-                KeyCode::Char('x'),
-                Modifiers::SUPER | Modifiers::HYPER | Modifiers::META
-            )
-            .into()
-        ]
+        vec![CanonicalKey::new(
+            KeyCode::Char('x'),
+            Modifiers::SUPER | Modifiers::HYPER | Modifiers::META
+        )]
     );
 }
 
@@ -156,8 +153,8 @@ fn shift_on_a_character_only_the_layout_can_shift_is_refused() {
         let error = parse(spec).unwrap_err();
         assert!(error.contains("write the character"), "{spec}: {error}");
     }
-    let chord = KeyEvent::new(KeyCode::Char('1'), Modifiers::CONTROL | Modifiers::SHIFT);
-    assert_eq!(parse("ctrl-shift-1").unwrap(), vec![chord.into()]);
+    let chord = CanonicalKey::new(KeyCode::Char('1'), Modifiers::CONTROL | Modifiers::SHIFT);
+    assert_eq!(parse("ctrl-shift-1").unwrap(), vec![chord]);
 }
 
 #[test]
@@ -534,8 +531,8 @@ fn a_key_stream_spells_characters_as_themselves_and_other_keys_by_name() {
         shift(KeyCode::BackTab),
         key(KeyCode::Function(13)),
         key(KeyCode::Char('é')),
-        KeyEvent::new(KeyCode::Char('x'), Modifiers::CAPS_LOCK).into(),
-        KeyEvent::new(KeyCode::Char('x'), Modifiers::META).into(),
+        CanonicalKey::new(KeyCode::Char('x'), Modifiers::CAPS_LOCK),
+        CanonicalKey::new(KeyCode::Char('x'), Modifiers::META),
     ];
     insta::assert_snapshot!(
         key_stream_text(&keys),

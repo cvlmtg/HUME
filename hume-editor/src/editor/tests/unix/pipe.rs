@@ -136,36 +136,26 @@ fn a_wait_leaves_the_input_it_did_not_handle_to_the_run_loop_in_order() {
     let mut ed = editor_from("-[abc]>\n");
     let run = start_run(&mut ed, "cat", PipeKind::Replace);
     let mut console = ScriptedConsole::new(&ed, []);
-    console.deferred = vec![
-        TerminalEvent::Key(key('x').key()),
-        TerminalEvent::Key(key('y').key()),
-    ];
+    console.deferred = vec![terminal_key(key('x')), terminal_key(key('y'))];
     run_with(&mut ed, run, &mut console);
     assert_eq!(
         ed.input_backlog,
-        [
-            TerminalEvent::Key(key('x').key()),
-            TerminalEvent::Key(key('y').key())
-        ]
+        [terminal_key(key('x')), terminal_key(key('y'))]
     );
 }
 
 #[test]
 fn a_cancelled_wait_queues_its_input_behind_the_input_already_waiting() {
     let mut ed = editor_from("-[abc]>\n");
-    ed.input_backlog
-        .push_back(TerminalEvent::Key(key('a').key()));
+    ed.input_backlog.push_back(terminal_key(key('a')));
     let run = start_run(&mut ed, "sleep 5; cat", PipeKind::Replace);
     let mut console = ScriptedConsole::new(&ed, [WaitEvent::Interrupt]);
-    console.deferred = vec![TerminalEvent::Key(key('x').key())];
+    console.deferred = vec![terminal_key(key('x'))];
     run_with(&mut ed, run, &mut console);
     assert_eq!(state(&ed), "-[abc]>\n", "setup: the run was cancelled");
     assert_eq!(
         ed.input_backlog,
-        [
-            TerminalEvent::Key(key('a').key()),
-            TerminalEvent::Key(key('x').key())
-        ]
+        [terminal_key(key('a')), terminal_key(key('x'))]
     );
 }
 

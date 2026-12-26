@@ -603,12 +603,8 @@ fn rows_are_due_while_a_requery_is_out_or_nothing_matches_what_still_arrives() {
 
 /// A key and an item binding for it to wait with.
 fn waiting_enter() -> (CanonicalKey, Callback) {
-    let enter = termina::event::KeyEvent::new(
-        termina::event::KeyCode::Enter,
-        termina::event::Modifiers::NONE,
-    );
     (
-        CanonicalKey::from(enter),
+        CanonicalKey::from(termina::event::KeyCode::Enter),
         Callback::for_test(dummy_on_select()),
     )
 }

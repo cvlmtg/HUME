@@ -1,6 +1,6 @@
 use hume_core::ConfigOrigin;
 use hume_scripting::CanonicalKey;
-use termina::event::{KeyCode, KeyEvent, Modifiers};
+use termina::event::{KeyCode, Modifiers};
 
 use super::{KeyTrie, KeyTrieNode, Keymap, KeymapCommand};
 use crate::editor::registry::STRUCTURAL_OBJECTS;
@@ -44,7 +44,7 @@ macro_rules! key {
     // Ctrl-char: must come first so `Ctrl + 'h'` is not mistakenly parsed
     // by a later arm.
     (Ctrl + $ch:literal) => {
-        CanonicalKey::from(KeyEvent::new(KeyCode::Char($ch), Modifiers::CONTROL))
+        CanonicalKey::new(KeyCode::Char($ch), Modifiers::CONTROL)
     };
     // Named KeyCode variant: `key!(Escape)`, `key!(Left)`, `key!(Backspace)`, …
     // Rust macros dispatch by syntactic category: `Escape` is an *identifier*

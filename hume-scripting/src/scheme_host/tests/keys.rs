@@ -1,5 +1,5 @@
 use hume_core::{BindMode, ConfigOrigin};
-use termina::event::{KeyCode, KeyEvent, Modifiers};
+use termina::event::{KeyCode, Modifiers};
 
 use super::editor::editor_host;
 use super::*;
@@ -13,7 +13,7 @@ const CONFIG_REFUSAL: &str =
     "only valid during init.scm or plugin load, not from a script command body";
 
 fn key(c: char) -> CanonicalKey {
-    KeyEvent::new(KeyCode::Char(c), Modifiers::NONE).into()
+    KeyCode::Char(c).into()
 }
 
 /// The effects of `source` run as init code.

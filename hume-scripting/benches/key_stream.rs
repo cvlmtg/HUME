@@ -6,7 +6,7 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use hume_scripting::{CanonicalKey, key_stream_text, parse_key_stream};
-use termina::event::{KeyCode, KeyEvent, MediaKeyCode, Modifiers};
+use termina::event::{KeyCode, MediaKeyCode, Modifiers};
 
 const KEYS: usize = 10_000;
 
@@ -14,26 +14,21 @@ const KEYS: usize = 10_000;
 /// named keys and modified keys.
 fn mixed_macro() -> Vec<CanonicalKey> {
     let pattern = [
-        KeyEvent::from(KeyCode::Char('w')),
-        KeyEvent::from(KeyCode::Char('b')),
-        KeyEvent::from(KeyCode::Char('c')),
-        KeyEvent::from(KeyCode::Char('é')),
-        KeyEvent::from(KeyCode::Char(' ')),
-        KeyEvent::from(KeyCode::Char('<')),
-        KeyEvent::from(KeyCode::Escape),
-        KeyEvent::from(KeyCode::Enter),
-        KeyEvent::new(KeyCode::Char('x'), Modifiers::CONTROL),
-        KeyEvent::new(KeyCode::Char('>'), Modifiers::ALT),
-        KeyEvent::new(KeyCode::Function(5), Modifiers::CONTROL | Modifiers::SHIFT),
-        KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT),
-        KeyEvent::from(KeyCode::Media(MediaKeyCode::PlayPause)),
+        CanonicalKey::from(KeyCode::Char('w')),
+        CanonicalKey::from(KeyCode::Char('b')),
+        CanonicalKey::from(KeyCode::Char('c')),
+        CanonicalKey::from(KeyCode::Char('é')),
+        CanonicalKey::from(KeyCode::Char(' ')),
+        CanonicalKey::from(KeyCode::Char('<')),
+        CanonicalKey::from(KeyCode::Escape),
+        CanonicalKey::from(KeyCode::Enter),
+        CanonicalKey::new(KeyCode::Char('x'), Modifiers::CONTROL),
+        CanonicalKey::new(KeyCode::Char('>'), Modifiers::ALT),
+        CanonicalKey::new(KeyCode::Function(5), Modifiers::CONTROL | Modifiers::SHIFT),
+        CanonicalKey::new(KeyCode::BackTab, Modifiers::SHIFT),
+        CanonicalKey::from(KeyCode::Media(MediaKeyCode::PlayPause)),
     ];
-    pattern
-        .into_iter()
-        .map(CanonicalKey::from)
-        .cycle()
-        .take(KEYS)
-        .collect()
+    pattern.into_iter().cycle().take(KEYS).collect()
 }
 
 fn bench_key_stream(c: &mut Criterion) {

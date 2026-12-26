@@ -11,10 +11,9 @@
 fn message_log_summary_ttl() {
     use crate::editor::Editor;
     use hume_core::Severity;
-    use termina::event::{KeyCode, KeyEvent, Modifiers};
+    use termina::event::KeyCode;
 
-    let noop: hume_scripting::CanonicalKey =
-        KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE).into();
+    let noop = hume_scripting::CanonicalKey::from(KeyCode::Char('h'));
 
     let (text, sels) = test_fixtures::testing::parse_state("-[a]>\n");
     let mut ed = Editor::for_testing_with(test_fixtures::testing::state(text, sels));

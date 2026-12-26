@@ -3,11 +3,15 @@ use termina::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyEventState, MediaKeyCode, ModifierKeyCode, Modifiers,
 };
 
-// ── canonical() ────────────────────────────────────────────────────────────
+// ── Canonical form ────────────────────────────────────────────────────────────
+
+fn parts(code: KeyCode, modifiers: Modifiers) -> (KeyCode, Modifiers) {
+    let key = CanonicalKey::new(code, modifiers);
+    (key.code, key.modifiers)
+}
 
 fn canonical_char(c: char, modifiers: Modifiers) -> (KeyCode, Modifiers) {
-    let key = canonical(KeyEvent::new(KeyCode::Char(c), modifiers));
-    (key.code, key.modifiers)
+    parts(KeyCode::Char(c), modifiers)
 }
 
 #[test]
@@ -56,61 +60,65 @@ fn shift_space_keeps_its_shift() {
 }
 
 #[test]
-fn canonical_back_tab_gains_shift() {
-    let k = canonical(KeyEvent::new(KeyCode::BackTab, Modifiers::NONE));
-    assert_eq!(k, KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT));
-}
-
-#[test]
-fn canonical_shift_tab_becomes_back_tab() {
-    let k = canonical(KeyEvent::new(
-        KeyCode::Tab,
-        Modifiers::SHIFT | Modifiers::CONTROL,
-    ));
+fn back_tab_gains_shift() {
     assert_eq!(
-        k,
-        KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT | Modifiers::CONTROL)
+        parts(KeyCode::BackTab, Modifiers::NONE),
+        (KeyCode::BackTab, Modifiers::SHIFT)
     );
 }
 
 #[test]
-fn canonical_scrubs_lock_bits() {
-    let k = canonical(KeyEvent::new(
-        KeyCode::Char('h'),
-        Modifiers::CAPS_LOCK | Modifiers::NUM_LOCK,
-    ));
-    assert_eq!(k, KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE));
+fn shift_tab_becomes_back_tab() {
+    let chord = Modifiers::SHIFT | Modifiers::CONTROL;
+    assert_eq!(parts(KeyCode::Tab, chord), (KeyCode::BackTab, chord));
 }
 
 #[test]
-fn canonical_scrubs_protocol_state() {
-    let mut k = KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE);
-    k.state = KeyEventState::KEYPAD | KeyEventState::CAPS_LOCK;
-    assert_eq!(canonical(k).state, KeyEventState::NONE);
+fn lock_bits_are_cleared() {
+    assert_eq!(
+        canonical_char('h', Modifiers::CAPS_LOCK | Modifiers::NUM_LOCK),
+        (KeyCode::Char('h'), Modifiers::NONE)
+    );
 }
 
 #[test]
-fn canonical_repeat_becomes_press() {
-    let mut k = KeyEvent::new(KeyCode::Char('j'), Modifiers::NONE);
-    k.kind = KeyEventKind::Repeat;
-    assert_eq!(canonical(k).kind, KeyEventKind::Press);
+fn a_repeat_is_the_same_key_as_a_press() {
+    let press = KeyEvent::from(KeyCode::Char('j'));
+    let repeat = KeyEvent {
+        kind: KeyEventKind::Repeat,
+        ..press
+    };
+    let j = Some(CanonicalKey::from(KeyCode::Char('j')));
+    assert_eq!(CanonicalKey::pressed(press), j);
+    assert_eq!(CanonicalKey::pressed(repeat), j);
 }
 
 #[test]
-fn canonical_is_idempotent() {
-    let k = KeyEvent::new(KeyCode::Char('g'), Modifiers::SHIFT);
-    assert_eq!(canonical(canonical(k)), canonical(k));
+fn the_protocol_state_tells_no_keys_apart() {
+    let plain = KeyEvent::from(KeyCode::Char('h'));
+    let keypad = KeyEvent {
+        state: KeyEventState::KEYPAD | KeyEventState::CAPS_LOCK,
+        ..plain
+    };
+    assert_eq!(
+        CanonicalKey::pressed(keypad),
+        Some(CanonicalKey::from(KeyCode::Char('h')))
+    );
+}
+
+#[test]
+fn canonical_form_is_idempotent() {
+    let (code, modifiers) = canonical_char('g', Modifiers::SHIFT);
+    assert_eq!(parts(code, modifiers), (code, modifiers));
 }
 
 // ── CanonicalKey Hash/Eq ─────────────────────────────────────────────────
 
 #[test]
 fn equal_canonical_keys_hash_equally() {
-    // Two raw KeyEvents that canonicalization collapses to the same binding
-    // identity must also collapse to the same CanonicalKey, and produce
-    // equal hashes.
-    let a = CanonicalKey::from(KeyEvent::new(KeyCode::Char('G'), Modifiers::NONE));
-    let b = CanonicalKey::from(KeyEvent::new(KeyCode::Char('G'), Modifiers::SHIFT));
+    // Two reports of one key are the same `CanonicalKey`, and hash equally.
+    let a = CanonicalKey::new(KeyCode::Char('G'), Modifiers::NONE);
+    let b = CanonicalKey::new(KeyCode::Char('G'), Modifiers::SHIFT);
     assert_eq!(a, b);
 
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -166,13 +174,12 @@ fn key_names_tell_binding_identities_apart() {
         Modifiers::CONTROL | Modifiers::ALT,
         Modifiers::SUPER,
     ];
-    let keys: Vec<(KeyEvent, CanonicalKey, String)> = codes
+    let keys: Vec<((KeyCode, Modifiers), CanonicalKey, String)> = codes
         .iter()
         .flat_map(|&code| {
             modifier_sets.iter().map(move |&modifiers| {
-                let raw = KeyEvent::new(code, modifiers);
-                let identity = CanonicalKey::from(raw);
-                (raw, identity, crate::keys::key_name(identity))
+                let identity = CanonicalKey::new(code, modifiers);
+                ((code, modifiers), identity, crate::keys::key_name(identity))
             })
         })
         .collect();
@@ -362,12 +369,14 @@ fn every_key_reads_back_from_its_stream_text() {
                 KeyEventKind::Repeat,
             ] {
                 for state in states {
-                    let key = CanonicalKey::from(KeyEvent {
+                    let pressed = CanonicalKey::pressed(KeyEvent {
                         code,
                         kind,
                         modifiers: Modifiers::from_bits_retain(bits),
                         state,
                     });
+                    assert_eq!(pressed.is_none(), kind == KeyEventKind::Release);
+                    let Some(key) = pressed else { continue };
                     let text = crate::keys::key_stream_text(&[key]);
                     assert!(!text.chars().any(char::is_control), "{key:?}: {text:?}");
                     let read = crate::keys::parse_key_stream(&text)
@@ -379,7 +388,7 @@ fn every_key_reads_back_from_its_stream_text() {
         }
     }
     for n in 0..=u8::MAX {
-        let key = CanonicalKey::from(KeyEvent::from(KeyCode::Function(n)));
+        let key = CanonicalKey::from(KeyCode::Function(n));
         let read = crate::keys::parse_key_stream(&crate::keys::key_stream_text(&[key]));
         assert_eq!(read, Ok(vec![key]));
     }

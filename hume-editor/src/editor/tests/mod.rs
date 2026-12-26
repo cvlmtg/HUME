@@ -1042,7 +1042,7 @@ fn key_esc() -> CanonicalKey {
 }
 
 pub(in crate::editor) fn key_ctrl(ch: char) -> CanonicalKey {
-    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL).into()
+    CanonicalKey::new(KeyCode::Char(ch), Modifiers::CONTROL)
 }
 
 fn key_enter() -> CanonicalKey {
@@ -1070,7 +1070,7 @@ fn key_tab() -> CanonicalKey {
 }
 
 fn key_shift_tab() -> CanonicalKey {
-    KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT).into()
+    CanonicalKey::new(KeyCode::BackTab, Modifiers::SHIFT)
 }
 
 pub(in crate::editor) fn key_backspace() -> CanonicalKey {
@@ -1095,6 +1095,11 @@ fn key_f2() -> CanonicalKey {
 
 fn key_end() -> CanonicalKey {
     KeyCode::End.into()
+}
+
+/// The terminal event that reports `key` pressed.
+fn terminal_key(key: CanonicalKey) -> TerminalEvent {
+    TerminalEvent::Key(KeyEvent::new(key.code(), key.modifiers()))
 }
 
 /// A left-button-down mouse event at the given screen coordinates.
@@ -2239,7 +2244,7 @@ impl Editor {
     /// reaction, observed by `settle`'s own diff, not by
     /// `handle_input` itself.
     fn feed_event(&mut self, key: CanonicalKey) {
-        self.handle_input(TerminalEvent::Key(key.key()));
+        self.handle_input(terminal_key(key));
         self.settle();
     }
 

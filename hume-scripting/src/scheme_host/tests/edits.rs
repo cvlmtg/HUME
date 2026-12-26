@@ -3,7 +3,7 @@ use hume_platform::path::AbsolutePath;
 use hume_rope::offset::ExclusiveRange;
 use hume_rope::position_encoding::{PositionEncoding, WirePos};
 use serde_json::json;
-use termina::event::{KeyCode, KeyEvent, Modifiers};
+use termina::event::{KeyCode, Modifiers};
 
 use super::editor::editor_host;
 use super::plugins::plugin_host;
@@ -553,7 +553,7 @@ fn insert_key_gives_the_host_the_one_chord_of_its_spec_to_the_focused_pane() {
         editor.calls,
         [Call::InsertKey {
             pane: editor.pane(),
-            key: KeyEvent::new(KeyCode::Char('x'), Modifiers::CONTROL).into(),
+            key: crate::CanonicalKey::new(KeyCode::Char('x'), Modifiers::CONTROL),
         }]
     );
     assert_eq!(

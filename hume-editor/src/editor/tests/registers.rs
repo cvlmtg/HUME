@@ -488,18 +488,12 @@ fn a_layer_opened_without_a_key_drops_the_named_register() {
 #[test]
 fn a_register_read_ending_without_a_name_drops_the_typed_prefix() {
     let enders = [
-        (
-            "`!`, not a register name",
-            TerminalEvent::Key(key('!').key()),
-        ),
-        ("Ctrl-a", TerminalEvent::Key(key_ctrl('a').key())),
-        (
-            "F1",
-            TerminalEvent::Key(KeyEvent::new(KeyCode::Function(1), Modifiers::NONE)),
-        ),
+        ("`!`, not a register name", terminal_key(key('!'))),
+        ("Ctrl-a", terminal_key(key_ctrl('a'))),
+        ("F1", terminal_key(KeyCode::Function(1).into())),
         ("a click", mouse_left_down(0, 0)),
         ("a paste", TerminalEvent::Paste("x".to_string())),
-        ("Esc", TerminalEvent::Key(key_esc().key())),
+        ("Esc", terminal_key(key_esc())),
     ];
     for (ender, event) in enders {
         let mut ed = editor_from("-[a]>bcd\n");

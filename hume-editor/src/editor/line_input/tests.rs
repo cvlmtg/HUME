@@ -1,4 +1,5 @@
-use termina::event::{KeyCode, KeyEvent, Modifiers};
+use hume_scripting::CanonicalKey;
+use termina::event::{KeyCode, Modifiers};
 
 use hume_rope::width::CursorWindow;
 
@@ -61,7 +62,7 @@ fn a_letter_with_a_modifier_other_than_shift_types_nothing() {
         Modifiers::SHIFT | Modifiers::SUPER,
     ] {
         assert_eq!(
-            l.edit(KeyEvent::new(KeyCode::Char('x'), modifiers).into()),
+            l.edit(CanonicalKey::new(KeyCode::Char('x'), modifiers)),
             LineEdit::Ignored
         );
     }
@@ -77,7 +78,7 @@ fn a_letter_with_shift_or_a_lock_types() {
         ('1', Modifiers::NUM_LOCK),
     ] {
         assert_eq!(
-            l.edit(KeyEvent::new(KeyCode::Char(ch), modifiers).into()),
+            l.edit(CanonicalKey::new(KeyCode::Char(ch), modifiers)),
             LineEdit::Changed
         );
     }

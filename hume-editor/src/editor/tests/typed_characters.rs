@@ -10,6 +10,7 @@ use pretty_assertions::assert_eq;
 use termina::Parser;
 
 use super::*;
+use termina::event::KeyEventKind;
 
 /// Each character with the reports of the key press that types it.
 const TYPED: &[(char, &[&str])] = &[
@@ -57,6 +58,21 @@ fn each_report(mut check: impl FnMut(char, &str, &str)) {
             check(ch, report, &format!("{ch} as {report:?}"));
         }
     }
+}
+
+#[test]
+fn a_released_key_types_nothing() {
+    let mut ed = editor_from("-[a]>\n");
+    ed.feed_key(key('i'));
+    let press = KeyEvent::new(KeyCode::Char('x'), Modifiers::NONE);
+    let release = KeyEvent {
+        kind: KeyEventKind::Release,
+        ..press
+    };
+    for event in [press, release] {
+        ed.handle_input(TerminalEvent::Key(event));
+    }
+    assert_eq!(text(&ed), "xa\n");
 }
 
 #[test]

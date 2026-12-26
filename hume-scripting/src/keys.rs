@@ -18,7 +18,7 @@
 //! "g h"       -> [Char('g'), Char('h')]
 //! ```
 
-use termina::event::{KeyCode, KeyEvent, MediaKeyCode, ModifierKeyCode, Modifiers};
+use termina::event::{KeyCode, MediaKeyCode, ModifierKeyCode, Modifiers};
 
 pub use canonical::CanonicalKey;
 
@@ -224,7 +224,7 @@ fn parse_split_key(
     }
 
     let code = parse_key_code(key_name)?;
-    let key = CanonicalKey::from(KeyEvent::new(code, modifiers));
+    let key = CanonicalKey::new(code, modifiers);
     // The canonical form lost the Shift and kept the character: what Shift
     // makes of it depends on the keyboard layout. An uppercase letter already
     // is what Shift types.

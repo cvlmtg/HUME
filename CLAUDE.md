@@ -13,7 +13,7 @@ HUME (HUME's Unfinished Modal Editor) is a modal text editor for the terminal, w
 
 ## Quick orientation
 - **Named commands** (`hume-ops/src/edit/`, `hume-ops/src/motion/`) are pure functions of buffer + selections (plus command-specific params like `count: usize`, `MotionMode`). Edits also return a `ChangeSet`. They have no knowledge of keys — `hume-ops` doesn't depend on `hume-editor`, so this is compiler-enforced, not just discipline.
-- **Keymaps** (`hume-editor/src/editor/keymap/`) map `KeyEvent` sequences to command names via a trie. Per-mode keymaps (Normal, Extend, Insert, Command).
+- **Keymaps** (`hume-editor/src/editor/keymap/`) map `CanonicalKey` sequences to command names via a trie. Per-mode keymaps (Normal, Extend, Insert, Command).
 - **What a script can call** comes from two registries. Editor functions are the procedures of HUME's libraries, listed by `LIBRARIES` (`hume-scripting/src/scheme_host/libraries.rs`): each library's `NATIVES` tables under `scheme_host/libraries/`, and the procedures its Scheme defines (`editor.scm`, `fs.scm`, `runtime/scheme/{prelude,shells,grammars}.scm`). Built-in editor commands are registered in `hume-editor/src/editor/registry/defaults/` and a script reaches them only through `call!`, as it does a plugin's script functions (`define-function!`, `ScriptFunction` in the registry), which no key runs. A command registered with `ecmd_pane_char` or `ecmd_pane_text` also takes a character or a pattern; its description says so.
 - **Buffer invariant**: every buffer always ends with a structural `\n`. Cursors always satisfy `head < len_chars()`.
 

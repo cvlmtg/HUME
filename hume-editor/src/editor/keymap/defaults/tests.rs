@@ -1,7 +1,7 @@
 use super::super::{Keymap, WalkResult};
 use super::{default_insert_keymap, default_normal_keymap};
 use hume_scripting::CanonicalKey;
-use termina::event::{KeyCode, KeyEvent, Modifiers};
+use termina::event::{KeyCode, Modifiers};
 
 #[test]
 fn no_match() {

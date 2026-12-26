@@ -42,7 +42,6 @@ fn on_mode_change_handler_must_take_both_modes() {
 #[test]
 fn exit_insert_via_esc_fires_on_mode_changed() {
     use crate::testing::MockHost;
-    use termina::event::Event as TerminalEvent;
 
     // Two-char buffer; cursor starts at col 0.
     let mut ed = editor_from("-[a]>b\n");
@@ -66,14 +65,14 @@ fn exit_insert_via_esc_fires_on_mode_changed() {
 
     // Enter Insert via `i` via handle_input + settle(), draining the
     // Normal→Insert hook before we capture the before count.
-    ed.handle_input(TerminalEvent::Key(key('i').key()));
+    ed.handle_input(terminal_key(key('i')));
     ed.settle();
     assert_eq!(ed.state.mode(), Mode::Insert, "must be in Insert after `i`");
 
     let before = mode_changed_count(&ed);
 
     // Exit via Esc, then settle() to drain the queued on-mode-changed hook.
-    ed.handle_input(TerminalEvent::Key(key_esc().key()));
+    ed.handle_input(terminal_key(key_esc()));
     ed.settle();
 
     assert_eq!(ed.state.mode(), Mode::Normal, "must be Normal after Esc");

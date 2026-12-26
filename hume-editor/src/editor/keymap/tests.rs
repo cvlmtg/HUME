@@ -451,8 +451,8 @@ fn walk_resolves_uppercase_leaf_regardless_of_incoming_shift_bit() {
     // A non-conformant kitty terminal delivers the uppercase codepoint
     // with SHIFT still set; a clean delivery omits it. Both must resolve to the
     // same leaf.
-    let non_conformant: CanonicalKey = KeyEvent::new(KeyCode::Char('I'), Modifiers::SHIFT).into();
-    let clean: CanonicalKey = KeyEvent::new(KeyCode::Char('I'), Modifiers::NONE).into();
+    let non_conformant = CanonicalKey::new(KeyCode::Char('I'), Modifiers::SHIFT);
+    let clean = CanonicalKey::from(KeyCode::Char('I'));
     assert!(matches!(
         trie.walk(&[non_conformant]),
         Some(WalkResult::Leaf(ref c)) if &*c.name == "insert-at-line-start"
@@ -479,7 +479,7 @@ fn walk_resolves_repeat_kind_key_like_press() {
     let mut repeated = KeyEvent::new(KeyCode::Char('j'), Modifiers::NONE);
     repeated.kind = KeyEventKind::Repeat;
     assert!(matches!(
-        trie.walk(&[repeated.into()]),
+        trie.walk(&[CanonicalKey::pressed(repeated).expect("a repeat is a press")]),
         Some(WalkResult::Leaf(ref c)) if &*c.name == "move-down"
     ));
 }
@@ -490,7 +490,7 @@ fn bind_shift_lowercase_and_uppercase_are_the_same_binding() {
     let mut km = Keymap::default();
     km.bind(
         BindMode::Normal,
-        &[KeyEvent::new(KeyCode::Char('a'), Modifiers::SHIFT).into()],
+        &[CanonicalKey::new(KeyCode::Char('a'), Modifiers::SHIFT)],
         "my-cmd".into(),
         ConfigOrigin::User,
     );

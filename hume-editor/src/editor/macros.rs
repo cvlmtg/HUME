@@ -9,7 +9,6 @@ use hume_core::{Count, Severity};
 use hume_ops::register::{Piece, Pieces, Shape};
 
 use hume_scripting::CanonicalKey;
-use termina::event::Event as TerminalEvent;
 
 use super::{Editor, EditorState};
 
@@ -158,7 +157,7 @@ impl Editor {
         let message_already_logged = self.state.message_logged_this_input;
         while let Some(key) = self.state.macros.next_replay_key() {
             let runs_from = self.state.pipe_runs.mark();
-            self.handle_input(TerminalEvent::Key(key.key()));
+            self.noting_messages(|ed| ed.handle_key(key));
             self.wait_pipe_runs_from(runs_from);
             self.state.message_logged_this_input |= message_already_logged;
             self.settle();
