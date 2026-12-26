@@ -176,6 +176,8 @@ fn files_picker_ctrl_t_on_no_match_does_not_open_a_tab() {
     ed.feed_key(key('z'));
     ed.feed_key(key('f'));
     drain_until_picker_total(&mut ed, 1);
+    // While the listing still runs, Ctrl-t waits for its rows.
+    drain_until(&mut ed, source_detached);
 
     for ch in "zzz_no_such_file".chars() {
         ed.feed_key(key(ch));
