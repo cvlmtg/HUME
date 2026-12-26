@@ -178,6 +178,6 @@ when:
   names the server.
 
 The dedup marker is set whatever the outcome, so a language that fails any of those tests
-is not re-evaluated. The nudge logs `'warning` because `'info` never reaches `:messages`
-(see the index's [Log severity](../../README.md#log-severity)), and a missed nudge should
-stay reviewable.
+is not re-evaluated. The hint logs `'info` (see the index's
+[Log severity](../../README.md#log-severity)): it is a suggestion, so it goes at the next
+key and leaves nothing to review in `:messages`. `:lsp-catalog` lists what can be installed.

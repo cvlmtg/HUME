@@ -21,28 +21,32 @@ fn discovery_hint_fires_once_for_an_installable_unregistered_language() {
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.settle();
 
-    let log = ed.state.message_log.format_for_display();
-    assert_eq!(
-        log.matches("run :lsp-install").count(),
-        1,
-        "the hint must fire exactly once: {log}"
+    let shown = status(&ed);
+    assert!(
+        shown.contains("run :lsp-install"),
+        "the hint must fire: {shown}"
     );
     assert!(
-        log.contains("rust-analyzer"),
-        "the hint must name the seeded server: {log}"
+        shown.contains("rust-analyzer"),
+        "the hint must name the seeded server: {shown}"
+    );
+    let log = ed.state.message_log.format_for_display();
+    assert!(
+        !log.contains("run :lsp-install"),
+        "the hint must leave nothing to review in :messages: {log}"
     );
 
     // Revisit the same language later in the session: must not repeat.
+    ed.state.status_msg.clear();
     ed.set_buffer_language(bid, None).expect_open();
     ed.settle();
     let lang = ed.state.config.languages.intern("rust");
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.settle();
-    let log2 = ed.state.message_log.format_for_display();
     assert_eq!(
-        log2.matches("run :lsp-install").count(),
-        1,
-        "the hint must not repeat for a language already evaluated this session: {log2}"
+        status(&ed),
+        "",
+        "the hint must not repeat for a language already evaluated this session"
     );
 }
 
@@ -59,10 +63,10 @@ fn discovery_hint_does_not_fire_for_a_blocked_server() {
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.settle();
 
-    let log = ed.state.message_log.format_for_display();
-    assert!(
-        !log.contains("run :lsp-install"),
-        "must never hint a suggestion that would fail: {log}"
+    assert_eq!(
+        status(&ed),
+        "",
+        "must never hint a suggestion that would fail"
     );
 }
 
@@ -84,10 +88,10 @@ fn discovery_hint_does_not_fire_for_npm_kind_when_npm_missing_from_path() {
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.settle();
 
-    let log = ed.state.message_log.format_for_display();
-    assert!(
-        !log.contains("run :lsp-install"),
-        "must never hint an npm-kind install when npm is not on $PATH: {log}"
+    assert_eq!(
+        status(&ed),
+        "",
+        "must never hint an npm-kind install when npm is not on $PATH"
     );
 }
 
@@ -105,14 +109,14 @@ fn discovery_hint_fires_for_cargo_kind() {
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.settle();
 
-    let log = ed.state.message_log.format_for_display();
+    let shown = status(&ed);
     assert!(
-        log.contains("run :lsp-install"),
-        "a now-installable cargo-kind server must hint: {log}"
+        shown.contains("run :lsp-install"),
+        "a now-installable cargo-kind server must hint: {shown}"
     );
     assert!(
-        log.contains("pest-language-server"),
-        "the hint must name the seeded server: {log}"
+        shown.contains("pest-language-server"),
+        "the hint must name the seeded server: {shown}"
     );
 }
 
@@ -131,10 +135,10 @@ fn discovery_hint_does_not_fire_for_cargo_kind_when_cargo_missing_from_path() {
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.settle();
 
-    let log = ed.state.message_log.format_for_display();
-    assert!(
-        !log.contains("run :lsp-install"),
-        "must never hint a cargo-kind install when cargo is not on $PATH: {log}"
+    assert_eq!(
+        status(&ed),
+        "",
+        "must never hint a cargo-kind install when cargo is not on $PATH"
     );
 }
 
@@ -152,10 +156,10 @@ fn discovery_hint_does_not_fire_for_download_kind_when_download_tools_missing_fr
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.settle();
 
-    let log = ed.state.message_log.format_for_display();
-    assert!(
-        !log.contains("run :lsp-install"),
-        "must never hint a download install when curl is not on $PATH: {log}"
+    assert_eq!(
+        status(&ed),
+        "",
+        "must never hint a download install when curl is not on $PATH"
     );
 }
 
@@ -177,10 +181,10 @@ fn discovery_hint_does_not_fire_when_already_registered() {
     ed.set_buffer_language(bid, Some(lang)).expect_open();
     ed.settle();
 
-    let log = ed.state.message_log.format_for_display();
-    assert!(
-        !log.contains("run :lsp-install"),
-        "must not hint when the language is already registered: {log}"
+    assert_eq!(
+        status(&ed),
+        "",
+        "must not hint when the language is already registered"
     );
 }
 
@@ -199,18 +203,18 @@ fn discovery_hint_does_not_fire_when_a_later_default_server_is_installed() {
         let lang = ed.state.config.languages.intern("python");
         ed.set_buffer_language(bid, Some(lang)).expect_open();
         ed.settle();
-        ed.state.message_log.format_for_display()
+        status(&ed)
     };
 
-    let log = python_hints(&[]);
+    let shown = python_hints(&[]);
     assert!(
-        log.contains("'ty' is available for python"),
-        "precondition: ty is hinted with nothing installed: {log}"
+        shown.contains("'ty' is available for python"),
+        "precondition: ty is hinted with nothing installed: {shown}"
     );
-    let log = python_hints(&["ruff"]);
-    assert!(
-        !log.contains("run :lsp-install"),
-        "ruff serves python, so ty must not be hinted: {log}"
+    assert_eq!(
+        python_hints(&["ruff"]),
+        "",
+        "ruff serves python, so ty must not be hinted"
     );
 }
 

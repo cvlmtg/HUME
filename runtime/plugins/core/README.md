@@ -196,7 +196,8 @@ to the user, not by how verbose the plugin author wants to be:
   `messages-min-severity` is `trace`, and it never flashes in the status line or counts
   toward the unseen-errors summary.
 - `'info` (via `Severity::Info`) is status-line only and never reaches `:messages`, so it
-  suits status that need not outlive the moment it flashed by.
+  suits status that need not outlive the moment it flashed by, and suggestions the user can
+  ignore, such as `lsp-install`'s discovery hint.
 
 ## Pitfalls worth knowing before you hit them
 
