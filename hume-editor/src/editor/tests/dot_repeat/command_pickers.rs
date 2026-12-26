@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 /// Defines the repeatable `pk` from `body` (with `pane` in scope), runs it
 /// on line 1 of `hello\nworld`, feeds `keys` one at a time, then moves to
 /// line 2.
-fn record_pk(tmp: &std::path::Path, body: &str, keys: &[KeyEvent]) -> Editor {
+fn record_pk(tmp: &std::path::Path, body: &str, keys: &[CanonicalKey]) -> Editor {
     let mut ed = editor_from("-[h]>ello\nworld\n");
     run(
         &mut ed,
@@ -622,7 +622,7 @@ fn dot_reruns_an_insert_binding_answering_its_read() {
 /// Keys `i a <ctrl-y> <answer> b <Esc>` on "hello": `ctrl-y` runs a
 /// non-repeatable command whose `open` input, once answered, deletes the word
 /// behind the cursor.
-fn record_insert_with_unrepeatable_input(open: &str, answer: KeyEvent) -> Editor {
+fn record_insert_with_unrepeatable_input(open: &str, answer: CanonicalKey) -> Editor {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[h]>ello\nworld\n");
     run(

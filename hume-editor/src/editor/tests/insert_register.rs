@@ -27,7 +27,7 @@ fn editor_on_file(rel: &Path) -> (Editor, tempfile::TempDir) {
 }
 
 /// `Ctrl-r` then `name`, letting the read's callback run.
-fn ctrl_r(ed: &mut Editor, name: KeyEvent) {
+fn ctrl_r(ed: &mut Editor, name: CanonicalKey) {
     ed.feed_key(key_ctrl('r'));
     ed.feed_key(name);
     ed.settle();

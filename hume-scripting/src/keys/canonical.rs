@@ -113,6 +113,8 @@ const _: () = assert!(Modifiers::all().bits() as u64 <= 0xFF);
 pub struct CanonicalKey(KeyEvent);
 
 impl CanonicalKey {
+    /// The key as an event, for code that hands it back to the editor as
+    /// terminal input.
     pub fn key(self) -> KeyEvent {
         self.0
     }
@@ -130,6 +132,11 @@ impl CanonicalKey {
     /// picker only when this holds.
     pub fn is_plain(self) -> bool {
         (self.0.modifiers - Modifiers::SHIFT).is_empty()
+    }
+
+    /// The key with `modifiers` held too.
+    pub fn with(self, modifiers: Modifiers) -> Self {
+        Self::from(KeyEvent::new(self.0.code, self.0.modifiers | modifiers))
     }
 
     /// The key without `modifiers` held.

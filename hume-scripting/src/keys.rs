@@ -1,4 +1,4 @@
-//! Parse human-readable key-sequence strings into `Vec<KeyEvent>`, for
+//! Parse human-readable key-sequence strings into `Vec<CanonicalKey>`, for
 //! `bind-key!` and the `:bind` typed command, and spell a key back
 //! ([`key_name`]) for the editor to show.
 //!
@@ -10,8 +10,7 @@
 //! - Otherwise any single Unicode character (`f`, `G`, `<`).
 //!
 //! Every key a terminal can send has a name, so [`key_name`] spells any key
-//! as a token that parses back to it. Both sides hold keys in the form
-//! [`CanonicalKey`] gives them.
+//! as a token that parses back to it.
 //!
 //! ```text
 //! "ctrl-x"    -> [Char('x') | CONTROL]
@@ -25,14 +24,14 @@ pub use canonical::CanonicalKey;
 
 mod canonical;
 
-/// Parse a key-sequence string into a `Vec<KeyEvent>`.
+/// Parse a key-sequence string into a `Vec<CanonicalKey>`.
 ///
 /// The string is a whitespace-separated list of key tokens, each
 /// `[modifier-]* key_name` as the module doc describes.
 ///
 /// Returns an error string if the sequence is empty or any token is
 /// unrecognised.
-pub(crate) fn parse_key_sequence(s: &str) -> Result<Vec<KeyEvent>, String> {
+pub(crate) fn parse_key_sequence(s: &str) -> Result<Vec<CanonicalKey>, String> {
     let s = s.trim();
     if s.is_empty() {
         return Err("key sequence must not be empty".to_string());
@@ -43,10 +42,10 @@ pub(crate) fn parse_key_sequence(s: &str) -> Result<Vec<KeyEvent>, String> {
 /// Whether Ctrl is ignored on a key that follows `prefix` in a sequence, so
 /// it can stay held after a prefix such as `Ctrl-p`. Each key of `prefix`
 /// opens a group; one of them bound under Ctrl is enough.
-pub fn ctrl_ignored_after(prefix: &[KeyEvent]) -> bool {
+pub fn ctrl_ignored_after(prefix: &[CanonicalKey]) -> bool {
     prefix
         .iter()
-        .any(|key| key.modifiers.contains(Modifiers::CONTROL))
+        .any(|key| key.modifiers().contains(Modifiers::CONTROL))
 }
 
 /// A key spec (`bind-key!`'s own syntax, decoded via [`parse_key_sequence`])
@@ -62,7 +61,7 @@ pub(crate) fn single_key(spec: &str, ctx_name: &str) -> Result<CanonicalKey, Str
             "{ctx_name}: key spec '{spec}' must name exactly one key, not a sequence"
         ));
     }
-    Ok(keys.remove(0).into())
+    Ok(keys.remove(0))
 }
 
 /// Each modifier's spellings, matched case-insensitively. The first is the
@@ -190,15 +189,19 @@ fn split_modifiers(token: &str) -> (Modifiers, &str) {
     (modifiers, &token[token.len() - rest.len()..])
 }
 
-/// Parse a single key token (no spaces) into a [`KeyEvent`].
-fn parse_single_key(token: &str) -> Result<KeyEvent, String> {
+/// Parse a single key token (no spaces) into a [`CanonicalKey`].
+fn parse_single_key(token: &str) -> Result<CanonicalKey, String> {
     let (modifiers, key_name) = split_modifiers(token);
     parse_split_key(token, modifiers, key_name)
 }
 
 /// The key `token` names, already split into its `modifiers` and the
 /// `key_name` after them.
-fn parse_split_key(token: &str, modifiers: Modifiers, key_name: &str) -> Result<KeyEvent, String> {
+fn parse_split_key(
+    token: &str,
+    modifiers: Modifiers,
+    key_name: &str,
+) -> Result<CanonicalKey, String> {
     if key_name.is_empty() {
         return Err(format!(
             "key token '{token}' has no key name after modifiers"
@@ -220,7 +223,7 @@ fn parse_split_key(token: &str, modifiers: Modifiers, key_name: &str) -> Result<
             "key token '{token}': write the character Shift types instead, without the modifier"
         ));
     }
-    Ok(key.key())
+    Ok(key)
 }
 
 /// Map a bare key name to a [`KeyCode`].
@@ -244,7 +247,7 @@ fn parse_key_code(key_name: &str) -> Result<KeyCode, String> {
     }
 }
 
-/// Parse a continuous golf-style key stream into a `Vec<KeyEvent>`.
+/// Parse a continuous golf-style key stream into a `Vec<CanonicalKey>`.
 ///
 /// Unlike `parse_key_sequence` (whitespace-separated tokens where space is a
 /// separator), this format is a raw stream where every character is a
@@ -269,7 +272,7 @@ fn parse_key_code(key_name: &str) -> Result<KeyCode, String> {
 /// "<lt>"        → [Char('<')]
 /// "<ret>"       → [Enter]
 /// ```
-pub fn parse_key_stream(s: &str) -> Result<Vec<KeyEvent>, String> {
+pub fn parse_key_stream(s: &str) -> Result<Vec<CanonicalKey>, String> {
     // An error names a character counted from 1, as a person editing the
     // text counts; `i` is a byte index.
     let at = |i: usize| s[..i].chars().count() + 1;
@@ -317,7 +320,7 @@ pub fn parse_key_stream(s: &str) -> Result<Vec<KeyEvent>, String> {
                 }
                 ch => KeyCode::Char(ch),
             };
-            keys.push(KeyEvent::new(code, Modifiers::NONE));
+            keys.push(KeyEvent::from(code).into());
             i += ch.len_utf8();
         }
     }
@@ -326,11 +329,10 @@ pub fn parse_key_stream(s: &str) -> Result<Vec<KeyEvent>, String> {
 
 /// The spelling `bind-key!` takes for `key`, the inverse of
 /// `parse_key_sequence` on one token: modifiers in `MODIFIER_PREFIXES`
-/// order, one name per key where the parser takes aliases. `key` is spelled
-/// in its [`CanonicalKey`] form.
-pub fn key_name(key: &KeyEvent) -> String {
+/// order, one name per key where the parser takes aliases.
+pub fn key_name(key: CanonicalKey) -> String {
     let mut name = String::new();
-    push_key_name(&mut name, (*key).into());
+    push_key_name(&mut name, key);
     name
 }
 
@@ -338,10 +340,9 @@ pub fn key_name(key: &KeyEvent) -> String {
 /// character whose [`key_name`] spells no modifier as itself, `<` as
 /// `<lt>`, and any other key as its [`key_name`] in brackets. Enter and Tab
 /// are named keys, so the text never holds a line break or a tab.
-pub fn key_stream_text(keys: &[KeyEvent]) -> String {
+pub fn key_stream_text(keys: &[CanonicalKey]) -> String {
     let mut text = String::new();
-    for key in keys {
-        let key = CanonicalKey::from(*key);
+    for &key in keys {
         let plain = key.modifiers().is_empty();
         match key.code() {
             KeyCode::Char('<') if plain => text.push_str("<lt>"),
@@ -383,13 +384,13 @@ fn push_key_name(out: &mut String, key: CanonicalKey) {
 
 /// The spelling `bind-key!` takes for the sequence `keys`: each key's
 /// [`key_name`], separated by a space.
-pub fn key_sequence_name(keys: impl IntoIterator<Item = KeyEvent>) -> String {
+pub fn key_sequence_name(keys: impl IntoIterator<Item = CanonicalKey>) -> String {
     let mut name = String::new();
     for key in keys {
         if !name.is_empty() {
             name.push(' ');
         }
-        push_key_name(&mut name, key.into());
+        push_key_name(&mut name, key);
     }
     name
 }

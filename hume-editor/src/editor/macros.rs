@@ -8,14 +8,15 @@ use std::collections::VecDeque;
 use hume_core::{Count, Severity};
 use hume_ops::register::{Piece, Pieces, Shape};
 
-use termina::event::{Event as TerminalEvent, KeyEvent};
+use hume_scripting::CanonicalKey;
+use termina::event::Event as TerminalEvent;
 
 use super::{Editor, EditorState};
 
 #[derive(Default)]
 pub(crate) struct MacroState {
     recording: Option<Recording>,
-    queue: VecDeque<KeyEvent>,
+    queue: VecDeque<CanonicalKey>,
     /// `true` from the first replayed key's dispatch until the drain ends, so
     /// a macro whose last key is `Q` or `q` cannot start a nested session
     /// even though the queue is already empty while that key runs.
@@ -24,7 +25,7 @@ pub(crate) struct MacroState {
 
 struct Recording {
     register: char,
-    keys: Vec<KeyEvent>,
+    keys: Vec<CanonicalKey>,
     /// The key that named the register started the recording but is not
     /// part of it.
     skip_next: bool,
@@ -40,7 +41,7 @@ impl MacroState {
     }
 
     /// Ends the recording, returning its register and keys.
-    pub(in crate::editor) fn stop_recording(&mut self) -> Option<(char, Vec<KeyEvent>)> {
+    pub(in crate::editor) fn stop_recording(&mut self) -> Option<(char, Vec<CanonicalKey>)> {
         self.recording.take().map(|r| (r.register, r.keys))
     }
 
@@ -49,7 +50,7 @@ impl MacroState {
     }
 
     /// Appends a dispatched key to the recording, if one is in progress.
-    pub(in crate::editor) fn record(&mut self, key: KeyEvent) {
+    pub(in crate::editor) fn record(&mut self, key: CanonicalKey) {
         if let Some(r) = &mut self.recording {
             if r.skip_next {
                 r.skip_next = false;
@@ -59,7 +60,7 @@ impl MacroState {
         }
     }
 
-    pub(in crate::editor) fn enqueue(&mut self, keys: &[KeyEvent], count: Count) {
+    pub(in crate::editor) fn enqueue(&mut self, keys: &[CanonicalKey], count: Count) {
         for _ in 0..count.get() {
             self.queue.extend(keys.iter().copied());
         }
@@ -76,7 +77,7 @@ impl MacroState {
 
     /// The next queued key, marking a replay in progress until
     /// [`Self::end_replay`].
-    pub(in crate::editor) fn next_replay_key(&mut self) -> Option<KeyEvent> {
+    pub(in crate::editor) fn next_replay_key(&mut self) -> Option<CanonicalKey> {
         let key = self.queue.pop_front();
         if key.is_some() {
             self.replaying = true;
@@ -157,7 +158,7 @@ impl Editor {
         let message_already_logged = self.state.message_logged_this_input;
         while let Some(key) = self.state.macros.next_replay_key() {
             let runs_from = self.state.pipe_runs.mark();
-            self.handle_input(TerminalEvent::Key(key));
+            self.handle_input(TerminalEvent::Key(key.key()));
             self.wait_pipe_runs_from(runs_from);
             self.state.message_logged_this_input |= message_already_logged;
             self.settle();

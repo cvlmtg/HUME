@@ -533,7 +533,7 @@ fn a_fence_grammar_failing_in_a_parse_installed_before_a_key_is_not_its_message(
     ed.reparse_stale_buffers(); // posts the reparse; its result waits
 
     ed.install_parse_results();
-    ed.handle_input(TerminalEvent::Key(key('l')));
+    ed.handle_input(TerminalEvent::Key(key('l').key()));
 
     assert_eq!(
         super::scripting_grammar::grammar_warnings(&ed, "json").len(),

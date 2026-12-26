@@ -583,7 +583,8 @@ fn classic_paste_sets_clipboard_joins_ring_below_the_users_value() {
 /// count typed before it.
 #[test]
 fn classic_paste_keys_take_a_count() {
-    let ctrl_shift_v = KeyEvent::new(KeyCode::Char('v'), Modifiers::CONTROL | Modifiers::SHIFT);
+    let ctrl_shift_v: CanonicalKey =
+        KeyEvent::new(KeyCode::Char('v'), Modifiers::CONTROL | Modifiers::SHIFT).into();
     let cases = [
         (key('p'), "a-[XXX]>b\n"),
         (key('P'), "-[XXX]>ab\n"),

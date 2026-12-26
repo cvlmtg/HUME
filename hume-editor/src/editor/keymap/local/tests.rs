@@ -2,7 +2,7 @@ use super::*;
 use hume_core::ConfigOrigin;
 use termina::event::{KeyCode, KeyEvent, Modifiers};
 
-fn global_with(mode: BindMode, keys: &[KeyEvent], command: &'static str) -> Keymap {
+fn global_with(mode: BindMode, keys: &[CanonicalKey], command: &'static str) -> Keymap {
     let mut global = Keymap::empty();
     global.bind(mode, keys, command.into(), ConfigOrigin::User);
     global
@@ -12,13 +12,13 @@ fn bind(
     local: &mut LocalKeymaps,
     name: &str,
     mode: BindMode,
-    keys: &[KeyEvent],
+    keys: &[CanonicalKey],
     command: &'static str,
 ) {
     local.bind(name.into(), mode, keys, command.into(), ConfigOrigin::User);
 }
 
-fn unbind(local: &mut LocalKeymaps, name: &str, mode: BindMode, keys: &[KeyEvent]) {
+fn unbind(local: &mut LocalKeymaps, name: &str, mode: BindMode, keys: &[CanonicalKey]) {
     local.unbind(name.into(), mode, keys, ConfigOrigin::User);
 }
 
@@ -26,7 +26,7 @@ fn unbind(local: &mut LocalKeymaps, name: &str, mode: BindMode, keys: &[KeyEvent
 fn attached_with(
     buffer: BufferId,
     mode: BindMode,
-    keys: &[KeyEvent],
+    keys: &[CanonicalKey],
     command: &'static str,
 ) -> LocalKeymaps {
     let mut local = LocalKeymaps::default();
@@ -42,7 +42,7 @@ fn resolved(
     global: &Keymap,
     buffer: BufferId,
     mode: BindMode,
-    keys: &[KeyEvent],
+    keys: &[CanonicalKey],
 ) -> String {
     match local.resolve(global, buffer, mode, keys) {
         WalkResult::Leaf(binding) => binding.name.to_string(),
@@ -500,8 +500,8 @@ fn normal_mode_ignores_extend_overrides() {
     );
 }
 
-fn keys_of(keys: &[KeyEvent]) -> rustc_hash::FxHashSet<CanonicalKey> {
-    keys.iter().copied().map(CanonicalKey::from).collect()
+fn keys_of(keys: &[CanonicalKey]) -> rustc_hash::FxHashSet<CanonicalKey> {
+    keys.iter().copied().collect()
 }
 
 #[test]

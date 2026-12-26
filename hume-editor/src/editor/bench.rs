@@ -27,7 +27,7 @@ use hume_platform::path::AbsolutePath;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_rope::position_encoding::PositionEncoding;
-use termina::event::{Event, KeyEvent, Modifiers, MouseEvent, MouseEventKind};
+use termina::event::{Event, Modifiers, MouseEvent, MouseEventKind};
 
 use super::event::EditorEvent;
 use super::lsp::diagnostics::StoredDiag;
@@ -41,7 +41,7 @@ const UNDO_LEVELS: &str = ":set global undo-levels=100<ret>";
 const FILL_HISTORY: &str = "x;x;x;x;x;x;x;x;x;x;";
 
 /// Keys parsed once, outside the timed loop.
-pub struct Keys(Vec<KeyEvent>);
+pub struct Keys(Vec<hume_scripting::CanonicalKey>);
 
 impl Keys {
     /// `keys` in golf-stream notation (`<esc>`, `<c-p>`).

@@ -52,7 +52,7 @@ impl Editor {
                     WalkResult::NoMatch => return None,
                 };
                 Some(KeyHint {
-                    name: hume_scripting::key_name(&key),
+                    name: hume_scripting::key_name(key),
                     target,
                 })
             })

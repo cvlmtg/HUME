@@ -3,7 +3,7 @@
 //! `base_input` dispatches into.
 
 use hume_scripting::CanonicalKey;
-use termina::event::{KeyCode, KeyEvent, Modifiers};
+use termina::event::{KeyCode, Modifiers};
 
 use hume_core::{BindMode, BufferId, Count};
 use hume_engine::pipeline::EngineView;
@@ -53,19 +53,19 @@ pub(in crate::editor) struct Prefix {
 /// key that resolved to a prefix node; at Leaf resolution that intent
 /// applies only if the command is extendable.
 struct KeySequence {
-    keys: Vec<KeyEvent>,
+    keys: Vec<CanonicalKey>,
     ctrl_extend: bool,
     buffer: BufferId,
 }
 
 impl PendingInput {
-    pub(in crate::editor) fn keys(&self) -> &[KeyEvent] {
+    pub(in crate::editor) fn keys(&self) -> &[CanonicalKey] {
         self.sequence.as_ref().map_or(&[], |seq| &seq.keys)
     }
 
     /// Add `key`, pressed in `buffer`, which must be where the sequence
     /// started.
-    pub(in crate::editor) fn push(&mut self, key: KeyEvent, buffer: BufferId) {
+    pub(in crate::editor) fn push(&mut self, key: CanonicalKey, buffer: BufferId) {
         match &mut self.sequence {
             Some(seq) => {
                 debug_assert_eq!(seq.buffer, buffer);
@@ -93,7 +93,7 @@ impl PendingInput {
     /// The keys still pending for a key pressed in `buffer`: none with no
     /// sequence, or with one that started in another buffer, which the next
     /// key there drops.
-    pub(in crate::editor) fn live_in(&self, buffer: BufferId) -> &[KeyEvent] {
+    pub(in crate::editor) fn live_in(&self, buffer: BufferId) -> &[CanonicalKey] {
         if self.started_outside(buffer) {
             &[]
         } else {
@@ -115,11 +115,11 @@ impl PendingInput {
     /// The pending keys, to show the user. A kitty one-shot Ctrl prefix,
     /// stored as its bare key, has its CONTROL back; a Ctrl ignored inside a
     /// Ctrl group is left out.
-    pub(in crate::editor) fn pressed(&self) -> impl Iterator<Item = KeyEvent> + '_ {
+    pub(in crate::editor) fn pressed(&self) -> impl Iterator<Item = CanonicalKey> + '_ {
         let ctrl_extend = self.ctrl_extend();
         self.keys().iter().enumerate().map(move |(i, &key)| {
             if i == 0 && ctrl_extend {
-                KeyEvent::new(key.code, key.modifiers | Modifiers::CONTROL)
+                key.with(Modifiers::CONTROL)
             } else {
                 key
             }
@@ -327,13 +327,13 @@ fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
     // If NoMatch, strip CONTROL and re-walk only on kitty terminals.
     let (resolved, ctrl_extend) =
         if key.modifiers().contains(Modifiers::CONTROL) && ed.state.pending.keys().is_empty() {
-            let explicit = ed.resolve_keys(BindMode::Normal, &[key.key()]);
+            let explicit = ed.resolve_keys(BindMode::Normal, &[key]);
             match explicit {
                 WalkResult::NoMatch if ed.kitty_enabled => {
                     // Kitty mode: strip CONTROL, re-walk as extend. Only proceed if the
                     // resolved command is extendable. This prevents e.g. Ctrl-u running
                     // "undo" (not a motion) as a one-shot extend.
-                    let bare = KeyEvent::new(key.code(), Modifiers::NONE);
+                    let bare = key.without(Modifiers::all());
                     ed.state.pending.push(bare, buffer);
                     let resolved = ed.resolve_keys(BindMode::Normal, ed.state.pending.keys());
                     let ctrl_extend = match &resolved {
@@ -369,13 +369,13 @@ fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
                 // follow-up keypress can complete the trie walk.
                 WalkResult::Leaf(_) => (explicit, false),
                 WalkResult::Interior => {
-                    ed.state.pending.push(key.key(), buffer);
+                    ed.state.pending.push(key, buffer);
                     (explicit, false)
                 }
             }
         } else {
-            let mode = follow_up_mode(ed.state.mode(), &key.key());
-            ed.state.pending.push(key.key(), buffer);
+            let mode = follow_up_mode(ed.state.mode(), key);
+            ed.state.pending.push(key, buffer);
             (
                 ed.resolve_keys(mode, ed.state.pending.keys()),
                 ed.state.pending.ctrl_extend(),

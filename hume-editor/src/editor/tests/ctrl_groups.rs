@@ -5,8 +5,8 @@ use super::*;
 use hume_core::BindMode;
 use pretty_assertions::assert_eq;
 
-fn key_ctrl_shift(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::SHIFT)
+fn key_ctrl_shift(ch: char) -> CanonicalKey {
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::SHIFT).into()
 }
 
 #[test]

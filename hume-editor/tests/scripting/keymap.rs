@@ -15,8 +15,9 @@ fn unbind_key_queues_unbind_effect() {
 
     // Whether 'h' was bound is `Keymap`'s business, not the builtin's;
     // `unbind_sequence_single_key_hides_it` (editor/keymap/tests.rs) owns that.
-    use termina::event::{KeyCode, KeyEvent, Modifiers};
-    let h_key = KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE);
+    use hume_scripting::CanonicalKey;
+    use termina::event::{KeyCode, KeyEvent};
+    let h_key = CanonicalKey::from(KeyEvent::from(KeyCode::Char('h')));
     assert!(
         matches!(
             effects.as_slice(),
@@ -49,7 +50,8 @@ fn unbind_key_invalid_mode_errors() {
 
 #[test]
 fn prelude_bind_keys_batch_binds_multiple() {
-    use termina::event::{KeyCode, KeyEvent, Modifiers};
+    use hume_scripting::CanonicalKey;
+    use termina::event::{KeyCode, KeyEvent};
 
     let mut mock = MockHost::new();
     let mut h = prelude_host(&mut mock);
@@ -62,8 +64,8 @@ fn prelude_bind_keys_batch_binds_multiple() {
         )
         .unwrap();
 
-    let z = KeyEvent::new(KeyCode::Char('z'), Modifiers::NONE);
-    let l = KeyEvent::new(KeyCode::Char('l'), Modifiers::NONE);
+    let z = CanonicalKey::from(KeyEvent::from(KeyCode::Char('z')));
+    let l = CanonicalKey::from(KeyEvent::from(KeyCode::Char('l')));
 
     assert!(
         matches!(
@@ -80,7 +82,8 @@ fn prelude_bind_keys_batch_binds_multiple() {
 
 #[test]
 fn prelude_unbind_keys_batch_removes_bindings() {
-    use termina::event::{KeyCode, KeyEvent, Modifiers};
+    use hume_scripting::CanonicalKey;
+    use termina::event::{KeyCode, KeyEvent};
 
     let mut mock = MockHost::new();
     let mut h = prelude_host(&mut mock);
@@ -88,8 +91,8 @@ fn prelude_unbind_keys_batch_removes_bindings() {
         .eval_source(r#"(unbind-keys! 'normal "h" "l")"#, &mut mock)
         .unwrap();
 
-    let h_key = KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE);
-    let l_key = KeyEvent::new(KeyCode::Char('l'), Modifiers::NONE);
+    let h_key = CanonicalKey::from(KeyEvent::from(KeyCode::Char('h')));
+    let l_key = CanonicalKey::from(KeyEvent::from(KeyCode::Char('l')));
 
     assert!(
         matches!(
@@ -163,9 +166,10 @@ fn the_prelude_makes_its_macros_available_to_init_scm() {
         .eval_init_file(&init_path, 10_000, &mut mock)
         .expect("init.scm using bind-keys! must succeed after prelude is loaded");
 
-    use termina::event::{KeyCode, KeyEvent, Modifiers};
-    let q = KeyEvent::new(KeyCode::Char('Q'), Modifiers::NONE);
-    let w = KeyEvent::new(KeyCode::Char('W'), Modifiers::NONE);
+    use hume_scripting::CanonicalKey;
+    use termina::event::{KeyCode, KeyEvent};
+    let q = CanonicalKey::from(KeyEvent::from(KeyCode::Char('Q')));
+    let w = CanonicalKey::from(KeyEvent::from(KeyCode::Char('W')));
 
     assert!(
         matches!(

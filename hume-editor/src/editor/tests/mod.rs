@@ -25,6 +25,7 @@ use hume_editing::selection::{EditView, SelectionSet};
 use hume_editing::text::BufferText;
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::ScopeId;
+use hume_scripting::CanonicalKey;
 use hume_treesitter::parse_worker::InlineParseBackend;
 use hume_treesitter::registry::{GrammarBundle, LanguageId};
 use termina::event::{
@@ -897,10 +898,10 @@ fn open_drawer_via_host(ed: &mut Editor, items: &[&str]) -> hume_core::HostToken
 
 /// A picker keymap entry that runs the callback `name` marks on the selected
 /// row.
-fn picker_binding(key: KeyEvent, name: &str) -> hume_scripting::host::PickerBinding {
+fn picker_binding(key: CanonicalKey, name: &str) -> hume_scripting::host::PickerBinding {
     hume_scripting::host::PickerBinding {
         spec: name.to_string(),
-        key: key.into(),
+        key,
         binding: hume_scripting::host::PickerProc::OnItem(hume_scripting::Callback::for_test(
             marker(name),
         )),
@@ -1031,64 +1032,64 @@ pub(in crate::editor) fn payload_str(value: &hume_scripting::ScriptValue) -> &st
 }
 
 /// A normal (no modifier) character key event.
-pub(in crate::editor) fn key(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)
+pub(in crate::editor) fn key(ch: char) -> CanonicalKey {
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE).into()
 }
 
-fn key_esc() -> KeyEvent {
-    KeyEvent::new(KeyCode::Escape, Modifiers::NONE)
+fn key_esc() -> CanonicalKey {
+    KeyEvent::new(KeyCode::Escape, Modifiers::NONE).into()
 }
 
-pub(in crate::editor) fn key_ctrl(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL)
+pub(in crate::editor) fn key_ctrl(ch: char) -> CanonicalKey {
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL).into()
 }
 
-fn key_enter() -> KeyEvent {
-    KeyEvent::new(KeyCode::Enter, Modifiers::NONE)
+fn key_enter() -> CanonicalKey {
+    KeyEvent::new(KeyCode::Enter, Modifiers::NONE).into()
 }
 
-fn key_up() -> KeyEvent {
-    KeyEvent::new(KeyCode::Up, Modifiers::NONE)
+fn key_up() -> CanonicalKey {
+    KeyEvent::new(KeyCode::Up, Modifiers::NONE).into()
 }
 
-fn key_down() -> KeyEvent {
-    KeyEvent::new(KeyCode::Down, Modifiers::NONE)
+fn key_down() -> CanonicalKey {
+    KeyEvent::new(KeyCode::Down, Modifiers::NONE).into()
 }
 
-fn key_pageup() -> KeyEvent {
-    KeyEvent::new(KeyCode::PageUp, Modifiers::NONE)
+fn key_pageup() -> CanonicalKey {
+    KeyEvent::new(KeyCode::PageUp, Modifiers::NONE).into()
 }
 
-fn key_pagedown() -> KeyEvent {
-    KeyEvent::new(KeyCode::PageDown, Modifiers::NONE)
+fn key_pagedown() -> CanonicalKey {
+    KeyEvent::new(KeyCode::PageDown, Modifiers::NONE).into()
 }
 
-fn key_tab() -> KeyEvent {
-    KeyEvent::new(KeyCode::Tab, Modifiers::NONE)
+fn key_tab() -> CanonicalKey {
+    KeyEvent::new(KeyCode::Tab, Modifiers::NONE).into()
 }
 
-fn key_shift_tab() -> KeyEvent {
-    KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT)
+fn key_shift_tab() -> CanonicalKey {
+    KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT).into()
 }
 
-pub(in crate::editor) fn key_backspace() -> KeyEvent {
-    KeyEvent::new(KeyCode::Backspace, Modifiers::NONE)
+pub(in crate::editor) fn key_backspace() -> CanonicalKey {
+    KeyEvent::new(KeyCode::Backspace, Modifiers::NONE).into()
 }
 
-fn key_delete() -> KeyEvent {
-    KeyEvent::new(KeyCode::Delete, Modifiers::NONE)
+fn key_delete() -> CanonicalKey {
+    KeyEvent::new(KeyCode::Delete, Modifiers::NONE).into()
 }
 
-pub(in crate::editor) fn key_left() -> KeyEvent {
-    KeyEvent::new(KeyCode::Left, Modifiers::NONE)
+pub(in crate::editor) fn key_left() -> CanonicalKey {
+    KeyEvent::new(KeyCode::Left, Modifiers::NONE).into()
 }
 
-pub(in crate::editor) fn key_right() -> KeyEvent {
-    KeyEvent::new(KeyCode::Right, Modifiers::NONE)
+pub(in crate::editor) fn key_right() -> CanonicalKey {
+    KeyEvent::new(KeyCode::Right, Modifiers::NONE).into()
 }
 
-fn key_end() -> KeyEvent {
-    KeyEvent::new(KeyCode::End, Modifiers::NONE)
+fn key_end() -> CanonicalKey {
+    KeyEvent::new(KeyCode::End, Modifiers::NONE).into()
 }
 
 /// A left-button-down mouse event at the given screen coordinates.
@@ -1175,7 +1176,7 @@ fn press(ed: &mut Editor, text: &str) {
 fn bind_global(
     ed: &mut Editor,
     mode: hume_core::BindMode,
-    keys: &[KeyEvent],
+    keys: &[CanonicalKey],
     command: &'static str,
 ) {
     ed.state
@@ -1185,7 +1186,12 @@ fn bind_global(
 }
 
 /// Bind `keys` to `command` in a keymap attached to the focused buffer.
-fn bind_here(ed: &mut Editor, mode: hume_core::BindMode, keys: &[KeyEvent], command: &'static str) {
+fn bind_here(
+    ed: &mut Editor,
+    mode: hume_core::BindMode,
+    keys: &[CanonicalKey],
+    command: &'static str,
+) {
     let bid = ed.focused_buffer_id();
     let local = &mut ed.state.config.local_keymaps;
     local.bind(
@@ -2195,11 +2201,11 @@ impl Editor {
     /// the per-key ordering, such as the idle replay drain that runs between
     /// two keys. `feed_paste` below is the paste-event sibling; `feed_event`
     /// is the one that also runs `settle()`.
-    fn feed_key(&mut self, key: KeyEvent) {
+    fn feed_key(&mut self, key: CanonicalKey) {
         self.step(key);
     }
 
-    fn feed_keys(&mut self, keys: impl IntoIterator<Item = KeyEvent>) {
+    fn feed_keys(&mut self, keys: impl IntoIterator<Item = CanonicalKey>) {
         for k in keys {
             self.feed_key(k);
         }
@@ -2213,14 +2219,14 @@ impl Editor {
     /// disk check on focus change: that check is `OnBufferEnter`'s Rust
     /// reaction, observed by `settle`'s own diff, not by
     /// `handle_input` itself.
-    fn feed_event(&mut self, key: KeyEvent) {
-        self.handle_input(TerminalEvent::Key(key));
+    fn feed_event(&mut self, key: CanonicalKey) {
+        self.handle_input(TerminalEvent::Key(key.key()));
         self.settle();
     }
 
     /// [`Self::feed_event`] for each of `keys`, so each key's queued work
     /// runs before the next.
-    fn feed_events(&mut self, keys: impl IntoIterator<Item = KeyEvent>) {
+    fn feed_events(&mut self, keys: impl IntoIterator<Item = CanonicalKey>) {
         for k in keys {
             self.feed_event(k);
         }

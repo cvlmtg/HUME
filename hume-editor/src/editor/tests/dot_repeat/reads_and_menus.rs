@@ -32,7 +32,7 @@ fn dot_repeats_an_insert_binding_that_read_a_character() {
 
 /// Defines the repeatable `rd` from `body`, runs it on line 1 of
 /// `hello\nworld`, feeds `keys` one at a time, then moves to line 2.
-fn record_rd(body: &str, keys: &[KeyEvent]) -> Editor {
+fn record_rd(body: &str, keys: &[CanonicalKey]) -> Editor {
     let mut ed = editor_with_script(
         "-[h]>ello\nworld\n",
         &format!(r#"(define-command! "rd" "" (lambda (pane) {body}) #:repeatable #t)"#),

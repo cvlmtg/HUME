@@ -226,7 +226,7 @@ fn live_session_query_edit_keeps_insertion_order_and_still_resets_the_cursor() {
     s.move_selection(2, 3);
     assert_eq!(s.selected(), 2);
     let before: Vec<String> = window_vec(&s, 10).into_iter().map(str::to_string).collect();
-    let _ = s.edit_query(key('z').into());
+    let _ = s.edit_query(key('z'));
     assert_eq!(window_vec(&s, 10), before);
     assert_eq!(s.selected(), 0);
     assert_eq!(s.scroll(), 0);
@@ -242,7 +242,7 @@ fn live_session_query_change_is_pending_until_the_next_batch() {
     let mut s = open_live();
     assert!(!s.is_pending());
     assert!(
-        s.edit_query(key('a').into()).is_some(),
+        s.edit_query(key('a')).is_some(),
         "a live session's query change must still fire its callback"
     );
     assert!(
@@ -274,7 +274,7 @@ fn a_push_for_the_current_query_ends_a_live_requerys_pending_window() {
 fn non_live_session_query_change_never_sets_pending() {
     let mut s = open();
     assert!(
-        s.edit_query(key('a').into()).is_none(),
+        s.edit_query(key('a')).is_none(),
         "a non-live session's query change has no callback to fire"
     );
     assert!(
@@ -302,20 +302,20 @@ fn backspace_on_an_empty_query_is_a_no_op_even_for_a_live_session() {
     // session shape (`PickerMode::Live`) where mistaking those two
     // would matter.
     let mut s = open_live();
-    assert!(s.edit_query(key_backspace().into()).is_none());
+    assert!(s.edit_query(key_backspace()).is_none());
 }
 
 #[test]
 fn ctrl_w_on_an_empty_query_is_a_no_op_even_for_a_live_session() {
     let mut s = open_live();
-    assert!(s.edit_query(key_ctrl('w').into()).is_none());
+    assert!(s.edit_query(key_ctrl('w')).is_none());
 }
 
 #[test]
 fn ctrl_w_on_a_live_session_returns_its_query_change_callback() {
     let mut s = open_live();
     let _ = s.insert_str("src/edit");
-    assert!(s.edit_query(key_ctrl('w').into()).is_some());
+    assert!(s.edit_query(key_ctrl('w')).is_some());
     assert_eq!(s.query(), "src/");
 }
 
@@ -323,8 +323,8 @@ fn ctrl_w_on_a_live_session_returns_its_query_change_callback() {
 fn typing_after_left_inserts_before_the_last_character() {
     let mut s = open();
     let _ = s.insert_str("abc");
-    let _ = s.edit_query(key_left().into());
-    let _ = s.edit_query(key('x').into());
+    let _ = s.edit_query(key_left());
+    let _ = s.edit_query(key('x'));
     assert_eq!((s.query(), s.query_cursor()), ("abxc", 3));
 }
 
@@ -332,7 +332,7 @@ fn typing_after_left_inserts_before_the_last_character() {
 fn a_cursor_move_on_a_live_session_fires_no_query_change() {
     let mut s = open_live();
     let _ = s.insert_str("ab");
-    assert!(s.edit_query(key_left().into()).is_none());
+    assert!(s.edit_query(key_left()).is_none());
     assert_eq!(s.query(), "ab");
 }
 
@@ -342,7 +342,7 @@ fn ctrl_w_widens_a_filter_sessions_matches() {
     s.push(items(&["foo", "bar"]));
     s.set_query("foo zz".to_string());
     assert_eq!(s.matched_len(), 0);
-    let _ = s.edit_query(key_ctrl('w').into());
+    let _ = s.edit_query(key_ctrl('w'));
     assert_eq!(s.query(), "foo ");
     assert_eq!(s.matched_len(), 1);
 }
@@ -453,12 +453,12 @@ fn set_query_resets_selection_and_scroll() {
 fn widening_query_restores_matches() {
     let mut s = open();
     s.push(items(&["foo", "bar"]));
-    let _ = s.edit_query(key('z').into());
+    let _ = s.edit_query(key('z'));
     assert_eq!(s.matched_len(), 0);
-    let _ = s.edit_query(key_backspace().into());
+    let _ = s.edit_query(key_backspace());
     assert_eq!(s.query(), "", "Backspace must have removed the 'z'");
     assert_eq!(s.matched_len(), 2);
-    let _ = s.edit_query(key_backspace().into()); // query now empty; a further Backspace is a no-op
+    let _ = s.edit_query(key_backspace()); // query now empty; a further Backspace is a no-op
     assert_eq!(s.query(), "");
 }
 
@@ -466,19 +466,19 @@ fn widening_query_restores_matches() {
 fn backspace_removes_full_cluster() {
     let mut s = open();
     // "e" + combining acute accent (U+0301) forms one grapheme cluster.
-    let _ = s.edit_query(key('e').into());
-    let _ = s.edit_query(key('\u{0301}').into());
+    let _ = s.edit_query(key('e'));
+    let _ = s.edit_query(key('\u{0301}'));
     assert_eq!(s.query(), "e\u{0301}");
-    let _ = s.edit_query(key_backspace().into());
+    let _ = s.edit_query(key_backspace());
     assert_eq!(s.query(), "");
     assert!(s.query().is_char_boundary(0));
 
     // ZWJ emoji sequence: family emoji built from 4 code points joined
     // by ZWJ: one Backspace must remove the whole cluster.
     for ch in "👨‍👩‍👧‍👦".chars() {
-        let _ = s.edit_query(key(ch).into());
+        let _ = s.edit_query(key(ch));
     }
-    let _ = s.edit_query(key_backspace().into());
+    let _ = s.edit_query(key_backspace());
     assert_eq!(s.query(), "");
 }
 
@@ -551,7 +551,7 @@ fn selection_starts_on_the_top_ranked_item() {
 /// A live session after one query edit, its requery not yet delivered.
 fn open_live_requerying() -> PickerSession {
     let mut s = open_live();
-    let _ = s.edit_query(key('a').into());
+    let _ = s.edit_query(key('a'));
     s
 }
 

@@ -106,10 +106,7 @@ fn macro_recording_element_active_renders_label() {
     // While recording into register 'q', MacroRecording renders its label.
     let mut ed = test_editor();
     for ch in ['Q', 'q'] {
-        ed.step(termina::event::KeyEvent::new(
-            termina::event::KeyCode::Char(ch),
-            termina::event::Modifiers::NONE,
-        ));
+        ed.step(termina::event::KeyEvent::from(termina::event::KeyCode::Char(ch)).into());
     }
     let colors = crate::statusline::colors::EditorColors::default();
     let statusline = ed.statusline();
@@ -122,10 +119,7 @@ fn macro_recording_element_named_register() {
     // Same but for a named register '3'.
     let mut ed = test_editor();
     for ch in ['Q', '3'] {
-        ed.step(termina::event::KeyEvent::new(
-            termina::event::KeyCode::Char(ch),
-            termina::event::Modifiers::NONE,
-        ));
+        ed.step(termina::event::KeyEvent::from(termina::event::KeyCode::Char(ch)).into());
     }
     let colors = crate::statusline::colors::EditorColors::default();
     let statusline = ed.statusline();

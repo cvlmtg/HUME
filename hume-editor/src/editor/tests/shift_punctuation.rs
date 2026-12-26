@@ -14,8 +14,8 @@ use termina::event::{KeyCode, Modifiers};
 
 /// A shifted printable: Char(ch) + SHIFT, mirroring what the decoder delivers
 /// on terminals with DISAMBIGUATE but incomplete REPORT_ALTERNATE_KEYS.
-fn key_shift(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), Modifiers::SHIFT)
+fn key_shift(ch: char) -> CanonicalKey {
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::SHIFT).into()
 }
 
 /// `:` delivered as Char(':') + SHIFT must still enter command mode.
@@ -56,10 +56,9 @@ fn a_lowercase_letter_with_shift_runs_the_uppercase_binding() {
 fn a_one_shot_extend_keeps_the_case_of_a_shifted_letter() {
     for ch in ['W', 'w'] {
         let mut ed = editor_from_kitty("-[a]> foo.bar\n");
-        ed.handle_key(KeyEvent::new(
-            KeyCode::Char(ch),
-            Modifiers::CONTROL | Modifiers::SHIFT,
-        ));
+        ed.handle_key(
+            KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::SHIFT).into(),
+        );
         assert_eq!(state(&ed), "-[a foo.bar]>\n", "{ch}");
     }
 }
@@ -96,10 +95,10 @@ fn shift_tab_still_backtab() {
     ed.handle_key(key(':'));
     ed.handle_key(key('w'));
     // Open popup (first candidate), then Tab forward once.
-    ed.handle_key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE));
-    ed.handle_key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE));
+    ed.handle_key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE).into());
+    ed.handle_key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE).into());
     // Shift-Tab back to candidate 0.
-    ed.handle_key(KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT));
+    ed.handle_key(KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT).into());
     let selected = ed.state.input.completion_selected();
     assert_eq!(selected, Some(0));
 }

@@ -528,8 +528,8 @@ fn insert_mode_types_a_letter_only_with_no_modifier_but_shift() {
         Modifiers::HYPER,
         Modifiers::META,
     ] {
-        ed.handle_key(KeyEvent::new(KeyCode::Char('x'), modifiers));
+        ed.handle_key(KeyEvent::new(KeyCode::Char('x'), modifiers).into());
     }
-    ed.handle_key(KeyEvent::new(KeyCode::Char('X'), Modifiers::SHIFT));
+    ed.handle_key(KeyEvent::new(KeyCode::Char('X'), Modifiers::SHIFT).into());
     assert_eq!(ed.doc().text().to_string(), "Xhello\n");
 }

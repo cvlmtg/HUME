@@ -1737,20 +1737,20 @@ fn input_read_while_a_key_waits_is_kept_in_order_and_ctrl_c_stops_the_wait() {
     ed.feed_key(key_enter());
     assert!(ed.picker_key_waits());
 
-    ed.hold_input(TerminalEvent::Key(key('x')));
+    ed.hold_input(TerminalEvent::Key(key('x').key()));
     ed.hold_input(TerminalEvent::Paste("y".to_owned()));
 
     assert_eq!(
         ed.input_backlog,
         [
-            TerminalEvent::Key(key('x')),
+            TerminalEvent::Key(key('x').key()),
             TerminalEvent::Paste("y".to_owned())
         ]
     );
     assert_eq!(ed.state.input.picker().unwrap().query(), "a");
     assert!(ed.picker_key_waits());
 
-    ed.hold_input(TerminalEvent::Key(key_ctrl('c')));
+    ed.hold_input(TerminalEvent::Key(key_ctrl('c').key()));
 
     assert!(!ed.picker_key_waits(), "Ctrl-c stops the wait");
     assert_eq!(ed.input_backlog.len(), 2, "Ctrl-c itself is not kept");

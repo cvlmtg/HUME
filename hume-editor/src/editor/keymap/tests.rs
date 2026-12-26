@@ -182,12 +182,12 @@ fn unbind_in_normal_mode() {
 
 /// Bind `keys` to `name` in Normal mode from `by`, returning whether a
 /// higher origin's binding hides it.
-fn bind_from(km: &mut Keymap, keys: &[KeyEvent], name: &'static str, by: ConfigOrigin) -> bool {
+fn bind_from(km: &mut Keymap, keys: &[CanonicalKey], name: &'static str, by: ConfigOrigin) -> bool {
     km.bind(BindMode::Normal, keys, name.into(), by)
 }
 
 /// The command `keys` resolve to in Normal mode.
-fn resolved(km: &Keymap, keys: &[KeyEvent]) -> Option<String> {
+fn resolved(km: &Keymap, keys: &[CanonicalKey]) -> Option<String> {
     km.lookup_command(BindMode::Normal, keys)
 }
 
@@ -451,8 +451,8 @@ fn walk_resolves_uppercase_leaf_regardless_of_incoming_shift_bit() {
     // A non-conformant kitty terminal delivers the uppercase codepoint
     // with SHIFT still set; a clean delivery omits it. Both must resolve to the
     // same leaf.
-    let non_conformant = KeyEvent::new(KeyCode::Char('I'), Modifiers::SHIFT);
-    let clean = KeyEvent::new(KeyCode::Char('I'), Modifiers::NONE);
+    let non_conformant: CanonicalKey = KeyEvent::new(KeyCode::Char('I'), Modifiers::SHIFT).into();
+    let clean: CanonicalKey = KeyEvent::new(KeyCode::Char('I'), Modifiers::NONE).into();
     assert!(matches!(
         trie.walk(&[non_conformant]),
         Some(WalkResult::Leaf(ref c)) if &*c.name == "insert-at-line-start"
@@ -479,7 +479,7 @@ fn walk_resolves_repeat_kind_key_like_press() {
     let mut repeated = KeyEvent::new(KeyCode::Char('j'), Modifiers::NONE);
     repeated.kind = KeyEventKind::Repeat;
     assert!(matches!(
-        trie.walk(&[repeated]),
+        trie.walk(&[repeated.into()]),
         Some(WalkResult::Leaf(ref c)) if &*c.name == "move-down"
     ));
 }
@@ -490,7 +490,7 @@ fn bind_shift_lowercase_and_uppercase_are_the_same_binding() {
     let mut km = Keymap::default();
     km.bind(
         BindMode::Normal,
-        &[KeyEvent::new(KeyCode::Char('a'), Modifiers::SHIFT)],
+        &[KeyEvent::new(KeyCode::Char('a'), Modifiers::SHIFT).into()],
         "my-cmd".into(),
         ConfigOrigin::User,
     );

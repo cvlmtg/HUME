@@ -5,13 +5,14 @@ use pretty_assertions::assert_eq;
 
 /// Helper: register all native command names, eval a script snippet, attach the
 /// host, and bind the named command to F2 in Normal mode.
-fn setup_script_f2(ed: &mut Editor, snippet: &str, cmd_name: &str) -> termina::event::KeyEvent {
+fn setup_script_f2(ed: &mut Editor, snippet: &str, cmd_name: &str) -> CanonicalKey {
     use hume_core::BindMode;
     use termina::event::KeyCode;
 
     attach_script(ed, snippet);
 
-    let f2 = termina::event::KeyEvent::new(KeyCode::Function(2), termina::event::Modifiers::NONE);
+    let f2: CanonicalKey =
+        termina::event::KeyEvent::new(KeyCode::Function(2), termina::event::Modifiers::NONE).into();
     ed.state.config.keymap.bind(
         BindMode::Normal,
         &[f2],

@@ -308,7 +308,7 @@ fn an_unbound_alt_letter_types_nothing() {
     let mut ed = editor_from("-[h]>ello\n");
     ed.handle_key(key(':'));
     ed.handle_key(key('w'));
-    ed.handle_key(KeyEvent::new(KeyCode::Char('x'), Modifiers::ALT));
+    ed.handle_key(KeyEvent::new(KeyCode::Char('x'), Modifiers::ALT).into());
     assert_eq!(ed.state.minibuf().unwrap().line().text(), "w");
 }
 

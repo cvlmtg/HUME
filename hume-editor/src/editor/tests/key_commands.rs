@@ -429,7 +429,7 @@ fn opening_the_palette_with_the_example_config_resolves_each_sequence_once() {
         resolved.iter().filter(|keys| !seen.insert(*keys)).collect();
     assert_eq!(
         repeated,
-        [&(BindMode::Extend, vec![CanonicalKey::from(key('H'))])],
+        [&(BindMode::Extend, vec![key('H')])],
         "only the H press's own lookup repeats, among {} resolved",
         resolved.len()
     );

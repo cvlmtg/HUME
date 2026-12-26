@@ -360,7 +360,7 @@ fn case_b_sync_cursor_read_reflects_motion() {
 
 /// Binds `body`, a script command taking the pane, to F2 in Normal mode,
 /// after `d` has recorded a change to repeat. Returns the F2 key.
-fn bind_f2_after_a_delete(ed: &mut Editor, body: &str) -> termina::event::KeyEvent {
+fn bind_f2_after_a_delete(ed: &mut Editor, body: &str) -> CanonicalKey {
     use hume_core::BindMode;
     use termina::event::KeyCode;
 
@@ -368,7 +368,8 @@ fn bind_f2_after_a_delete(ed: &mut Editor, body: &str) -> termina::event::KeyEve
         ed,
         &format!(r#"(define-command! "f2-body" "" (lambda (pane) {body}))"#),
     );
-    let f2 = termina::event::KeyEvent::new(KeyCode::Function(2), termina::event::Modifiers::NONE);
+    let f2: CanonicalKey =
+        termina::event::KeyEvent::new(KeyCode::Function(2), termina::event::Modifiers::NONE).into();
     ed.state.config.keymap.bind(
         BindMode::Normal,
         &[f2],

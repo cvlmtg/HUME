@@ -15,6 +15,7 @@ use hume_core::{BindMode, BufferId, PaneId, Severity};
 use hume_editing::selection::SelectionSet;
 use hume_platform::process::batch::{BatchProgress, Captured, ShellBatch, ShellFailure};
 use hume_platform::wake::WakeCallback;
+use hume_scripting::CanonicalKey;
 use termina::EventReader;
 use termina::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind, Modifiers};
 
@@ -401,14 +402,12 @@ pub(in crate::editor) const STOP_KEY_NAME: &str = "Ctrl-c";
 /// What `event` means to a wait, `None` for an event it leaves to the main
 /// loop.
 pub(in crate::editor) fn wait_event(event: &TerminalEvent) -> Option<WaitEvent> {
-    let (stop_code, stop_modifiers) = STOP_KEY;
     match event {
-        TerminalEvent::Key(key)
-            if key.kind != KeyEventKind::Release
-                && key.code == stop_code
-                && key.modifiers.contains(stop_modifiers) =>
-        {
-            Some(WaitEvent::Interrupt)
+        TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => {
+            let (stop_code, stop_modifiers) = STOP_KEY;
+            let key = CanonicalKey::from(*key);
+            (key.code() == stop_code && key.modifiers().contains(stop_modifiers))
+                .then_some(WaitEvent::Interrupt)
         }
         TerminalEvent::WindowResized(_) => Some(WaitEvent::Resized),
         _ => None,
@@ -578,7 +577,7 @@ impl EditorState {
             &self.config.keymap,
             bid,
             BindMode::Normal,
-            &[KeyEvent::new(code, modifiers)],
+            &[KeyEvent::new(code, modifiers).into()],
         );
         matches!(resolved, WalkResult::Leaf(binding) if &*binding.name == "cancel-pipe")
     }

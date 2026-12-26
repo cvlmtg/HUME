@@ -141,7 +141,7 @@ fn dot_repeats_both_reads_a_binding_and_its_callback_make() {
 
 /// A repeatable command that opened a menu, then `key`, which dismisses
 /// the menu and runs as a key of its own.
-fn dismiss_a_recorded_menu_with(key: KeyEvent) -> Editor {
+fn dismiss_a_recorded_menu_with(key: CanonicalKey) -> Editor {
     let mut ed = editor_with_script(
         "-[h]>ello\nworld\n",
         r#"(define-command! "menu" ""

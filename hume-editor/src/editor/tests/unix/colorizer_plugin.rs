@@ -116,7 +116,7 @@ impl Colorizer {
 
     /// Presses `keys` one at a time, settling after each, with the clock
     /// held.
-    fn press(&mut self, keys: impl IntoIterator<Item = KeyEvent>) {
+    fn press(&mut self, keys: impl IntoIterator<Item = CanonicalKey>) {
         for k in keys {
             self.ed.feed_key(k);
             self.ed.settle();
@@ -154,7 +154,7 @@ fn span(start: usize, end: usize, scope: &str) -> (usize, usize, String) {
     (start, end, scope.to_owned())
 }
 
-fn keys_for(text: &str) -> Vec<KeyEvent> {
+fn keys_for(text: &str) -> Vec<CanonicalKey> {
     text.chars().map(key).collect()
 }
 

@@ -349,7 +349,7 @@ fn a_binding_reaches_its_key_however_the_terminal_reports_case() {
         &mut ed,
         &["one"],
         vec![picker_binding(
-            KeyEvent::new(KeyCode::Char('j'), Modifiers::SHIFT),
+            KeyEvent::new(KeyCode::Char('j'), Modifiers::SHIFT).into(),
             "J",
         )],
         PickerOpts::default(),
@@ -390,7 +390,7 @@ fn unbound_keys_are_consumed_and_ignored() {
         key_ctrl('t'),
         key_left(),
         key_tab(),
-        KeyEvent::new(KeyCode::Home, Modifiers::NONE),
+        KeyEvent::new(KeyCode::Home, Modifiers::NONE).into(),
     ] {
         ed.feed_key(stray);
     }

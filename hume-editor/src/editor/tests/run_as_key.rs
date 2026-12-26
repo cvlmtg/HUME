@@ -167,7 +167,7 @@ fn a_count_typed_before_the_script_command_does_not_reach_the_run() {
 
 #[test]
 fn a_pane_that_lost_focus_or_closed_runs_nothing_and_says_why() {
-    let cases: [(&[KeyEvent], &str, &str); 2] = [
+    let cases: [(&[CanonicalKey], &str, &str); 2] = [
         (&[], "pane-vsplit", "focused pane"),
         (
             &[key_ctrl('p'), key('v')],

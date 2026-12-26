@@ -5,7 +5,6 @@ use std::rc::Rc;
 use hume_core::{BindMode, BufferId, ConfigOrigin};
 use hume_engine::types::EditorMode;
 use rustc_hash::{FxHashMap, FxHashSet};
-use termina::event::KeyEvent;
 
 use hume_scripting::CanonicalKey;
 
@@ -26,7 +25,7 @@ pub(in crate::editor) struct UnknownKeymap;
 
 /// A key sequence that runs a command in a buffer, and its binding.
 pub(in crate::editor) struct BoundSequence {
-    pub(in crate::editor) keys: Vec<KeyEvent>,
+    pub(in crate::editor) keys: Vec<CanonicalKey>,
     pub(in crate::editor) binding: KeymapCommand,
 }
 
@@ -46,7 +45,7 @@ impl LocalKeymaps {
         &mut self,
         name: String,
         mode: BindMode,
-        keys: &[KeyEvent],
+        keys: &[CanonicalKey],
         command: Rc<str>,
         by: ConfigOrigin,
     ) -> bool {
@@ -61,7 +60,7 @@ impl LocalKeymaps {
         &mut self,
         name: String,
         mode: BindMode,
-        keys: &[KeyEvent],
+        keys: &[CanonicalKey],
         by: ConfigOrigin,
     ) -> bool {
         self.keymap_mut(name).unbind(mode, keys, by)
@@ -133,11 +132,11 @@ impl LocalKeymaps {
         global: &Keymap,
         buffer: BufferId,
         mode: BindMode,
-        keys: &[KeyEvent],
+        keys: &[CanonicalKey],
     ) -> WalkResult {
         #[cfg(test)]
         RESOLVED.with_borrow_mut(|resolved| {
-            resolved.push((mode, keys.iter().copied().map(CanonicalKey::from).collect()));
+            resolved.push((mode, keys.to_vec()));
         });
         let mut overrides_hidden = false;
         for (bindings, extend_override) in self
@@ -164,7 +163,7 @@ impl LocalKeymaps {
         global: &Keymap,
         buffer: BufferId,
         mode: BindMode,
-        keys: &[KeyEvent],
+        keys: &[CanonicalKey],
     ) -> FxHashSet<CanonicalKey> {
         let mut out = FxHashSet::default();
         for keymap in self.lookup_order(global, buffer) {
@@ -182,15 +181,14 @@ impl LocalKeymaps {
         global: &Keymap,
         buffer: BufferId,
         mode: EditorMode,
-        prefix: &[KeyEvent],
-    ) -> Vec<(KeyEvent, WalkResult)> {
+        prefix: &[CanonicalKey],
+    ) -> Vec<(CanonicalKey, WalkResult)> {
         let mut sequence = prefix.to_vec();
         self.child_keys(global, buffer, bind_mode(mode), prefix)
             .into_iter()
-            .map(|child| {
-                let key = child.key();
+            .map(|key| {
                 sequence.push(key);
-                let resolved = self.resolve(global, buffer, follow_up_mode(mode, &key), &sequence);
+                let resolved = self.resolve(global, buffer, follow_up_mode(mode, key), &sequence);
                 sequence.pop();
                 (key, resolved)
             })
@@ -217,7 +215,7 @@ impl LocalKeymaps {
         global: &Keymap,
         buffer: BufferId,
         mode: EditorMode,
-        prefix: &mut Vec<KeyEvent>,
+        prefix: &mut Vec<CanonicalKey>,
         bound: &mut Vec<BoundSequence>,
     ) {
         for (key, resolved) in self.following_keys(global, buffer, mode, prefix) {
@@ -251,7 +249,11 @@ impl LocalKeymaps {
 impl crate::editor::Editor {
     /// Resolve `keys` in the focused buffer. Every key handler looks keys up
     /// here.
-    pub(in crate::editor) fn resolve_keys(&self, mode: BindMode, keys: &[KeyEvent]) -> WalkResult {
+    pub(in crate::editor) fn resolve_keys(
+        &self,
+        mode: BindMode,
+        keys: &[CanonicalKey],
+    ) -> WalkResult {
         let config = &self.state.config;
         config
             .local_keymaps

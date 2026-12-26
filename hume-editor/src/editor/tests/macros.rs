@@ -778,7 +778,7 @@ fn dot_inside_macro_replay_fires_drain() {
 /// records as the letter, and replays as a clean press of it resolves.
 #[test]
 fn macro_replay_resolves_non_conformant_shift_delivery_like_clean_press() {
-    let non_conformant_i = KeyEvent::new(KeyCode::Char('I'), Modifiers::SHIFT);
+    let non_conformant_i: CanonicalKey = KeyEvent::new(KeyCode::Char('I'), Modifiers::SHIFT).into();
 
     let mut recorded = editor_from("ab-[c]>d\n");
     for k in [

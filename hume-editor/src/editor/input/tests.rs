@@ -13,7 +13,8 @@ fn message_log_summary_ttl() {
     use hume_core::Severity;
     use termina::event::{KeyCode, KeyEvent, Modifiers};
 
-    let noop = KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE);
+    let noop: hume_scripting::CanonicalKey =
+        KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE).into();
 
     let (text, sels) = test_fixtures::testing::parse_state("-[a]>\n");
     let mut ed = Editor::for_testing_with(test_fixtures::testing::state(text, sels));

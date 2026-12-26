@@ -1,5 +1,6 @@
 use super::super::{Keymap, WalkResult};
 use super::{default_insert_keymap, default_normal_keymap};
+use hume_scripting::CanonicalKey;
 use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 #[test]
@@ -210,7 +211,7 @@ fn default_keymap_omits_kitty_only_binds() {
 #[test]
 fn goto_trie_holds_real_gotos_and_structural_navigation() {
     let trie = default_normal_keymap();
-    let must_resolve: &[(KeyEvent, &str)] = &[
+    let must_resolve: &[(CanonicalKey, &str)] = &[
         (key!('g'), "goto-first-line"),
         (key!('e'), "goto-last-line"),
         (key!('h'), "goto-line-start"),

@@ -1070,7 +1070,7 @@ fn buffers_picker_renders_the_row_of_a_buffer_closed_while_it_is_open() {
 /// Picks the read-only buffer `[report]` in the buffers picker with
 /// `placement`, the key that opens it in a new split or tab, from a pane
 /// showing a file.
-fn pick_report_with(placement: KeyEvent) -> (Editor, BufferId) {
+fn pick_report_with(placement: CanonicalKey) -> (Editor, BufferId) {
     let guard = RuntimeDirs::new();
     let sandbox = Sandbox::new();
     std::fs::write(sandbox.raw().join("one.txt"), "one\n").unwrap();

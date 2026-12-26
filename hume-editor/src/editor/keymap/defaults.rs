@@ -1,4 +1,5 @@
 use hume_core::ConfigOrigin;
+use hume_scripting::CanonicalKey;
 use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use super::{KeyTrie, KeyTrieNode, Keymap, KeymapCommand};
@@ -31,7 +32,7 @@ macro_rules! cmd_extend {
     };
 }
 
-/// Construct a [`KeyEvent`] value concisely for use in keymap builders and tests.
+/// Construct a [`CanonicalKey`] concisely for use in keymap builders and tests.
 ///
 /// ```rust,ignore
 /// key!('w')           // Char('w'), no modifiers
@@ -43,18 +44,18 @@ macro_rules! key {
     // Ctrl-char: must come first so `Ctrl + 'h'` is not mistakenly parsed
     // by a later arm.
     (Ctrl + $ch:literal) => {
-        KeyEvent::new(KeyCode::Char($ch), Modifiers::CONTROL)
+        CanonicalKey::from(KeyEvent::new(KeyCode::Char($ch), Modifiers::CONTROL))
     };
     // Named KeyCode variant: `key!(Escape)`, `key!(Left)`, `key!(Backspace)`, …
     // Rust macros dispatch by syntactic category: `Escape` is an *identifier*
     // (`$variant:ident`), while `'w'` is a *literal* (`$ch:literal`), so these
     // two arms never overlap even though they look similar.
     ($variant:ident) => {
-        KeyEvent::new(KeyCode::$variant, Modifiers::NONE)
+        CanonicalKey::from(KeyEvent::new(KeyCode::$variant, Modifiers::NONE))
     };
     // Plain character literal
     ($ch:literal) => {
-        KeyEvent::new(KeyCode::Char($ch), Modifiers::NONE)
+        CanonicalKey::from(KeyEvent::new(KeyCode::Char($ch), Modifiers::NONE))
     };
 }
 
@@ -107,7 +108,7 @@ fn build_text_object_trie() -> KeyTrie {
 
     for (chars, inner_name, around_name) in objects {
         for &ch in *chars {
-            let k = KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE);
+            let k = CanonicalKey::from(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE));
             inner_trie.bind_leaf(k, cmd!(*inner_name));
             around_trie.bind_leaf(k, cmd!(*around_name));
         }
@@ -118,7 +119,7 @@ fn build_text_object_trie() -> KeyTrie {
     // (argument) uses the `inner-argument`/`around-argument` names. See
     // `StructuralObject`'s doc.
     for obj in STRUCTURAL_OBJECTS {
-        let k = KeyEvent::new(KeyCode::Char(obj.key), Modifiers::NONE);
+        let k = CanonicalKey::from(KeyEvent::new(KeyCode::Char(obj.key), Modifiers::NONE));
         inner_trie.bind_leaf(k, cmd!(obj.inner));
         around_trie.bind_leaf(k, cmd!(obj.around));
     }
@@ -178,7 +179,7 @@ fn build_goto_trie() -> KeyTrie {
     // Reuses the same `key` STRUCTURAL_OBJECTS assigns for `m i`/`m a` (see
     // that table's doc comment for why each kind's letter is what it is).
     // Can't use the `key!` macro here (it needs a literal token, and `key`
-    // is a runtime `char`), so `KeyEvent` is built directly, the same
+    // is a runtime `char`), so the key is built directly, the same
     // pattern `build_text_object_trie` uses below. Uppercasing `key` to
     // derive "previous" requires every entry to be lowercase and no two
     // uppercased forms to collide; both are asserted so a future table edit
@@ -190,8 +191,11 @@ fn build_goto_trie() -> KeyTrie {
              the \"previous\" bind by uppercasing it",
             obj.key
         );
-        let next = KeyEvent::new(KeyCode::Char(obj.key), Modifiers::NONE);
-        let prev = KeyEvent::new(KeyCode::Char(obj.key.to_ascii_uppercase()), Modifiers::NONE);
+        let next = CanonicalKey::from(KeyEvent::new(KeyCode::Char(obj.key), Modifiers::NONE));
+        let prev = CanonicalKey::from(KeyEvent::new(
+            KeyCode::Char(obj.key.to_ascii_uppercase()),
+            Modifiers::NONE,
+        ));
         t.bind_leaf(next, cmd!(obj.next));
         t.bind_leaf(prev, cmd!(obj.prev));
     }

@@ -298,7 +298,7 @@ pub(in crate::editor) fn command_line_input(
     ev: InputEvent,
 ) -> Option<MiniBufferEvent> {
     if let InputEvent::Key(key) = ev
-        && let WalkResult::Leaf(binding) = ed.resolve_keys(BindMode::Command, &[key.key()])
+        && let WalkResult::Leaf(binding) = ed.resolve_keys(BindMode::Command, &[key])
     {
         if let Some(cmd) = ed.resolve_mappable(binding.name.as_ref()) {
             dispatch_command_line_key(ed, cmd);

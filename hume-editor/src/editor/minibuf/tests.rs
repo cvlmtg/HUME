@@ -18,7 +18,7 @@ fn scrolled_line(lefts: usize) -> MiniBuffer {
     let mut mb = MiniBuffer::with_prefill(":", "abcdefghijklmnop".to_owned());
     mb.statusline_view(AREA);
     for _ in 0..lefts {
-        let _ = mb.line.edit(key_left().into());
+        let _ = mb.line.edit(key_left());
         mb.statusline_view(AREA);
     }
     mb

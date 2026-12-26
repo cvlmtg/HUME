@@ -483,7 +483,11 @@ fn tab_or_complete_completion_branch_leaves_no_popup_after_dot_repeat() {
 ///
 /// The text a live `c he<accept>` wrote in the first
 /// pair of parens is exactly what `.` must write in the second.
-fn assert_accepted_completion_is_dot_repeated(extra_script: &str, accept: KeyEvent, then: &str) {
+fn assert_accepted_completion_is_dot_repeated(
+    extra_script: &str,
+    accept: CanonicalKey,
+    then: &str,
+) {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("(-[foo]>) (bar)\n");
     let source = format!(

@@ -317,7 +317,7 @@ pub enum Effect {
     /// inside the builtin.
     BindKey {
         mode: BindMode,
-        keys: Vec<termina::event::KeyEvent>,
+        keys: Vec<crate::keys::CanonicalKey>,
         cmd: String,
         keymap: crate::host::KeymapTarget,
         /// Whose code bound it: a higher origin's binding of the sequence
@@ -329,7 +329,7 @@ pub enum Effect {
     /// bind-then-unbind on one key applies in emission order.
     UnbindKey {
         mode: BindMode,
-        keys: Vec<termina::event::KeyEvent>,
+        keys: Vec<crate::keys::CanonicalKey>,
         keymap: crate::host::KeymapTarget,
         origin: ConfigOrigin,
     },

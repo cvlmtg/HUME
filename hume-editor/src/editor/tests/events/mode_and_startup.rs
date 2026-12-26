@@ -66,14 +66,14 @@ fn exit_insert_via_esc_fires_on_mode_changed() {
 
     // Enter Insert via `i` via handle_input + settle(), draining the
     // Normal→Insert hook before we capture the before count.
-    ed.handle_input(TerminalEvent::Key(key('i')));
+    ed.handle_input(TerminalEvent::Key(key('i').key()));
     ed.settle();
     assert_eq!(ed.state.mode(), Mode::Insert, "must be in Insert after `i`");
 
     let before = mode_changed_count(&ed);
 
     // Exit via Esc, then settle() to drain the queued on-mode-changed hook.
-    ed.handle_input(TerminalEvent::Key(key_esc()));
+    ed.handle_input(TerminalEvent::Key(key_esc().key()));
     ed.settle();
 
     assert_eq!(ed.state.mode(), Mode::Normal, "must be Normal after Esc");

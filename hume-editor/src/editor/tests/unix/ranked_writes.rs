@@ -157,7 +157,7 @@ fn read_buffer_language(ed: &Editor) -> Option<u8> {
 
 // ── Key bindings ─────────────────────────────────────────────────────────
 
-fn bound_key() -> termina::event::KeyEvent {
+fn bound_key() -> CanonicalKey {
     key('ø')
 }
 

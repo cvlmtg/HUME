@@ -1,7 +1,7 @@
 //! The keymap procedures.
 
 use hume_core::{BindMode, BufferId};
-use termina::event::{KeyEvent, Modifiers};
+use termina::event::Modifiers;
 
 use crate::host::KeymapTarget;
 use crate::keys::{CanonicalKey, ctrl_ignored_after, key_sequence_name, parse_key_sequence};
@@ -22,11 +22,11 @@ fn keymap_target(run: &RunState<'_>, keymap: Option<String>) -> Result<KeymapTar
 
 /// Refuses `keys`, parsed from `key_str`, when one has a Ctrl the editor
 /// ignores there ([`ctrl_ignored_after`]): no key press could reach it.
-fn refuse_ignored_ctrl(keys: &[KeyEvent], key_str: &str) -> Result<(), String> {
+fn refuse_ignored_ctrl(keys: &[CanonicalKey], key_str: &str) -> Result<(), String> {
     let mut plain = Vec::with_capacity(keys.len());
     for &key in keys {
         plain.push(if ctrl_ignored_after(&plain) {
-            CanonicalKey::from(key).without(Modifiers::CONTROL).key()
+            key.without(Modifiers::CONTROL)
         } else {
             key
         });

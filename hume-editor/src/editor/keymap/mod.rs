@@ -1,6 +1,6 @@
 //! Trie-based keymaps for Normal, Extend, Insert and Command modes.
 //!
-//! Each mode has a [`KeyTrie`] mapping [`KeyEvent`] sequences to
+//! Each mode has a [`KeyTrie`] mapping [`CanonicalKey`] sequences to
 //! [`KeymapCommand`]s: single keys and multi-key sequences (`m i <char>`,
 //! `g <key>`). Every keymap holds one layer of bindings per `ConfigOrigin`,
 //! the compiled defaults in the bundled one, and the highest layer that knows
@@ -32,7 +32,7 @@ use hume_engine::types::EditorMode;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::rc::Rc;
 
-use termina::event::{KeyEvent, Modifiers};
+use termina::event::Modifiers;
 
 use crate::editor::registry::{CommandRegistry, MappableCommand};
 
@@ -48,8 +48,8 @@ pub(in crate::editor) fn bind_mode(mode: EditorMode) -> BindMode {
 /// The keymap mode a key is looked up in once it is not a Ctrl key starting
 /// a sequence: [`bind_mode`], except that a Ctrl key never takes an Extend
 /// override.
-pub(in crate::editor) fn follow_up_mode(mode: EditorMode, key: &KeyEvent) -> BindMode {
-    if key.modifiers.contains(Modifiers::CONTROL) {
+pub(in crate::editor) fn follow_up_mode(mode: EditorMode, key: CanonicalKey) -> BindMode {
+    if key.modifiers().contains(Modifiers::CONTROL) {
         BindMode::Normal
     } else {
         bind_mode(mode)
@@ -118,7 +118,7 @@ impl KeymapCommand {
 
 /// A single level of the keymap trie.
 ///
-/// Maps [`KeyEvent`] values to a sub-trie (interior node) or a leaf command.
+/// Maps [`CanonicalKey`] values to a sub-trie (interior node) or a leaf command.
 #[derive(Clone, Default)]
 pub(super) struct KeyTrie {
     map: FxHashMap<CanonicalKey, KeyTrieNode>,
@@ -138,11 +138,11 @@ enum KeyTrieNode {
 }
 
 impl KeyTrie {
-    fn bind(&mut self, key: KeyEvent, node: KeyTrieNode) {
-        self.map.insert(CanonicalKey::from(key), node);
+    fn bind(&mut self, key: CanonicalKey, node: KeyTrieNode) {
+        self.map.insert(key, node);
     }
 
-    fn bind_leaf(&mut self, key: KeyEvent, cmd: KeymapCommand) {
+    fn bind_leaf(&mut self, key: CanonicalKey, cmd: KeymapCommand) {
         self.bind(key, KeyTrieNode::Leaf(cmd));
     }
 
@@ -150,7 +150,7 @@ impl KeyTrie {
     /// needed. Single-key sequences insert directly as a `Leaf`.
     pub(in crate::editor::keymap) fn bind_sequence(
         &mut self,
-        keys: &[KeyEvent],
+        keys: &[CanonicalKey],
         cmd: KeymapCommand,
     ) {
         self.set_sequence(keys, KeyTrieNode::Leaf(cmd));
@@ -160,7 +160,7 @@ impl KeyTrie {
     /// so a lower layer's binding of it does not apply. Unbinding a
     /// prefix unbinds everything under it. A sequence this trie already
     /// hides is left as it is, which keeps a shorter binding that hides it.
-    pub(in crate::editor::keymap) fn unbind_sequence(&mut self, keys: &[KeyEvent]) {
+    pub(in crate::editor::keymap) fn unbind_sequence(&mut self, keys: &[CanonicalKey]) {
         if !matches!(self.walk(keys), Some(WalkResult::NoMatch)) {
             self.set_sequence(
                 keys,
@@ -175,7 +175,7 @@ impl KeyTrie {
     /// Put `node` at `keys`, turning a leaf on the way into an interior node
     /// and replacing whatever `keys` held. An unbinding on the way keeps
     /// hiding the lower layers' sequences under it.
-    fn set_sequence(&mut self, keys: &[KeyEvent], node: KeyTrieNode) {
+    fn set_sequence(&mut self, keys: &[CanonicalKey], node: KeyTrieNode) {
         debug_assert!(!keys.is_empty());
         let [first, rest @ ..] = keys else {
             return;
@@ -186,7 +186,7 @@ impl KeyTrie {
         }
         let entry = self
             .map
-            .entry(CanonicalKey::from(*first))
+            .entry(*first)
             .or_insert_with(|| KeyTrieNode::Node(KeyTrie::default()));
         if matches!(entry, KeyTrieNode::Leaf(_)) {
             *entry = KeyTrieNode::Node(KeyTrie::default());
@@ -200,7 +200,7 @@ impl KeyTrie {
     /// keys. `None` when the trie knows nothing of the sequence, so a lower
     /// layer may. A prefix with only unbindings under it is not known as a
     /// prefix: those hide the longer sequences, not the prefix itself.
-    fn walk(&self, keys: &[KeyEvent]) -> Option<WalkResult> {
+    fn walk(&self, keys: &[CanonicalKey]) -> Option<WalkResult> {
         let (last, prefix) = keys
             .split_last()
             .expect("walk called with empty key sequence");
@@ -208,7 +208,7 @@ impl KeyTrie {
         let mut current = self;
         let mut hiding = false;
         for key in prefix {
-            match current.map.get(&CanonicalKey::from(*key)) {
+            match current.map.get(key) {
                 Some(KeyTrieNode::Node(subtrie)) => {
                     current = subtrie;
                     hiding |= subtrie.hides_lower;
@@ -217,7 +217,7 @@ impl KeyTrie {
                 None => return hiding.then_some(WalkResult::NoMatch),
             }
         }
-        match current.map.get(&CanonicalKey::from(*last)) {
+        match current.map.get(last) {
             Some(KeyTrieNode::Leaf(cmd)) => Some(WalkResult::Leaf(cmd.clone())),
             Some(KeyTrieNode::Node(sub)) if sub.has_binding() => Some(WalkResult::Interior),
             Some(KeyTrieNode::Node(sub)) => {
@@ -238,10 +238,10 @@ impl KeyTrie {
     /// Add the key of every entry under `prefix` in this trie to `out`: its
     /// bindings, its further prefixes and its unbindings alike, which a
     /// caller resolves to learn what each key does.
-    fn child_keys(&self, prefix: &[KeyEvent], out: &mut FxHashSet<CanonicalKey>) {
+    fn child_keys(&self, prefix: &[CanonicalKey], out: &mut FxHashSet<CanonicalKey>) {
         let mut current = self;
         for key in prefix {
-            match current.map.get(&CanonicalKey::from(*key)) {
+            match current.map.get(key) {
                 Some(KeyTrieNode::Node(subtrie)) => current = subtrie,
                 Some(KeyTrieNode::Leaf(_)) | None => return,
             }
@@ -280,17 +280,17 @@ impl Bindings {
 
     /// What the highest layer that knows `keys` makes of them, or `None` when
     /// no layer does, so a keymap looked up after this one may.
-    fn walk(&self, keys: &[KeyEvent]) -> Option<WalkResult> {
+    fn walk(&self, keys: &[CanonicalKey]) -> Option<WalkResult> {
         self.0.iter().find_map(|(_, layer)| layer.walk(keys))
     }
 
     /// Whether a layer above `by` knows `keys`, so a write to `by`'s layer
     /// does not apply there.
-    fn hidden_above(&self, by: ConfigOrigin, keys: &[KeyEvent]) -> bool {
+    fn hidden_above(&self, by: ConfigOrigin, keys: &[CanonicalKey]) -> bool {
         self.0.above(by).any(|layer| layer.walk(keys).is_some())
     }
 
-    fn child_keys(&self, prefix: &[KeyEvent], out: &mut FxHashSet<CanonicalKey>) {
+    fn child_keys(&self, prefix: &[CanonicalKey], out: &mut FxHashSet<CanonicalKey>) {
         for (_, layer) in self.0.iter() {
             layer.child_keys(prefix, out);
         }
@@ -346,7 +346,12 @@ impl Keymap {
 
     /// Add to `out` the keys that follow `prefix` in this keymap: the ones
     /// [`LocalKeymaps::resolve`] would walk in `mode`.
-    fn child_keys(&self, mode: BindMode, prefix: &[KeyEvent], out: &mut FxHashSet<CanonicalKey>) {
+    fn child_keys(
+        &self,
+        mode: BindMode,
+        prefix: &[CanonicalKey],
+        out: &mut FxHashSet<CanonicalKey>,
+    ) {
         for (bindings, _) in self.lookup_order(mode) {
             bindings.child_keys(prefix, out);
         }
@@ -374,7 +379,7 @@ impl Keymap {
     pub(in crate::editor) fn bind(
         &mut self,
         mode: BindMode,
-        keys: &[KeyEvent],
+        keys: &[CanonicalKey],
         command: Rc<str>,
         by: ConfigOrigin,
     ) -> bool {
@@ -396,7 +401,7 @@ impl Keymap {
     pub(in crate::editor) fn unbind(
         &mut self,
         mode: BindMode,
-        keys: &[KeyEvent],
+        keys: &[CanonicalKey],
         by: ConfigOrigin,
     ) -> bool {
         let bindings = self.bindings_mut(mode);
@@ -430,7 +435,7 @@ impl Keymap {
     pub(in crate::editor) fn lookup_command(
         &self,
         mode: BindMode,
-        keys: &[KeyEvent],
+        keys: &[CanonicalKey],
     ) -> Option<String> {
         match self.bindings(mode).walk(keys) {
             Some(WalkResult::Leaf(cmd)) => Some(cmd.name.to_string()),

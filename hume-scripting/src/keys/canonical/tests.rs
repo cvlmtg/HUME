@@ -259,7 +259,7 @@ fn key_names_tell_binding_identities_apart() {
             modifier_sets.iter().map(move |&modifiers| {
                 let raw = KeyEvent::new(code, modifiers);
                 let identity = CanonicalKey::from(raw);
-                (raw, identity, crate::keys::key_name(&identity.key()))
+                (raw, identity, crate::keys::key_name(identity))
             })
         })
         .collect();
@@ -449,40 +449,29 @@ fn every_key_reads_back_from_its_stream_text() {
                 KeyEventKind::Repeat,
             ] {
                 for state in states {
-                    let key = KeyEvent {
+                    let key = CanonicalKey::from(KeyEvent {
                         code,
                         kind,
                         modifiers: Modifiers::from_bits_retain(bits),
                         state,
-                    };
+                    });
                     let text = crate::keys::key_stream_text(&[key]);
                     assert!(!text.chars().any(char::is_control), "{key:?}: {text:?}");
                     let read = crate::keys::parse_key_stream(&text)
                         .unwrap_or_else(|e| panic!("{key:?}: {text:?}: {e}"));
-                    assert_eq!(
-                        read.iter()
-                            .copied()
-                            .map(CanonicalKey::from)
-                            .collect::<Vec<_>>(),
-                        [CanonicalKey::from(key)],
-                        "{key:?}: {text:?}"
-                    );
+                    assert_eq!(read, [key], "{key:?}: {text:?}");
                     every.push(key);
                 }
             }
         }
     }
     for n in 0..=u8::MAX {
-        let key = KeyEvent::from(KeyCode::Function(n));
+        let key = CanonicalKey::from(KeyEvent::from(KeyCode::Function(n)));
         let read = crate::keys::parse_key_stream(&crate::keys::key_stream_text(&[key]));
         assert_eq!(read, Ok(vec![key]));
     }
 
     let text = crate::keys::key_stream_text(&every);
     let read = crate::keys::parse_key_stream(&text).expect("the whole sequence reads back");
-    assert!(
-        read.into_iter()
-            .map(CanonicalKey::from)
-            .eq(every.into_iter().map(CanonicalKey::from))
-    );
+    assert!(read == every);
 }

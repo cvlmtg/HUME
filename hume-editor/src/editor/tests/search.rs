@@ -255,7 +255,7 @@ fn esc_in_normal_clears_search() {
         "pre-condition: cache is populated"
     );
 
-    ed.handle_key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE));
+    ed.handle_key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE).into());
     ed.sync_search_cache();
 
     assert!(
@@ -338,7 +338,7 @@ fn typing_in_insert_defers_the_search_scan_until_insert_ends() {
     assert_eq!(ed.state.buffers.get(bid).search_scans, scans);
     assert_eq!(ed.current_search_cursor().match_count, None);
 
-    ed.handle_key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE));
+    ed.handle_key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE).into());
     ed.sync_search_cache();
 
     assert_eq!(ed.state.mode(), Mode::Normal);

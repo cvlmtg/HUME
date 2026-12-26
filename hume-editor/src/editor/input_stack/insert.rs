@@ -149,7 +149,7 @@ fn handle_insert(ed: &mut Editor, key: CanonicalKey) {
     // Only Esc, Ctrl-c, arrows, and user bindings live in the insert trie;
     // plain chars, Tab, Enter, Backspace, and Delete fall through to their
     // default behaviour below.
-    let trie_result = ed.resolve_keys(BindMode::Insert, &[key.key()]);
+    let trie_result = ed.resolve_keys(BindMode::Insert, &[key]);
     match trie_result {
         WalkResult::Leaf(cmd) => {
             // A bound command edits through `commands::run_body`, never

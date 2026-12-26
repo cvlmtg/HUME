@@ -14,8 +14,9 @@ fn bind_key_queues_bind_effect() {
         .eval_source("(bind-key! 'normal \"z\" \"move-right\")", &mut mock)
         .unwrap();
 
-    use termina::event::{KeyCode, KeyEvent, Modifiers};
-    let z_key = KeyEvent::new(KeyCode::Char('z'), Modifiers::NONE);
+    use hume_scripting::CanonicalKey;
+    use termina::event::{KeyCode, KeyEvent};
+    let z_key = CanonicalKey::from(KeyEvent::from(KeyCode::Char('z')));
     assert!(
         matches!(
             effects.as_slice(),
@@ -35,9 +36,10 @@ fn bind_key_multi_key_sequence_queues_full_sequence() {
         .eval_source("(bind-key! 'normal \"g h\" \"move-right\")", &mut mock)
         .unwrap();
 
-    use termina::event::{KeyCode, KeyEvent, Modifiers};
-    let g_key = KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE);
-    let h_key = KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE);
+    use hume_scripting::CanonicalKey;
+    use termina::event::{KeyCode, KeyEvent};
+    let g_key = CanonicalKey::from(KeyEvent::from(KeyCode::Char('g')));
+    let h_key = CanonicalKey::from(KeyEvent::from(KeyCode::Char('h')));
     assert!(
         matches!(
             effects.as_slice(),

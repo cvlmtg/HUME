@@ -1,7 +1,7 @@
 //! Where terminal input enters the editor: a key, a mouse event or a
 //! paste, interactively or one key at a time from the headless runner.
 
-use termina::event::{Event as TerminalEvent, KeyEvent, KeyEventKind};
+use termina::event::{Event as TerminalEvent, KeyEventKind};
 
 use super::Editor;
 use super::event::EditorEvent;
@@ -23,7 +23,7 @@ impl Editor {
     /// for its rows needs, so the caller waits for one after it
     /// ([`Self::wait_picker_key`]). Here we use
     /// [`Self::handle_key`] directly so the caller doesn't need a scripting host.
-    pub(crate) fn step(&mut self, key: KeyEvent) {
+    pub(crate) fn step(&mut self, key: CanonicalKey) {
         let runs_from = self.state.pipe_runs.mark();
         self.handle_key(key);
         self.wait_pipe_runs_from(runs_from);
@@ -56,7 +56,7 @@ impl Editor {
     pub(crate) fn handle_input(&mut self, ev: TerminalEvent) {
         let totals_before = self.state.message_log.totals();
         match ev {
-            TerminalEvent::Key(k) => self.handle_key(k),
+            TerminalEvent::Key(k) => self.handle_key(k.into()),
             TerminalEvent::Mouse(m) => {
                 self.state.end_mouse_drag_on(m.kind);
                 self.dispatch_input(InputEvent::Mouse(m))
@@ -100,10 +100,8 @@ impl Editor {
         }
     }
 
-    /// Dispatch one key, in the form every layer and the macro being recorded
-    /// read keys in.
-    pub(in crate::editor) fn handle_key(&mut self, key: KeyEvent) {
-        let key = CanonicalKey::from(key);
+    /// Dispatch one key to the input layers, and to the macro being recorded.
+    pub(in crate::editor) fn handle_key(&mut self, key: CanonicalKey) {
         debug_assert!(
             !self.state.recording_scope.is_set(),
             "nothing in the scope slot outlives the call that set it"
@@ -143,7 +141,7 @@ impl Editor {
         // Runs after the whole `dispatch_input` stack walk, so a key captured
         // into the macro is whatever the topmost layer actually consumed:
         // Insert, Command, Search, or any overlay layer above them.
-        self.state.macros.record(key.key());
+        self.state.macros.record(key);
 
         // Runs after macro recording so the `.` key itself is captured,
         // but the replayed command executes as a fresh dispatch with &mut Editor.

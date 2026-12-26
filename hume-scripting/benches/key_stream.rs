@@ -5,14 +5,14 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use hume_scripting::{key_stream_text, parse_key_stream};
+use hume_scripting::{CanonicalKey, key_stream_text, parse_key_stream};
 use termina::event::{KeyCode, KeyEvent, MediaKeyCode, Modifiers};
 
 const KEYS: usize = 10_000;
 
 /// `KEYS` keys cycling through plain characters, a multi-byte one, `<`,
 /// named keys and modified keys.
-fn mixed_macro() -> Vec<KeyEvent> {
+fn mixed_macro() -> Vec<CanonicalKey> {
     let pattern = [
         KeyEvent::from(KeyCode::Char('w')),
         KeyEvent::from(KeyCode::Char('b')),
@@ -28,7 +28,12 @@ fn mixed_macro() -> Vec<KeyEvent> {
         KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT),
         KeyEvent::from(KeyCode::Media(MediaKeyCode::PlayPause)),
     ];
-    pattern.into_iter().cycle().take(KEYS).collect()
+    pattern
+        .into_iter()
+        .map(CanonicalKey::from)
+        .cycle()
+        .take(KEYS)
+        .collect()
 }
 
 fn bench_key_stream(c: &mut Criterion) {

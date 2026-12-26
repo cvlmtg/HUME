@@ -124,7 +124,7 @@ fn editing(marked: &str) -> Preview {
 }
 
 /// The state after `keys`, given as key events, in Normal mode.
-fn after_keys(marked: &str, keys: impl IntoIterator<Item = KeyEvent>) -> String {
+fn after_keys(marked: &str, keys: impl IntoIterator<Item = CanonicalKey>) -> String {
     let mut p = editing(marked);
     p.ed.feed_keys(keys);
     state(&p.ed)

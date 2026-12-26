@@ -3,16 +3,16 @@ use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use super::editor::editor_host;
 use super::*;
-use crate::Effect;
 use crate::host::KeymapTarget;
 use crate::testing::recording_host::RecordingHost;
+use crate::{CanonicalKey, Effect};
 
 /// The text of a `config` call refused from a command body.
 const CONFIG_REFUSAL: &str =
     "only valid during init.scm or plugin load, not from a script command body";
 
-fn key(c: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(c), Modifiers::NONE)
+fn key(c: char) -> CanonicalKey {
+    KeyEvent::new(KeyCode::Char(c), Modifiers::NONE).into()
 }
 
 /// The effects of `source` run as init code.
@@ -28,7 +28,7 @@ fn init_effects(source: &str) -> Vec<Effect> {
 fn assert_bind(
     effect: &Effect,
     expected_mode: BindMode,
-    expected_keys: &[KeyEvent],
+    expected_keys: &[CanonicalKey],
     expected_cmd: &str,
     expected_keymap: &KeymapTarget,
 ) {
@@ -245,7 +245,7 @@ fn ctrl_on_a_key_after_a_ctrl_key_is_refused() {
 
 #[test]
 fn ctrl_is_kept_where_no_ctrl_key_comes_before_it() {
-    let ctrl = |c| KeyEvent::new(KeyCode::Char(c), Modifiers::CONTROL);
+    let ctrl = |c| key(c).with(Modifiers::CONTROL);
     let effects = init_effects(
         r#"(bind-key! 'normal "z ctrl-f" "delete")
            (bind-key! 'normal "space ctrl-w v" "delete")"#,

@@ -4,7 +4,7 @@
 use super::*;
 use crate::editor::tests::before_save::warning_texts;
 
-fn g_t(direction: KeyEvent) -> [KeyEvent; 3] {
+fn g_t(direction: CanonicalKey) -> [CanonicalKey; 3] {
     [key('G'), key('T'), direction]
 }
 

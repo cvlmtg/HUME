@@ -154,7 +154,7 @@ fn a_read_only_buffer_refuses_before_anything_runs() {
 #[test]
 fn the_prompt_does_not_open_over_another_minibuffer() {
     let mut ed = editor_from("-[abc]>\n");
-    let f2 = KeyEvent::new(KeyCode::Function(2), Modifiers::NONE);
+    let f2: CanonicalKey = KeyEvent::new(KeyCode::Function(2), Modifiers::NONE).into();
     ed.state.config.keymap.bind(
         BindMode::Command,
         &[f2],
@@ -174,7 +174,7 @@ fn call_refuses_pipe() {
         &mut ed,
         r#"(define-command! "f2-body" "" (lambda (pane) (call! "pipe" pane "sort")))"#,
     );
-    let f2 = KeyEvent::new(KeyCode::Function(2), Modifiers::NONE);
+    let f2: CanonicalKey = KeyEvent::new(KeyCode::Function(2), Modifiers::NONE).into();
     ed.state.config.keymap.bind(
         BindMode::Normal,
         &[f2],
@@ -201,7 +201,7 @@ pub(super) fn pipe_line_in(dir: &Path, typed: &str) -> Editor {
 }
 
 /// Presses `key` and lets the completion source it calls answer.
-pub(super) fn press_key(ed: &mut Editor, key: KeyEvent) {
+pub(super) fn press_key(ed: &mut Editor, key: CanonicalKey) {
     ed.handle_key(key);
     ed.settle();
 }
@@ -536,7 +536,7 @@ fn completion_survives_a_config_reload() {
 #[test]
 fn a_run_waits_only_for_ctrl_c_and_resizes() {
     assert!(matches!(
-        wait_event(&TerminalEvent::Key(key_ctrl('c'))),
+        wait_event(&TerminalEvent::Key(key_ctrl('c').key())),
         Some(WaitEvent::Interrupt)
     ));
     let size = WindowSize {
@@ -549,17 +549,31 @@ fn a_run_waits_only_for_ctrl_c_and_resizes() {
         wait_event(&TerminalEvent::WindowResized(size)),
         Some(WaitEvent::Resized)
     ));
-    let mut release = key_ctrl('c');
+    let mut release = key_ctrl('c').key();
     release.kind = KeyEventKind::Release;
     for left_queued in [
         TerminalEvent::Key(release),
-        TerminalEvent::Key(key('u')),
+        TerminalEvent::Key(key('u').key()),
         TerminalEvent::FocusIn,
     ] {
         assert!(
             wait_event(&left_queued).is_none(),
             "{left_queued:?} stays queued for after the run"
         );
+    }
+}
+
+/// Ctrl-Shift-c is a key of its own, however the terminal reports its letter.
+#[test]
+fn a_run_does_not_stop_on_ctrl_shift_c() {
+    let ctrl_shift = Modifiers::CONTROL | Modifiers::SHIFT;
+    for (ch, modifiers) in [
+        ('c', ctrl_shift),
+        ('C', ctrl_shift),
+        ('C', Modifiers::CONTROL),
+    ] {
+        let key = KeyEvent::new(KeyCode::Char(ch), modifiers);
+        assert!(wait_event(&TerminalEvent::Key(key)).is_none(), "{key:?}");
     }
 }
 

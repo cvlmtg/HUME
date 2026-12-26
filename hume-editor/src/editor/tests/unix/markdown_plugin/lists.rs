@@ -21,7 +21,7 @@ fn opened(marked: &str, key_char: char) -> String {
 }
 
 /// Feeds each of `keys` and settles after it, as the run loop does.
-fn feed_settled(p: &mut Preview, keys: impl IntoIterator<Item = KeyEvent>) {
+fn feed_settled(p: &mut Preview, keys: impl IntoIterator<Item = CanonicalKey>) {
     for k in keys {
         p.ed.feed_event(k);
     }

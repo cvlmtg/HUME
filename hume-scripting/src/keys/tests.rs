@@ -1,25 +1,25 @@
 use super::*;
 use termina::event::{MediaKeyCode, ModifierKeyCode};
 
-fn parse(s: &str) -> Result<Vec<KeyEvent>, String> {
+fn parse(s: &str) -> Result<Vec<CanonicalKey>, String> {
     parse_key_sequence(s)
 }
 
-fn stream(s: &str) -> Result<Vec<KeyEvent>, String> {
+fn stream(s: &str) -> Result<Vec<CanonicalKey>, String> {
     parse_key_stream(s)
 }
 
-fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, Modifiers::NONE)
+fn key(code: KeyCode) -> CanonicalKey {
+    KeyEvent::new(code, Modifiers::NONE).into()
 }
-fn ctrl(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, Modifiers::CONTROL)
+fn ctrl(code: KeyCode) -> CanonicalKey {
+    KeyEvent::new(code, Modifiers::CONTROL).into()
 }
-fn shift(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, Modifiers::SHIFT)
+fn shift(code: KeyCode) -> CanonicalKey {
+    KeyEvent::new(code, Modifiers::SHIFT).into()
 }
-fn alt(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, Modifiers::ALT)
+fn alt(code: KeyCode) -> CanonicalKey {
+    KeyEvent::new(code, Modifiers::ALT).into()
 }
 
 #[test]
@@ -105,10 +105,13 @@ fn function_keys_take_every_number_a_terminal_can_send() {
 fn super_hyper_and_meta_are_modifiers() {
     assert_eq!(
         parse("super-hyper-meta-x").unwrap(),
-        vec![KeyEvent::new(
-            KeyCode::Char('x'),
-            Modifiers::SUPER | Modifiers::HYPER | Modifiers::META
-        )]
+        vec![
+            KeyEvent::new(
+                KeyCode::Char('x'),
+                Modifiers::SUPER | Modifiers::HYPER | Modifiers::META
+            )
+            .into()
+        ]
     );
 }
 
@@ -152,7 +155,7 @@ fn shift_on_a_character_only_the_layout_can_shift_is_refused() {
         assert!(error.contains("write the character"), "{spec}: {error}");
     }
     let chord = KeyEvent::new(KeyCode::Char('1'), Modifiers::CONTROL | Modifiers::SHIFT);
-    assert_eq!(parse("ctrl-shift-1").unwrap(), vec![chord]);
+    assert_eq!(parse("ctrl-shift-1").unwrap(), vec![chord.into()]);
 }
 
 #[test]
@@ -374,10 +377,7 @@ fn stream_empty_is_ok() {
 
 #[test]
 fn a_single_key_is_the_one_chord_of_its_spec() {
-    assert_eq!(
-        single_key("ctrl-x", "key"),
-        Ok(ctrl(KeyCode::Char('x')).into())
-    );
+    assert_eq!(single_key("ctrl-x", "key"), Ok(ctrl(KeyCode::Char('x'))));
 }
 
 #[test]
@@ -485,7 +485,7 @@ const NAMED: &[&str] = &[
 fn key_name_parses_back_to_the_key() {
     for spelling in NAMED {
         let parsed = parse_single_key(spelling).unwrap();
-        let name = key_name(&parsed);
+        let name = key_name(parsed);
         assert_eq!(&name, spelling, "name of {parsed:?}");
         assert_eq!(
             parse_single_key(&name).unwrap(),
@@ -499,7 +499,7 @@ fn key_name_parses_back_to_the_key() {
 #[test]
 fn key_name_drops_the_shift_a_character_tells_by_itself() {
     for ch in ['G', 'É', 'é', ':', '1'] {
-        assert_eq!(key_name(&shift(KeyCode::Char(ch))), ch.to_string());
+        assert_eq!(key_name(shift(KeyCode::Char(ch))), ch.to_string());
     }
 }
 
@@ -507,7 +507,7 @@ fn key_name_drops_the_shift_a_character_tells_by_itself() {
 fn key_name_spells_aliases_one_way() {
     let names: Vec<String> = ["enter", "cr", "escape", "lt", "delete", "c-s-k", "s-tab"]
         .iter()
-        .map(|spelling| key_name(&parse_single_key(spelling).unwrap()))
+        .map(|spelling| key_name(parse_single_key(spelling).unwrap()))
         .collect();
     insta::assert_snapshot!(names.join(" "), @"ret ret esc < del ctrl-K shift-tab");
 }
@@ -532,8 +532,8 @@ fn a_key_stream_spells_characters_as_themselves_and_other_keys_by_name() {
         shift(KeyCode::BackTab),
         key(KeyCode::Function(13)),
         key(KeyCode::Char('é')),
-        KeyEvent::new(KeyCode::Char('x'), Modifiers::CAPS_LOCK),
-        KeyEvent::new(KeyCode::Char('x'), Modifiers::META),
+        KeyEvent::new(KeyCode::Char('x'), Modifiers::CAPS_LOCK).into(),
+        KeyEvent::new(KeyCode::Char('x'), Modifiers::META).into(),
     ];
     insta::assert_snapshot!(
         key_stream_text(&keys),
