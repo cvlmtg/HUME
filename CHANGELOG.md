@@ -128,6 +128,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - An unbound `Ctrl` key drops the count typed before it on every terminal, not only those with the kitty keyboard protocol.
 - `Shift` with a letter runs the uppercase key, or types the uppercase letter, on terminals that report it as the lowercase letter with `Shift` held.
 - `:help` finds a key written as `Ctrl-Shift` with a letter, such as `:help ctrl-shift-x`.
+- `:help` finds every named key `bind-key!` takes, such as `:help menu` or `:help printscreen`.
 - A key bound to a symbol, a digit or an accented letter typed with `Shift` runs in Insert mode, the command prompt and pickers on every terminal, not only in Normal mode.
 - `Ctrl-Shift-c` does not stop a shell command the editor waits for, on any terminal: press `Ctrl-c`.
 - Replacing the text of a syntax-highlighted read-only view with a shorter one no longer crashes the editor.

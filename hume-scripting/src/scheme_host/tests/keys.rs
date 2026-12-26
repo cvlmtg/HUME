@@ -4,6 +4,7 @@ use termina::event::{KeyCode, KeyEvent, Modifiers};
 use super::editor::editor_host;
 use super::*;
 use crate::host::KeymapTarget;
+use crate::keys::{modifier_spellings, named_key_spellings, parse_key_sequence};
 use crate::testing::recording_host::RecordingHost;
 use crate::{CanonicalKey, Effect};
 
@@ -326,4 +327,94 @@ fn set_register_prefix_arms_the_register_and_refuses_a_name_register_name_reject
     ] {
         assert_eq!(refusal_on(&mut host, &mut editor, call), text, "{call}");
     }
+}
+
+/// `core:help` reads keys in Scheme. For every spelling here it refuses what
+/// `bind-key!` refuses, and gives each key one name, which `bind-key!` reads
+/// as that key.
+#[test]
+fn the_help_plugin_reads_keys_as_bind_key_does() {
+    let mut prefixes = vec![String::new(), "meta-Alt-c-".to_string()];
+    for modifier in modifier_spellings() {
+        prefixes.extend([
+            modifier.to_string(),
+            format!("{modifier}shift-"),
+            format!("s-{modifier}"),
+        ]);
+    }
+
+    let mut names: Vec<String> = named_key_spellings()
+        .iter()
+        .flat_map(|name| [name.to_string(), name.to_uppercase()])
+        .collect();
+    names.extend(
+        [
+            "", "a", "z", "A", "Z", "f", "F", "1", "0", ";", "<", ">", "-", "\"", "\\", "`", "è",
+            "È", "ß", "中", "🦀", "f0", "F1", "f05", "f255", "f256", "f+5", "f-0", "f#xa", "f4/2",
+            "f1e1", "f1.", "fa", "ab", "nokey",
+        ]
+        .map(String::from),
+    );
+
+    let mut specs: Vec<String> = prefixes
+        .iter()
+        .flat_map(|prefix| names.iter().map(move |name| format!("{prefix}{name}")))
+        .collect();
+    specs.extend(
+        [
+            "g d",
+            " g   d ",
+            "g\td",
+            "g\u{a0}d",
+            "ctrl-p s-k",
+            "g shift-1",
+            "g nokey",
+            "  ",
+        ]
+        .map(String::from),
+    );
+
+    let read = help_plugin_reads(&specs);
+    assert_eq!(read.len(), specs.len());
+
+    let mut help_names = std::collections::HashMap::new();
+    let mut wrong = Vec::new();
+    for (spec, help_name) in specs.iter().zip(&read) {
+        let agree = match (parse_key_sequence(spec), help_name) {
+            (Ok(keys), Some(name)) => {
+                parse_key_sequence(name).as_ref() == Ok(&keys)
+                    && help_names.entry(keys).or_insert(name) == &name
+            }
+            (Err(_), None) => true,
+            _ => false,
+        };
+        if !agree {
+            wrong.push(format!("{spec:?} reads as {help_name:?}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{}: {:#?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(60)]
+    );
+}
+
+/// What `core:help`'s `help/parse-keys` answers for each of `specs`, `None`
+/// for `#f`.
+fn help_plugin_reads(specs: &[String]) -> Vec<Option<String>> {
+    let parser = include_str!("../../../../runtime/plugins/core/help/lib/keys.scm");
+    let specs: Vec<String> = specs.iter().map(|spec| format!("{spec:?}")).collect();
+    let source = format!(
+        "{parser}\n(for-each (lambda (spec) (log! 'info (or (help/parse-keys spec) \"\"))) (list {}))",
+        specs.join(" ").replace("\\u{a0}", "\\xa0;")
+    );
+    let mut host = editor_host();
+    host.eval("test", &source, 10_000, &mut RecordingHost::new())
+        .outcome
+        .unwrap_or_else(|halted| panic!("the parser halts: {halted:?}"));
+    host.take_pending_messages()
+        .into_iter()
+        .map(|(_, name)| (!name.is_empty()).then_some(name))
+        .collect()
 }

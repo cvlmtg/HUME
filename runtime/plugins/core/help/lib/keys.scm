@@ -5,32 +5,53 @@
   '(("ctrl" "ctrl-" "c-") ("alt" "alt-" "a-") ("shift" "shift-" "s-")
     ("super" "super-") ("hyper" "hyper-") ("meta" "meta-")))
 
-;;; Each named key's name, then its spellings; the arrows are the manual's.
+;;; Each named key's name, then its other spellings; the arrows are the manual's.
 (define help/named-keys
-  '(("space" "space") ("tab" "tab") ("enter" "enter" "ret" "return" "cr")
-    ("esc" "esc" "escape") ("<" "lt") ("backspace" "backspace" "bs")
-    ("delete" "delete" "del") ("insert" "insert" "ins") ("home" "home") ("end" "end")
-    ("pageup" "pageup") ("pagedown" "pagedown")
-    ("up" "up" "↑") ("down" "down" "↓") ("left" "left" "←") ("right" "right" "→")))
+  '(("space") ("tab") ("enter" "ret" "return" "cr") ("esc" "escape") ("<" "lt")
+    ("backspace" "bs") ("delete" "del") ("insert" "ins") ("home") ("end") ("pageup") ("pagedown")
+    ("up" "↑") ("down" "↓") ("left" "←") ("right" "→")
+    ("keypadbegin") ("capslock") ("scrolllock") ("numlock") ("printscreen") ("pause") ("menu") ("null")
+    ("mediaplay") ("mediapause") ("mediaplaypause") ("mediareverse") ("mediastop")
+    ("mediafastforward") ("mediarewind") ("mediatracknext") ("mediatrackprevious") ("mediarecord")
+    ("lowervolume") ("raisevolume") ("mutevolume")
+    ("leftshift") ("leftcontrol") ("leftalt") ("leftsuper") ("lefthyper") ("leftmeta")
+    ("rightshift") ("rightcontrol") ("rightalt") ("rightsuper") ("righthyper") ("rightmeta")
+    ("isolevel3shift") ("isolevel5shift")))
+
+;;; The number of the function key `name`, in lower case, spells, or `#f`.
+(define (help/function-key name)
+  (and (string-prefix? "f" name)
+       (string-every (lambda (c) (char<=? #\0 c #\9)) name 1)
+       (let ([number (string->number (substring name 1 (string-length name)))])
+         (and number (<= number 255) number))))
 
 ;;; The name of the key `name` spells, a modifier's prefixes removed, or `#f`.
 (define (help/key-name name)
   (let* ([lower (string-downcase name)]
-         [named (find (lambda (key) (member lower (cdr key))) help/named-keys)]
-         [number (and (> (string-length lower) 1) (string-prefix? "f" lower)
-                      (string->number (substring lower 1 (string-length lower))))])
+         [named (find (lambda (key) (member lower key)) help/named-keys)]
+         [number (help/function-key lower)])
     (cond [named (car named)]
-          [(and (exact-integer? number) (<= 0 number 255)) (string-append "f" (number->string number))]
+          [number (string-append "f" (number->string number))]
           [(= (string-length name) 1) name]
           [else #f])))
 
-;;; Whether `name` is one letter from a to z.
-(define (help/lowercase-ascii? name)
-  (and (= (string-length name) 1) (char<=? #\a (string-ref name 0) #\z)))
+;;; The key `name` with the modifiers `mods` held, spelled one way, or `#f`
+;;; for shift alone on a character whose shifted one the keyboard layout decides.
+(define (help/spell-key mods name)
+  (let* ([shift? (member "shift" mods)]
+         [char (and (= (string-length name) 1) (string-ref name 0))]
+         [char (if (and char shift? (char<=? #\a char #\z)) (char-upcase char) char)]
+         [upper? (and char (char-upper-case? char))])
+    (and (not (and char shift? (not upper?) (every (lambda (mod) (equal? mod "shift")) mods)))
+         (let ([mods (if upper? (delete "shift" mods) mods)])
+           (string-append
+             (string-concatenate
+               (filter-map (lambda (modifier)
+                             (and (member (car modifier) mods) (string-append (car modifier) "-")))
+                           help/modifiers))
+             (if char (string char) name))))))
 
-;;; The key `token` names, as `bind-key!` reads one, spelled one way: its
-;;; modifiers in `help/modifiers`' order, and shift with a letter as the uppercase letter.
-;;; `#f` when it names none.
+;;; The key `token` names, as `bind-key!` reads one, spelled one way, or `#f`.
 (define (help/parse-key token)
   (let loop ([rest token] [mods '()])
     (let* ([lower (string-downcase rest)]
@@ -39,23 +60,13 @@
           (loop (substring rest (string-length prefix) (string-length rest))
                 (cons (car (find (lambda (modifier) (member prefix (cdr modifier))) help/modifiers)) mods))
           (let ([name (help/key-name rest)])
-            (and name
-                 (let* ([name (if (and (member "shift" mods) (help/lowercase-ascii? name)) (string-upcase name) name)]
-                        [mods (if (and (= (string-length name) 1) (char-upper-case? (string-ref name 0)))
-                                  (delete "shift" mods)
-                                  mods)])
-                   (apply string-append
-                          (append (filter-map (lambda (modifier)
-                                                (and (member (car modifier) mods)
-                                                     (string-append (car modifier) "-")))
-                                              help/modifiers)
-                                  (list name))))))))))
+            (and name (help/spell-key mods name)))))))
 
 ;;; The key sequence `text` names in `bind-key!`'s syntax, keys separated
-;;; by spaces, spelled one way, or `#f`.
+;;; by whitespace, spelled one way, or `#f`.
 (define (help/parse-keys text)
-  (let ([tokens (filter (lambda (token) (not (string-null? token)))
-                        (string-split (string-trim-both text) " "))])
+  (let* ([spaced (string-map (lambda (c) (if (char-whitespace? c) #\space c)) text)]
+         [tokens (remove string-null? (string-split spaced " "))])
     (and (pair? tokens)
          (let ([keys (map help/parse-key tokens)])
            (and (every values keys) (string-join keys " "))))))

@@ -98,7 +98,9 @@ fn function_keys_take_every_number_a_terminal_can_send() {
             vec![key(KeyCode::Function(n))]
         );
     }
-    assert!(parse("f256").is_err());
+    for spec in ["f256", "f+5", "f-0"] {
+        assert!(parse(spec).is_err(), "{spec}");
+    }
 }
 
 #[test]

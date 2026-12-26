@@ -99,14 +99,16 @@ the many `Backspace` rows of Default Keys each name their screen.
 
 ### Keys
 
-A key is read as `bind-key!` reads one: tokens separated by spaces, each its modifiers
+A key is read as `bind-key!` reads one: tokens separated by whitespace, each its modifiers
 (`ctrl-`/`c-`, `alt-`/`a-`, `shift-`/`s-`, `super-`, `hyper-`, `meta-`, any case) and then
 a named key or one character, whose case counts. A query that is no such sequence and has
 no space reads each character as a key, so `gd` is `g d`. The manual's arrows (`←`, `→`,
 `↑`, `↓`) name the arrow keys. Each key is spelled one way, `shift-` with a letter as the
 uppercase letter, so `Ctrl-a`, `c-a` and the `ctrl-a` `key-commands` writes compare equal,
-and so do `Ctrl-Shift-x` and `ctrl-X`. The parser knows the named keys the manual
-uses; a binding to any other named key is not found.
+and so do `Ctrl-Shift-x` and `ctrl-X`. `shift-` alone on any other character, such as
+`shift-1`, is no key, as in `bind-key!`: the keyboard layout decides what it types.
+`hume-scripting`'s `the_help_plugin_reads_keys_as_bind_key_does` test holds the two
+parsers to the same answers, over every named key and modifier `bind-key!` knows.
 
 The manual names keys in two places, both read from the same pages as the names:
 

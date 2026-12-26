@@ -163,6 +163,21 @@ const NAMED_KEYS: &[(&str, KeyCode)] = &[
     ),
 ];
 
+/// Every spelling of a modifier, for a test of another reader of key specs.
+#[cfg(test)]
+pub(crate) fn modifier_spellings() -> Vec<&'static str> {
+    MODIFIER_PREFIXES
+        .iter()
+        .flat_map(|(_, spellings)| spellings.iter().copied())
+        .collect()
+}
+
+/// Every spelling of a named key, for a test of another reader of key specs.
+#[cfg(test)]
+pub(crate) fn named_key_spellings() -> Vec<&'static str> {
+    NAMED_KEYS.iter().map(|&(name, _)| name).collect()
+}
+
 /// Split a key token into its modifier set and the key name that follows.
 ///
 /// The name is returned as a slice of the *original* `token` so single-char
@@ -236,7 +251,12 @@ fn parse_key_code(key_name: &str) -> Result<KeyCode, String> {
         return Ok(code);
     }
 
-    if let Some(n) = lower.strip_prefix('f').and_then(|s| s.parse::<u8>().ok()) {
+    // `u8::from_str` takes a leading `+`, which no key name has.
+    if let Some(n) = lower
+        .strip_prefix('f')
+        .filter(|digits| digits.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|digits| digits.parse::<u8>().ok())
+    {
         return Ok(KeyCode::Function(n));
     }
 
