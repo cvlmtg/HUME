@@ -46,6 +46,7 @@ mod pipe;
 mod position;
 mod read_only;
 mod search_matches;
+mod selections;
 mod separator;
 mod zoom;
 
@@ -63,5 +64,6 @@ pub(super) use pipe::PipeElement;
 pub(super) use position::PositionElement;
 pub(super) use read_only::ReadOnlyElement;
 pub(super) use search_matches::SearchMatchesElement;
+pub(super) use selections::SelectionsElement;
 pub(super) use separator::SeparatorElement;
 pub(super) use zoom::ZoomElement;

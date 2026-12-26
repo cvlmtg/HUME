@@ -184,6 +184,7 @@ Each copy `C` adds sits one selection-height below the last: a one-line selectio
 One of the selections is always the **primary**. With a single selection, it is that one.
 
 - The view scrolls to keep the primary on screen, and a theme can color it apart from the others and tint its line.
+- The statusline shows which one it is and how many there are: `⌶ 2/5` for the second of five selections.
 - `(` and `)` make the previous or the next selection the primary, so you can look at each in turn.
 - `,` keeps only the primary, and `Ctrl-,` (kitty only) removes it and keeps the rest. Together with `(` and `)`, they drop the selections you don't want before an edit.
 - Where one selection has to decide for all, the primary does: `&` aligns to its line, `G G` comments or uncomments as its lines need, and `Ctrl-/` searches for its text.

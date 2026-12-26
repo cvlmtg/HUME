@@ -171,3 +171,9 @@ WezTerm on macOS doesn't send `Ctrl-|` correctly, so HUME never receives it. To 
 ```lua
 { key = '|', mods = 'CTRL|SHIFT', action = wezterm.action.SendString '\x1b[92:124;6u' },
 ```
+
+## Font
+
+HUME marks some things with symbols, such as `⌶` for the selection count in the statusline. When your terminal's font lacks a symbol, the terminal borrows it from another font, and it can look too small or out of place.
+
+We suggest [Iosevka](https://typeof.net/Iosevka/), which has nearly all the symbols HUME uses. Pick the **Iosevka Term** variant: it is made for terminals and keeps every symbol one cell wide.

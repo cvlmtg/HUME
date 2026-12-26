@@ -22,9 +22,9 @@ impl StatuslineElement for SearchMatchesElement {
     ) -> (Cow<'a, str>, ResolvedStyle) {
         match match_count {
             Some((current, total)) if total > 0 => {
-                let w = if wrapped { "W " } else { "" };
+                let glyph = if wrapped { '⟳' } else { '/' };
                 (
-                    Cow::Owned(format!("{w}[{current}/{total}]")),
+                    Cow::Owned(format!("{glyph} {current}/{total}")),
                     colors.statusline,
                 )
             }

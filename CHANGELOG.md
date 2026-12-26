@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The statusline shows how many selections there are and which one is the primary, as in `⌶ 2/5`. If you call `configure-statusline!`, add `"Selections"` to get it.
+- The statusline's search count reads `/ 1/4` instead of `[1/4]`, and `⟳ 1/4` when the search wrapped around.
+
 ## [0.25.0] - 2026-12-26
 
 This is the last beta planned to have breaking changes. After some testing and polishing, the next version will be 1.0.0.

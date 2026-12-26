@@ -15,7 +15,7 @@
 (configure-statusline!
   '("Position" "custom:git-branch" "FilePath" "Language" "ReadOnly" "DirtyIndicator")
   '()
-  '("MacroRecording" "SearchMatches" "Diagnostics" "Zoom" "KittyProtocol" "Separator" "Mode"))
+  '("MacroRecording" "SearchMatches" "Selections" "Diagnostics" "Zoom" "KittyProtocol" "Separator" "Mode"))
 
 ;; Both files the demo edits indent with spaces.
 (set-option! "indent-style" "soft")

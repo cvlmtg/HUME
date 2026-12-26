@@ -347,7 +347,7 @@ In Scheme string literals `\` is the escape character, so to bind the `\` key wr
 (configure-statusline!
   '("Position" "FilePath" "Language" "ReadOnly" "DirtyIndicator")
   '()
-  '("Pipe" "MacroRecording" "SearchMatches" "Diagnostics" "Zoom" "KittyProtocol" "Separator" "Mode"))
+  '("Pipe" "MacroRecording" "SearchMatches" "Selections" "Diagnostics" "Zoom" "KittyProtocol" "Separator" "Mode"))
 ```
 
 To change it, call it again in `init.scm` with the elements you want. This one shows the mode first, the file name rather than its full path, and the working directory on the right:

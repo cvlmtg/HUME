@@ -17,8 +17,8 @@ mod elements;
 use elements::{
     CwdElement, DiagnosticsElement, DirtyIndicatorElement, FileNameElement, KittyProtocolElement,
     LanguageElement, LineEndingElement, MacroRecordingElement, MiniBufElement, ModeElement,
-    PipeElement, PositionElement, ReadOnlyElement, SearchMatchesElement, SeparatorElement,
-    StatuslineElement, ZoomElement,
+    PipeElement, PositionElement, ReadOnlyElement, SearchMatchesElement, SelectionsElement,
+    SeparatorElement, StatuslineElement, ZoomElement,
 };
 
 /// The cells statusline text gets on the row `statusline`: all of it after
@@ -89,12 +89,16 @@ pub enum StatusElement {
     /// Line-ending indicator: `"LF"` or `"CRLF"` reflecting the buffer's write-back
     /// encoding. Always shown: LF is the common case but worth making explicit.
     LineEnding,
-    /// Search match count: `"[3/42]"` when a search regex is active, empty otherwise.
+    /// Search match count: `"/ 3/42"` when a search regex is active, `"⟳ 3/42"`
+    /// once a jump wrapped around the buffer's end or start, empty otherwise.
     ///
     /// The current index is 1-based: the match whose range contains the primary
     /// cursor head. Shows `0` when the cursor is between matches (e.g. the live
     /// search has no hit yet).
     SearchMatches,
+    /// Selection count: `"⌶ 2/5"` when the primary is the second of five
+    /// selections in document order, empty with a single selection.
+    Selections,
     /// Macro recording indicator: `"[recording @q]"` while a macro is being
     /// recorded, empty otherwise.
     MacroRecording,
@@ -148,6 +152,7 @@ const ELEMENT_NAMES: &[(&str, StatusElement)] = &[
     ("DirtyIndicator", StatusElement::DirtyIndicator),
     ("LineEnding", StatusElement::LineEnding),
     ("SearchMatches", StatusElement::SearchMatches),
+    ("Selections", StatusElement::Selections),
     ("MacroRecording", StatusElement::MacroRecording),
     ("Zoom", StatusElement::Zoom),
     ("Pipe", StatusElement::Pipe),
@@ -258,6 +263,7 @@ impl Default for StatusLineConfig {
                 StatusElement::Pipe,
                 StatusElement::MacroRecording,
                 StatusElement::SearchMatches,
+                StatusElement::Selections,
                 StatusElement::Diagnostics,
                 StatusElement::Zoom,
                 StatusElement::KittyProtocol,
@@ -590,6 +596,7 @@ pub(crate) fn render_element<'a>(
         StatusElement::LineEnding => LineEndingElement::render(editor, colors),
         StatusElement::Cwd => CwdElement::render(editor, colors),
         StatusElement::SearchMatches => SearchMatchesElement::render(editor, colors),
+        StatusElement::Selections => SelectionsElement::render(editor, colors),
         StatusElement::MacroRecording => MacroRecordingElement::render(editor, colors),
         StatusElement::Zoom => ZoomElement::render(editor, colors),
         StatusElement::Pipe => PipeElement::render(editor, colors),

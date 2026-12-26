@@ -188,7 +188,8 @@ Available elements:
 | `"KittyProtocol"` | Kitty keyboard protocol indicator |
 | `"DirtyIndicator"` | `[+]` when buffer has unsaved changes |
 | `"LineEnding"` | Line ending type (LF/CRLF) |
-| `"SearchMatches"` | Current search match count, hidden once you type in Insert mode until you leave it |
+| `"SearchMatches"` | `/ 1/4`: the current search match and how many there are, or `⟳ 1/4` when the search wrapped around the buffer. Hidden once you type in Insert mode until you leave it |
+| `"Selections"` | `⌶ 2/5`: which selection is the [primary](../selections.md#the-primary-selection), counting from the top of the buffer, and how many there are. Hidden with a single selection |
 | `"MacroRecording"` | Macro recording indicator |
 | `"Zoom"` | `⤢` while the focused pane fills its tab (`Ctrl-p z`) |
 | `"Pipe"` | The shell command running after `\|`, and how many of its processes have finished |
@@ -202,7 +203,7 @@ The default is equivalent to:
 (configure-statusline!
   '("Position" "FilePath" "Language" "ReadOnly" "DirtyIndicator")
   '()
-  '("Pipe" "MacroRecording" "SearchMatches" "Diagnostics" "Zoom" "KittyProtocol" "Separator" "Mode"))
+  '("Pipe" "MacroRecording" "SearchMatches" "Selections" "Diagnostics" "Zoom" "KittyProtocol" "Separator" "Mode"))
 ```
 
 ### Custom elements

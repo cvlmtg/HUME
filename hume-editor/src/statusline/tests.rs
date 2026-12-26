@@ -185,6 +185,67 @@ fn zoom_element_marks_a_zoomed_tab() {
     assert!(tiled.is_empty(), "got {tiled:?}");
 }
 
+// ── SearchMatches element ─────────────────────────────────────────────────
+
+#[test]
+fn search_matches_element_marks_a_wrapped_search_with_its_own_glyph() {
+    let colors = crate::statusline::colors::EditorColors::default();
+    let (found, _) = SearchMatchesElement::format((Some((1, 4)), false), &colors);
+    insta::assert_snapshot!(found, @"/ 1/4");
+    let (wrapped, _) = SearchMatchesElement::format((Some((1, 4)), true), &colors);
+    insta::assert_snapshot!(wrapped, @"⟳ 1/4");
+}
+
+#[test]
+fn search_matches_element_without_a_match_is_empty() {
+    let colors = crate::statusline::colors::EditorColors::default();
+    for count in [None, Some((0, 0))] {
+        let (text, _) = SearchMatchesElement::format((count, false), &colors);
+        assert!(text.is_empty(), "{count:?} rendered {text:?}");
+    }
+}
+
+// ── Selections element ────────────────────────────────────────────────────
+
+#[test]
+fn selections_element_shows_the_primary_and_the_total() {
+    let colors = crate::statusline::colors::EditorColors::default();
+    let (several, _) = SelectionsElement::format((2, 5), &colors);
+    insta::assert_snapshot!(several, @"⌶ 2/5");
+    let (one, _) = SelectionsElement::format((1, 1), &colors);
+    assert!(one.is_empty(), "got {one:?}");
+}
+
+#[test]
+fn selections_element_follows_the_primary_and_the_count() {
+    let (text, sels) = test_fixtures::testing::parse_state("-[a]>\n-{b}>\n-[c]>\n");
+    let mut ed = crate::editor::Editor::for_testing_with(test_fixtures::testing::state(text, sels));
+    assert_eq!(SelectionsElement::read(&ed.statusline()), (2, 3));
+    ed.step(termina::event::KeyCode::Char(')').into());
+    assert_eq!(SelectionsElement::read(&ed.statusline()), (3, 3));
+    ed.step(termina::event::KeyCode::Char(',').into());
+    assert_eq!(SelectionsElement::read(&ed.statusline()), (1, 1));
+}
+
+#[test]
+fn selections_element_is_named_and_right_of_the_search_count_by_default() {
+    assert_eq!(
+        "Selections".parse::<StatusElement>(),
+        Ok(StatusElement::Selections)
+    );
+    let right = StatusLineConfig::default().right;
+    let search = right
+        .iter()
+        .position(|e| *e == StatusElement::SearchMatches);
+    let selections = right.iter().position(|e| *e == StatusElement::Selections);
+    assert!(search.is_some(), "right section: {right:?}");
+    assert_eq!(
+        search.map(|i| i + 1),
+        selections,
+        "right section: {right:?}"
+    );
+}
+
 // ── Whole-row mode coloring ───────────────────────────────────────────────
 //
 // `EditorColors::default()` uses a reversed style for every mode, which can't
