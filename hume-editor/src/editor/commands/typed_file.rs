@@ -234,8 +234,9 @@ fn report_toggle(ed: &mut Editor, what: &str, on: bool) {
 }
 
 /// Writes `content` to the file at `target`, as it resolves now, creating it
-/// when it does not exist. Returns the written file's metadata and whether
-/// the write was retried (see [`hume_platform::io::write_file_atomic`]).
+/// when it does not exist (see [`make_config_dir_for`]). Returns the written
+/// file's metadata and whether the write was retried (see
+/// [`hume_platform::io::write_file_atomic`]).
 ///
 /// Unless `force`, an existing file must be the one `baseline` describes,
 /// unchanged (see [`BufferFile::describes`]): a fresh read at write time, not
@@ -243,6 +244,7 @@ fn report_toggle(ed: &mut Editor, what: &str, on: bool) {
 /// file that vanished is recreated whatever `baseline` says: that writes back
 /// the user's own work and clobbers nobody's.
 fn write_to(
+    state: &EditorState,
     target: &AbsolutePath,
     content: &str,
     baseline: Option<&BufferFile>,
@@ -259,6 +261,7 @@ fn write_to(
             Ok((fresh, retried))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            make_config_dir_for(state, target).map_err(failed)?;
             hume_platform::io::write_file_new(content, target)
                 .map(|meta| (meta, false))
                 .map_err(failed)
@@ -325,10 +328,8 @@ fn make_config_dir_for(state: &EditorState, target: &AbsolutePath) -> std::io::R
     let Some(dir) = state.dirs.config.as_deref() else {
         return Ok(());
     };
-    let config_file = AbsolutePath::from_path(&default_config_file(dir), &state.cwd)?;
-    let is_config_file = config_file
-        .resolve()
-        .and_then(|config| Ok(target.resolve()? == config))
+    let is_config_file = AbsolutePath::from_path(&default_config_file(dir), &state.cwd)
+        .and_then(|config| Ok(config.resolve()? == target.resolve()?))
         // A path that does not resolve fails in the write, which reports it.
         .unwrap_or(false);
     if is_config_file {
@@ -375,8 +376,7 @@ fn write_file(
             (target, baseline, kind.reaches_own_file())
         }
     };
-    make_config_dir_for(&ed.state, &target).map_err(|e| CommandError::new(e.to_string()))?;
-    let (meta, retried) = write_to(&target, &content, baseline, force)?;
+    let (meta, retried) = write_to(&ed.state, &target, &content, baseline, force)?;
     if becomes_file {
         let file =
             BufferFile::on_disk(meta, target).map_err(|e| CommandError::new(e.to_string()))?;

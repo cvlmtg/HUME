@@ -15,6 +15,11 @@ mod lazy;
 
 pub(in crate::editor) use init::{default_config_file, theme_search_paths};
 
+/// Why there is no default config file to read or open: the message of
+/// [`ConfigRead::NoConfigDir`] and of `:edit-config`.
+pub(in crate::editor) const NO_CONFIG_DIR: &str =
+    "no config directory: HOME/XDG_CONFIG_HOME (APPDATA on Windows) unset";
+
 /// A session's `init.scm` as read from disk, or why there is none to
 /// evaluate: `Editor::read_config`'s result. The one read is both the check
 /// and what gets evaluated, so `typed_reload_config` refuses on it before it

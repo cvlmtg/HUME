@@ -9,6 +9,7 @@ use crate::cli::PathPosition;
 use crate::editor::buffer::{DiskCheckTrigger, ReloadError, lifecycle};
 use crate::editor::error::CommandError;
 use crate::editor::registry::{ArgError, ArgOrForceInput};
+use crate::editor::scripting::NO_CONFIG_DIR;
 
 // ── Multi-buffer typed commands ───────────────────────────────────────────────
 
@@ -129,7 +130,7 @@ pub(in crate::editor) fn typed_edit_config(
 ) -> Result<(), CommandError> {
     let path = ed
         .config_file()
-        .ok_or_else(|| CommandError::new("no config directory: HOME/APPDATA unset"))?;
+        .ok_or_else(|| CommandError::new(NO_CONFIG_DIR))?;
     AbsolutePath::from_path(&path, &ed.state.cwd)
         .and_then(|typed| edit_file(ed, fp, typed, None))
         .map_err(|e| CommandError::new(format!("{}: {e}", path.display())))

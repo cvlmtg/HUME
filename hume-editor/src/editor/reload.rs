@@ -5,6 +5,7 @@
 //! them.
 
 use super::event::EditorEvent;
+use super::scripting::NO_CONFIG_DIR;
 use super::{ConfigRead, Editor};
 use crate::editor::error::CommandError;
 use hume_core::{BufferId, Severity};
@@ -253,9 +254,7 @@ pub(in crate::editor) fn typed_reload_config(
         ConfigRead::File { .. } => None,
         ConfigRead::Unreadable(message) => Some(message.as_str()),
         ConfigRead::Skipped => Some("session started with --no-config"),
-        ConfigRead::NoConfigDir => {
-            Some("no config directory: HOME/XDG_CONFIG_HOME (APPDATA on Windows) unset")
-        }
+        ConfigRead::NoConfigDir => Some(NO_CONFIG_DIR),
     };
     if let Some(refusal) = refusal {
         return Err(CommandError::new(format!("reload-config: {refusal}")));

@@ -24,8 +24,7 @@ fn editor_with_config_dir(root: &Path) -> (Editor, PathBuf) {
 /// Asserts that the focused buffer is bound to the file at `path`.
 fn assert_editing(ed: &Editor, path: &Path) {
     let expected = AbsolutePath::rooted(path).resolve().unwrap();
-    let file = ed.doc().file().expect("the buffer has a file");
-    assert_eq!(*file.resolved(), expected);
+    assert_eq!(ed.doc().path(), Some(&expected));
 }
 
 #[test]

@@ -357,7 +357,7 @@ pub(super) fn effective_wrap_mode(
 /// the same way `zz` does, recording no jump. Shared tail of every
 /// navigation that lands on an already-resolved buffer/position pair:
 /// `goto_location` (`lsp/edits.rs`) and `:e`'s own `path:line[:col]` suffix
-/// (`typed_buffer::typed_edit`). Each records its jump around this call, so
+/// (`typed_buffer::edit_file`). Each records its jump around this call, so
 /// this is its only switch to `bid`: the recorded start is the buffer the
 /// pane left.
 pub(super) fn land_pane_at(

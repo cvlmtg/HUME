@@ -10,7 +10,7 @@ use crate::cli::ConfigSource;
 use crate::editor::reload::{ExplicitLanguage, ReloadSnapshot};
 use crate::editor::{Editor, host_impl::EditorHostImpl};
 
-use super::ConfigRead;
+use super::{ConfigRead, NO_CONFIG_DIR};
 
 impl Editor {
     /// [`Self::apply_script_result`] for an init-mode eval of `host`, which
@@ -100,7 +100,7 @@ impl Editor {
             ConfigRead::NoConfigDir => {
                 self.report(
                     Severity::Warning,
-                    "scripting: no config directory: HOME/APPDATA unset; init.scm skipped",
+                    format!("scripting: {NO_CONFIG_DIR}; init.scm skipped"),
                 );
             }
             // A startup goes on without its config. `:reload-config` refuses
