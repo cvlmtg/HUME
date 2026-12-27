@@ -433,8 +433,8 @@ impl PreviewSample {
     }
 }
 
-/// The text [`colorizer_bench`] opens. Every sample but the minified one is
-/// 5,000 lines.
+/// The text [`colorizer_bench`] opens. Every sample but the minified one and
+/// the theme is 5,000 lines.
 #[derive(Clone, Copy, Debug)]
 pub enum ColorizerSample {
     /// Prose with no color literal, in a `.txt` file.
@@ -459,9 +459,13 @@ pub enum ColorizerSample {
     /// file: a render walks the whole screen, the chars
     /// [`PluginRenderBench::walked_chars`] counts.
     Screen(usize),
+    /// A bundled theme with the longest `[palette]` table, in a `.toml`
+    /// file: its scope lines name palette colors, and the table is below
+    /// the first screen.
+    Theme,
 }
 
-/// Lines of every [`ColorizerSample`] but the minified one.
+/// Lines of every [`ColorizerSample`] but the minified one and the theme.
 const COLORIZER_LINES: usize = 5_000;
 
 /// The rule a [`ColorizerSample::Minified`] line repeats.
@@ -506,6 +510,7 @@ impl ColorizerSample {
             Self::Minified(chars) => format!("minified_{chars}.css"),
             Self::LongLines => "long_lines.css".into(),
             Self::Screen(chars) => format!("screen_{chars}.txt"),
+            Self::Theme => "theme.toml".into(),
         }
     }
 
@@ -540,6 +545,11 @@ impl ColorizerSample {
                 let line: String = prose_line(n).chars().cycle().take(chars).collect();
                 format!("{line}\n")
             }),
+            Self::Theme => include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../runtime/themes/github_dark.toml"
+            ))
+            .to_owned(),
         }
     }
 }

@@ -16,12 +16,16 @@ const SOURCE: &str = "colorizer";
 
 const STYLES_MARKER: &str = "colorizer-test: set-scope-styles!";
 const SPANS_MARKER: &str = "colorizer-test: set-extra-highlights!";
+const SEARCH_MARKER: &str = "colorizer-test: buffer-search";
+const ENTRIES_MARKER: &str = "colorizer-test: palette entries";
 
 /// Evaluated before the plugin loads: makes the plugin's environment as its
-/// load would, and in it keeps the editor's two setters the plugin calls
-/// under other names and defines each anew to log its marker at trace level
-/// and call the kept one, so a test counts the calls in the message log.
-const COUNTING_SETTERS: &str = r#"
+/// load would, and in it keeps the editor's two setters the plugin calls,
+/// `buffer-search` and `string-matches` under other names and defines each
+/// anew to log its marker at trace level and call the kept one, so a test
+/// counts the calls in the message log. `string-matches` logs only for a text
+/// with a newline: the palette table has one and a scanned line has none.
+const COUNTING_CALLS: &str = r#"
 (import (only (hume %editor) %new-environment %keep-environment!))
 (let* ((made (%new-environment))
        (environment (car made)))
@@ -31,19 +35,28 @@ const COUNTING_SETTERS: &str = r#"
     (lambda (form) (eval form environment))
     '((define colorizer-test/set-scope-styles! set-scope-styles!)
       (define colorizer-test/set-extra-highlights! set-extra-highlights!)
+      (define colorizer-test/buffer-search buffer-search)
+      (define colorizer-test/string-matches string-matches)
       (define (set-scope-styles! styles)
         (log! 'trace "colorizer-test: set-scope-styles!")
         (colorizer-test/set-scope-styles! styles))
       (define (set-extra-highlights! pane source spans)
         (log! 'trace "colorizer-test: set-extra-highlights!")
-        (colorizer-test/set-extra-highlights! pane source spans)))))
+        (colorizer-test/set-extra-highlights! pane source spans))
+      (define (buffer-search buffer re)
+        (log! 'trace "colorizer-test: buffer-search")
+        (colorizer-test/buffer-search buffer re))
+      (define (string-matches text re)
+        (when (string-contains text "\n")
+          (log! 'trace "colorizer-test: palette entries"))
+        (colorizer-test/string-matches text re)))))
 "#;
 
 const WHITE: Rgb = Rgb(0xff, 0xff, 0xff);
 const BLACK: Rgb = Rgb(0, 0, 0);
 
-/// An editor with the plugin loaded, `css` and `rust` named by their file
-/// extensions, and the clock held so each debounce runs out only when a test
+/// An editor with the plugin loaded, `css`, `rust` and `toml` named by their
+/// file extensions, and the clock held so each debounce runs out only when a test
 /// says.
 struct Colorizer {
     ed: Editor,
@@ -63,7 +76,7 @@ fn colorizer_with(config: Option<&str>) -> Colorizer {
         test_cwd(),
     )
     .unwrap();
-    for (language, extension) in [("css", "css"), ("rust", "rs")] {
+    for (language, extension) in [("css", "css"), ("rust", "rs"), ("toml", "toml")] {
         ed.state
             .config
             .languages
@@ -75,7 +88,7 @@ fn colorizer_with(config: Option<&str>) -> Colorizer {
     eval_with_real_host(
         &mut ed,
         &mut host,
-        &format!("{COUNTING_SETTERS}\n(load-plugin! \"core:stdlib\")\n{load}"),
+        &format!("{COUNTING_CALLS}\n(load-plugin! \"core:stdlib\")\n{load}"),
         tmp.path(),
     );
     ed.scripting = Some(host);
@@ -129,7 +142,7 @@ impl Colorizer {
         extra_highlight_triples(&self.ed, SOURCE, bid)
     }
 
-    /// How many times the plugin called the setter `marker` names.
+    /// How many times the plugin made the call `marker` names.
     fn calls(&self, marker: &str) -> usize {
         self.ed
             .state
@@ -957,4 +970,370 @@ fn a_one_line_call_spans_name_through_paren() {
     c.render();
 
     assert_eq!(c.spans(bid), [span(7, 21, "colorizer.bg.0000ff")]);
+}
+
+/// A theme: scope lines, a `[palette]` table and a table after it. The line
+/// starts are 0, 43, 65, 148, 174, 175, 185, 203, 223, 243, 257, 274, 275
+/// and 283.
+const THEME: &str = "\"ui.text\" = { fg = \"white\", bg = 'brown' }\n\
+                     \"comment\" = \"comment\"\n\
+                     \"error\" = { underline = { color = \"rose\", style = \"curl\" }, \
+                     modifiers = [\"bold\"] }\n\
+                     \"hint\" = { fg = \"green\" }\n\
+                     \n\
+                     [palette]\n\
+                     white = \"#F4EADC\"\n\
+                     \"brown\" = '#140e0a'\n\
+                     comment = \"#927C5F\"\n\
+                     rose = \"#e55\"\n\
+                     bold = \"#00ff00\"\n\
+                     \n\
+                     [other]\n\
+                     green = \"#94B36A\"\n";
+
+/// The hex literals of [`THEME`].
+fn theme_literals() -> Vec<(usize, usize, String)> {
+    vec![
+        span(194, 201, "colorizer.bg.f4eadc"),
+        span(214, 221, "colorizer.bg.140e0a"),
+        span(234, 241, "colorizer.bg.927c5f"),
+        span(251, 255, "colorizer.bg.ee5555"),
+        span(265, 272, "colorizer.bg.00ff00"),
+        span(292, 299, "colorizer.bg.94b36a"),
+    ]
+}
+
+/// The quoted values of [`THEME`] that name an entry of its `[palette]`
+/// table, then its hex literals. The scope key `"comment"`, the `"bold"` of
+/// `modifiers`, `"curl"` and `"green"`, an entry of the table after the
+/// palette, are not among them.
+fn theme_names_and_literals() -> Vec<(usize, usize, String)> {
+    let mut spans = vec![
+        span(20, 25, "colorizer.bg.f4eadc"),
+        span(34, 39, "colorizer.bg.140e0a"),
+        span(56, 63, "colorizer.bg.927c5f"),
+        span(100, 104, "colorizer.bg.ee5555"),
+    ];
+    spans.extend(theme_literals());
+    spans
+}
+
+#[test]
+fn palette_names_paint_in_quoted_values() {
+    let mut c = colorizer();
+    let bid = c.open("a.toml", THEME);
+    c.render();
+
+    assert_eq!(c.spans(bid), theme_names_and_literals());
+    assert_eq!(
+        c.style("colorizer.bg.ee5555").bg,
+        Some(Rgb(0xee, 0x55, 0x55))
+    );
+}
+
+#[test]
+fn a_language_change_to_toml_paints_the_palette_names() {
+    let mut c = colorizer();
+    let bid = c.open("a.txt", THEME);
+    c.render();
+    assert_eq!(
+        c.spans(bid),
+        theme_literals(),
+        "premise: a buffer with no language paints no palette name"
+    );
+
+    run_set(&mut c.ed, "buffer language=toml").unwrap();
+    c.ed.settle();
+
+    assert_eq!(c.spans(bid), theme_names_and_literals());
+}
+
+#[test]
+fn a_toml_file_with_no_palette_table_paints_no_name() {
+    let mut c = colorizer();
+    let bid = c.open("a.toml", "\"a\" = \"x\"\nx = \"#ff0000\"\n");
+    c.render();
+
+    assert_eq!(c.spans(bid), [span(15, 22, "colorizer.bg.ff0000")]);
+}
+
+/// 200 scope lines of 22 chars with the newline, naming `sand` at 14, then
+/// the palette: no view of the scope lines shows the table. The palette is
+/// read for the first render and kept for the scroll.
+#[test]
+fn a_palette_below_the_view_is_read_once_per_text() {
+    let line = "\"s\" = { fg = \"sand\" }\n";
+    assert_eq!(line.chars().count(), 22, "premise: the scope line");
+    let mut c = colorizer();
+    let bid = c.open(
+        "a.toml",
+        &format!("{}[palette]\nsand = \"#D4A373\"\n", line.repeat(200)),
+    );
+    let pid = c.ed.view.focused_pane();
+
+    for cursor in [0, 60] {
+        seek_to_line(&mut c.ed, cursor);
+        c.render();
+        let shown = c.ed.last_shown_lines[&pid].1.visible;
+        let shown = shown.start.index()..shown.end.index();
+        assert!(
+            shown.contains(&cursor) && shown.end <= 200,
+            "premise: {shown:?} shows line {cursor} and no palette line"
+        );
+        let expected: Vec<_> = shown
+            .map(|n| span(22 * n + 14, 22 * n + 18, "colorizer.bg.d4a373"))
+            .collect();
+        assert_eq!(c.spans(bid), expected);
+        assert_eq!(c.calls(SEARCH_MARKER), 1, "after the view of line {cursor}");
+    }
+}
+
+/// The key `x` of the palette entry, at 21, becomes `ax`, the name the scope
+/// line uses.
+#[test]
+fn a_palette_edit_repaints_its_names() {
+    let mut c = colorizer();
+    let bid = c.open("a.toml", "\"a\" = \"ax\"\n[palette]\nx = \"#ff0000\"\n");
+    c.render();
+    let red = "colorizer.bg.ff0000";
+    assert_eq!(c.spans(bid), [span(26, 33, red)]);
+
+    seek_to_line(&mut c.ed, 2);
+    c.press([key('i'), key('a'), key_esc()]);
+    c.wait();
+
+    assert_eq!(c.spans(bid), [span(7, 9, red), span(27, 34, red)]);
+    assert_eq!(c.calls(ENTRIES_MARKER), 2);
+}
+
+/// An `a` typed at the start of the scope line moves both spans one char
+/// right. The table is found again, and its entries are the ones read for
+/// the first render.
+#[test]
+fn an_edit_outside_the_palette_table_keeps_its_entries() {
+    let mut c = colorizer();
+    let bid = c.open("a.toml", "\"a\" = \"x\"\n[palette]\nx = \"#ff0000\"\n");
+    c.render();
+    let red = "colorizer.bg.ff0000";
+    assert_eq!(c.spans(bid), [span(7, 8, red), span(25, 32, red)]);
+    assert_eq!(c.calls(ENTRIES_MARKER), 1, "premise: the first read");
+
+    seek_to_line(&mut c.ed, 0);
+    c.press([key('i'), key('a'), key_esc()]);
+    c.wait();
+
+    assert_eq!(c.spans(bid), [span(8, 9, red), span(26, 33, red)]);
+    assert_eq!(c.calls(SEARCH_MARKER), 2);
+    assert_eq!(c.calls(ENTRIES_MARKER), 1);
+}
+
+/// A scope line of 9 chars, then a palette table of 52 with its newlines:
+/// a header of 9 and three entries of 13. A budget of 52 lets the first four
+/// lines claim 44, and the last entry does not fit what is left.
+const PALETTE_OF_52: &str =
+    "\"a\" = \"x\"\n[palette]\nx = \"#ff0000\"\ny = \"#00ff00\"\nz = \"#0000ff\"\n";
+
+#[test]
+fn a_palette_table_over_the_render_budget_is_not_read() {
+    let literals = [
+        span(25, 32, "colorizer.bg.ff0000"),
+        span(39, 46, "colorizer.bg.00ff00"),
+    ];
+
+    let mut named = vec![span(7, 8, "colorizer.bg.ff0000")];
+    named.extend(literals.clone());
+
+    for (budget, expected) in [(52, named), (51, literals.to_vec())] {
+        let mut c = colorizer_with(Some(&format!(
+            "(hashmap (make-default-comparator) 'max-render-chars {budget})"
+        )));
+        let bid = c.open("a.toml", PALETTE_OF_52);
+        c.render();
+        assert_eq!(c.spans(bid), expected, "with a budget of {budget}");
+    }
+}
+
+/// With `toml` among the `'named-languages`, a quoted value the palette
+/// names takes the palette's color, and `blue`, which it does not name, the
+/// CSS one. The line starts are 0, 34 and 44.
+#[test]
+fn a_palette_name_wins_over_a_color_name() {
+    let mut c = colorizer_with(Some(
+        "(hashmap (make-default-comparator) 'named-languages '(\"toml\"))",
+    ));
+    let bid = c.open(
+        "a.toml",
+        "\"a\" = { fg = \"red\", bg = \"blue\" }\n[palette]\nred = \"#E5595A\"\n",
+    );
+    c.render();
+
+    assert_eq!(
+        c.spans(bid),
+        [
+            span(14, 17, "colorizer.bg.e5595a"),
+            span(26, 30, "colorizer.bg.0000ff"),
+            span(44, 47, "colorizer.bg.ff0000"),
+            span(51, 58, "colorizer.bg.e5595a"),
+        ]
+    );
+}
+
+/// The span of the `nth` `needle` of `text`, which is ASCII, without the
+/// `trim` chars at each of its ends, painted with background `hex`.
+fn span_in(text: &str, needle: &str, nth: usize, trim: usize, hex: &str) -> (usize, usize, String) {
+    let (at, _) = text
+        .match_indices(needle)
+        .nth(nth)
+        .unwrap_or_else(|| panic!("no {needle:?} number {nth} in {text:?}"));
+    span(
+        at + trim,
+        at + needle.len() - trim,
+        &format!("colorizer.bg.{hex}"),
+    )
+}
+
+/// The quoted value `needle`, quotes included, painted as the name it holds.
+fn name_in(text: &str, needle: &str, hex: &str) -> (usize, usize, String) {
+    span_in(text, needle, 0, 1, hex)
+}
+
+/// The first `needle`, a hex literal, painted with its own color.
+fn literal_in(text: &str, needle: &str, hex: &str) -> (usize, usize, String) {
+    span_in(text, needle, 0, 0, hex)
+}
+
+/// Each text is a TOML buffer: what its palette names, and which of its
+/// quoted values and hex literals are painted.
+#[test]
+fn the_palette_is_read_by_the_table_and_entry_rules() {
+    type Painted = fn(&str) -> Vec<(usize, usize, String)>;
+    let cases: [(&str, &str, Painted); 10] = [
+        (
+            "a three-digit entry with no letter names its color, and stays unpainted itself",
+            "\"s\" = \"black\"\n[palette]\nblack = \"#000\"\n",
+            |t| vec![name_in(t, "\"black\"", "000000")],
+        ),
+        (
+            "an entry whose value is no hex color names nothing",
+            "\"s\" = \"x\"\n\"t\" = \"y\"\n[palette]\nx = \"#12345\"\ny = \"#ggg\"\nz = \"#ff0000\"\n",
+            |t| vec![literal_in(t, "#ff0000", "ff0000")],
+        ),
+        (
+            "a value with no closing quote is no name",
+            "\"s\" = \"x\n[palette]\nx = \"#ff0000\"\n",
+            |t| vec![literal_in(t, "#ff0000", "ff0000")],
+        ),
+        (
+            "blanks around a key, its `=` and its value are optional",
+            "z=\"a\"\ny =\t'b'\n[palette]   # the colors\n  a = \"#ff0000\"\n\tb\t=\t'#00ff00'\n",
+            |t| {
+                vec![
+                    name_in(t, "\"a\"", "ff0000"),
+                    name_in(t, "'b'", "00ff00"),
+                    literal_in(t, "#ff0000", "ff0000"),
+                    literal_in(t, "#00ff00", "00ff00"),
+                ]
+            },
+        ),
+        (
+            "an indented table header ends the palette",
+            "\"s\" = \"a\"\n\"t\" = \"b\"\n[palette]\na = \"#ff0000\"\n  [[more]]\nb = \"#00ff00\"\n",
+            |t| {
+                vec![
+                    name_in(t, "\"a\"", "ff0000"),
+                    literal_in(t, "#ff0000", "ff0000"),
+                    literal_in(t, "#00ff00", "00ff00"),
+                ]
+            },
+        ),
+        (
+            "a comment that looks like a header does not end the palette",
+            "\"s\" = \"b\"\n[palette]\n# [not a table]\nb = \"#0000ff\"\n",
+            |t| {
+                vec![
+                    name_in(t, "\"b\"", "0000ff"),
+                    literal_in(t, "#0000ff", "0000ff"),
+                ]
+            },
+        ),
+        (
+            "a dotted key is no entry",
+            "\"s\" = \"a\"\n[palette]\na.b = \"#ff0000\"\na = \"#00ff00\"\n",
+            |t| {
+                vec![
+                    name_in(t, "\"a\"", "00ff00"),
+                    literal_in(t, "#ff0000", "ff0000"),
+                    literal_in(t, "#00ff00", "00ff00"),
+                ]
+            },
+        ),
+        (
+            "a quoted key names its color by the text between its quotes",
+            "\"s\" = \"a b\"\n't' = 'c-d'\n[palette]\n\"a b\" = \"#ff0000\"\n'c-d' = \"#00ff00\"\n",
+            |t| {
+                vec![
+                    span_in(t, "\"a b\"", 0, 1, "ff0000"),
+                    span_in(t, "'c-d'", 0, 1, "00ff00"),
+                    literal_in(t, "#ff0000", "ff0000"),
+                    literal_in(t, "#00ff00", "00ff00"),
+                ]
+            },
+        ),
+        (
+            "the header's name is matched in its own case",
+            "\"s\" = \"a\"\n[Palette]\na = \"#ff0000\"\n",
+            |t| vec![literal_in(t, "#ff0000", "ff0000")],
+        ),
+        (
+            "blanks inside the header's brackets are allowed",
+            "\"s\" = \"a\"\n[ palette ]\na = \"#ff0000\"\n",
+            |t| {
+                vec![
+                    name_in(t, "\"a\"", "ff0000"),
+                    literal_in(t, "#ff0000", "ff0000"),
+                ]
+            },
+        ),
+    ];
+    for (rule, text, painted) in cases {
+        let mut c = colorizer();
+        let bid = c.open("a.toml", text);
+        c.render();
+        assert_eq!(c.spans(bid), painted(text), "{rule}");
+    }
+}
+
+#[test]
+fn a_language_change_from_toml_drops_the_palette_names() {
+    let mut c = colorizer();
+    let bid = c.open("a.toml", THEME);
+    c.render();
+    assert_eq!(
+        c.spans(bid),
+        theme_names_and_literals(),
+        "premise: the palette names are painted"
+    );
+
+    run_set(&mut c.ed, "buffer language=rust").unwrap();
+    c.ed.settle();
+
+    assert_eq!(c.spans(bid), theme_literals());
+}
+
+/// Turned back on, the buffer reads its palette again.
+#[test]
+fn toggle_clears_and_restores_the_palette_names() {
+    let mut c = colorizer();
+    let bid = c.open("a.toml", THEME);
+    c.render();
+    assert_eq!(c.calls(ENTRIES_MARKER), 1, "premise: the first read");
+
+    c.ed.execute_typed("toggle-colorizer", None).unwrap();
+    c.ed.settle();
+    assert_eq!(c.spans(bid), []);
+    c.ed.execute_typed("toggle-colorizer", None).unwrap();
+    c.ed.settle();
+
+    assert_eq!(c.spans(bid), theme_names_and_literals());
+    assert_eq!(c.calls(ENTRIES_MARKER), 2);
 }

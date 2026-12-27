@@ -3,6 +3,7 @@
 (include "lib/names.scm")
 (include "lib/convert.scm")
 (include "lib/scan.scm")
+(include "lib/palette.scm")
 (include "lib/render.scm")
 
 ;; ── Config ────────────────────────────────────────────────────────────────────

@@ -23,12 +23,13 @@
 ;; ── Buffer state ──────────────────────────────────────────────────────────────
 
 (define-record-type <colorizer/state>
-  (colorizer/state enabled? generation names? ranges)
+  (colorizer/state enabled? generation language ranges palette)
   colorizer/state?
   (enabled? colorizer/state-enabled?)
   (generation colorizer/state-generation)
-  (names? colorizer/state-names?)
-  (ranges colorizer/state-ranges))
+  (language colorizer/state-language)
+  (ranges colorizer/state-ranges)
+  (palette colorizer/state-palette))
 
 (define (colorizer/entry buffer)
   (hashmap-ref/default (unbox colorizer/*buffers*) (pane-buffer buffer) #f))
@@ -37,21 +38,20 @@
   (set-box! colorizer/*buffers*
             (hashmap-set (unbox colorizer/*buffers*) (pane-buffer buffer) entry)))
 
+(define (colorizer/unpainted enabled?)
+  (colorizer/state enabled? #f #f #f #f))
+
 (define (colorizer/track-buffer! buffer options)
   (unless (colorizer/entry buffer)
-    (colorizer/put-entry! buffer (colorizer/state (colorizer/options-enabled? options) #f #f #f))))
+    (colorizer/put-entry! buffer (colorizer/unpainted (colorizer/options-enabled? options)))))
 
 (define (colorizer/remove-buffer! buffer)
   (set-box! colorizer/*buffers*
             (hashmap-delete (unbox colorizer/*buffers*) (pane-buffer buffer))))
 
 (define (colorizer/toggle-enabled! pane)
-  (let* ([state (colorizer/entry pane)]
-         [on? (not (colorizer/state-enabled? state))])
-    (colorizer/put-entry! pane (colorizer/state on?
-                                                (colorizer/state-generation state)
-                                                (colorizer/state-names? state)
-                                                #f))
+  (let ([on? (not (colorizer/state-enabled? (colorizer/entry pane)))])
+    (colorizer/put-entry! pane (colorizer/unpainted on?))
     on?))
 
 ;; ── Styles ────────────────────────────────────────────────────────────────────
@@ -74,13 +74,14 @@
 
 ;; ── Rendering ─────────────────────────────────────────────────────────────────
 
-(define (colorizer/render-pieces buffer ranges names? budget)
+(define (colorizer/render-pieces buffer ranges names? palette budget)
   (colorizer/scan (map (lambda (range)
                          (colorizer/group (buffer-lines buffer #:range range)
                                           (line->char-offset buffer (hashmap-ref range 'start-line))))
                        ranges)
                   budget
-                  names?))
+                  names?
+                  palette))
 
 (define (colorizer/highlight! buffer spans)
   (guard (err (#t (if (string-contains (error-text err) "too many distinct scope names")
@@ -88,11 +89,11 @@
           (raise err))))
     (begin (set-extra-highlights! buffer colorizer/source spans) #t)))
 
-(define (colorizer/paint! buffer options ranges names?)
+(define (colorizer/paint! buffer options ranges names? palette)
   (let* ([background? (eq? (colorizer/options-mode options) 'background)]
          [prefix (if background? "colorizer.bg." "colorizer.fg.")]
          [full? (unbox colorizer/*full*)])
-    (let loop ([ps (colorizer/render-pieces buffer ranges names?
+    (let loop ([ps (colorizer/render-pieces buffer ranges names? palette
                                             (colorizer/options-max-render-chars options))]
                [spans '()]
                [fresh (hash)])
@@ -109,7 +110,7 @@
               [else
                (set-box! colorizer/*full* #t)
                (log! 'warning colorizer/full-warning)
-               (colorizer/paint! buffer options ranges names?)]))
+               (colorizer/paint! buffer options ranges names? palette)]))
           (let* ([piece (car ps)]
                  [hex (caddr piece)]
                  [sent (hashmap-ref/default (unbox colorizer/*sent*) hex #f)]
@@ -153,15 +154,23 @@
       (when (colorizer/state-enabled? state)
         (let* ([ranges (colorizer/shown-ranges buffer)]
                [generation (buffer-generation buffer)]
-               [names? (and (member (get-buffer-option buffer "language")
-                                    (colorizer/options-named-languages options))
-                            #t)])
+               [language (get-buffer-option buffer "language")]
+               [unchanged? (and (equal? generation (colorizer/state-generation state))
+                                (equal? language (colorizer/state-language state)))])
           (unless (or (null? ranges)
-                      (and (equal? generation (colorizer/state-generation state))
-                           (eq? names? (colorizer/state-names? state))
-                           (equal? ranges (colorizer/state-ranges state))))
-            (colorizer/paint! buffer options ranges names?)
-            (colorizer/put-entry! buffer (colorizer/state #t generation names? ranges))))))))
+                      (and unchanged? (equal? ranges (colorizer/state-ranges state))))
+            (let ([palette (if unchanged?
+                               (colorizer/state-palette state)
+                               (colorizer/read-palette
+                                buffer
+                                language
+                                (colorizer/options-max-render-chars options)
+                                (colorizer/state-palette state)))])
+              (colorizer/paint! buffer options ranges
+                                (member language (colorizer/options-named-languages options))
+                                (and palette (colorizer/palette-colors palette)))
+              (colorizer/put-entry! buffer
+                                    (colorizer/state #t generation language ranges palette)))))))))
 
 (define (colorizer/clear! pane)
   (set-extra-highlights! pane colorizer/source '()))

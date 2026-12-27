@@ -3,7 +3,9 @@
 //! frame drawn after it, on prose with no literal, on one hex literal and one
 //! out-of-gamut `oklch()` per line, on one minified CSS line of several
 //! lengths, on a minified line of the default render budget on every line,
-//! and on prose lines of several lengths, at a small and a full-screen pane.
+//! on prose lines of several lengths, and on a theme file whose scope lines
+//! name the colors of its `[palette]` table, at a small and a full-screen
+//! pane.
 //!
 //! The `screen_<n>` rows print the chars their render walks. The minified
 //! and `long_lines` rows show what the default `'max-render-chars` costs on
@@ -52,6 +54,7 @@ fn samples() -> Vec<(String, ColorizerSample)> {
     samples.extend(
         SCREEN_CHARS.map(|chars| (format!("screen_{chars}"), ColorizerSample::Screen(chars))),
     );
+    samples.push(("theme".to_string(), ColorizerSample::Theme));
     samples
 }
 

@@ -3,7 +3,8 @@
 Paints color literals with the color they name: `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa`,
 and `rgb()`, `rgba()`, `hsl()`, `hsla()` and `oklch()` calls, in every language, and the 148
 CSS named colors in the languages listed in `'named-languages`. A literal's alpha is
-dropped.
+dropped. In a TOML buffer with a `[palette]` table, as a theme file has, a quoted value that
+names one of the table's colors is painted with it.
 
 ## Usage
 
@@ -23,7 +24,7 @@ dropped.
 | `'enabled` | bool | `#t` | Whether painting starts on for each buffer |
 | `'mode` | `'background` or `'foreground` | `'background` | `'background` paints the literal's background with the color and its text black or white, whichever reads; `'foreground` paints its text |
 | `'named-languages` | list of strings | `'("css" "scss" "less")` | Languages whose buffers also paint color names, and paint a 3- or 4-digit literal with no `a`-`f` digit |
-| `'max-render-chars` | integer ≥ 1 | `8000` | The chars one render may walk; a line that does not fit what is left is not painted |
+| `'max-render-chars` | integer ≥ 1 | `8000` | The chars of its lines one render may walk; a line that does not fit what is left is not painted, and a `[palette]` table longer than this is not read |
 
 ## Commands
 
@@ -39,7 +40,8 @@ dropped.
 `plugin.scm` reads the config and registers the hooks and commands. `lib/render.scm` keeps
 the per-buffer state and the scopes already painted, and turns what the scanner finds into
 styles and spans. `lib/scan.scm` finds the literals and reads a call's
-arguments. `lib/convert.scm` turns a call's values into the bytes of an sRGB color,
+arguments. `lib/palette.scm` reads a TOML buffer's `[palette]` table.
+`lib/convert.scm` turns a call's values into the bytes of an sRGB color,
 remembers each `oklch()` result, and holds `colorizer/box-insert!`, which the session
 tables grow through.
 `lib/names.scm` is the names table.
@@ -56,17 +58,18 @@ the range's first line.
 
 Each line is scanned on its own: a literal, a name and a call all start and end on one line.
 `string-matches` finds the candidates on a line in one native pass, with a pattern
-`scan.scm` compiles once at load: a `#`, a key of the functions table directly followed by `(`, and, for a
-`'named-languages` buffer, one more with every key of the names table. A line with no
+`scan.scm` compiles once at load: a `#`, a key of the functions table directly followed by
+`(`, for a `'named-languages` buffer every key of the names table, and for a buffer with a
+palette a `=` through the quote that opens its value. A line with no
 candidate is done. Otherwise each candidate is read by index from its offset, the char
 before it included, by the same rules a walk from the line start applies (below). A
 candidate that starts inside the last painted piece is skipped, so the next candidate read is
 the next char a walk from the line start would reach.
 
-A candidate never hides another literal. A `#` candidate is one char, and every char of the
-other candidates after their first is a letter or their final `(`, and a literal never starts
-at a letter after a letter. So a candidate the rules refuse leaves every later start to the
-next candidates.
+A candidate never hides another literal. A `#` candidate is one char, and every char of a
+name or call candidate after its first is a letter or its final `(`, and a literal never
+starts at a letter after a letter. A `=` candidate ends at its quote, before the value's first
+char. So a candidate the rules refuse leaves every later start to the next candidates.
 
 A word char is an ASCII letter, an ASCII digit, `_` or `-`; every other char, non-ASCII
 ones included, ends a word.
@@ -79,10 +82,13 @@ ones included, ends a word.
 - **Function call:** `rgb`, `rgba`, `hsl`, `hsla` or `oklch`, in any case, after a non-word
   char and directly followed by `(`. A letter run that is a function name followed by `(`
   is read as a call first.
+- **Palette name:** in a buffer with a palette, a `"` or `'` after a `=`, with only spaces
+  or tabs between them, then the chars up to the next same quote on the line, when they are
+  a key of the palette. The piece is the name without its quotes.
 
 ### Render budget
 
-One render walks at most `'max-render-chars` chars, one budget for all its ranges, and walks
+One render walks at most `'max-render-chars` chars of its lines, one budget for all its ranges, and walks
 its ranges in the order above: the focused pane's lines first, then the rest of its tab, then
 the other tabs, then the header lines, each range from its top. A line claims its `string-length` when that is at most what
 remains and is walked; a longer one is skipped and gives no piece, and a later line that fits
@@ -115,6 +121,29 @@ A `/*` with no `*/` before the line ends fails every call that reaches it. The w
 line remembers the first such `/*`, and a later comment on that line that opens at or after
 it fails at once, so a line with many calls inside one unclosed comment is still walked
 once.
+
+### Palette names
+
+A buffer has a palette when its `language` is `toml` and its text has a `[palette]` table
+with at least one hex entry. `colorizer/read-palette` checks the language itself, so it
+answers for any buffer. One `buffer-search` finds the table: the first `[palette]` header
+line, with or without blanks inside its brackets, and every line after it, up to the next
+line that opens a table. One `string-matches` over that text finds the entries: a bare,
+`"…"` or `'…'` key at the start of a line, a `=`, a quote and a `#`. The `#` is read as a
+hex piece by the rule of a `'named-languages` buffer, whatever the buffer's own language:
+`black = "#000"` names black, though in a buffer outside `'named-languages` the `#000`
+itself stays unpainted. An entry that rule refuses names
+nothing. The palette maps each key to that color. A quoted key and a quoted value both end
+at `colorizer/quote-end`, the next quote of the kind that opened them.
+
+A table longer than `'max-render-chars` chars is not read, and the buffer has no palette.
+The table's chars do not count against the render budget.
+
+The palette is kept with the buffer's state, beside the text of its table. A render whose
+buffer generation or language is not the one of the last paint finds the table again, and
+reads its entries only when the table's text is not the kept one. So a scroll reads nothing,
+an edit outside the table costs one `buffer-search`, and an edit to the table reads its
+entries once.
 
 ### Conversion
 
@@ -175,8 +204,8 @@ In `'background` mode the text is black when the color's WCAG relative luminance
 
 `on-viewport-changed` and `on-language-set` render at once. `on-text-changed` renders
 through a 50 ms `debounce-by` keyed by buffer, so a burst of edits renders once.
-A render whose `buffer-generation`, ranges and `'named-languages` answer are those of the
-buffer's last paint returns at once, calling no setter: an edit that also moves the view
+A render whose `buffer-generation`, language and ranges are those of the buffer's last
+paint returns at once, calling no setter: an edit that also moves the view
 fires both hooks, and every pane on the buffer fires its own `on-viewport-changed`. A toggle
 forgets the last paint.
 `on-buffer-close` drops the buffer's state. A debounced render can fire after its buffer
@@ -187,9 +216,9 @@ closed, so a render checks `buffer-live?` before it reads or tracks the buffer.
 `hume-editor/benches/colorizer.rs` times one render, alone and followed by a frame, on prose
 with no literal, one hex literal per line, one out-of-gamut `oklch()` per line, one minified
 CSS line of 500 to 16,000 chars, a minified line of the default budget on every line
-(`long_lines`, at the default budget), and prose lines of 80 to 200 chars (`screen_<n>`), at
-80x25 and 200x60. Each timed render follows a deleted char and its undo, so it paints a text
-it has not walked. Its `scroll_render_then_frame` rows page down before each render instead,
+(`long_lines`, at the default budget), prose lines of 80 to 200 chars (`screen_<n>`), and
+a bundled theme with the longest `[palette]` table (`theme`), at 80x25 and 200x60. Each
+timed render follows a deleted char and its undo, so it paints a text it has not walked. Its `scroll_render_then_frame` rows page down before each render instead,
 so every render styles colors new to the session and the next frame re-bakes the theme, and
 its `wheel_render_then_frame` rows scroll one wheel notch with wrapping off, so a render
 shows mostly lines the last one painted.
@@ -208,6 +237,12 @@ A render's cost grows with the candidates it reads in Scheme. A call costs more 
 and an out-of-gamut `oklch()` the most, for its chroma search: about 2 µs per char of a line
 of such calls already converted, against about 1 µs for minified CSS.
 
+The `theme` rows render `runtime/themes/github_dark.toml`, whose table has 159 entries in
+4,572 chars. Each render follows an edit outside the table, so it finds the table and keeps
+its entries: about 0.3 ms at 80x25 and 0.6 ms at 200x60 on the efficiency cores, against 0.1
+and 0.2 ms for the same lines read with no palette. An edit to the table reads its entries
+too, which adds about 1 ms, about 6 µs an entry.
+
 ## Design decisions
 
 - **Id selectors are painted:** `#bad {` in a stylesheet paints like a color, since nothing
@@ -223,14 +258,29 @@ of such calls already converted, against about 1 µs for minified CSS.
 - **One budget per render, not per pane:** the budget bounds what one render costs, and a
   render covers every pane on the buffer, so a budget per pane would let a buffer shown in
   three panes take three times as long.
-- **Names table, not palette names:** names map to hex through `lib/names.scm`, so a
-  theme's own palette entry named `red` never changes what `red` paints.
+- **Color names come from the names table:** a name maps to hex through `lib/names.scm`.
+  A palette entry named `red` changes what a quoted `"red"` value paints in its own buffer,
+  and nothing else.
+- **The palette is the buffer's own table:** a name a theme takes from the theme it
+  inherits is not painted, since finding it means reading another file on every render of
+  a new text.
+- **Any key's quoted value:** a palette name is painted after any `=`, since a theme
+  writes a color as `fg`, `bg`, an underline's `color` or a scope's whole value, under a
+  key of any name.
 
 ## Known limitations
 
 - `hwb()`, `lab()`, `lch()`, `oklab()` and `color()` are not painted, nor a call whose
   arguments need `var()`, `env()`, `attr()`, `calc()` or a relative color (`rgb(from …)`).
 - A call written across several lines is not painted.
+- A palette name is painted only as a quoted value directly after its `=`, and only when
+  the buffer's own `[palette]` table defines it. A name from an inherited theme stays
+  unpainted, as does one of the sixteen terminal color names, such as `red`, that the
+  table does not define.
+- A quoted value equal to a palette key is painted whatever its key, a theme's `inherits`
+  and an underline's `style` included.
+- A `[palette]` table longer than `'max-render-chars` chars is not read, nor a palette
+  written as an inline table or with dotted keys.
 - A line that does not fit what remains of the render budget is not painted, so a 200x60
   screen of lines longer than 133 chars, minified CSS among them, loses its last lines.
 - The panes showing a buffer share one budget. When their lines need more, as on a terminal

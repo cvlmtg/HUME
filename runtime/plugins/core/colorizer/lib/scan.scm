@@ -261,13 +261,18 @@
 (define (colorizer/any-key table)
   (string-append "(?i:" (string-join (hashmap-keys table) "|") ")"))
 
-(define colorizer/call-candidates
-  (string-append "#|" (colorizer/any-key colorizer/functions) "\\("))
+(define (colorizer/candidates-regex names? values?)
+  (regex (string-append "#|" (colorizer/any-key colorizer/functions) "\\("
+                        (if names? (string-append "|" (colorizer/any-key colorizer/names)) "")
+                        (if values? "|=[ \\t]*[\"']" ""))))
 
-(define colorizer/candidates (regex colorizer/call-candidates))
+(define colorizer/candidates (colorizer/candidates-regex #f #f))
 
-(define colorizer/candidates-with-names
-  (regex (string-append colorizer/call-candidates "|" (colorizer/any-key colorizer/names))))
+(define colorizer/candidates-with-names (colorizer/candidates-regex #t #f))
+
+(define colorizer/candidates-with-values (colorizer/candidates-regex #f #t))
+
+(define colorizer/candidates-with-names-and-values (colorizer/candidates-regex #t #t))
 
 (define (colorizer/call-piece function text start after offset)
   (let* ([c (colorizer/cursor text after)]
@@ -295,34 +300,51 @@
   (let ([n (colorizer/hex-literal text (+ start 1) names?)])
     (and n (list (+ offset start) (+ offset start 1 n) (colorizer/hex-color text (+ start 1) n)))))
 
-(define (colorizer/piece text start offset names?)
-  (let ([prev (if (= start 0) -1 (colorizer/code-at text (- start 1)))])
-    (cond
-      [(colorizer/word-code? prev) #f]
-      [(= (char->integer (string-ref text start)) 35)
-       (and (not (= prev 38)) (colorizer/hex-piece text start offset names?))]
-      [else (colorizer/word-piece text start offset names?)])))
+(define (colorizer/quote-end text open)
+  (string-contains text (substring text open (+ open 1)) (+ open 1)))
 
-(define (colorizer/scan-hits hits text offset names? resume acc)
+(define (colorizer/value-piece text start offset palette)
+  (let* ([end (colorizer/quote-end text (- start 1))]
+         [hex (and end (hashmap-ref/default palette (substring text start end) #f))])
+    (and hex (list (+ offset start) (+ offset end) hex))))
+
+(define (colorizer/piece text hit offset names? palette)
+  (let* ([start (car hit)]
+         [k (char->integer (string-ref text start))])
+    (if (= k 61)
+        (colorizer/value-piece text (cdr hit) offset palette)
+        (let ([prev (if (= start 0) -1 (colorizer/code-at text (- start 1)))])
+          (cond
+            [(colorizer/word-code? prev) #f]
+            [(= k 35) (and (not (= prev 38)) (colorizer/hex-piece text start offset names?))]
+            [else (colorizer/word-piece text start offset names?)])))))
+
+(define (colorizer/scan-hits hits text offset names? palette resume acc)
   (if (null? hits)
       acc
-      (let* ([start (car (car hits))]
-             [piece (and (>= start resume) (colorizer/piece text start offset names?))])
+      (let* ([hit (car hits)]
+             [piece (and (>= (car hit) resume) (colorizer/piece text hit offset names? palette))])
         (if piece
-            (colorizer/scan-hits (cdr hits) text offset names? (- (cadr piece) offset) (cons piece acc))
-            (colorizer/scan-hits (cdr hits) text offset names? resume acc)))))
+            (colorizer/scan-hits (cdr hits) text offset names? palette
+                                 (- (cadr piece) offset) (cons piece acc))
+            (colorizer/scan-hits (cdr hits) text offset names? palette resume acc)))))
 
-(define (colorizer/line-pieces text offset names? acc)
+(define (colorizer/line-pieces text offset names? palette acc)
   (set-box! colorizer/*unclosed* #f)
-  (colorizer/scan-hits (string-matches text (if names?
-                                                colorizer/candidates-with-names
-                                                colorizer/candidates))
-                       text offset names? 0 acc))
+  (colorizer/scan-hits (string-matches text
+                                       (if names?
+                                           (if palette
+                                               colorizer/candidates-with-names-and-values
+                                               colorizer/candidates-with-names)
+                                           (if palette
+                                               colorizer/candidates-with-values
+                                               colorizer/candidates)))
+                       text offset names? palette 0 acc))
 
 ;; ── Render budget ─────────────────────────────────────────────────────────────
 
 ;;; The pieces of `groups`, last first.
-(define (colorizer/scan groups budget names?)
+(define (colorizer/scan groups budget names? palette)
   (let loop ([groups groups] [left budget] [acc '()])
     (if (null? groups)
         acc
@@ -336,5 +358,5 @@
                      [len (string-length text)])
                 (if (<= len left)
                     (lines (cdr texts) (+ offset len 1) (- left len)
-                           (colorizer/line-pieces text offset names? acc))
+                           (colorizer/line-pieces text offset names? palette acc))
                     (lines (cdr texts) (+ offset len 1) left acc))))))))
