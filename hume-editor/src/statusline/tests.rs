@@ -819,7 +819,7 @@ fn custom_name_containing_the_wire_format_separators_is_rejected() {
 #[test]
 fn a_name_under_another_prefix_is_an_unknown_element() {
     let err = "script:x".parse::<StatusElement>().unwrap_err();
-    assert!(err.starts_with("unknown element 'script:x'"), "got: {err}");
+    assert_eq!(err, "unknown element 'script:x'");
 }
 
 #[test]

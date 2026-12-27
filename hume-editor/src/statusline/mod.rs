@@ -134,13 +134,9 @@ pub enum StatusElement {
 }
 
 /// Wire-format name for every non-[`Custom`](StatusElement::Custom)
-/// `StatusElement` variant: the single source both directions of the
-/// name↔variant mapping read from, so adding a variant here (`Custom` is
-/// exempt: a data-carrying variant can't live in a fixed table, so `Display`
-/// and `FromStr` special-case it directly instead) is one entry instead of
-/// three hand-kept-in-sync lists (`Display`, `FromStr`, and the error
-/// message's own name list, which had already drifted out of alphabetical
-/// order from the other two).
+/// `StatusElement` variant: the single source `Display` and `FromStr` both
+/// read. `Custom` carries data, so it can't live in a fixed table and both
+/// special-case it.
 const ELEMENT_NAMES: &[(&str, StatusElement)] = &[
     ("Mode", StatusElement::Mode),
     ("Separator", StatusElement::Separator),
@@ -213,15 +209,7 @@ impl FromStr for StatusElement {
             .iter()
             .find(|(name, _)| *name == s)
             .map(|(_, elem)| elem.clone())
-            .ok_or_else(|| {
-                let mut names: Vec<&str> = ELEMENT_NAMES.iter().map(|(name, _)| *name).collect();
-                names.sort_unstable();
-                format!(
-                    "unknown element '{s}'; valid names: {} (or '{CUSTOM_PREFIX}<name>' for a \
-                     plugin-defined element)",
-                    names.join(" ")
-                )
-            })
+            .ok_or_else(|| format!("unknown element '{s}'"))
     }
 }
 
