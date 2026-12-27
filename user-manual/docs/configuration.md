@@ -17,7 +17,7 @@ Pass `--config <FILE>` (see [Command-line Flags](cli.md)) to load a different fi
 
 ## Example init.scm
 
-To start from HUME's starter config, copy it from here, type `:edit-config`, paste it and save with `:w`:
+To start from HUME's starter configuration, copy it from here, type `:edit-config`, paste it and save with `:w`:
 
 <<< @/../../runtime/init.scm.example{scheme}
 

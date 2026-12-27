@@ -10,7 +10,7 @@ HUME differs from Vim and Neovim in many ways. This page covers the key differen
 
 Inside the editor, `:e path` works as in Vim, even on a path that doesn't exist yet: the first `:w` creates the file. Bare `:e` reloads the file from disk, and `:e!` reloads it, discarding your changes. `:new` (or `:n`, which is not Vim's `:next`) opens an empty buffer in the current pane, as Vim's `:enew` does.
 
-There is no file explorer, and the fuzzy finder is a plugin. Load `core:pickers` (the [starter config](configuration.md#example-init-scm) already does) and `z f` finds a file, `z b` an open buffer. See [Fuzzy Finder](pickers.md).
+There is no file explorer, and the fuzzy finder is a plugin. Load `core:pickers` (the [starter configuration](configuration.md#example-init-scm) already does) and `z f` finds a file, `z b` an open buffer. See [Fuzzy Finder](pickers.md).
 
 ### Editing
 

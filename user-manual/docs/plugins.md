@@ -8,7 +8,7 @@ Plugins are installed and updated by PLUM, a core plugin. See [core:plum](core-p
 
 ## Installing a plugin
 
-1. Load PLUM in your [`init.scm`](configuration.md). The [starter config](configuration.md#example-init-scm) already does:
+1. Load PLUM in your [`init.scm`](configuration.md). The [starter configuration](configuration.md#example-init-scm) already does:
 
    ```scheme
    (load-plugin! "core:stdlib")

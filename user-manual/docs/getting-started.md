@@ -17,11 +17,20 @@ Or run `hume` with no arguments to open a scratch buffer.
 1. **Learn the keys:** type `:tutor` and press `Enter` to open the interactive tutorial. It is your own copy, so edit it freely.
 2. **Where am I?** The mode label (`NOR`, `INS`, `EXT`, …) sits on the right of the statusline; the file path and cursor position sit on the left.
 3. **Quit:** `:quit` (`:q`) closes the pane you are in. From the last pane it closes the file, and quits HUME once no other file is open. `:quit!` discards unsaved changes, `:write-quit` (`:wq`) saves first, and `:quit-all` (`:qa`) quits everything at once. [Quitting](files-and-buffers.md#quitting) has the full rules.
-4. **Turn on the extras (optional):** HUME starts lean. Language servers, fuzzy pickers, live git diff, the undo-history graph and the plugin manager stay off until you ask for them. Copy the [starter config](configuration.md#example-init-scm), type `:edit-config`, paste it, save with `:w`, and `:reload-config` turns them all on. The linked section says what each plugin does.
-5. **Look things up:** three tools tell you what a key or a command does.
+4. **Look things up:** three tools tell you what a key or a command does.
    - After a key that starts a sequence, such as `g`, `m`, `z` or `Ctrl-p`, a box in the bottom-right corner lists the keys that can follow, with a description of each.
-   - With the starter config, `H` lists every command with the keys that run it. Type part of a name or a description to narrow the list, and press `Enter` to run the command. See [Running commands](pickers.md#running-commands).
-   - With the starter config, `:help` shows this manual inside HUME. `:help write` shows a command's entry and `:help g l` a key's. The Contents link at the top of every help page lists the whole manual. See [core:help](core-plugins/help.md).
+   - With the [starter configuration](#configuration), `H` lists every command with the keys that run it. Type part of a name or a description to narrow the list, and press `Enter` to run the command. See [Running commands](pickers.md#running-commands).
+   - With the [starter configuration](#configuration), `:help` shows this manual inside HUME. `:help write` shows a command's entry and `:help g l` a key's. The Contents link at the top of every help page lists the whole manual. See [core:help](core-plugins/help.md).
+
+## Configuration
+
+HUME starts lean: language servers, fuzzy pickers, live git diff, the undo-history graph and the plugin manager stay off until you ask for them. The [starter configuration](configuration.md#example-init-scm) turns them all on:
+
+1. Copy the [starter configuration](configuration.md#example-init-scm).
+2. Type `:edit-config` to open your config file, and paste it there.
+3. Save with `:w`, then type `:reload-config` to apply it.
+
+See [Configuration](configuration.md) for what each plugin does, and for changing options and keys.
 
 ## The modal idea
 

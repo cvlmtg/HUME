@@ -10,7 +10,7 @@ To keep your Helix keys, install the [helix.hume](https://github.com/cvlmtg/heli
 
 `hume file.txt:42:5` and `:e path` work as in Helix, including `:e` on a path that doesn't exist yet: the first `:w` creates the file. `:o` / `:open` are not aliases; use `:e`.
 
-The fuzzy finder is a plugin. Helix's `Space f` and `Space b` become `z f` and `z b` once `core:pickers` is loaded. The [starter config](configuration.md#example-init-scm) loads it, along with language server support and other plugins, so copy that first. See [Fuzzy Finder](pickers.md).
+The fuzzy finder is a plugin. Helix's `Space f` and `Space b` become `z f` and `z b` once `core:pickers` is loaded. The [starter configuration](configuration.md#example-init-scm) loads it, along with language server support and other plugins, so copy that first. See [Fuzzy Finder](pickers.md).
 
 ### Editing
 

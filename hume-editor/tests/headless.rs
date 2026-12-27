@@ -221,7 +221,7 @@ fn compiling_the_config_writes_nothing_to_stdout() {
     assert_eq!(run.stdout, "");
 }
 
-/// The starter config's plugins, the ones it leaves commented out too, load
+/// The starter configuration's plugins, the ones it leaves commented out too, load
 /// on the bundled runtime without a warning or an error.
 #[test]
 fn every_core_plugin_of_the_starter_config_loads_without_a_message() {

@@ -12,7 +12,7 @@ Each `hume` is a standalone editor: there is no session to attach to with `-c`. 
 
 `:e path` works as in Kakoune, even on a path that doesn't exist yet: the first `:w` creates the file. Bare `:e` reloads the file from disk, and `:e!` reloads it, discarding your changes.
 
-The fuzzy finder is a plugin. Load `core:pickers` (the [starter config](configuration.md#example-init-scm) already does) and `z f` finds a file, `z b` an open buffer. See [Fuzzy Finder](pickers.md).
+The fuzzy finder is a plugin. Load `core:pickers` (the [starter configuration](configuration.md#example-init-scm) already does) and `z f` finds a file, `z b` an open buffer. See [Fuzzy Finder](pickers.md).
 
 ### Editing
 
