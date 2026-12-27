@@ -6,7 +6,7 @@ use pretty_assertions::assert_eq;
 // ── Confirm can't open over another overlay or a pending key sequence ────────────
 
 /// A confirm must never open while a picker is on screen: `confirm_permit`
-/// requires the stack to be at `Base`, so a picker on top blocks it outright
+/// holds it back over a modal layer, so a picker on top blocks it outright
 /// rather than letting it push above the picker and eat every key it needs.
 /// The blocked change only warns, and the
 /// deferred prompt still arrives on the next buffer-enter after the picker
@@ -366,4 +366,44 @@ fn confirm_opens_despite_a_sequence_left_in_another_buffer() {
     ed.check_buffer_disk_state(bid, DiskCheckTrigger::Ambient);
 
     assert!(ed.state.input.confirm().is_some());
+}
+
+/// Changes `tmp` on disk and runs an ambient check on `bid`, which must warn
+/// and open no confirm.
+fn assert_ambient_change_only_warns(ed: &mut Editor, tmp: &std::path::Path, bid: BufferId) {
+    rewrite_externally(tmp, "the file, externally changed!\n");
+    let (_, warnings_before) = ed.state.message_log.totals();
+    ed.check_buffer_disk_state(bid, DiskCheckTrigger::Ambient);
+    let (_, warnings_after) = ed.state.message_log.totals();
+
+    assert_eq!(warnings_after, warnings_before + 1);
+    assert!(ed.state.input.confirm().is_none());
+}
+
+/// A character read owns the next key: a confirm opened over it would take
+/// the character typed for `f`.
+#[test]
+fn confirm_does_not_open_over_a_character_read() {
+    let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let bid = ed.focused_buffer_id();
+    ed.handle_key(key('f'));
+
+    assert_ambient_change_only_warns(&mut ed, &tmp, bid);
+
+    ed.handle_key(key('l'));
+    assert!(ed.state.last_find.is_some(), "the key reached the find");
+}
+
+/// The `|` line owns every key typed into it: a confirm opened over it would
+/// take an `r` or a `k` of the shell command as its answer.
+#[test]
+fn confirm_does_not_open_over_the_shell_prompt() {
+    let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let bid = ed.focused_buffer_id();
+    ed.handle_key(key('|'));
+
+    assert_ambient_change_only_warns(&mut ed, &tmp, bid);
+
+    keys(&mut ed, "rk");
+    assert_eq!(minibuf_input(&ed), "rk");
 }

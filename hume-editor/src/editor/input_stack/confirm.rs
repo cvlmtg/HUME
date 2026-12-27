@@ -143,17 +143,20 @@ impl Editor {
     /// - Mode layer is `Base`, so an unsubmitted `:`/`/` line is never hidden.
     ///   `:e`/`:b`/`:checktime` can still open one, since the `:` line's
     ///   Confirm truncates the `Command` layer before running the command body.
-    /// - No `confirm`/`picker`/`menu`/`drawer` anywhere on the stack: one modal
-    ///   owner at a time, and a second confirm would replace an unanswered one.
+    /// - No modal layer above `Base` ([`Layer::is_modal`]): a picker, a menu,
+    ///   a character read and the `|` line each own the next key,
+    ///   and a second confirm would replace an unanswered one.
     ///   `Editor::enter_buffer_disk_check` already retires a confirm for a
-    ///   buffer focus left, so this only guards against a different buffer's
-    ///   check. A `Scrollable` popup does not block: it is evicted on landing.
+    ///   buffer focus left, so for a confirm this only guards against a
+    ///   different buffer's check. A `Scrollable` popup is not modal and does
+    ///   not block: it is evicted on landing.
+    /// - No `drawer`, which is not modal and so is checked on its own.
     /// - Not headless: scripted keys would be taken as the answer.
     /// - Nothing typed toward the next command in `bid` (a count, a register,
-    ///   keys) and no character read: the next keystroke is already spoken
-    ///   for, and opening would drop what was typed. A sequence started in
-    ///   another buffer can't continue in `bid`, and the next Normal-mode key
-    ///   drops it with whatever was typed before it, so it does not block.
+    ///   keys): the next keystroke is already spoken for, and opening would
+    ///   drop what was typed. A sequence started in another buffer can't
+    ///   continue in `bid`, and the next Normal-mode key drops it with
+    ///   whatever was typed before it, so it does not block.
     /// - Not replaying a macro: replayed keys can't answer a prompt, so those
     ///   checks warn and the prompt waits for the next real buffer-enter.
     /// - For `BufferEnter` only, no warning or error logged by this input
@@ -173,12 +176,9 @@ impl Editor {
                 .state
                 .input
                 .is::<BaseLayer>(self.state.input.mode_layer())
-            && self.state.input.confirm().is_none()
-            && self.state.input.picker().is_none()
-            && self.state.input.menu().is_none()
+            && self.state.input.modal_overlays().next().is_none()
             && self.state.input.drawer().is_none()
             && !self.state.pending.holds_input_in(bid)
-            && self.state.input.find::<super::CharLayer>().is_none()
             && !self.state.macros.is_replaying()
             && (trigger != DiskCheckTrigger::BufferEnter || !self.state.message_logged_this_input);
         open.then_some(ConfirmPermit(()))

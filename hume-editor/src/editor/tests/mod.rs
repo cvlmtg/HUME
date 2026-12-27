@@ -84,7 +84,7 @@ fn editor_with_script(initial_state: &str, source: &str) -> Editor {
 fn reading_char(ed: &Editor) -> bool {
     ed.state
         .input
-        .find::<crate::editor::input_stack::CharLayer>()
+        .find::<crate::editor::input_stack::char::CharLayer>()
         .is_some()
 }
 

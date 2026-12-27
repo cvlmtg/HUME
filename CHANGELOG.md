@@ -7,6 +7,7 @@
 - The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.
 - The hint that a language server is available to install goes away at the next key, and no longer counts as a warning in `:messages`.
 - `:edit-config` opens your `init.scm`.
+- The prompt to reload a file changed on disk no longer opens over the `|` line.
 
 ## [0.25.0] - 2026-12-26
 

@@ -141,8 +141,8 @@ fn focus_gained_sweeps_every_open_buffer_not_just_the_focused_one() {
 /// `:b <other>` onto a stale buffer must run the disk check exactly once,
 /// pinning against a double-check regression from a direct call surviving
 /// alongside `settle()`'s event-driven diff. A second run would
-/// find the confirm already open (`confirm_permit`'s `confirm.is_none()`
-/// guard blocks it) and fall through to `report_disk_state`'s warn fallback
+/// find the confirm already open (`confirm_permit` holds a second one
+/// back) and fall through to `report_disk_state`'s warn fallback
 /// instead: an extra `:messages` entry alongside the confirm.
 #[test]
 fn switching_onto_a_stale_buffer_checks_disk_state_exactly_once() {

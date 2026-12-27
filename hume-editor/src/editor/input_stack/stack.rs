@@ -115,8 +115,9 @@ pub(in crate::editor) trait Layer: Any {
 
     /// Whether this layer takes the keys that would reach the layers below
     /// it. An async opener's staleness check ([`InputStack::is_settled_for`])
-    /// counts such a layer as the stack having moved, and pushing one ends a
-    /// pending key sequence, whose next key would reach it instead of `Base`.
+    /// counts such a layer as the stack having moved, pushing one ends a
+    /// pending key sequence, whose next key would reach it instead of `Base`,
+    /// and a confirm does not open over one (`Editor::confirm_permit`).
     /// `DrawerLayer` and `PopupLayer` answer `false`: a stray key falls
     /// through the drawer, and a popup owns nothing but Ctrl-u/d.
     fn is_modal(&self) -> bool {
@@ -398,10 +399,17 @@ impl InputStack {
     /// `L` lets a self-replacing opener tolerate its own prior instance,
     /// even one buried under a later non-modal overlay such as a `Popup`.
     pub(in crate::editor) fn is_settled_for<L: Layer>(&self) -> bool {
+        self.modal_overlays().all(|layer| layer.is::<L>())
+    }
+
+    /// The modal layers ([`Layer::is_modal`]) above the current mode layer,
+    /// bottom first: each takes the keys meant for that mode.
+    pub(in crate::editor) fn modal_overlays(&self) -> impl Iterator<Item = &dyn Layer> {
         let mode_depth = self.mode_layer().depth;
         self.layers[mode_depth + 1..]
             .iter()
-            .all(|(_, layer)| !layer.is_modal() || layer.is::<L>())
+            .map(|(_, layer)| layer.as_ref())
+            .filter(|layer| layer.is_modal())
     }
 
     /// Pushes `layer` on top, unconditionally: precedence is push order.

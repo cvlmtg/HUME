@@ -12,7 +12,7 @@ use pretty_assertions::assert_eq;
 /// `Confirm` layer never gets a chance to dismiss it for us.
 ///
 /// `forget_closed_buffer` retires any confirm that `targets_buffer(id)`,
-/// which also frees the `confirm.is_none()` guard for every later prompt.
+/// which also lets `confirm_permit` open every later prompt.
 #[test]
 fn closing_a_buffer_retires_its_open_reload_confirm() {
     let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
@@ -108,8 +108,9 @@ fn enter_buffer_disk_check_leaves_a_layer_stacked_above_the_confirm_untouched() 
 /// saw. B's deferred change stays a warning instead, same as any other
 /// blocked-confirm case.
 ///
-/// The `confirm.is_none()` check in `confirm_permit` keeps a second
-/// `open_disk_change_confirm` call from replacing the live model with B's.
+/// `confirm_permit` counts the open confirm as a modal layer, which keeps a
+/// second `open_disk_change_confirm` call from replacing the live model with
+/// B's.
 #[test]
 fn a_second_confirm_never_replaces_a_live_one() {
     // Both buffers opened up front: once A's confirm is live, the very
@@ -564,7 +565,7 @@ fn declined_change_then_vanished_file_still_warns() {
 ///
 /// `enter_buffer_disk_check` (`OnBufferEnter`'s Rust reaction) retires a
 /// confirm targeting a buffer other than the newly focused one, which clears
-/// `confirm_permit`'s `confirm.is_none()` gate for A's own prompt.
+/// `confirm_permit`'s modal-layer gate for A's own prompt.
 #[test]
 fn mouse_click_into_another_pane_retires_a_stale_confirm() {
     let (mut ed, tmp_a, tmp_b_guard, bid_a, bid_b) = two_panes_with_b_focused();
