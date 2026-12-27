@@ -254,7 +254,7 @@ fn a_wheel_notch_that_can_move_nothing_keeps_the_selection() {
 /// `PaneSize::geometry`'s own zero-height guard, not `Viewport::scroll_by`'s
 /// downward clamp, is what has to stop this. A 1-row terminal leaves the
 /// pane no rows, so `mouse_wheel`'s `(0, 0)` lands on the statusline and
-/// `mouse_scroll` takes its focused-pane fallback. The collapsed pane is
+/// `wheel_scroll` takes its focused-pane fallback. The collapsed pane is
 /// reachable that way with several stacked splits in a short terminal, same
 /// as it would be by scrolling directly over it.
 #[test]

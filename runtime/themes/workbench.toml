@@ -30,6 +30,7 @@
 "ui.virtual.indent-guide" = { fg = "black" }
 "ui.virtual.inlay-hint" = { fg = "black" }
 "ui.virtual.invisible" = { fg = "white", bg = "red" }
+"ui.virtual.jump-label" = { fg = "orange", bg = "black", modifiers = ["bold"] }
 
 "attribute" = { fg = "white", modifiers = ["italic"] }
 "comment" = { fg = "black", modifiers = ["italic"] }

@@ -77,7 +77,7 @@ fn f_in_a_scratch_buffer_inserts_nothing() {
     ed.feed_key(key('i'));
     ctrl_r(&mut ed, key('f'));
     assert_eq!(text(&ed), "hello\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
 }
 
 // ── Registers ───────────────────────────────────────────────────────────────
@@ -144,7 +144,7 @@ fn a_key_that_names_no_register_reports_it_and_inserts_nothing() {
     ed.feed_key(key('i'));
     ctrl_r(&mut ed, key('x'));
     assert_eq!(text(&ed), "ab cd\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     let msg = status(&ed);
     assert!(
         msg.contains("insert-register: invalid register 'x'"),
@@ -171,7 +171,7 @@ fn dot_repeats_the_inserted_register_without_reading_a_key() {
     select_marked(&mut ed, "abcdab -[c]>d\n");
     ed.feed_key(key('.'));
     ed.settle();
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     assert_eq!(text(&ed), "abcdab abcdcd\n");
 }
 

@@ -2,8 +2,11 @@ use crate::editor::commands::*;
 use crate::editor::jump_list::JumpRule;
 use crate::editor::registry::CommandRegistry;
 
-use super::builder::{ecmd_focused, ecmd_pane, ecmd_pane_char, ecmd_pane_text, ecmd_paste};
+use super::builder::{
+    ecmd_focused, ecmd_pane, ecmd_pane_char, ecmd_pane_text, ecmd_pane_word, ecmd_paste,
+};
 use crate::editor::registry::{SelectionEffect, TextPrompt};
+use hume_ops::motion::{add_selection_at_word, goto_word};
 use hume_ops::search::SearchDirection;
 
 impl CommandRegistry {
@@ -293,6 +296,26 @@ impl CommandRegistry {
             cmd_repeat_find_backward,
         )
         .selection_step(SelectionEffect::Extends)
+        .reg(self);
+
+        // ── Editor commands — jump to a word by its label ────────────────────
+        // No recipe step: a label names a word of one view, and `.` runs
+        // from another cursor.
+        ecmd_pane_word(
+            "goto-word",
+            "Jump to a word in view by its label.",
+            goto_word,
+        )
+        .jump(JumpRule::Primary)
+        .selection_effect(SelectionEffect::Extends)
+        .reg(self);
+        ecmd_pane_word(
+            "add-selection-at-word",
+            "Add a selection at a word in view by its label.",
+            add_selection_at_word,
+        )
+        .jump(JumpRule::Primary)
+        .selection_effect(SelectionEffect::Composes)
         .reg(self);
 
         // ── Editor commands — replace (takes a character) ────────────────────

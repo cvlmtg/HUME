@@ -40,6 +40,22 @@ fn a_character_command_reads_its_character_from_the_next_key() {
 }
 
 #[test]
+fn a_word_command_reads_its_label_from_the_next_keys() {
+    for (name, own_keys) in [("goto-word", "gw"), ("add-selection-at-word", "gW")] {
+        let mut ed = editor_running_as_key("-[o]>ne two three\n", name);
+        ed.resize_terminal(80, 25);
+        run_as_key(&mut ed);
+        press(&mut ed, "ac");
+
+        let mut pressed = sized_editor("-[o]>ne two three\n");
+        press(&mut pressed, own_keys);
+        press(&mut pressed, "ac");
+        assert_eq!(state(&ed), state(&pressed), "{name}");
+        assert_ne!(state(&ed), "-[o]>ne two three\n", "{name}");
+    }
+}
+
+#[test]
 fn a_pattern_command_and_a_key_only_command_open_their_prompts() {
     for (name, own_key) in [("search-forward", '/'), ("pipe", '|')] {
         let mut ed = editor_running_as_key("-[a]>bc\n", name);

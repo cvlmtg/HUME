@@ -937,6 +937,19 @@ fn char_to_line_byte_gives_a_line_relative_utf8_offset() {
     );
 }
 
+/// The final `\n` is the last cluster: it is on line 1, 4 bytes in, after
+/// the 3 bytes of "漢" and the 1 of 'x'.
+#[test]
+fn a_cluster_s_line_and_byte_are_those_of_its_content_line() {
+    let buf = rope("\u{e9}\n\u{6f22}x\n");
+    let last = crate::grapheme::last_cluster(buf.slice(..)).unwrap();
+    assert_eq!(cluster_line(&buf, last), ContentLine::new(1));
+    assert_eq!(
+        cluster_line_byte(&buf, last),
+        (ContentLine::new(1), ByteCol::new(4))
+    );
+}
+
 #[test]
 fn char_to_byte_point_gives_the_absolute_byte_and_its_line_relative_offset() {
     // "é" is 2 bytes, "\n" 1, "漢" 3: 'x' starts at byte 6, 3 into line 1.

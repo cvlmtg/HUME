@@ -1,35 +1,27 @@
-//! The `Char` layer: the next key typed is read as a character for whatever
+//! A character read: the next key typed is read as a character for whatever
 //! asked for one: a native command a key dispatched without its character
 //! (`f`, `r`), a Scheme `(on-next-char! …)` callback, or
-//! the register name after `q`, `Q` or `"`. Reads made while one is pending
-//! take the following keys in the order they were made. Enter and Tab read
+//! the register name after `q`, `Q` or `"`. Enter and Tab read
 //! as `'\n'` and `'\t'`. A register name must also be held with no modifier
-//! but Shift and name a valid register. The scroll wheel passes through and
-//! leaves the read pending. Any other key, a click or a paste ends the read
-//! and is swallowed.
+//! but Shift and name a valid register. The read waits in the `KeyRead`
+//! layer (`key_read.rs`).
 //!
 //! During `.` a command's or a callback's read waits for no key: it takes
 //! the next answer the replayed command recorded, and refuses when none is
 //! left (see `replay::DotReplay`).
 
-use std::collections::VecDeque;
-
 use hume_core::{CommandArg, Count};
 use hume_engine::pipeline::EngineView;
-use hume_engine::types::EditorMode;
 use hume_ops::register::{MACRO_REGISTER, is_valid_macro_register, is_valid_register_name};
-use hume_scripting::ScriptValue;
-use termina::event::{KeyCode, MouseEventKind};
+use hume_scripting::{CanonicalKey, ScriptValue};
+use termina::event::KeyCode;
 
 use super::super::commands::{self, PendingDispatch};
-use super::super::error::CommandError;
 use super::super::event::PendingWork;
-use super::super::paste_plan::PlannedPaste;
 use super::super::replay::{Answer, InputOpener, InputScope, PendingAnswer, ReplayRefusal};
 use super::super::{Editor, EditorState};
 use super::base::Prefix;
-use super::paste::PastedText;
-use super::stack::{InputEvent, Layer, LayerHandler, LayerRef, PasteHandler, PopupEviction};
+use super::key_read::{KeyRead, read_key};
 
 /// What the character read is for.
 enum CharThen {
@@ -85,6 +77,18 @@ impl CharRead {
             source: InputScope::default(),
         }
     }
+
+    /// The character `key` answers this read with, if it is one the read
+    /// takes.
+    pub(super) fn char_of(&self, key: CanonicalKey) -> Option<char> {
+        let ch = match key.code() {
+            KeyCode::Char(ch) => ch,
+            KeyCode::Enter => '\n',
+            KeyCode::Tab => '\t',
+            _ => return None,
+        };
+        fits(&self.then, ch, key.is_plain()).then_some(ch)
+    }
 }
 
 /// Reads the character the native command `pending` was dispatched
@@ -94,10 +98,8 @@ pub(in crate::editor) fn read_command_char(
     view: &EngineView,
     pending: PendingDispatch,
     opener: InputOpener,
-) -> Result<(), String> {
-    let name = pending.cmd.name().clone();
+) -> Result<(), ReplayRefusal> {
     read_interactive(state, view, CharThen::Dispatch(pending), opener)
-        .map_err(|refusal| format!("{name}: {refusal}"))
 }
 
 /// `on-next-char!`: calls `callback` with the next character, or with `#f`.
@@ -130,7 +132,7 @@ fn read_interactive(
     }
     let source = state.waiting_input(opener)?.take_scope();
     let read = CharRead { then, source };
-    read_char(state, view, read);
+    read_key(state, view, KeyRead::Char(read));
     Ok(())
 }
 
@@ -220,111 +222,6 @@ pub(in crate::editor) fn run_resolved(ed: &mut Editor, resolved: Resolved) -> Af
         })),
         Resolved::Call(call) => AfterRead::Call(call),
     }
-}
-
-/// The pending reads, oldest first: the next key goes to the front one.
-/// Never empty while the layer is on the stack.
-pub(in crate::editor) struct CharLayer {
-    reads: VecDeque<CharRead>,
-}
-
-impl Layer for CharLayer {
-    fn handler(&self) -> LayerHandler {
-        char_input
-    }
-    fn paste_handler(&self) -> PasteHandler {
-        end_reads_on_paste
-    }
-    fn mode(&self) -> Option<EditorMode> {
-        None
-    }
-    fn snapshot_mut(&mut self) -> Option<&mut super::PaneSnapshot> {
-        None
-    }
-    /// Leaves a mode's sticky popup (signature help) in place, as reading a
-    /// character doesn't leave the mode.
-    fn popup_eviction(&self) -> PopupEviction {
-        PopupEviction::LayerOnly
-    }
-    /// Ends every read still pending without a character. A script callback
-    /// hears `#f`. What a `"` read holds from before it is dropped.
-    fn tear_down(mut self: Box<Self>, state: &mut EditorState, _view: &EngineView) {
-        for read in self.reads.drain(..) {
-            if let Resolved::Call(call) = resolve(state, read, None) {
-                state.push_work(call);
-            }
-        }
-    }
-}
-
-/// Wait for a key to supply `read`'s character: the next one, or the one
-/// after those the reads already pending take, wherever their layer sits
-/// in the stack. A register or macro name read starts here directly.
-pub(in crate::editor) fn read_char(state: &mut EditorState, view: &EngineView, read: CharRead) {
-    match state.input.find_mut::<CharLayer>() {
-        Some(layer) => layer.reads.push_back(read),
-        None => {
-            let reads = VecDeque::from([read]);
-            state.push_layer(view, CharLayer { reads });
-        }
-    }
-}
-
-fn char_input(ed: &mut Editor, r: LayerRef, ev: InputEvent) {
-    let read = match ev {
-        InputEvent::Key(key) => {
-            let plain = key.is_plain();
-            match key.code() {
-                KeyCode::Char(ch) => Some((ch, plain)),
-                KeyCode::Enter => Some(('\n', plain)),
-                KeyCode::Tab => Some(('\t', plain)),
-                _ => None,
-            }
-        }
-        InputEvent::Mouse(mouse)
-            if matches!(
-                mouse.kind,
-                MouseEventKind::ScrollUp
-                    | MouseEventKind::ScrollDown
-                    | MouseEventKind::ScrollLeft
-                    | MouseEventKind::ScrollRight
-            ) =>
-        {
-            ed.fall_through(r, InputEvent::Mouse(mouse));
-            return;
-        }
-        InputEvent::Mouse(_) => None,
-    };
-    let layer = ed
-        .state
-        .input
-        .at_mut::<CharLayer>(r)
-        .expect("char_input runs for its own CharLayer");
-    let front = &layer.reads.front().expect("a CharLayer holds a read").then;
-    let Some((ch, _)) = read.filter(|&(ch, plain)| fits(front, ch, plain)) else {
-        ed.state.truncate_layers(&ed.view, r);
-        return;
-    };
-    let read = layer.reads.pop_front().expect("a CharLayer holds a read");
-    if layer.reads.is_empty() {
-        ed.state.truncate_layers(&ed.view, r);
-    }
-    let resolved = resolve(&mut ed.state, read, Some(ch));
-    if let AfterRead::Call(call) = run_resolved(ed, resolved) {
-        ed.state.push_work(call);
-    }
-}
-
-/// A paste supplies no character: it ends every pending read, as any other
-/// non-character input does, and pastes nothing.
-fn end_reads_on_paste(
-    state: &mut EditorState,
-    view: &EngineView,
-    r: LayerRef,
-    _text: PastedText,
-) -> Result<PlannedPaste, CommandError> {
-    state.truncate_layers(view, r);
-    Ok(PlannedPaste::NONE)
 }
 
 /// Whether `ch` completes a read for `then`: any character for a command or a

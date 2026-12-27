@@ -372,13 +372,27 @@ pub fn conceal_ranges_overlap<T: Copy + Ord>(a: ExclusiveRange<T>, b: ExclusiveR
     (a.start < b.end && b.start < a.end) || (a.is_empty() && a == b)
 }
 
+/// A letter drawn in place of one cluster of a buffer line, as a label over
+/// the text. Paint only: the cluster keeps its cell and its width, so the
+/// line's layout is the one it has without the label, and a cluster a
+/// conceal hides draws none.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct CellLabel {
+    /// Byte offset within the buffer line of the cluster the label covers.
+    pub at: ByteCol,
+    pub glyph: char,
+    /// Layered over the cluster's highlights and a selection it is in,
+    /// under a cursor on it.
+    pub scope: ScopeId,
+}
+
 // Decoration source
 
 /// One piece of per-line decoration data a [`DecorationSource`] can produce.
 /// A single query result covering every kind (highlight spans, virtual
-/// lines, inline inserts, line backgrounds, conceals), so a provider that
-/// wants to emit more than one kind (or a kind that varies by line) only
-/// implements one trait.
+/// lines, inline inserts, line backgrounds, conceals, labels), so a provider
+/// that wants to emit more than one kind (or a kind that varies by line)
+/// only implements one trait.
 pub enum Decoration {
     /// A byte range relative to the line start, plus the tier
     /// this span layers at. Tier is data here, not a per-provider property,
@@ -393,6 +407,7 @@ pub enum Decoration {
     /// Full-row background tint for the queried line.
     LineBg(ScopeId),
     Conceal(Conceal),
+    Label(CellLabel),
 }
 
 bitflags! {
@@ -407,20 +422,21 @@ bitflags! {
         const INLINE       = 0b0100;
         const LINE_BG      = 0b1000;
         const CONCEAL      = 0b1_0000;
+        const LABEL        = 0b10_0000;
     }
 }
 
 impl DecorationKinds {
     /// Kinds the paint stage queries in one pass (`style::rebuild_line_decorations`)
     /// (render-only, never consulted by layout).
-    pub const PAINT: Self = Self::HIGHLIGHT.union(Self::LINE_BG);
+    pub const PAINT: Self = Self::HIGHLIGHT.union(Self::LINE_BG).union(Self::LABEL);
     /// Kinds that shape a buffer line's display lines rather than paint over
     /// them.
     pub const LAYOUT: Self = Self::VIRTUAL_LINE.union(Self::INLINE).union(Self::CONCEAL);
 }
 
 /// A source of per-line decorations (highlight spans, virtual lines, inline
-/// inserts, line backgrounds, conceals). Called once per queried buffer line; the
+/// inserts, line backgrounds, conceals, labels). Called once per queried buffer line; the
 /// caller clears `out` before the first provider for each line (or per
 /// provider, when order matters), providers only append.
 ///
@@ -528,7 +544,7 @@ impl ProviderSet {
     /// `want`, the kind-routing chokepoint: the layout stage (`display_lines::DisplayLineMap`)
     /// queries `VIRTUAL_LINE` for a line's block and `INLINE | CONCEAL` in one
     /// pass for its format, the paint stage (`style::rebuild_line_decorations`)
-    /// queries `DecorationKinds::PAINT` (`HIGHLIGHT | LINE_BG`) in one pass, so
+    /// queries `DecorationKinds::PAINT` (`HIGHLIGHT | LINE_BG | LABEL`) in one pass, so
     /// no stage pays for a provider whose output it would discard.
     pub(crate) fn decoration_sources(
         &self,

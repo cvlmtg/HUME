@@ -180,6 +180,8 @@ Press `g` then a second key. Each names a destination: a place in the buffer or,
 | `g h` | `goto-line-start` |  | Go to line start |
 | `g l` | `goto-line-end` |  | Go to line end |
 | `g s` | `goto-first-nonblank` |  | Go to first non-blank on line |
+| `g w` + label | `goto-word` |  | Jump to a word on screen by the two letters shown over it |
+| `g W` + label | `add-selection-at-word` |  | Add a selection at a word on screen by the two letters shown over it |
 | `g f` / `g F` | `goto-next-function` / `goto-prev-function` |  | Next/previous function |
 | `g t` / `g T` | `goto-next-class` / `goto-prev-class` |  | Next/previous class or type |
 | `g a` / `g A` | `goto-next-argument` / `goto-prev-argument` |  | Next/previous argument |

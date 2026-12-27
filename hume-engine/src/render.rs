@@ -11,7 +11,7 @@ pub use hume_grid::{Canvas, clamp_rect_to_grid};
 use crate::builtins::fold_column::FoldStarts;
 use crate::display_lines::RenderDisplayLine;
 use crate::layout::PaneGeometry;
-use crate::providers::{FoldMark, GutterColumn, GutterCtx, GutterInputs, ProviderId};
+use crate::providers::{CellLabel, FoldMark, GutterColumn, GutterCtx, GutterInputs, ProviderId};
 use crate::theme::Theme;
 use crate::types::{
     CellContent, DisplayLineKind, EditorMode, Grapheme, PaintedSelections, ResolvedStyle, ScopeId,
@@ -217,13 +217,31 @@ fn compose_gutter(
     }
 }
 
+/// What the style stage resolved for one display line.
+#[derive(Copy, Clone)]
+pub(crate) struct LinePaint<'a> {
+    /// One style per grapheme of the display line, indexed from the display
+    /// line's own first grapheme.
+    pub styles: &'a [ResolvedStyle],
+    /// The buffer line's labels, sorted by byte, each drawn in place of its
+    /// cluster.
+    pub labels: &'a [CellLabel],
+}
+
+impl<'a> LinePaint<'a> {
+    /// `styles` with no label over them.
+    pub(crate) fn unlabelled(styles: &'a [ResolvedStyle]) -> Self {
+        Self {
+            styles,
+            labels: &[],
+        }
+    }
+}
+
 /// Render a single display line at `screen_row` into the frame grid.
 ///
 /// `rendered` bundles the display line and its graphemes with the text they
-/// index into (`texts`).
-///
-/// `styles` holds one style per grapheme of `rendered.display_line`, indexed
-/// from the display line's own first grapheme.
+/// index into (`texts`), and `paint` what the style stage resolved for it.
 ///
 /// `lane_widths` must already be populated by the caller (one entry per gutter
 /// column). Passed separately from `compose_ctx` because in the fused pipeline it lives
@@ -231,7 +249,7 @@ fn compose_gutter(
 /// creating a conflicting borrow.
 pub(crate) fn compose_display_line(
     rendered: &RenderDisplayLine<'_>,
-    styles: &[ResolvedStyle],
+    paint: LinePaint<'_>,
     screen_row: u16,
     lane_widths: &[u16],
     compose_ctx: &ComposeCtx,
@@ -281,7 +299,7 @@ pub(crate) fn compose_display_line(
 
     let line_graphemes = &graphemes[display_line.graphemes.start..display_line.graphemes.end];
 
-    for (g, style) in line_graphemes.iter().zip(styles) {
+    for (g, style) in line_graphemes.iter().zip(paint.styles) {
         let Some(draw) = cell_draw(g, texts) else {
             continue;
         };
@@ -336,6 +354,11 @@ pub(crate) fn compose_display_line(
             continue;
         }
 
+        let mut letter = [0; 4];
+        let draw = match crate::style::label_at(paint.labels, g) {
+            Some(label) => CellDraw::Run(label.glyph.encode_utf8(&mut letter)),
+            None => draw,
+        };
         match draw {
             CellDraw::Glyph(text) => {
                 if screen_x + g.width as u16 > right_edge {

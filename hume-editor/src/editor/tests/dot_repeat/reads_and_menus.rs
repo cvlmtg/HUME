@@ -26,7 +26,7 @@ fn dot_repeats_an_insert_binding_that_read_a_character() {
 
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "azello\nazorld\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     assert_eq!(ed.state.mode(), Mode::Normal);
 }
 
@@ -64,7 +64,7 @@ fn dot_answers_a_cancelled_read_with_false() {
     assert_eq!(ed.doc().text().to_string(), "zello\nworld\n");
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "zello\nzorld\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     assert!(
         !status(&ed).contains("reached during"),
         "got: {}",
@@ -83,7 +83,7 @@ fn reload_drops_a_pending_reads_hold_on_the_change() {
     );
     ed.execute_keymap_command("rd", Count::typed(1), false);
     ed.settle();
-    assert!(reading_char(&ed));
+    assert!(reading_key(&ed));
     ed.reset_config_state();
     ed.feed_key(key('d'));
     ed.feed_key(key('j'));
@@ -107,7 +107,7 @@ fn dot_repeats_a_repeatable_command_with_the_character_it_read() {
     assert_eq!(ed.doc().text().to_string(), "(z)ello\nworld\n");
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "(z)ello\n(z)orld\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn dot_repeats_characters_read_by_a_chained_callback() {
     assert_eq!(ed.doc().text().to_string(), "[z]ello\nworld\n");
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "[z]ello\n[z]orld\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
 }
 
 /// A read the body ends itself (here, by leaving Insert mode above it)
@@ -168,7 +168,7 @@ fn dot_refuses_a_read_the_recording_has_no_answer_for() {
     select_marked(&mut ed, "zello\n-[w]>orld\n");
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "zello\nzorld\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     assert!(
         status(&ed).contains("reached during `.`"),
         "got: {}",
@@ -204,7 +204,7 @@ fn dot_repeats_both_edits_of_two_queued_character_reads() {
     select_marked(&mut ed, "(z)ello\n-[w]>orld\n");
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "(z)ello\n(z)orld\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
 }
 
 /// The picker opens above the pending read, so it resolves first; `.`
@@ -238,7 +238,7 @@ fn dot_repeats_a_pick_and_a_character_read_from_one_binding() {
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "zef\nzyz\n");
     assert!(ed.state.input.picker().is_none());
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn dot_repeats_an_edit_a_binding_makes_after_starting_a_character_read() {
     select_marked(&mut ed, "xzello\n-[w]>orld\n");
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "xzello\nxzorld\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
 }
 
 #[test]
@@ -317,7 +317,7 @@ fn dot_skips_a_binding_whose_character_read_was_cancelled() {
     select_marked(&mut ed, "ahello\n-[w]>orld\n");
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "ahello\naworld\n");
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     assert_eq!(ed.state.mode(), Mode::Normal);
 }
 

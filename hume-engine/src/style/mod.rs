@@ -10,7 +10,7 @@ use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 
 use crate::display_lines::{DisplayLineMap, RenderDisplayLine};
-use crate::providers::{Decoration, ProviderSet, SyntaxSource};
+use crate::providers::{CellLabel, Decoration, ProviderSet, SyntaxSource};
 use crate::theme::Theme;
 use crate::types::{DisplayLine, EditorMode, Grapheme, PaintedSelections, ResolvedStyle};
 
@@ -28,6 +28,8 @@ pub struct StyleScratch {
     pub decorations: Vec<Decoration>,
     /// Sorted highlight intervals split by tier; built once per buffer line.
     pub tier_bufs: TierBufs,
+    /// The buffer line's labels, sorted by byte; built with `tier_bufs`.
+    pub labels: Vec<CellLabel>,
     /// Selection display-column spans for the current display line (all selections, including primary).
     pub sel_spans: Vec<(DisplayLineCol, DisplayLineCol)>,
     /// Display columns of each selection head on the current display line (all selections, including primary).
@@ -44,6 +46,7 @@ impl StyleScratch {
             styles: Vec::with_capacity(512),
             decorations: Vec::with_capacity(256),
             tier_bufs: TierBufs::default(),
+            labels: Vec::new(),
             sel_spans: Vec::new(),
             head_display_cols: Vec::new(),
             primary_head_display_col: None,
@@ -56,6 +59,19 @@ impl Default for StyleScratch {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The label of `labels`, a buffer line's sorted by byte, drawn over cell
+/// `g`: the one at the byte of a cell showing its own cluster. An inline
+/// insert at that byte and a conceal's text over it take none.
+pub(crate) fn label_at(labels: &[CellLabel], g: &Grapheme) -> Option<CellLabel> {
+    if !g.draws_its_cluster() {
+        return None;
+    }
+    let at = labels
+        .binary_search_by_key(&g.byte_range.start, |label| label.at)
+        .ok()?;
+    Some(labels[at])
 }
 
 /// What a display line's selection, cursor and cursorline tiers paint from.
@@ -254,10 +270,11 @@ pub(crate) fn style_display_line(
             | crate::types::CellContent::Replacement { .. } => {}
         }
 
-        // Tier 2e: the cell's own scope (inline inserts, conceal text). Layered
-        // after syntax/search/diagnostic/bracket highlights so a decoration's
-        // scope wins over whatever highlight tier would otherwise apply at
-        // this column, but still under selection/cursor tiers below.
+        // Tier 2e: the cell's own scope (inline inserts, conceal text).
+        // Layered after syntax/search/diagnostic/bracket highlights so a
+        // decoration's scope wins over whatever highlight tier would
+        // otherwise apply at this column, but still under the selection,
+        // label and cursor tiers below.
         if let Some(id) = g.scope {
             style = style.layer(theme.resolve(id));
         }
@@ -290,26 +307,36 @@ pub(crate) fn style_display_line(
         // The `is_primary_head` arm below is not folded into that gate's
         // condition: a primary head that fails it must stay bare, never fall
         // through to the span checks meant for the secondary case.
+        let mut span = None;
+        let mut head = None;
         if let Some((paint, primary_is_reverse)) = selection {
             let is_primary_head = scratch.primary_head_display_col == Some(g.display_col);
             let in_primary_span = scratch
                 .primary_sel_span
                 .is_some_and(|(s, e)| g.display_col >= s && g.display_col < e);
             if paint.cursor_is_block && scratch.head_display_cols.contains(&g.display_col) {
-                style = style.layer(cursor_cell_style(theme, paint.mode, is_primary_head));
+                head = Some(cursor_cell_style(theme, paint.mode, is_primary_head));
             } else if is_primary_head {
                 if primary_is_reverse && in_primary_span {
-                    style = style.layer(theme.ui().selection_primary);
+                    span = Some(theme.ui().selection_primary);
                 }
             } else if in_primary_span {
-                style = style.layer(theme.ui().selection_primary);
+                span = Some(theme.ui().selection_primary);
             } else if scratch
                 .sel_spans
                 .iter()
                 .any(|&(s, e)| g.display_col >= s && g.display_col < e)
             {
-                style = style.layer(theme.ui().selection);
+                span = Some(theme.ui().selection);
             }
+        }
+
+        // A label is read while it is drawn, so its scope layers over the
+        // selection its cell is in, whose colors would otherwise replace the
+        // label's. A cursor on the cell still paints over it.
+        let label = label_at(&scratch.labels, g).map(|label| theme.resolve(label.scope));
+        for layer in [span, label, head].into_iter().flatten() {
+            style = style.layer(layer);
         }
 
         scratch.styles[g_idx] = style;

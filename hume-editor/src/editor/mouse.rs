@@ -25,7 +25,7 @@
 use hume_core::PaneId;
 use hume_engine::display_lines::{BlockSlot, DisplayLineMap};
 use hume_engine::pane::{Pane, Viewport};
-use hume_engine::pipeline::{PaneHit, SeamHandle};
+use hume_engine::pipeline::{EngineView, PaneHit, SeamHandle};
 use hume_engine::scope_headers::PaneRow;
 use hume_grid::{Position, Rect};
 use hume_platform::terminal::MouseReporting;
@@ -55,6 +55,33 @@ pub(super) fn is_fresh_gesture(kind: MouseEventKind) -> bool {
         kind,
         MouseEventKind::Down(_) | MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
     )
+}
+
+/// One notch of the wheel: the pane it scrolls and which way.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct WheelScroll {
+    pub(super) pane: PaneId,
+    pub(super) down: bool,
+}
+
+/// The scroll `mouse` asks for: an up or down notch scrolls the pane under
+/// the pointer. `None` for any other event, a sideways notch included.
+///
+/// Unlike a click, a notch never moves focus: `focus_pane` exits Insert
+/// mode, and a stray notch over another pane must not be able to do that. A
+/// miss (statusline, tabline, a divider seam) has no pane to prefer over the
+/// focused one, so it scrolls that one instead of being a no-op like a
+/// click's own miss.
+pub(super) fn wheel_scroll(view: &EngineView, mouse: &MouseEvent) -> Option<WheelScroll> {
+    let down = match mouse.kind {
+        MouseEventKind::ScrollUp => false,
+        MouseEventKind::ScrollDown => true,
+        _ => return None,
+    };
+    let pane = view
+        .pane_hit(Position::new(mouse.column, mouse.row))
+        .map_or(view.focused_pane(), PaneHit::pane);
+    Some(WheelScroll { pane, down })
 }
 
 /// What a left-button drag in progress moves.
@@ -102,6 +129,10 @@ impl Editor {
     /// once every overlay above it has had a chance to swallow or fall
     /// through the event.
     pub(super) fn base_mouse(&mut self, mouse: MouseEvent) {
+        if let Some(scroll) = wheel_scroll(&self.view, &mouse) {
+            self.mouse_scroll(scroll);
+            return;
+        }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 // termina's MouseEvent::column is a terminal-absolute x
@@ -111,8 +142,6 @@ impl Editor {
                 // termina's MouseEvent::column is a terminal-absolute x
                 self.mouse_left_drag(mouse.column, mouse.row)
             }
-            MouseEventKind::ScrollUp => self.mouse_scroll(mouse.column, mouse.row, false),
-            MouseEventKind::ScrollDown => self.mouse_scroll(mouse.column, mouse.row, true),
             _ => {}
         }
     }
@@ -249,16 +278,7 @@ impl Editor {
 
     // ── Scroll ────────────────────────────────────────────────────────────────
 
-    fn mouse_scroll(&mut self, x: u16, y: u16, down: bool) {
-        // Unlike a click, a wheel notch never moves focus: `focus_pane`
-        // exits Insert mode, and a stray notch over another pane must not be
-        // able to do that. A miss (statusline, tabline, a divider seam) has
-        // no pane to prefer over the focused one, so it falls back there
-        // instead of being a no-op like a click's own miss.
-        let pid = self
-            .view
-            .pane_hit(Position::new(x, y))
-            .map_or(self.view.focused_pane(), PaneHit::pane);
+    fn mouse_scroll(&mut self, WheelScroll { pane: pid, down }: WheelScroll) {
         let scroll_lines = self.state.settings.mouse_scroll_lines;
         // The notch scrolls the pane the next frame draws, which a popup the
         // notch retired may have grown.

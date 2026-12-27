@@ -8,6 +8,7 @@ use crate::reveal::RevealedLines;
 use crate::scope_headers::{HeaderLayout, PaintedText, PaneRows, ScopeHeaderInputs};
 use crate::types::PaintedSelections;
 use hume_core::BufferId;
+use hume_rope::cluster::ClusterRange;
 use hume_rope::column::DisplayLineCol;
 use hume_rope::line::ContentLine;
 use ropey::Rope;
@@ -438,6 +439,28 @@ impl Pane {
         rows.painted(&mut body, &mut headers, horizontal_offset)
     }
 
+    /// The clusters a label can be drawn over on the body rows of `rows`,
+    /// laid out as [`Self::painted_text`] lays them out: each run of
+    /// consecutive clusters of one buffer line that the rows draw as
+    /// themselves, in text order. A cluster a conceal hides or draws other
+    /// text for is in none, nor is one an edge of the content area cuts.
+    pub fn label_runs(
+        &mut self,
+        rope: &Rope,
+        rows: &PaneRows,
+        inputs: DisplayLineInputs,
+    ) -> Vec<(ContentLine, ClusterRange)> {
+        let horizontal_offset = self.viewport.horizontal_offset;
+        let mut body = DisplayLineMap::framed(
+            rope,
+            &self.providers,
+            inputs,
+            horizontal_offset,
+            &mut self.line_store,
+        );
+        rows.label_runs(&mut body, horizontal_offset)
+    }
+
     /// The raw layout of `rope` in this pane, whose drawn layout `inputs`
     /// describe: `inputs` with every line revealed.
     pub fn raw_display_lines<'a>(
@@ -555,8 +578,7 @@ pub fn primary_head_line(selections: &PaintedSelections, rope: &Rope) -> Content
          pane.selections is out of sync with pane.buffer_id",
         rope.len_chars()
     );
-    // A cluster start lies below the text end, on a real content line.
-    ContentLine::new(hume_rope::lines::char_to_ropey_line(rope, head.offset()).index())
+    hume_rope::lines::cluster_line(rope, head)
 }
 
 #[cfg(test)]

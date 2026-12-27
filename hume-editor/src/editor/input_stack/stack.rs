@@ -6,7 +6,7 @@
 use std::any::Any;
 
 use hume_scripting::CanonicalKey;
-use termina::event::MouseEvent;
+use termina::event::{MouseEvent, MouseEventKind};
 
 use hume_core::{PaneId, Severity};
 use hume_engine::pipeline::EngineView;
@@ -40,6 +40,26 @@ pub(in crate::editor) struct LayerRef {
 pub(in crate::editor) enum InputEvent {
     Key(CanonicalKey),
     Mouse(MouseEvent),
+}
+
+impl InputEvent {
+    /// The turn of the scroll wheel this is, which a layer reading its next
+    /// key passes to the layers below.
+    pub(in crate::editor) fn wheel(&self) -> Option<&MouseEvent> {
+        match self {
+            Self::Mouse(
+                mouse @ MouseEvent {
+                    kind:
+                        MouseEventKind::ScrollUp
+                        | MouseEventKind::ScrollDown
+                        | MouseEventKind::ScrollLeft
+                        | MouseEventKind::ScrollRight,
+                    ..
+                },
+            ) => Some(mouse),
+            Self::Key(_) | Self::Mouse(_) => None,
+        }
+    }
 }
 
 /// The function that handles one event at a layer. A fn pointer rather than
@@ -95,7 +115,7 @@ pub(in crate::editor) trait Layer: Any {
     /// [`EditorState::take_layer`] sweeps it from above its target, seeing
     /// what is left: teardown of a mode layer is its cancel. A layer holding
     /// a script callback (`MenuLayer`, `DrawerLayer`, `PickerLayer`,
-    /// `PromptLayer`, a `CharLayer` read) queues its closing call here.
+    /// `PromptLayer`, a `KeyReadLayer` character read) queues its closing call here.
     fn tear_down(self: Box<Self>, _state: &mut EditorState, _view: &EngineView) {}
 
     /// The pane snapshot this layer restores on exit, so a text change can

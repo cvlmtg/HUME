@@ -16,7 +16,8 @@ use crate::providers::{
 use crate::reveal::RevealedLines;
 use crate::test_doubles::{ConcealSource, ScopeTable, VirtualLineBlock};
 use crate::test_support::{
-    at, bg, byte_range, dc, hidden, map, map_hiding, pane_inputs, replaced, theme_with,
+    at, bg, byte_range, concealed, dc, hidden, inserted, map, map_hiding, pane_inputs, replaced,
+    theme_with,
 };
 use crate::types::CellContent;
 use hume_core::Side;
@@ -520,9 +521,8 @@ struct Shown<'a> {
 }
 
 impl Shown<'_> {
-    /// What the pane paints of `rope`, laid out as the frame lays it out.
-    fn painted(&self, rope: &Rope, providers: &ProviderSet) -> PaintedText {
-        let inputs = DisplayLineInputs {
+    fn inputs(&self) -> DisplayLineInputs {
+        DisplayLineInputs {
             format: FormatKey {
                 buffer_tag: [0; 3],
                 wrap_mode: self.wrap,
@@ -532,7 +532,28 @@ impl Shown<'_> {
             hidden: HiddenLines::default(),
             content_width: crate::pipeline::ContentWidth::for_test(self.width),
             revealed: RevealedLines::default(),
-        };
+        }
+    }
+
+    /// `(line, first char, end char)` of each run of `rope` a label can be
+    /// drawn over, laid out as the frame lays it out.
+    fn label_runs(&self, rope: &Rope, providers: &ProviderSet) -> Vec<(usize, usize, usize)> {
+        let offset = dc(self.horizontal_offset);
+        let mut store = PaneLineStore::new();
+        let mut body = DisplayLineMap::framed(rope, providers, self.inputs(), offset, &mut store);
+        let rows = rows_of(&mut body, self.top, self.height, self.headers);
+        rows.label_runs(&mut body, offset)
+            .into_iter()
+            .map(|(line, run)| {
+                let chars = run.chars();
+                (line.index(), chars.start.index(), chars.end.index())
+            })
+            .collect()
+    }
+
+    /// What the pane paints of `rope`, laid out as the frame lays it out.
+    fn painted(&self, rope: &Rope, providers: &ProviderSet) -> PaintedText {
+        let inputs = self.inputs();
         let offset = dc(self.horizontal_offset);
         let mut store = PaneLineStore::new();
         let mut body = DisplayLineMap::framed(rope, providers, inputs.clone(), offset, &mut store);
@@ -540,6 +561,19 @@ impl Shown<'_> {
         let mut layout = HeaderLayout::default();
         let mut headers = layout.render_map(rope, providers, &inputs);
         rows.painted(&mut body, &mut headers, offset)
+    }
+}
+
+/// An unwrapped pane of `width` columns and `height` rows on the top of
+/// the text, with no header row.
+fn unwrapped(width: u16, height: u16, horizontal_offset: u32) -> Shown<'static> {
+    Shown {
+        wrap: WrapMode::None,
+        width,
+        height,
+        horizontal_offset,
+        top: top(0),
+        headers: ScopeHeaderInputs::NONE,
     }
 }
 
@@ -582,14 +616,7 @@ fn a_wrapped_line_is_painted_through_its_last_row_on_screen() {
 #[test]
 fn an_unwrapped_line_is_painted_inside_the_horizontal_window() {
     let rope = Rope::from_str(&"0123456789abcdefghij\n".repeat(3));
-    let shown = Shown {
-        wrap: WrapMode::None,
-        width: 5,
-        height: 2,
-        horizontal_offset: 4,
-        top: top(0),
-        headers: ScopeHeaderInputs::NONE,
-    };
+    let shown = unwrapped(5, 2, 4);
     let painted = shown.painted(&rope, &ProviderSet::new());
     assert_eq!(spans(&painted.body), [(0, 4, 9, 4, 9), (1, 25, 30, 4, 9)]);
     assert_eq!(
@@ -605,14 +632,7 @@ fn an_unwrapped_line_is_painted_inside_the_horizontal_window() {
 #[test]
 fn a_line_that_ends_left_of_the_window_is_not_painted() {
     let rope = Rope::from_str("ab\n0123456789\n");
-    let shown = Shown {
-        wrap: WrapMode::None,
-        width: 5,
-        height: 2,
-        horizontal_offset: 4,
-        top: top(0),
-        headers: ScopeHeaderInputs::NONE,
-    };
+    let shown = unwrapped(5, 2, 4);
     let painted = shown.painted(&rope, &ProviderSet::new());
     assert_eq!(spans(&painted.body), [(1, 7, 12, 4, 9)]);
 }
@@ -630,14 +650,7 @@ fn a_virtual_row_paints_no_text() {
         1,
         "V",
     )));
-    let shown = Shown {
-        wrap: WrapMode::None,
-        width: 10,
-        height: 2,
-        horizontal_offset: 0,
-        top: top(0),
-        headers: ScopeHeaderInputs::NONE,
-    };
+    let shown = unwrapped(10, 2, 0);
     let painted = shown.painted(&rope, &providers);
     assert_eq!(spans(&painted.body), [(0, 0, 4, 0, 3)]);
 
@@ -718,4 +731,105 @@ fn clip_keeps_the_painted_parts_of_a_range() {
             .map(|hull| (hull.start.index(), hull.end.index())),
         Some((0, 156))
     );
+}
+
+// ── Label runs ───────────────────────────────────────────────────────────────
+
+/// A line's text is one run, which its `\n` is no part of.
+#[test]
+fn each_line_drawn_whole_is_one_label_run() {
+    let rope = Rope::from_str("abcdef\nxy\n");
+    let runs = unwrapped(10, 2, 0).label_runs(&rope, &ProviderSet::new());
+    assert_eq!(runs, [(0, 0, 6), (1, 7, 9)]);
+}
+
+#[test]
+fn a_hidden_cluster_splits_the_label_run_around_it() {
+    let rope = Rope::from_str("abcdef\n");
+    let runs = unwrapped(10, 1, 0).label_runs(&rope, &concealed(vec![(0, vec![hidden(2, 4)])]));
+    assert_eq!(runs, [(0, 0, 2), (0, 4, 6)]);
+}
+
+#[test]
+fn a_conceal_s_text_is_in_no_label_run() {
+    let rope = Rope::from_str("abcdef\n");
+    let runs = unwrapped(10, 1, 0).label_runs(
+        &rope,
+        &concealed(vec![(0, vec![replaced(2, 4, "Z", None)])]),
+    );
+    assert_eq!(runs, [(0, 0, 2), (0, 4, 6)]);
+}
+
+/// A 5-column window scrolled 4 columns right draws chars 4..9 of each
+/// 20-char line.
+#[test]
+fn label_runs_stay_inside_the_horizontal_window() {
+    let rope = Rope::from_str(&"0123456789abcdefghij\n".repeat(2));
+    let runs = unwrapped(5, 2, 4).label_runs(&rope, &ProviderSet::new());
+    assert_eq!(runs, [(0, 4, 9), (1, 25, 30)]);
+}
+
+/// `漢` is two columns wide: scrolled one column right, the window's left
+/// edge cuts it and the run starts at `字`.
+#[test]
+fn a_wide_cluster_cut_by_the_left_edge_is_in_no_label_run() {
+    let rope = Rope::from_str("漢字ab\n");
+    let runs = unwrapped(10, 1, 1).label_runs(&rope, &ProviderSet::new());
+    assert_eq!(runs, [(0, 1, 4)]);
+}
+
+/// Line 0 heads the scope lines 2..=9 are in, so with line 4 at the top it
+/// is drawn on the header row. The runs are those of the three body rows
+/// under it: lines 5 to 7 at chars 4..9 of each 21-char line.
+#[test]
+fn label_runs_are_those_of_the_rows_under_the_header_rows() {
+    let rope = Rope::from_str(&"0123456789abcdefghij\n".repeat(12));
+    let table = ScopeTable::default().lines(2..=9, &[0]);
+    let shown = Shown {
+        wrap: WrapMode::None,
+        width: 5,
+        height: 4,
+        horizontal_offset: 4,
+        top: top(4),
+        headers: ScopeHeaderInputs {
+            source: Some(&table),
+            settings: SHOWN,
+        },
+    };
+    let runs = shown.label_runs(&rope, &ProviderSet::new());
+    assert_eq!(runs, [(5, 109, 114), (6, 130, 135), (7, 151, 156)]);
+}
+
+/// `漢` starts on the last of 3 columns, so the window's right edge cuts
+/// it and the run ends at `b`.
+#[test]
+fn a_wide_cluster_cut_by_the_right_edge_is_in_no_label_run() {
+    let rope = Rope::from_str("ab漢\n");
+    let runs = unwrapped(3, 1, 0).label_runs(&rope, &ProviderSet::new());
+    assert_eq!(runs, [(0, 0, 2)]);
+}
+
+/// The `H` inserted before `d` is no cluster of the line, and the run goes
+/// on past it.
+#[test]
+fn an_inline_insert_leaves_the_label_run_whole() {
+    let rope = Rope::from_str("abcdef\n");
+    let runs = unwrapped(10, 1, 0).label_runs(&rope, &concealed(vec![(0, vec![inserted(3, "H")])]));
+    assert_eq!(runs, [(0, 0, 6)]);
+}
+
+/// A 45-char line wraps into display lines of 10 chars at width 10: the
+/// three on screen are one run.
+#[test]
+fn a_label_run_carries_across_a_wrap() {
+    let rope = Rope::from_str(&format!("{}\n", &"0123456789".repeat(5)[..45]));
+    let shown = Shown {
+        wrap: WrapMode::Soft { width: 10 },
+        width: 10,
+        height: 3,
+        horizontal_offset: 0,
+        top: top(0),
+        headers: ScopeHeaderInputs::NONE,
+    };
+    assert_eq!(shown.label_runs(&rope, &ProviderSet::new()), [(0, 0, 30)]);
 }

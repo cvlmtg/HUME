@@ -7,7 +7,7 @@ use super::*;
 use crate::pane::{WhitespaceConfig, WrapMode};
 use crate::providers::{Conceal, DecorationSource};
 use crate::test_doubles::VirtualLineBlock;
-use crate::test_support::{at, co, dc, hidden, inserted, replaced};
+use crate::test_support::{at, co, concealed, dc, hidden, inserted, replaced};
 use crate::types::{CellContent, ScopeId};
 use hume_core::Side;
 use hume_rope::column::BufferLineCol;
@@ -96,18 +96,6 @@ fn with_counting_insert(
         calls: Rc::clone(&calls),
     }));
     (providers, calls)
-}
-
-/// A `ConcealSource` giving each listed line its conceals.
-fn concealed(lines: Vec<(usize, Vec<Conceal>)>) -> ProviderSet {
-    let mut providers = ProviderSet::new();
-    providers.add_decoration_source(Box::new(crate::test_doubles::ConcealSource::new(
-        lines
-            .into_iter()
-            .map(|(line, conceals)| (ContentLine::new(line), conceals))
-            .collect(),
-    )));
-    providers
 }
 
 /// Reconstruct the text a rendered display line puts on screen, cell by cell. Derived

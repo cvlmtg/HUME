@@ -133,7 +133,7 @@ HUME doesn't have the feature these color:
 - LSP deprecated/unnecessary diagnostic tags: `diagnostic.deprecated`, `diagnostic.unnecessary`
 - move- or conflict-specific diff styling: `diff.delta.moved`, `diff.delta.conflict`
 - snippets: `tabstop`
-- ruler columns, the soft-wrap indicator, virtual jump labels, and per-kind inlay hints: `ui.virtual.ruler`, `ui.virtual.wrap`, `ui.virtual.jump-label`, `ui.virtual.inlay-hint.parameter`, `ui.virtual.inlay-hint.type`
+- ruler columns, the soft-wrap indicator, and per-kind inlay hints: `ui.virtual.ruler`, `ui.virtual.wrap`, `ui.virtual.inlay-hint.parameter`, `ui.virtual.inlay-hint.type`
 
 HUME's interface works differently for these, so put the color in the listed alternative instead:
 

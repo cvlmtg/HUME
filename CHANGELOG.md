@@ -8,6 +8,7 @@
 - The hint that a language server is available to install goes away at the next key, and no longer counts as a warning in `:messages`.
 - `:edit-config` opens your `init.scm`.
 - The prompt to reload a file changed on disk no longer opens over the `|` line.
+- `g w` shows a two-letter label over every word on screen and jumps to the one you type. `g W` adds that word as a new selection.
 
 ## [0.25.0] - 2026-12-26
 

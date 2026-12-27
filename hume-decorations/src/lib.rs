@@ -1,11 +1,11 @@
 //! Script-writable decoration stores plus their concrete
 //! `hume_engine::providers` implementations: gutter signs, inlay hints,
 //! virtual lines, end-of-line text, bracket/search/diagnostic/extra
-//! highlights, line backgrounds, and conceals. `decorations` is the write half a
+//! highlights, line backgrounds, conceals, and labels. `decorations` is the write half a
 //! plugin's `set-signs!`/`set-inlay-hints!`/etc. populates, plus the
 //! `ChangeSet` remapping that keeps entries positioned through edits;
 //! `inline_decorations`/`virtual_lines`/`line_backgrounds`/`conceals`/
-//! `highlight_providers` are the read half, each a [`SharedSlot`] handle
+//! `labels`/`highlight_providers` are the read half, each a [`SharedSlot`] handle
 //! `hume-editor`'s per-frame sync writes into
 //! and a provider impl reads during render. Signs are read by
 //! `hume_engine`'s own [`SignColumn`], through a [`SignMap`].
@@ -20,6 +20,7 @@ mod conceals;
 pub mod decorations;
 mod highlight_providers;
 mod inline_decorations;
+mod labels;
 mod line_backgrounds;
 mod virtual_lines;
 
@@ -40,13 +41,16 @@ use rustc_hash::FxHashMap;
 
 use hume_engine::builtins::sign_column::{Sign, SignColumn, SignMap};
 use hume_engine::lock::SharedSlot;
-use hume_engine::providers::{Conceal, HighlightTier, InlineInsert, ProviderSet, VirtualLine};
+use hume_engine::providers::{
+    CellLabel, Conceal, HighlightTier, InlineInsert, ProviderSet, VirtualLine,
+};
 use hume_engine::types::ScopeId;
 use hume_rope::line::ContentLine;
 
 use conceals::{ConcealMap, TextConceals};
 use highlight_providers::{PaneHighlights, ScopedHighlighter, SharedHighlights};
 use inline_decorations::{InlineDecorationMap, InlineDecorationProvider};
+use labels::{LabelMap, PaneLabels};
 use line_backgrounds::{LineBgMap, TextLineBackgrounds};
 use virtual_lines::{PaneVirtualLines, VirtualLineMap};
 
@@ -71,6 +75,7 @@ pub struct PaneDecorationHandles {
     /// fed by `decorations.eol_text` instead of `inlay_hints`, so the two
     /// coexist on the same line without one clobbering the other.
     eol_text: InlineDecorationMap,
+    labels: LabelMap,
     text: TextDecorationHandles,
 }
 
@@ -138,6 +143,11 @@ impl PaneDecorationHandles {
     pub fn set_bracket(&self, highlight: Option<LineHighlight>) {
         self.highlights.bracket.set(highlight.into_iter().collect());
     }
+
+    /// The labels drawn over the pane's text, empty for a pane showing none.
+    pub fn set_labels(&self, by_line: FxHashMap<ContentLine, Vec<CellLabel>>) {
+        self.labels.set(by_line);
+    }
 }
 
 /// Read-only data accessors for `hume-editor`'s own test code, which
@@ -145,8 +155,8 @@ impl PaneDecorationHandles {
 /// per-line map) rather than what a viewport shows. Return cloned data, not
 /// the underlying [`SharedSlot`] handle. This mirrors the `test-util`-gated
 /// accessors on `DecorationStores` below, and lets the
-/// `inline_decorations`, `virtual_lines`, `line_backgrounds` and `conceals`
-/// handle types stay crate-private: nothing outside this crate needs the
+/// `inline_decorations`, `virtual_lines`, `line_backgrounds`, `conceals` and
+/// `labels` handle types stay crate-private: nothing outside this crate needs the
 /// handle type itself, only the data it holds at the moment of the read.
 #[cfg(any(test, feature = "test-util"))]
 impl PaneDecorationHandles {
@@ -192,12 +202,16 @@ impl PaneDecorationHandles {
     pub fn conceals(&self) -> FxHashMap<ContentLine, Vec<Conceal>> {
         self.text.conceals.read().clone()
     }
+
+    pub fn labels(&self) -> FxHashMap<ContentLine, Vec<CellLabel>> {
+        self.labels.read().clone()
+    }
 }
 
 /// Build every decoration-facing provider for a new pane and register them
 /// into `providers`: the sign-column gutter, bracket/search/diagnostic/extra
 /// highlight sources, inlay-hint and EOL-text decoration, virtual-line
-/// source, line-background tint, and conceal source, plus the [`PaneDecorationHandles`]
+/// source, label source, line-background tint, and conceal source, plus the [`PaneDecorationHandles`]
 /// bundle `hume-editor`'s per-frame sync writes into. Registers the sign
 /// column first: the caller must add its own (non-decoration) line-number
 /// gutter column right after, so the two columns render left-to-right in
@@ -214,6 +228,7 @@ pub fn build_providers(providers: &mut ProviderSet) -> PaneDecorationHandles {
     let inlay_hint_map: InlineDecorationMap = SharedSlot::new(FxHashMap::default());
     let eol_text_map: InlineDecorationMap = SharedSlot::new(FxHashMap::default());
     let virtual_line_map: VirtualLineMap = SharedSlot::new(FxHashMap::default());
+    let labels: LabelMap = SharedSlot::new(FxHashMap::default());
 
     providers.add_gutter_column(Box::new(SignColumn::new(signs.clone())));
 
@@ -238,6 +253,9 @@ pub fn build_providers(providers: &mut ProviderSet) -> PaneDecorationHandles {
     providers.add_decoration_source(Box::new(PaneVirtualLines {
         data: virtual_line_map.clone(),
     }));
+    providers.add_decoration_source(Box::new(PaneLabels {
+        data: labels.clone(),
+    }));
     let text = build_text_providers(providers);
 
     PaneDecorationHandles {
@@ -246,6 +264,7 @@ pub fn build_providers(providers: &mut ProviderSet) -> PaneDecorationHandles {
         inlay_hints: inlay_hint_map,
         virtual_lines: virtual_line_map,
         eol_text: eol_text_map,
+        labels,
         text,
     }
 }

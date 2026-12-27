@@ -79,12 +79,12 @@ fn editor_with_script(initial_state: &str, source: &str) -> Editor {
     ed
 }
 
-/// Whether the next key will be read as a character for a command or a
-/// script callback.
-fn reading_char(ed: &Editor) -> bool {
+/// Whether the next key will be read as a character or a label letter, for
+/// a command or a script callback.
+fn reading_key(ed: &Editor) -> bool {
     ed.state
         .input
-        .find::<crate::editor::input_stack::char::CharLayer>()
+        .find::<crate::editor::input_stack::KeyReadLayer>()
         .is_some()
 }
 
@@ -1132,10 +1132,10 @@ fn mouse_left_up(x: u16, y: u16) -> TerminalEvent {
     })
 }
 
-/// A wheel-scroll event at terminal-absolute `(x, y)`. `Editor::mouse_scroll`
+/// A wheel-scroll event at terminal-absolute `(x, y)`. `mouse::wheel_scroll`
 /// hit-tests these against the panes the last frame drew (`editor/mouse.rs`)
 /// to pick which pane to scroll. `down` picks the direction, matching
-/// `Editor::mouse_scroll`'s own `down: bool`.
+/// `WheelScroll::down`.
 fn mouse_wheel_at(x: u16, y: u16, down: bool) -> TerminalEvent {
     TerminalEvent::Mouse(MouseEvent {
         kind: if down {
@@ -1150,7 +1150,7 @@ fn mouse_wheel_at(x: u16, y: u16, down: bool) -> TerminalEvent {
 }
 
 /// [`mouse_wheel_at`] at `(0, 0)`. With no frame drawn it misses every pane
-/// and takes `mouse_scroll`'s focused-pane fallback; after one it lands on
+/// and takes `wheel_scroll`'s focused-pane fallback; after one it lands on
 /// the top-left pane.
 fn mouse_wheel(down: bool) -> TerminalEvent {
     mouse_wheel_at(0, 0, down)
@@ -2378,6 +2378,7 @@ mod frame_pacing;
 mod gc_rooting;
 mod geometry_replaces_caret;
 mod goto_revision;
+mod goto_word;
 mod horizontal_scroll_follow;
 mod increment;
 mod incremental_parse;

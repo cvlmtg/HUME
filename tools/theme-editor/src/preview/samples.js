@@ -68,6 +68,7 @@ export const RUST_SAMPLE = {
     { n: 47, t: [["/* a block comment", "comment.block"]] },
     { n: 48, t: [["   spanning two lines */", "comment.block"]] },
     { n: 49, t: [["// contains a stray ", "comment.line"], ["<200b>", "ui.virtual.invisible"], [" char", "comment.line"]] },
+    { n: 50, t: [["// ", "comment.line"], ["aa", "ui.virtual.jump-label"], ["mp to ", "comment.line"], ["ab", "ui.virtual.jump-label"], ["rds by ", "comment.line"], ["ac", "ui.virtual.jump-label"], ["bel", "comment.line"]] },
   ],
 };
 

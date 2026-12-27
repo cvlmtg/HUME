@@ -67,8 +67,9 @@ impl Editor {
     /// `self.scripting`).
     ///
     /// A native command dispatched without the operand it takes reads it
-    /// from the user first: the next key's character, or its prompt. During
-    /// `.` that read takes the recorded answer instead.
+    /// from the user first: the next key's character, its prompt, or a word
+    /// picked by its label. During `.` a character or a prompt takes the
+    /// recorded answer instead, and a label read is refused.
     ///
     /// Returns `false` when the command refused or failed, or its operand
     /// read was refused; `true` otherwise, including while it waits on its

@@ -1,12 +1,12 @@
 //! Per-frame sync of highlight/sign/inlay-hint/virtual-line/EOL-text/
-//! conceal/line-background decoration data from editor-authoritative stores
+//! conceal/line-background/label decoration data from editor-authoritative stores
 //! to the shared `Arc` buffers the engine's providers read during rendering.
 //! Driven by `prepare_frame`'s decoration syncs, and for the providers that
 //! change layout also by `Editor::settle_views` before each input.
 
 use std::cmp::Reverse;
 
-use hume_core::{BufferId, DiagSeverity, PaneId, Side};
+use hume_core::{BufferId, DiagSeverity, PaneId, PaneRef, Side};
 use hume_engine::interval_sweep::SpanSweep;
 use hume_engine::pipeline::{PaneSize, SettledRows};
 use hume_engine::scope_headers::PaintedText;
@@ -17,7 +17,7 @@ use super::Editor;
 use hume_decorations::{
     Anchored, ConcealEntry, ConcealEntrySpan, ExtraHighlightEntry, LineHighlight,
 };
-use hume_engine::providers::{Conceal, ConcealSpan, conceal_ranges_overlap};
+use hume_engine::providers::{CellLabel, Conceal, ConcealSpan, conceal_ranges_overlap};
 use hume_ops::pair::{matching_bracket, matching_bracket_beside};
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange, InclusiveRange};
@@ -324,6 +324,31 @@ impl Editor {
                 render.set_diagnostics(diag_spans);
                 render.text().set_extra(extra_spans);
             }
+        }
+    }
+
+    /// Write each pane's word labels to its own decoration handle: those of
+    /// the label read the next key goes to, on the pane it is for, and none
+    /// on any other pane. Called once per frame with the highlights, as
+    /// labels only paint.
+    pub(super) fn update_label_providers(&mut self, panes: &[PaintedPane<'_>]) {
+        let label_scope = self.view.registry.intern(ui_scopes::VIRTUAL_JUMP_LABEL);
+        let reads = self.state.input.find::<super::input_stack::KeyReadLayer>();
+        for p in panes {
+            let text = self.state.buffers.get(p.bid).text();
+            let labels =
+                reads.and_then(|reads| reads.labels_shown_in(PaneRef::new(p.bid, p.pid), text));
+            let mut by_line: rustc_hash::FxHashMap<ContentLine, Vec<CellLabel>> =
+                rustc_hash::FxHashMap::default();
+            for (cluster, glyph) in labels.into_iter().flat_map(|labels| labels.cells()) {
+                let (line, at) = text.columns().cluster_byte_position(cluster);
+                by_line.entry(line).or_default().push(CellLabel {
+                    at,
+                    glyph,
+                    scope: label_scope,
+                });
+            }
+            self.state.panes.entries[p.pid].render.set_labels(by_line);
         }
     }
 

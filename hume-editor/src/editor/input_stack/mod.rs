@@ -15,7 +15,8 @@
 //! `menu`, `completion`), `snapshot.rs` (pre-entry selection capture shared
 //! by `search`/`sift`), `paste.rs` (the paste action every layer's paste
 //! handler serves) and `list_row.rs` (a script's row display as a list row)
-//! are helpers, not layers.
+//! are helpers, not layers. `char.rs` and `word_label.rs` are the two reads
+//! the `key_read.rs` layer holds.
 
 mod list_row;
 mod paste;
@@ -31,6 +32,7 @@ pub(in crate::editor) mod completion;
 pub(in crate::editor) mod confirm;
 pub(in crate::editor) mod drawer;
 pub(in crate::editor) mod insert;
+pub(in crate::editor) mod key_read;
 pub(in crate::editor) mod menu;
 pub(in crate::editor) mod picker;
 pub(in crate::editor) mod popup;
@@ -38,6 +40,7 @@ pub(in crate::editor) mod prompt;
 pub(in crate::editor) mod search;
 pub(in crate::editor) mod shell_prompt;
 pub(in crate::editor) mod sift;
+pub(in crate::editor) mod word_label;
 
 pub(in crate::editor) use paste::PastedText;
 pub(in crate::editor) use placement::FocusedBox;
@@ -50,6 +53,7 @@ pub(in crate::editor) use completion::{BufferCompletionLayer, MinibufCompletionL
 pub(in crate::editor) use confirm::{ConfirmAction, ConfirmLayer, ConfirmPermit};
 pub(in crate::editor) use drawer::{DrawerLayer, DrawerRows};
 pub(in crate::editor) use insert::{InsertEntry, InsertLayer};
+pub(in crate::editor) use key_read::KeyReadLayer;
 pub(in crate::editor) use menu::MenuLayer;
 pub(in crate::editor) use picker::{PickerItem, PickerSession};
 // `PickerLayer` itself (as opposed to `PickerSession`, the payload every
@@ -65,3 +69,4 @@ pub(in crate::editor) use search::{SearchLayer, SearchOrigin, commit_search, pre
 pub(in crate::editor) use shell_prompt::open_shell_prompt;
 pub(in crate::editor) use sift::{SiftLayer, SiftReuse};
 pub(in crate::editor) use snapshot::PaneSnapshot;
+pub(in crate::editor) use word_label::read_command_word;

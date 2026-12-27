@@ -6,7 +6,7 @@
 //! and the caret, a popup's anchor and a mouse hit read through it which row
 //! shows what.
 
-use hume_rope::cluster::ClusterStart;
+use hume_rope::cluster::{ClusterRange, ClusterStart};
 use hume_rope::column::{ByteCol, DisplayLineCol};
 use hume_rope::grapheme::cluster_end;
 use hume_rope::line::ContentLine;
@@ -219,17 +219,10 @@ impl PaneRows {
     ) -> PaintedText {
         let mut painted = PaintedText::default();
         let width = u32::from(body.content_width());
-        let mut pos = self.body_top(body);
-        for _ in self.headers.len()..self.height {
-            if body.slot(pos).is_content() {
-                let cells = painted_cells(&body.render_display_line(pos), horizontal_offset, width);
-                extend_painted(&mut painted.body, pos.line, cells, body.rope());
-            }
-            let Some(next) = body.next(pos) else {
-                break;
-            };
-            pos = next;
-        }
+        self.for_each_body_line(body, |body, pos| {
+            let cells = painted_cells(&body.render_display_line(pos), horizontal_offset, width);
+            extend_painted(&mut painted.body, pos.line, cells, body.rope());
+        });
         for &line in self.headers.iter() {
             let pos = headers.first_content_display_line(line);
             // Header rows draw from column 0 whatever the pane's scroll.
@@ -241,6 +234,73 @@ impl PaneRows {
             extend_painted(&mut painted.headers, line, cells, headers.rope());
         }
         painted
+    }
+
+    /// [`crate::pane::Pane::label_runs`] over the body rows read through
+    /// `body`. `horizontal_offset` is the column at the content area's left
+    /// edge.
+    pub(crate) fn label_runs(
+        &self,
+        body: &mut DisplayLineMap<'_>,
+        horizontal_offset: DisplayLineCol,
+    ) -> Vec<(ContentLine, ClusterRange)> {
+        struct Run {
+            line: ContentLine,
+            first: ClusterStart,
+            last: ClusterStart,
+            bytes_end: ByteCol,
+        }
+        let right = horizontal_offset.advance_saturating(u32::from(body.content_width()));
+        let mut runs: Vec<Run> = Vec::new();
+        self.for_each_body_line(body, |body, pos| {
+            let rendered = body.render_display_line(pos);
+            for g in &rendered.graphemes[rendered.display_line.graphemes.clone()] {
+                let whole = horizontal_offset <= g.display_col
+                    && g.display_col.advance_saturating(u32::from(g.width)) <= right;
+                let Some(at) = g.pos.filter(|_| whole && g.draws_its_cluster()) else {
+                    continue;
+                };
+                match runs.last_mut() {
+                    Some(run) if run.line == pos.line && run.bytes_end == g.byte_range.start => {
+                        run.last = at;
+                        run.bytes_end = g.byte_range.end;
+                    }
+                    _ => runs.push(Run {
+                        line: pos.line,
+                        first: at,
+                        last: at,
+                        bytes_end: g.byte_range.end,
+                    }),
+                }
+            }
+        });
+        let text = body.rope().slice(..);
+        runs.into_iter()
+            .map(|run| {
+                let clusters = ClusterRange::through(text, run.first, run.last)
+                    .expect("a run's last cluster is not before its first");
+                (run.line, clusters)
+            })
+            .collect()
+    }
+
+    /// Calls `each` with every body row's display line that shows buffer
+    /// text, top row first.
+    fn for_each_body_line<'a>(
+        &self,
+        body: &mut DisplayLineMap<'a>,
+        mut each: impl FnMut(&mut DisplayLineMap<'a>, DisplayLinePos),
+    ) {
+        let mut pos = self.body_top(body);
+        for _ in self.headers.len()..self.height {
+            if body.slot(pos).is_content() {
+                each(body, pos);
+            }
+            let Some(next) = body.next(pos) else {
+                break;
+            };
+            pos = next;
+        }
     }
 
     /// What pane row `row` shows.

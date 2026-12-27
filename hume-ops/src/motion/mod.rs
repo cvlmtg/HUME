@@ -1,7 +1,8 @@
-use hume_editing::selection::{Selection, SelectionView};
+use hume_editing::selection::{Facing, Selection, SelectionView};
 use hume_editing::state::{EditState, Sought};
-use hume_rope::cluster::ClusterStart;
+use hume_rope::cluster::{ClusterRange, ClusterStart};
 
+use super::search::SearchDirection;
 use super::{LineEnd, MotionMode};
 
 /// Whether an f/t motion places the cursor on the found character or adjacent to it.
@@ -60,6 +61,25 @@ fn land(sel: SelectionView<'_>, mode: MotionMode, head: ClusterStart) -> Selecti
     }
 }
 
+/// `sel` landed on `span`, reached travelling in `direction`: the span
+/// itself in Move mode. In Extend mode the selection keeps its anchor and
+/// its head goes to the span's far edge, its last cluster going forward and
+/// its first going backward.
+pub(crate) fn land_on_span(
+    sel: SelectionView<'_>,
+    mode: MotionMode,
+    span: ClusterRange,
+    direction: SearchDirection,
+) -> Selection {
+    match mode {
+        MotionMode::Move => Selection::covering(span, Facing::Forward),
+        MotionMode::Extend => sel.selection().with_head(match direction {
+            SearchDirection::Forward => span.last(),
+            SearchDirection::Backward => span.start(),
+        }),
+    }
+}
+
 /// [`apply_motion`] for a one-step motion that searches for its target:
 /// `seek` returns `None` when the selection's target is not there, and the
 /// result is `None` when no selection found one. A selection that missed
@@ -87,6 +107,8 @@ pub use word::{
     cmd_select_next_uppercase_word, cmd_select_next_word, cmd_select_prev_uppercase_word,
     cmd_select_prev_word,
 };
+mod word_jump;
+pub use word_jump::{WordLabels, add_selection_at_word, goto_word};
 mod paragraph;
 pub(crate) use paragraph::paragraph_at;
 pub use paragraph::{cmd_goto_next_paragraph, cmd_goto_prev_paragraph};

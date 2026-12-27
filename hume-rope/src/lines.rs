@@ -56,6 +56,12 @@ pub fn char_to_ropey_line(rope: &Rope, char_pos: CharOffset) -> RopeyLine {
     RopeyLine::new(rope.char_to_line(char_pos.index()))
 }
 
+/// The line `at` is on: a content line, since a cluster starts below the
+/// text's end.
+pub fn cluster_line(rope: &Rope, at: ClusterStart) -> ContentLine {
+    ContentLine::new(char_to_ropey_line(rope, at.offset()).index())
+}
+
 /// Index of the last ropey line (the phantom trailing line, under the
 /// trailing-newline invariant). Use when a position must stay addressable up
 /// to ropey's own last line, not just the last line with real content.
@@ -760,6 +766,13 @@ pub fn indent_depth(rope: &Rope, line: RopeyLine, tab_width: u8) -> u8 {
 pub fn char_to_line_byte(rope: &Rope, char_pos: CharOffset) -> (RopeyLine, ByteCol) {
     let (_, line, byte_col) = char_to_byte_point(rope, char_pos);
     (line, byte_col)
+}
+
+/// [`char_to_line_byte`] for a cluster start, whose line is a content line
+/// ([`cluster_line`]).
+pub fn cluster_line_byte(rope: &Rope, at: ClusterStart) -> (ContentLine, ByteCol) {
+    let (line, byte_col) = char_to_line_byte(rope, at.offset());
+    (ContentLine::new(line.index()), byte_col)
 }
 
 /// [`char_to_line_byte`] with the absolute byte offset ahead of it: a

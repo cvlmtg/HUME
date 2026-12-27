@@ -13,6 +13,7 @@ use hume_ops::motion::ParsedElements;
 use hume_ops::pair::ParsedStrings;
 use hume_ops::search::SearchDirection;
 use hume_ops::{LineEnd, MotionMode, WordCtx};
+use hume_rope::cluster::ClusterRange;
 use hume_treesitter::textobjects::{Direction, ObjectKind, ObjectSpan};
 
 // ── Native command target shape ──────────────────────────────────────────────
@@ -77,6 +78,10 @@ pub(in crate::editor) type PaneTextCmdFn = fn(
     &str,
 ) -> Result<(), CommandError>;
 
+/// Function pointer for an [`EditorCmdBody::PaneWord`] body: the selections
+/// once the user picked a word of their text by its label.
+pub(in crate::editor) type PickedWordFn = fn(EditState, ClusterRange, MotionMode) -> EditState;
+
 /// The prompt a [`EditorCmdBody::PaneText`] command opens to read its text
 /// operand when dispatched without one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +118,7 @@ pub(in crate::editor) enum EditorCmdBody {
     FocusedPaste(PasteCmdFn),
     PaneChar(PaneCharCmdFn),
     PaneText(PaneTextCmdFn, TextPrompt),
+    PaneWord(PickedWordFn),
 }
 
 // ── Command metadata for dispatch bookkeeping ────────────────────────────────
@@ -198,10 +204,10 @@ pub(in crate::editor) struct CmdMeta {
     /// `goto-next-<kind>`).
     pub aligns_view: bool,
     /// Whether only a key may run this command, so a script's `call!`
-    /// refuses it. `true` only for `repeat-last-action`: replaying a change
-    /// needs the script host, which a `call!` from Scheme runs inside, so
-    /// the replay waits for the end of the keypress and would run after the
-    /// script's own later calls.
+    /// refuses it. `true` for a command whose effect lands after its
+    /// dispatch returns, so after the script's own later calls. Each such
+    /// command states its reason where it is registered
+    /// (`registry/defaults/`).
     pub key_only: bool,
 }
 

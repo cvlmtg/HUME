@@ -17,7 +17,7 @@ struct Outcome {
     minibuf: Option<String>,
     picker_query: Option<String>,
     popup: bool,
-    reading_char: bool,
+    reading_key: bool,
     queued_calls: usize,
 }
 
@@ -32,7 +32,7 @@ fn outcome(ed: &Editor) -> Outcome {
             .map(|mb| mb.line().text().to_owned()),
         picker_query: ed.state.input.picker().map(|p| p.query().to_string()),
         popup: ed.state.input.popup().is_some(),
-        reading_char: reading_char(ed),
+        reading_key: reading_key(ed),
         queued_calls: pending_calls(ed).len(),
     }
 }
@@ -178,7 +178,7 @@ fn paste_text_ends_a_pending_character_read_like_a_paste() {
         |ed| ed.execute_keymap_command("read", Count::typed(1), false),
         "xyz",
     );
-    assert!(!scripted.reading_char);
+    assert!(!scripted.reading_key);
     assert_eq!(scripted.queued_calls, 1, "the read's callback, with #f");
     assert_eq!(doc_text(&scripted), "hello\n");
     assert_eq!(scripted, pasted);
@@ -277,10 +277,7 @@ fn paste_text_from_a_repeatable_bindings_char_callback_replays_the_read_char() {
     select_marked(&mut ed, "xxhel-[l]>o\n");
     ed.feed_key(key('.'));
     ed.settle();
-    assert!(
-        !reading_char(&ed),
-        "the recorded character answers the read"
-    );
+    assert!(!reading_key(&ed), "the recorded character answers the read");
     assert_eq!(ed.doc().text().to_string(), "xxhelxxlo\n");
 }
 

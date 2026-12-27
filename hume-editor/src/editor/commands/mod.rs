@@ -431,6 +431,7 @@ mod typed_buffer;
 mod typed_file;
 mod typed_misc;
 mod typed_settings;
+mod word_jump;
 
 pub(super) use comment::*;
 pub(super) use edit::*;
@@ -450,6 +451,7 @@ pub(super) use typed_buffer::*;
 pub(super) use typed_file::*;
 pub(super) use typed_misc::*;
 pub(super) use typed_settings::*;
+pub(super) use word_jump::*;
 
 // insert_session.rs's other items are re-exported privately above (visible
 // only within `commands` and its descendants: every other `mod` in this
@@ -459,7 +461,9 @@ pub(super) use typed_settings::*;
 // ARE called directly by `dispatch.rs`, `replay/`, `input_stack/`,
 // `host_impl/`, `editor/mod.rs`, and the `editor::tests` tree; they need
 // `pub(in editor)` breadth.
-pub(in crate::editor) use collect::{collect_operand, finish_text_operand, run_collected};
+pub(in crate::editor) use collect::{
+    NoRead, collect_operand, finish_text_operand, run_collected, run_picked,
+};
 pub(in crate::editor) use insert_session::{
     arm_autoindent, autoindent_owned, end_insert_session, tear_down_insert,
 };
@@ -472,7 +476,7 @@ pub(in crate::editor) use pipe::{apply_pipe_output, cmd_cancel_pipe, cmd_pipe};
 use pipeline::MissingOperand;
 pub(in crate::editor) use pipeline::{
     BoundCommand, CommandOutcome, FocusedBindError, Missing, NativeBody, PendingDispatch,
-    report_arg_error, run, run_body, step_paste_commit,
+    PendingWord, report_arg_error, run, run_body, step_paste_commit,
 };
 pub(in crate::editor) use target::{CommandPane, FocusedPane, TargetError, shown_through};
 

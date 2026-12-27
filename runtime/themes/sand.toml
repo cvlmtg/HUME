@@ -38,6 +38,7 @@
 # hiding in source is exactly what this has to catch the eye for.
 "ui.virtual.invisible" = { fg = "brown", bg = "red" }
 "ui.virtual.inlay-hint" = { fg = "muted" }
+"ui.virtual.jump-label" = { fg = "gold", bg = "brown", modifiers = [ "bold" ] }
 "diagnostic.error" = { fg = "red", modifiers = [ "underlined" ] }
 "diagnostic.warning" = { fg = "sand", modifiers = [ "underlined" ] }
 "diagnostic.info" = { fg = "blue", modifiers = [ "underlined" ] }

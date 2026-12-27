@@ -642,11 +642,12 @@ impl Editor {
                 self.debounce_viewport_change(pid);
             }
         }
-        // Highlights and line tints only affect painting, so they sync after
-        // the scroll from a fresh snapshot of the final viewport and its
-        // header rows.
+        // Highlights, labels and line tints only affect painting, so they
+        // sync after the scroll from a fresh snapshot of the final viewport
+        // and its header rows.
         let panes = self.painted_panes(&sizes, &pane_rows);
         self.update_highlight_providers(&panes);
+        self.update_label_providers(&panes);
         self.update_line_bg_providers(&panes);
         drop(panes);
         // Render draws the rows this pass settled, so it walks no scope

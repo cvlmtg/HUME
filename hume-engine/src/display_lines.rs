@@ -555,7 +555,8 @@ impl<'a> DisplayLineMap<'a> {
                 // another kind is a provider bug: ignored, not a panic.
                 Decoration::Highlight { .. }
                 | Decoration::VirtualLine(_)
-                | Decoration::LineBg(_) => {}
+                | Decoration::LineBg(_)
+                | Decoration::Label(_) => {}
             }
         }
         // A provider declaring both INLINE and CONCEAL still answers a

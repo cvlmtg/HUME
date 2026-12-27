@@ -276,9 +276,9 @@ Use `(call! ...)` to run other commands from a plugin:
     (call! "collapse-selection" pane)))
 ```
 
-`call!` runs any editor command, built in or defined by a script, and any [script function](#script-functions). The exceptions are `repeat-last-action` and `pipe`, which run only from a key. It activates the target's plugin on demand.
+`call!` runs any editor command, built in or defined by a script, and any [script function](#script-functions). The exceptions are `repeat-last-action`, `pipe`, `goto-word` and `add-selection-at-word`, which run only from a key. It activates the target's plugin on demand.
 
-To run a command the way pressing its key does, use [`run-command-as-key!`](../reference/plugin-api/commands.md#commands) instead. It runs `repeat-last-action` and `pipe` too, and a command that takes a character or a pattern asks the user for it. The command runs once your code has returned, not during the call.
+To run a command the way pressing its key does, use [`run-command-as-key!`](../reference/plugin-api/commands.md#commands) instead. It runs those four too, and a command that takes a character or a pattern asks the user for it. The command runs once your code has returned, not during the call.
 
 A built-in command needs a pane to run on, so `call!` of one raises while `init.scm` and the plugins loaded at startup run. Call it from a key binding, a hook or a command.
 

@@ -149,10 +149,10 @@ fn r_then_char_replaces_every_grapheme_in_selection() {
     let mut ed = editor_from("-[hell]>o\n");
 
     ed.handle_key(key('r'));
-    assert!(reading_char(&ed), "'r' reads the next key");
+    assert!(reading_key(&ed), "'r' reads the next key");
 
     ed.handle_key(key('x'));
-    assert!(!reading_char(&ed), "the replacement char ends the read");
+    assert!(!reading_key(&ed), "the replacement char ends the read");
     assert_eq!(state(&ed), "-[xxxx]>o\n");
 }
 
@@ -163,7 +163,7 @@ fn r_then_esc_cancels_without_side_effects() {
     // Esc ends the read.
     ed.handle_key(key_esc());
 
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     assert_eq!(
         state(&ed),
         "-[hell]>o\n",
@@ -177,10 +177,10 @@ fn r_then_esc_cancels_without_side_effects() {
 fn f_then_esc_cancels_without_side_effects() {
     let mut ed = editor_from("-[h]>ello a\n");
     ed.handle_key(key('f'));
-    assert!(reading_char(&ed), "'f' reads the next key");
+    assert!(reading_key(&ed), "'f' reads the next key");
     ed.handle_key(key_esc());
 
-    assert!(!reading_char(&ed), "Esc ends the read");
+    assert!(!reading_key(&ed), "Esc ends the read");
     assert!(ed.state.last_find.is_none(), "no find recorded");
     assert_eq!(
         state(&ed),
@@ -198,7 +198,7 @@ fn r_then_enter_replaces_with_newline() {
     let mut ed = editor_from("-[h]>ello\n");
     ed.handle_key(key('r'));
     ed.handle_key(key_enter());
-    assert!(!reading_char(&ed), "Enter ends the read");
+    assert!(!reading_key(&ed), "Enter ends the read");
     assert_eq!(state(&ed), "-[\n]>ello\n");
 }
 
@@ -220,7 +220,7 @@ fn r_then_tab_replaces_with_tab() {
     let mut ed = editor_from("-[h]>ello\n");
     ed.handle_key(key('r'));
     ed.handle_key(key_tab());
-    assert!(!reading_char(&ed), "Tab ends the read");
+    assert!(!reading_key(&ed), "Tab ends the read");
     assert_eq!(state(&ed), "-[\t]>ello\n");
 }
 
@@ -233,7 +233,7 @@ fn f_then_enter_is_accepted_but_never_matches() {
     let mut ed = editor_from("-[h]>ello\n");
     ed.handle_key(key('f'));
     ed.handle_key(key_enter());
-    assert!(!reading_char(&ed), "Enter ends the read");
+    assert!(!reading_key(&ed), "Enter ends the read");
     assert_eq!(
         state(&ed),
         "-[h]>ello\n",

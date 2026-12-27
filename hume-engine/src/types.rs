@@ -109,6 +109,21 @@ pub(crate) enum CursorStop {
 }
 
 impl Grapheme {
+    /// Whether the cell draws its own cluster, which a label can be drawn
+    /// over: not a stand-in glyph, an inline insert or a conceal's text.
+    pub(crate) fn draws_its_cluster(&self) -> bool {
+        match self.content {
+            CellContent::Grapheme { .. } => true,
+            CellContent::Whitespace { .. }
+            | CellContent::TabFill
+            | CellContent::Placeholder { .. }
+            | CellContent::WidthContinuation
+            | CellContent::Empty
+            | CellContent::Virtual { .. }
+            | CellContent::Replacement { .. } => false,
+        }
+    }
+
     /// An exhaustive match, so a new `CellContent` variant forces a decision.
     pub(crate) fn cursor_stop(&self) -> CursorStop {
         match self.content {

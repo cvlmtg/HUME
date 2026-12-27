@@ -15,7 +15,7 @@ use regex_cursor::regex_automata::Match;
 use regex_cursor::{Input, RopeyCursor, engines::meta::Regex};
 use ropey::{Rope, RopeSlice};
 
-use hume_editing::selection::{Facing, Selection, SelectionView};
+use hume_editing::selection::{Selection, SelectionView};
 use hume_editing::state::EditState;
 use hume_editing::text::BufferText;
 use hume_editing::word::{CharClass, WordChars};
@@ -24,6 +24,7 @@ use hume_rope::grapheme::prev_str_boundary;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 
 use crate::MotionMode;
+use crate::motion::land_on_span;
 
 /// Direction for `search-forward` / `search-backward` and `search-next` / `search-prev`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -536,16 +537,7 @@ impl MatchScan<'_> {
             };
         }
 
-        let span = last_match?;
-        let new_sel = match self.mode {
-            // Keep the anchor, move the head to the match edge that faces
-            // the search direction.
-            MotionMode::Extend => sel.selection().with_head(match self.direction {
-                SearchDirection::Forward => span.last(),
-                SearchDirection::Backward => span.start(),
-            }),
-            MotionMode::Move => Selection::covering(span, Facing::Forward),
-        };
+        let new_sel = land_on_span(sel, self.mode, last_match?, self.direction);
         Some((new_sel, any_wrapped))
     }
 

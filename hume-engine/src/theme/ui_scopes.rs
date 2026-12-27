@@ -107,6 +107,10 @@ pub const VIRTUAL_WHITESPACE: &str = "ui.virtual.whitespace";
 /// `UiScopes`'s eagerly pre-resolved styles.
 pub const VIRTUAL_INLAY_HINT: &str = "ui.virtual.inlay-hint";
 pub const VIRTUAL_INVISIBLE: &str = "ui.virtual.invisible";
+/// The letters `goto-word` draws over the words it can jump to. Resolved in
+/// `hume-editor/src/editor/decoration_providers.rs`, as
+/// [`VIRTUAL_INLAY_HINT`] is.
+pub const VIRTUAL_JUMP_LABEL: &str = "ui.virtual.jump-label";
 
 /// Every virtual-text name above, in the theme editor catalog's "Virtual"
 /// display order (not `compute_ui`'s own field order).
@@ -116,4 +120,5 @@ pub const VIRTUAL: &[&str] = &[
     VIRTUAL_WHITESPACE,
     VIRTUAL_INLAY_HINT,
     VIRTUAL_INVISIBLE,
+    VIRTUAL_JUMP_LABEL,
 ];

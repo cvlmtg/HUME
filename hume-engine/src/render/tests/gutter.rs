@@ -72,7 +72,7 @@ fn gutter_text_wider_than_column_is_truncated_not_bled_into_content() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
         &render_display_line(&dls[0], &graphemes, "X"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,
@@ -147,7 +147,7 @@ fn gutter_overflow_does_not_bleed_into_neighbouring_pane() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
         &render_display_line(&dls[0], &graphemes, "X"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,
@@ -272,7 +272,7 @@ fn second_column_leftover_is_painted_and_next_column_starts_on_boundary() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
         &render_display_line(&dls[0], &graphemes, "X"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,
@@ -375,7 +375,7 @@ fn gutter_wider_than_pane_does_not_bleed_past_the_pane_right_edge() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
         &render_display_line(&dls[0], &graphemes, "X"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,
@@ -482,7 +482,7 @@ fn owned_gutter_icon_renders_identically_to_static_one() {
         let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
         compose_display_line(
             &render_display_line(&dls[0], &graphemes, "X"),
-            &styles,
+            crate::render::LinePaint::unlabelled(&styles),
             0,
             &lane_widths,
             &ctx,
@@ -593,7 +593,7 @@ fn gutter_column_reads_rope_via_ctx() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
         &render_display_line(&dls[0], &graphemes, "X"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,

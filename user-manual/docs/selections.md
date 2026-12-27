@@ -156,6 +156,7 @@ The everyday ways to get several, and to get back to one:
 - **Every match inside a region:** select the region (`x` for a line, `m i p` for a paragraph, `%` for the buffer), then press `s` and type a pattern. See [Sift within](#sift-within-s).
 - **One per line:** select several lines, then `S`.
 - **A column of cursors:** `C` adds a copy of each selection on the line below. Press it again, or give it a count, for more lines.
+- **Words you pick:** `g W` shows two letters over every word on screen. Type the two letters of a word to add it as a selection.
 - **Back to one:** `,` keeps the primary selection and drops the others.
 
 <div class="key-demo">
@@ -171,6 +172,7 @@ The everyday ways to get several, and to get back to one:
 | Sift within selection | `s` | Enter a regex pattern; each selection is narrowed to its sub-matches. Start it with `!/` to split at the matches instead, `k/` to keep the selections holding a match, `k!/` to keep the others |
 | Split on newlines | `S` | Split multi-line selections into one selection per line |
 | Copy to next line | `C` | Add a copy of each selection on the line below, at the same columns. No text is copied |
+| Add a word | `g W` + label | Add the word under that label as a selection, and make it the primary. See [Jump to a word on screen](moving-around.md#jump-to-a-word-on-screen) |
 | Trim whitespace | `_` | Shrink each selection so it starts and ends on non-whitespace; the text is unchanged. A selection of only whitespace is dropped, unless all of them are: then each becomes a cursor |
 | Keep primary | `,` | Remove all selections except the primary |
 | Remove primary | `Ctrl-,` | Remove the primary selection, promote next (kitty only) |
@@ -237,9 +239,9 @@ Flip a selection to grow it from its other end: after `Ctrl-e` the head is where
 
 `m u` brings back selections you built and then lost to a later change: a set of lines, several cursors, a text object, a drag. It restores every selection, not just the primary one.
 
-- **Selection commands**, such as `x`, `%`, `C`, `,`, `s`, `*` or a text object, save the selections they leave.
+- **Selection commands**, such as `x`, `%`, `C`, `g W`, `,`, `s`, `*` or a text object, save the selections they leave.
 - **Extending**, in Extend mode or with a `Ctrl` key, updates the selections it started from. A run of extensions is saved once, and so is a mouse drag.
-- **Moving around** saves nothing: a motion such as `j`, `w` or `f`, a search with `/`, `?` or `n`, a click, scrolling or the jump list.
+- **Moving around** saves nothing: a motion such as `j`, `w` or `f`, a jump with `g w`, a search with `/`, `?` or `n`, a click, scrolling or the jump list.
 
 After you move away, the first `m u` returns to the selections you last saved, and each further one steps back. A count steps back that many (`3 m u`). Saving new selections after stepping back drops the ones `m U` would have returned to.
 

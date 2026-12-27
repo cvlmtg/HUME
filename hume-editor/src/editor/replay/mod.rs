@@ -1151,9 +1151,9 @@ impl EditorState {
     /// The check an interactive input that resolves on a later key (a read,
     /// a picker, a prompt, a menu, a command's text prompt, the `:` line)
     /// passes before it opens, minting the [`WaitingInput`] its layer holds.
-    /// During `.` a read, picker, prompt, menu or text prompt takes its
-    /// recorded answer instead, and the `:` line is never answered, so
-    /// reaching this during replay refuses.
+    /// During `.` a character read, picker, prompt, menu or text prompt
+    /// takes its recorded answer instead, and a label read and the `:` line
+    /// are never answered, so reaching this during replay refuses.
     ///
     /// Opens the [`AnswerTicket`] its answer records under, in the running
     /// [`RecordingScope`]'s slot, when that scope is a repeatable command's

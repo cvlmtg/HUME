@@ -144,7 +144,7 @@ impl Editor {
     ///   `:e`/`:b`/`:checktime` can still open one, since the `:` line's
     ///   Confirm truncates the `Command` layer before running the command body.
     /// - No modal layer above `Base` ([`Layer::is_modal`]): a picker, a menu,
-    ///   a character read and the `|` line each own the next key,
+    ///   a character or label read and the `|` line each own the next key,
     ///   and a second confirm would replace an unanswered one.
     ///   `Editor::enter_buffer_disk_check` already retires a confirm for a
     ///   buffer focus left, so for a confirm this only guards against a

@@ -20,7 +20,7 @@ fn fn_fold() -> Fold {
     fold(0, 3, true)
 }
 
-fn fold(first: usize, last: usize, shows_last: bool) -> Fold {
+pub(super) fn fold(first: usize, last: usize, shows_last: bool) -> Fold {
     Fold::new(ContentLine::new(first), ContentLine::new(last), shows_last)
         .expect("the region hides a line")
 }
@@ -48,7 +48,7 @@ fn close_in(ed: &mut Editor, pid: PaneId, folds: &[Fold]) {
 }
 
 /// Close `folds` in the focused pane.
-fn close(ed: &mut Editor, folds: &[Fold]) {
+pub(super) fn close(ed: &mut Editor, folds: &[Fold]) {
     close_in(ed, ed.view.focused_pane(), folds);
 }
 

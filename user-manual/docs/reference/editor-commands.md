@@ -16,7 +16,7 @@ Scheme runs the commands on this page with `call!`, as it runs a plugin's:
 (call! "move-left" pane)
 ```
 
-`call!` works for any editor command, built in or defined by a script, except `repeat-last-action` and `pipe`. Those two run only from a key: calling them from Scheme raises an error.
+`call!` works for any editor command, built in or defined by a script, except `repeat-last-action`, `pipe`, `goto-word` and `add-selection-at-word`. Those run only from a key: calling them from Scheme raises an error.
 
 Every command on this page needs a pane value; a buffer value (from `(buffers)`, or a hook about a buffer) is refused. Most of them act on that pane even when it isn't focused, as long as it is still open and still shows the same buffer. These need the focused pane:
 
@@ -64,6 +64,7 @@ Move the cursor or selection.
 | `goto-prev-tag` | `g X` | Select the previous tag pair (element). |
 | `goto-prev-test` | `g U` | Select the previous unit test. |
 | `goto-prev-value` | `g V` | Select the previous array/tuple/struct value. |
+| `goto-word` | `g w` + label | Select a word on screen, picked by the two letters shown over it. In Extend mode the selection grows to the word. Only from a key: calling it from Scheme raises an error. |
 | `jump-backward` | `Ctrl-o` | Navigate to the previous position in the jump list. |
 | `jump-forward` | `Ctrl-i` / `Tab` (without kitty) | Navigate to the next position in the jump list. |
 | `move-down` | `j` / `↓` | Move cursors down one visual line; with a count, that many buffer lines. |
@@ -87,6 +88,7 @@ Create, refine, or manipulate the selection set.
 
 | Command | Default key | Effect |
 |---------|-------------|--------|
+| `add-selection-at-word` | `g W` + label | Add a selection at a word on screen, picked by the two letters shown over it, and make it the primary. Only from a key: calling it from Scheme raises an error. |
 | `collapse-and-exit-extend` | `;` | Collapse each selection to its cursor and exit Extend mode. |
 | `collapse-selection` | — | Collapse each selection to a single cursor at the head. |
 | `collapse-to-anchor-and-exit-extend` | `Ctrl-;` *(kitty)* | Collapse each selection to its anchor and exit Extend mode. |

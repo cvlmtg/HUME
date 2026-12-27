@@ -53,6 +53,18 @@ Lorem <span class="head">i</span>psum dolor sit<br>
 Lorem<span class="head">&nbsp;</span>ipsum dolor sit
 </div>
 
+## Jump to a word on screen
+
+`g w` shows two letters over the start of every word on screen. Type the two letters of a word and it becomes the selection.
+
+| Key | Movement |
+|-----|----------|
+| `g w` + label | Select the word under that label |
+
+The words nearest the cursor get the first labels. A word of a single character gets none, and neither does text a plugin hides from view. Any key that isn't a label cancels, and so does scrolling that pane with the wheel: the selection stays as it was. When no word is on screen, HUME shows "no word in view".
+
+In [Extend mode](selections.md#extend-mode) the selection grows to the word instead. With several selections only the primary one moves. To add the word as one more selection, use `g W` (see [Multiple selections](selections.md#multiple-selections)).
+
 ## Line movement
 
 The idiomatic line movements live under the `g` prefix:
@@ -204,7 +216,7 @@ HUME keeps a jump list of the places you jumped from, one list per pane.
 | `Ctrl-i` | Jump to next position |
 | `Tab` | Jump to next position (except under the kitty protocol, where `Tab` moves between panes) |
 
-A command that takes you somewhere else records a jump: `g g` and `g e`, `#`, `{` and `}`, the structural jumps, a search and `n`/`N`, `%`, `:goto`, and a switch to another buffer. Any other motion records one when it moves the cursor more than `jump-list-min-lines` lines, 5 by default (see [Global options](reference/settings.md#global-options)). Scrolling with `PageUp`, `PageDown`, `Ctrl-d` or `Ctrl-u` records none. A command that leaves you where you were records nothing.
+A command that takes you somewhere else records a jump: `g g` and `g e`, `g w` and `g W`, `#`, `{` and `}`, the structural jumps, a search and `n`/`N`, `%`, `:goto`, and a switch to another buffer. Any other motion records one when it moves the cursor more than `jump-list-min-lines` lines, 5 by default (see [Global options](reference/settings.md#global-options)). Scrolling with `PageUp`, `PageDown`, `Ctrl-d` or `Ctrl-u` records none. A command that leaves you where you were records nothing.
 
 To get back to the buffer you were last in, use `:buffer #` (`:b#` for short). `:edit #` does the same for a buffer that has a file name.
 

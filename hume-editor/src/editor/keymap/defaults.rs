@@ -165,6 +165,8 @@ fn build_uppercase_match_trie() -> KeyTrie {
 ///    ├─ h  → goto-line-start
 ///    ├─ l  → goto-line-end
 ///    ├─ s  → goto-first-nonblank
+///    ├─ w  → goto-word
+///    ├─ W  → add-selection-at-word
 ///    └─ <STRUCTURAL_OBJECTS' key/KEY>  → goto-next-<kind> / goto-prev-<kind>
 /// ```
 fn build_goto_trie() -> KeyTrie {
@@ -174,6 +176,8 @@ fn build_goto_trie() -> KeyTrie {
     t.bind_leaf(key!('h'), cmd!("goto-line-start"));
     t.bind_leaf(key!('l'), cmd!("goto-line-end"));
     t.bind_leaf(key!('s'), cmd!("goto-first-nonblank"));
+    t.bind_leaf(key!('w'), cmd!("goto-word"));
+    t.bind_leaf(key!('W'), cmd!("add-selection-at-word"));
 
     // Structural navigation: lowercase key → next, uppercase → previous.
     // Reuses the same `key` STRUCTURAL_OBJECTS assigns for `m i`/`m a` (see

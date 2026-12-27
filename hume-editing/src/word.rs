@@ -137,9 +137,30 @@ impl<'a> WordChars<'a> {
 /// property `core:buffer-words`' script-side `split-words` builtin
 /// (`hume-scripting/src/procedures/text.rs`) depends on.
 pub fn word_runs(text: &BufferText, chars: WordChars<'_>) -> Vec<ClusterRange> {
+    word_runs_in(
+        text,
+        ClusterBound::TEXT_START,
+        text.clusters().text_end(),
+        chars,
+    )
+}
+
+/// [`word_runs`] over the clusters from `from` up to `to` only. A run is
+/// maximal among those clusters: a word the bounds cut gives the part
+/// inside them.
+pub fn word_runs_in(
+    text: &BufferText,
+    from: ClusterBound,
+    to: ClusterBound,
+    chars: WordChars<'_>,
+) -> Vec<ClusterRange> {
     let mut runs = Vec::new();
     let mut open: Option<ClusterRange> = None;
-    for cluster in text.clusters().graphemes_at(ClusterBound::TEXT_START) {
+    let clusters = text
+        .clusters()
+        .graphemes_at(from)
+        .take_while(|cluster| cluster.end() <= to);
+    for cluster in clusters {
         if chars.classify(cluster.first()) == CharClass::Word {
             open = Some(open.map_or(cluster.range(), |run| run.hull(cluster.range())));
         } else if let Some(run) = open.take() {

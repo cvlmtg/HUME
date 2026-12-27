@@ -82,7 +82,7 @@ fn renders_simple_text() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
         &render_display_line(&dls[0], &graphemes, "hi"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,
@@ -190,7 +190,7 @@ fn do_compose_display_line(
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
         &render_display_line(display_line, graphemes, texts),
-        styles,
+        crate::render::LinePaint::unlabelled(styles),
         0,
         &lane_widths,
         &ctx,
@@ -555,7 +555,7 @@ fn indent_guide_hidden_when_indent_guides_is_false() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
         &render_display_line(&dls[0], &graphemes, "        foo"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,
@@ -699,7 +699,7 @@ fn indent_guide_leaves_a_reversed_cursor_cell_visibly_distinct() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, None);
     compose_display_line(
         &render_display_line(&display_line, &graphemes, "        foo"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,
@@ -873,7 +873,7 @@ fn compose_display_line_dims_cells_inline() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, Some((Rgb(0, 0, 0), 0.5)));
     compose_display_line(
         &render_display_line(&dls[0], &graphemes, "x"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,
@@ -931,7 +931,7 @@ fn compose_display_line_dim_leaves_an_uncoloured_cell_alone() {
     let mut canvas = Canvas::new(&mut buf, theme.ui().invisible, Some((Rgb(0, 0, 0), 0.5)));
     compose_display_line(
         &render_display_line(&dls[0], &graphemes, "x"),
-        &styles,
+        crate::render::LinePaint::unlabelled(&styles),
         0,
         &lane_widths,
         &ctx,

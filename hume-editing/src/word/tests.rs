@@ -164,12 +164,17 @@ fn validate_accepts_punctuation() {
 // this function directly (see `hume-scripting/src/procedures/text.rs`), so its
 // own tokenization is what these tests pin.
 
-fn runs(s: &str, chars: WordChars<'_>) -> Vec<String> {
-    let text = BufferText::from(s);
-    word_runs(&text, chars)
+/// The text of each of `ranges`.
+fn texts(text: &BufferText, ranges: Vec<hume_rope::cluster::ClusterRange>) -> Vec<String> {
+    ranges
         .into_iter()
         .map(|range| text.slice(range.chars()).to_string())
         .collect()
+}
+
+fn runs(s: &str, chars: WordChars<'_>) -> Vec<String> {
+    let text = BufferText::from(s);
+    texts(&text, word_runs(&text, chars))
 }
 
 #[test]
@@ -271,4 +276,46 @@ fn word_runs_matches_a_plain_string_segmentation_on_unicode_text() {
             );
         }
     }
+}
+
+// ── word_runs_in ─────────────────────────────────────────────────────────────
+
+/// The word runs of `s` among its chars `start..end`, which hold whole
+/// clusters.
+fn runs_between(s: &str, start: usize, end: usize) -> Vec<String> {
+    let text = BufferText::from(s);
+    let within = text
+        .within(hume_rope::offset::ExclusiveRange::new(
+            hume_rope::offset::CharOffset::new(start),
+            hume_rope::offset::CharOffset::new(end),
+        ))
+        .expect("whole clusters");
+    let found = word_runs_in(
+        &text,
+        within.start().into(),
+        within.end(),
+        WordChars::default(),
+    );
+    texts(&text, found)
+}
+
+/// Chars 11..23 are the second line with its `\n`.
+#[test]
+fn word_runs_in_reads_only_the_clusters_between_its_bounds() {
+    assert_eq!(
+        runs_between("alpha beta\ngamma delta\nomega\n", 11, 23),
+        ["gamma", "delta"]
+    );
+}
+
+/// Chars 0..8 end inside `beta`.
+#[test]
+fn word_runs_in_closes_a_run_open_at_its_end_bound() {
+    assert_eq!(runs_between("alpha beta\n", 0, 8), ["alpha", "be"]);
+}
+
+/// Chars 2..11 start inside `alpha`.
+#[test]
+fn word_runs_in_starts_a_run_at_its_start_bound() {
+    assert_eq!(runs_between("alpha beta\n", 2, 11), ["pha", "beta"]);
 }

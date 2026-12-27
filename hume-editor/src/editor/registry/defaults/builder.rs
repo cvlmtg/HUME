@@ -4,8 +4,8 @@ use crate::editor::commands::NativeBody;
 use crate::editor::jump_list::JumpRule;
 use crate::editor::registry::{
     CommandRegistry, EditorCmdBody, FocusedCmdFn, MappableCommand, NativeCommand, NativeTyped,
-    PaneCharCmdFn, PaneCmdFn, PaneTextCmdFn, PasteCmdFn, SelectionEffect, SelectionRole,
-    TextPrompt, TypedBody, TypedCommand,
+    PaneCharCmdFn, PaneCmdFn, PaneTextCmdFn, PasteCmdFn, PickedWordFn, SelectionEffect,
+    SelectionRole, TextPrompt, TypedBody, TypedCommand,
 };
 
 // Builder for EditorCmd registration. Each method sets one field, except the
@@ -193,6 +193,18 @@ pub(super) fn ecmd_pane_text(
     prompt: TextPrompt,
 ) -> EditorCmdBuilder {
     ecmd_builder(name, doc, EditorCmdBody::PaneText(fun, prompt))
+}
+
+/// A command that runs on any pane and acts on a word the user picks by
+/// its label. See [`crate::editor::registry::EditorCmdBody::PaneWord`]. Only
+/// a key runs it: the label is read from the keys after the command's own,
+/// so a script's `call!` has no word to pass.
+pub(super) fn ecmd_pane_word(
+    name: &'static str,
+    doc: &'static str,
+    fun: PickedWordFn,
+) -> EditorCmdBuilder {
+    ecmd_builder(name, doc, EditorCmdBody::PaneWord(fun)).key_only()
 }
 
 // Builder for a built-in typed command's registration, the `:` counterpart

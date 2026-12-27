@@ -14,7 +14,7 @@ fn macro_qq_records_into_register_q() {
         ed.state.macros.recording_register().is_none(),
         "recording not started until register name given"
     );
-    assert!(reading_char(&ed), "pending should be set after Q");
+    assert!(reading_key(&ed), "pending should be set after Q");
 
     // Second `Q` is consumed as the register name; recording starts now.
     ed.handle_key(key('Q'));
@@ -76,9 +76,9 @@ fn macro_q_digit_records_into_named_register() {
 fn macro_q_esc_cancels() {
     let mut ed = editor_from("-[a]>bcd\n");
     ed.handle_key(key('Q'));
-    assert!(reading_char(&ed), "pending should be set after Q");
+    assert!(reading_key(&ed), "pending should be set after Q");
     ed.handle_key(key_esc());
-    assert!(!reading_char(&ed), "pending should be cleared after Esc");
+    assert!(!reading_key(&ed), "pending should be cleared after Esc");
     assert!(
         ed.state.macros.recording_register().is_none(),
         "no recording should have started"
@@ -90,9 +90,9 @@ fn macro_q_esc_cancels() {
 fn macro_big_q_esc_cancels() {
     let mut ed = editor_from("-[a]>bcd\n");
     ed.handle_key(key('q'));
-    assert!(reading_char(&ed));
+    assert!(reading_key(&ed));
     ed.handle_key(key_esc());
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     assert!(!ed.state.macros.has_queued_keys());
 }
 
@@ -151,12 +151,12 @@ fn macro_replay_empty_register_is_noop() {
 
     // `q` must start the register-name read, proving the dispatch path ran.
     ed.handle_key(key('q'));
-    assert!(reading_char(&ed), "q should start the register-name read");
+    assert!(reading_key(&ed), "q should start the register-name read");
 
     // Register 'z' has never been written: the read ends but
     // no keys are queued and state is unchanged.
     ed.handle_key(key('z'));
-    assert!(!reading_char(&ed), "the register key should end the read");
+    assert!(!reading_key(&ed), "the register key should end the read");
     assert!(
         !ed.state.macros.has_queued_keys(),
         "no keys queued for unset register"
@@ -187,7 +187,7 @@ fn macro_no_nested_recording_during_replay() {
         "nested recording must be suppressed"
     );
     assert!(
-        !reading_char(&ed),
+        !reading_key(&ed),
         "no register-name read may be left after replay"
     );
 }
@@ -215,7 +215,7 @@ fn macro_trailing_q_does_not_arm_pending() {
         "recording must not have started"
     );
     assert!(
-        !reading_char(&ed),
+        !reading_key(&ed),
         "a trailing Q must not start a register-name read"
     );
 }
@@ -513,7 +513,7 @@ fn macro_q_during_recording_is_captured() {
 
     // Must not have changed pending or replay state.
     assert!(
-        !reading_char(&ed),
+        !reading_key(&ed),
         "q during recording must not start a register-name read"
     );
     assert!(
@@ -548,7 +548,7 @@ fn macro_recursive_replay_suppressed() {
         "nested recording must not start"
     );
     assert!(
-        !reading_char(&ed),
+        !reading_key(&ed),
         "no register-name read may be left after replay"
     );
     assert!(
@@ -893,7 +893,7 @@ fn macro_ending_mid_read_keeps_its_change() {
     );
     ed.state.macros.enqueue(&[key_ctrl('x')], Count::typed(1));
     ed.drain_replay_queue();
-    assert!(reading_char(&ed));
+    assert!(reading_key(&ed));
     ed.feed_key(key('z'));
     ed.settle();
     assert_eq!(ed.doc().text().to_string(), "(z)ello\nworld\n");

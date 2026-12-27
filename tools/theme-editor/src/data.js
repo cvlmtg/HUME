@@ -78,10 +78,10 @@ export const SCOPES = [
   ["Diff", ["diff.plus", "diff.minus", "diff.delta",
             "diff.plus.line", "diff.minus.line", "diff.delta.line",
             "diff.plus.word", "diff.minus.word"]],
-  // HUME reads these; ui.virtual.ruler/.wrap/.jump-label and the per-kind
+  // HUME reads these. ui.virtual.ruler/.wrap and the per-kind
   // ui.virtual.inlay-hint.parameter/.type are Helix scopes HUME doesn't
-  // read yet, so they're deliberately left out here — see the Themes
-  // section of the user manual's Configuration page.
+  // read, so they are left out: see "Helix scopes HUME doesn't read" on the
+  // user manual's Themes page.
   ["Virtual", VIRTUAL_SCOPES],
   // Shape and rationale (EOL summary, gutter bare names) documented on
   // hume-engine/src/theme/diagnostic_scopes.rs's own ALL constant.
@@ -143,6 +143,7 @@ const DEFAULT_SC = {
   // the stand-in for a character the terminal must never show as itself
   // (a bidi override among them), and it has to catch the eye.
   "ui.virtual.invisible": { fg: "black", bg: "red" },
+  "ui.virtual.jump-label": { fg: "orange", modifiers: ["bold"] },
   keyword: "magenta", "keyword.control": "magenta",
   "keyword.control.conditional": "magenta", "keyword.control.repeat": "magenta",
   "keyword.control.import": "magenta", "keyword.control.return": "magenta",

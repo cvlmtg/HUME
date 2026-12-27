@@ -100,7 +100,7 @@ fn call_replace_without_a_char_raises() {
     let mut ed = editor_from("-[h]>ello\n");
     probe(&mut ed, r#"(call! "replace" (focused-pane))"#);
     assert!(has_error(&ed, "'replace': needs a character"));
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     ed.feed_key(key('x'));
     assert_eq!(text(&ed), "hello\n");
 }
@@ -163,7 +163,7 @@ fn scrolling_leaves_the_read_pending() {
     ed.handle_input(mouse_wheel(true));
     let pid = ed.view.focused_pane();
     assert!(ed.pane_viewport(pid).top().line > hume_rope::line::ContentLine::new(0));
-    assert!(reading_char(&ed));
+    assert!(reading_key(&ed));
     ed.feed_key(key('e'));
     let head = ed.current_view().primary().head().offset().index();
     assert_eq!(text(&ed).chars().nth(head), Some('e'));
@@ -174,7 +174,7 @@ fn a_paste_cancels_the_read_and_is_dropped() {
     let mut ed = editor_from("-[h]>ello\n");
     ed.feed_key(key('r'));
     ed.handle_input(TerminalEvent::Paste("x".to_string()));
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
     assert_eq!(text(&ed), "hello\n");
 }
 

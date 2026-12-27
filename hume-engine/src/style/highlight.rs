@@ -126,7 +126,7 @@ impl TierBufs {
 /// tint (`Decoration::LineBg`), if any provider requested one.
 ///
 /// Must be called once per buffer line before calling [`super::style_display_line`] for
-/// that line's display lines. Clears and re-fills `tier_bufs`.
+/// that line's display lines. Clears and re-fills `tier_bufs` and `labels`.
 ///
 /// `syntax` is the buffer's syntax source (if a language is
 /// configured). Its spans for `bytes`, the part of the line being drawn, are
@@ -141,6 +141,7 @@ pub(crate) fn rebuild_line_decorations(
     scratch: &mut StyleScratch,
 ) -> Option<ScopeId> {
     scratch.tier_bufs.clear();
+    scratch.labels.clear();
     if let (Some(syntax), Some(bytes)) = (syntax, bytes) {
         syntax.spans_in(
             line_idx,
@@ -164,6 +165,7 @@ pub(crate) fn rebuild_line_decorations(
                 scratch.tier_bufs.tier_mut(tier).push((range, scope))
             }
             Decoration::LineBg(scope) => tint = Some(scope),
+            Decoration::Label(label) => scratch.labels.push(label),
             Decoration::VirtualLine(_) | Decoration::Inline(_) | Decoration::Conceal(_) => {
                 // A provider that declared PAINT but emitted a layout kind
                 // is a provider bug: ignored, not a panic, same posture
@@ -172,6 +174,7 @@ pub(crate) fn rebuild_line_decorations(
         }
     }
     scratch.tier_bufs.sort_all();
+    scratch.labels.sort_by_key(|label| label.at);
     tint
 }
 

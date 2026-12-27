@@ -452,13 +452,13 @@ fn extend_trie_character_command_sequence_clears_pending_keys() {
         "the completed sequence must clear the pending keys"
     );
     assert!(
-        reading_char(&ed),
+        reading_key(&ed),
         "sanity: find-forward waits for its character"
     );
 
     // Any character completes it.
     ed.handle_key(key('z'));
-    assert!(!reading_char(&ed));
+    assert!(!reading_key(&ed));
 
     // With the pending keys correctly cleared, this reaches the `x` leaf and
     // deletes the char under the cursor.

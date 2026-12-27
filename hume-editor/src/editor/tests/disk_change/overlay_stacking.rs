@@ -15,20 +15,10 @@ use pretty_assertions::assert_eq;
 fn confirm_does_not_open_over_a_live_picker_but_defers_to_next_buffer_enter() {
     let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
     let bid = ed.focused_buffer_id();
-    rewrite_externally(&tmp, "hello, externally changed!\n");
-
     open_test_picker(&mut ed, &[]);
 
-    let (_, warnings_before) = ed.state.message_log.totals();
-    ed.check_buffer_disk_state(bid, DiskCheckTrigger::Ambient);
-    let (_, warnings_after) = ed.state.message_log.totals();
+    assert_ambient_change_only_warns(&mut ed, &tmp, bid);
 
-    assert_eq!(
-        warnings_after,
-        warnings_before + 1,
-        "must warn instead of prompting"
-    );
-    assert!(ed.state.input.confirm().is_none());
     assert!(
         ed.state.input.picker().is_some(),
         "the picker must stay open"
@@ -392,6 +382,39 @@ fn confirm_does_not_open_over_a_character_read() {
 
     ed.handle_key(key('l'));
     assert!(ed.state.last_find.is_some(), "the key reached the find");
+}
+
+/// A label read owns the next two keys: a confirm opened over it would take
+/// the first letter of the label.
+#[test]
+fn confirm_does_not_open_over_a_label_read() {
+    let (mut ed, tmp) = editor_with_file("-[o]>ne two three four\n", "one two three four\n");
+    ed.resize_terminal(80, 25);
+    let bid = ed.focused_buffer_id();
+    keys(&mut ed, "gw");
+
+    assert_ambient_change_only_warns(&mut ed, &tmp, bid);
+
+    keys(&mut ed, "ac");
+    assert_eq!(state(&ed), "one two -[three]> four\n");
+}
+
+/// A menu owns the next key, which picks or dismisses it.
+#[test]
+fn confirm_does_not_open_over_a_menu() {
+    let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
+    let bid = ed.focused_buffer_id();
+    ed.state.push_layer(
+        &ed.view,
+        crate::editor::input_stack::MenuLayer::for_test(
+            &["m0"],
+            hume_scripting::Callback::for_test(marker("menu-cb")),
+        ),
+    );
+
+    assert_ambient_change_only_warns(&mut ed, &tmp, bid);
+
+    assert!(ed.state.input.menu().is_some(), "the menu stays open");
 }
 
 /// The `|` line owns every key typed into it: a confirm opened over it would

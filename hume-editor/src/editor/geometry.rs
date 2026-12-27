@@ -13,6 +13,7 @@ use hume_engine::pipeline::{ChromeRows, EngineView, PaneSize, ScreenLayout};
 use hume_engine::providers::{GutterInputs, SyntaxSource};
 use hume_engine::reveal::RevealedLines;
 use hume_engine::scope_headers::{ContextSettings, HeaderLines, PaneRows, ScopeHeaderInputs};
+use hume_rope::cluster::ClusterRange;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{ExclusiveRange, InclusiveRange};
 use hume_treesitter::syntax::Syntax;
@@ -330,6 +331,31 @@ impl ShownLines {
     ) -> impl Iterator<Item = ExclusiveRange<ContentLine>> + '_ {
         self.headers.ranges().map(InclusiveRange::to_exclusive)
     }
+}
+
+/// The clusters a label can be drawn over on pane `pid`'s body rows between
+/// frames ([`hume_engine::pane::Pane::label_runs`]), from the settled view
+/// (`settle::settled_pane_rows`): none for a pane with no rows.
+pub(in crate::editor) fn label_runs(
+    state: &mut EditorState,
+    view: &mut EngineView,
+    pid: PaneId,
+) -> Vec<(ContentLine, ClusterRange)> {
+    let size = state.pane_size(view, pid);
+    let key = state.layout_key(view, pid, size);
+    let (_, _, rows) = super::settle::settled_pane_rows(
+        &state.buffers,
+        &mut state.panes.entries,
+        &mut view.panes,
+        pid,
+        &key,
+    );
+    let Some(rows) = rows else {
+        return Vec::new();
+    };
+    let pane = &mut view.panes[pid];
+    let rope = state.buffers.get(pane.buffer_id()).text().rope();
+    pane.label_runs(rope, &rows, key.inputs())
 }
 
 /// The lines pane `pid` shows between frames, for `(pane-viewport-range pane)`,

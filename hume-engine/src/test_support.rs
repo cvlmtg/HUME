@@ -196,6 +196,19 @@ pub(crate) fn byte_range(start: usize, end: usize) -> ExclusiveRange<ByteCol> {
     ExclusiveRange::new(ByteCol::new(start), ByteCol::new(end))
 }
 
+/// Providers holding one `ConcealSource`, which gives each listed line its
+/// conceals.
+pub(crate) fn concealed(lines: Vec<(usize, Vec<Conceal>)>) -> ProviderSet {
+    let mut providers = ProviderSet::new();
+    providers.add_decoration_source(Box::new(crate::test_doubles::ConcealSource::new(
+        lines
+            .into_iter()
+            .map(|(line, conceals)| (ContentLine::new(line), conceals))
+            .collect(),
+    )));
+    providers
+}
+
 /// A conceal hiding bytes `start..end` and drawing nothing in their place.
 pub(crate) fn hidden(start: usize, end: usize) -> Conceal {
     Conceal {

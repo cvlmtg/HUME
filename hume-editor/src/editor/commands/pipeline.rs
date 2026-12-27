@@ -14,13 +14,14 @@ use crate::editor::jump_list::with_jump;
 use crate::editor::paste_plan::PlannedPaste;
 use crate::editor::registry::{
     CmdMeta, EditFn, EditorCmdBody, FocusedCmdFn, NativeCommand, PaneCharCmdFn, PaneCmdFn,
-    PaneTextCmdFn, PasteCmdFn, SelectionBody, TextPrompt,
+    PaneTextCmdFn, PasteCmdFn, PickedWordFn, SelectionBody, TextPrompt,
 };
 use crate::editor::replay::{Answer, InputOpener, NewChange, SelectionStep, record_change};
 use crate::editor::selection_history::Record;
 use crate::editor::settings::ObjectJumpAlign;
 use hume_core::{CommandArg, PaneRef, Severity};
 use hume_ops::{MotionMode, WordCtx};
+use hume_rope::cluster::ClusterRange;
 
 use super::quote::seek_quote_pair;
 use super::structural::{seek_elements, seek_structural};
@@ -132,7 +133,8 @@ impl<F> NativeBody<F> {
 ///
 /// Built only by [`BoundCommand::focused`]/[`BoundCommand::resolve`], which
 /// derive each arm's target from the very `NativeCommand` they destructure,
-/// never from an independently-obtained `Target`.
+/// never from an independently-obtained `Target`, and by
+/// [`BoundCommand::word`], which takes its body from a [`PendingWord`].
 enum Bound {
     /// Motion + Selection: both wrap [`SelectionBody`], dispatched
     /// identically.
@@ -148,6 +150,8 @@ enum Bound {
     PaneChar(PaneCharCmdFn, Target, char),
     /// `EditorCmdBody::PaneText`, with the pattern its operand named.
     PaneText(PaneTextCmdFn, Target, String),
+    /// `EditorCmdBody::PaneWord`, with the word its label picked.
+    PaneWord(PickedWordFn, Target, ClusterRange),
 }
 
 impl Bound {
@@ -158,7 +162,8 @@ impl Bound {
             | Self::Edit(_, t)
             | Self::Pane(_, t)
             | Self::PaneChar(_, t, _)
-            | Self::PaneText(_, t, _) => t.pane(),
+            | Self::PaneText(_, t, _)
+            | Self::PaneWord(_, t, _) => t.pane(),
             Self::FocusedCmd(_, fp) | Self::Paste(_, fp) => fp.pane(),
         }
     }
@@ -171,12 +176,15 @@ impl Bound {
             | Self::Edit(_, t)
             | Self::Pane(_, t)
             | Self::PaneChar(_, t, _)
-            | Self::PaneText(_, t, _) => t.focused(),
+            | Self::PaneText(_, t, _)
+            | Self::PaneWord(_, t, _) => t.focused(),
             Self::FocusedCmd(_, fp) | Self::Paste(_, fp) => Some(*fp),
         }
     }
 
-    /// The operand this body was bound with.
+    /// The operand this body was bound with, as a recorded change or
+    /// recipe step hands it back on replay. A picked word is none: it names
+    /// a place in one text, where a replay starts from another cursor.
     fn operand(&self) -> Option<CommandArg> {
         match self {
             Self::PaneChar(_, _, ch) => Some(CommandArg::Char(*ch)),
@@ -185,7 +193,8 @@ impl Bound {
             | Self::Edit(..)
             | Self::Pane(..)
             | Self::FocusedCmd(..)
-            | Self::Paste(..) => None,
+            | Self::Paste(..)
+            | Self::PaneWord(..) => None,
         }
     }
 }
@@ -250,6 +259,12 @@ pub(super) enum MissingOperand {
     Char,
     /// Text typed at `prompt`, opened in the focused pane `fp`.
     Text { prompt: TextPrompt, fp: FocusedPane },
+    /// A word of the view of `pane`, the pane the command resolved to,
+    /// picked by the label drawn over it, for the `body` that takes it.
+    Word {
+        body: PickedWordFn,
+        pane: CommandPane,
+    },
 }
 
 impl std::fmt::Display for Missing {
@@ -257,6 +272,7 @@ impl std::fmt::Display for Missing {
         match self.operand {
             MissingOperand::Char => write!(f, "needs a character"),
             MissingOperand::Text { prompt, .. } => write!(f, "needs {}", prompt.operand_noun()),
+            MissingOperand::Word { .. } => write!(f, "needs a word picked by its label"),
         }
     }
 }
@@ -268,6 +284,36 @@ pub(in crate::editor) struct PendingDispatch {
     pub(in crate::editor) cmd: NativeCommand,
     pub(in crate::editor) pane: PaneRef,
     pub(in crate::editor) ctx: CmdCtx,
+}
+
+/// A word command waiting for the word the user picks by its label, run on
+/// `pane` as dispatched with `ctx` once they do
+/// ([`run_picked`](super::run_picked)). It holds the command's word body
+/// itself, so the picked word binds to no other shape.
+pub(in crate::editor) struct PendingWord {
+    name: Rc<str>,
+    meta: CmdMeta,
+    body: PickedWordFn,
+    pub(in crate::editor) pane: PaneRef,
+    ctx: CmdCtx,
+}
+
+impl PendingWord {
+    /// `pending`, whose command's body is `body`.
+    pub(super) fn new(pending: PendingDispatch, body: PickedWordFn) -> Self {
+        let PendingDispatch { cmd, pane, ctx } = pending;
+        Self {
+            name: cmd.name().clone(),
+            meta: cmd.meta(),
+            body,
+            pane,
+            ctx,
+        }
+    }
+
+    pub(in crate::editor) fn name(&self) -> &Rc<str> {
+        &self.name
+    }
 }
 
 /// Refuses an operand handed to a command that takes none.
@@ -370,6 +416,22 @@ fn bind_body<E: From<ArgError>>(
                     Err(e) => Err(e),
                 },
             },
+            EditorCmdBody::PaneWord(body) => {
+                let target = any().and_then(|t| {
+                    no_operand(arg)?;
+                    Ok(t)
+                });
+                match target {
+                    Ok(t) => {
+                        let operand = MissingOperand::Word {
+                            body,
+                            pane: t.pane(),
+                        };
+                        return Err(missing(&cmd, t.focused().is_some(), operand));
+                    }
+                    Err(e) => Err(e),
+                }
+            }
         },
     };
     Ok(body)
@@ -405,8 +467,8 @@ pub(in crate::editor) fn report_arg_error(
 /// [`run`]/[`run_body`] accept, replacing the `(NativeCommand, Target)`
 /// pair [`Bound`]'s own doc explains. Built only by [`Self::focused`]/
 /// [`Self::resolve`], which always derive `body`'s target from `cmd`'s own
-/// shape, so there is no way to construct one whose body and target
-/// disagree.
+/// shape, and by [`Self::word`], whose body takes any pane, so there is no
+/// way to construct one whose body and target disagree.
 pub(in crate::editor) struct BoundCommand {
     name: Rc<str>,
     meta: CmdMeta,
@@ -452,6 +514,27 @@ impl BoundCommand {
         )
         .map_err(BindError::NeedsOperand)??;
         Ok(Self { name, meta, body })
+    }
+
+    /// Bind `pending` to its pane and to `word`, the word the user picked
+    /// for it, a word of the text that pane shows. Returns the command with
+    /// the context it was dispatched with.
+    pub(in crate::editor) fn word(
+        state: &EditorState,
+        view: &EngineView,
+        pending: PendingWord,
+        word: ClusterRange,
+    ) -> Result<(Self, CmdCtx), TargetError> {
+        let PendingWord {
+            name,
+            meta,
+            body,
+            pane,
+            ctx,
+        } = pending;
+        let target = Target::resolve(state, view, pane)?;
+        let body = Bound::PaneWord(body, target, word);
+        Ok((Self { name, meta, body }, ctx))
     }
 
     fn pane(&self) -> CommandPane {
@@ -576,6 +659,10 @@ pub(in crate::editor) fn run_body(
         }
         Bound::PaneText(f, target, text) => {
             no_paste(f(state, view, target.pane(), count, motion_mode, &text))
+        }
+        Bound::PaneWord(f, target, word) => {
+            apply_pane_motion(state, view, target.pane(), |st| f(st, word, motion_mode));
+            Ok(PlannedPaste::NONE)
         }
     };
     outcome.map_err(|e| {

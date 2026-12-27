@@ -25,7 +25,7 @@ fn a_read_opened_outside_the_change_mid_insert_ends_the_change() {
     ed.feed_key(key('i'));
     ed.feed_key(key('a'));
     ed.settle();
-    assert!(reading_char(&ed), "setup: the hook's read must be pending");
+    assert!(reading_key(&ed), "setup: the hook's read must be pending");
     ed.feed_key(key('b'));
     ed.feed_key(key('c'));
     ed.feed_key(key_esc());
@@ -70,7 +70,7 @@ fn a_read_opened_outside_the_change_before_its_first_key_ends_the_change() {
     );
     ed.feed_key(key('c'));
     ed.settle();
-    assert!(reading_char(&ed), "setup: the hook's read must be pending");
+    assert!(reading_key(&ed), "setup: the hook's read must be pending");
     ed.feed_key(key('q'));
     ed.settle();
     ed.feed_key(key('a'));
@@ -203,7 +203,7 @@ fn dot_repeats_the_insert_entered_by_the_key_that_dismissed_a_recorded_menu() {
 #[test]
 fn dot_repeats_the_operand_key_that_dismissed_a_recorded_menu() {
     let mut ed = dismiss_a_recorded_menu_with(key('r'));
-    assert!(reading_char(&ed), "setup: `r` must be reading its operand");
+    assert!(reading_key(&ed), "setup: `r` must be reading its operand");
     ed.feed_key(key('q'));
     ed.settle();
     assert_eq!(ed.doc().text().to_string(), "qello\nworld\n");

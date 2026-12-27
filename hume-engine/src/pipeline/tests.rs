@@ -855,3 +855,280 @@ fn chrome_rows_without_painters_panic() {
         true,
     );
 }
+
+// ── Cell labels ─────────────────────────────────────────────────────
+
+/// Labels on line 0, with an inline insert when `insert` names one and a
+/// bracket-match highlight when `highlight` names its bytes and scope.
+struct LabelSource {
+    labels: Vec<crate::providers::CellLabel>,
+    insert: Option<crate::providers::InlineInsert>,
+    highlight: Option<(usize, usize, crate::types::ScopeId)>,
+}
+
+impl LabelSource {
+    fn new(labels: &[(usize, char)], scope: crate::types::ScopeId) -> Self {
+        Self {
+            labels: labels
+                .iter()
+                .map(|&(at, glyph)| crate::providers::CellLabel {
+                    at: hume_rope::column::ByteCol::new(at),
+                    glyph,
+                    scope,
+                })
+                .collect(),
+            insert: None,
+            highlight: None,
+        }
+    }
+}
+
+impl DecorationSource for LabelSource {
+    fn kinds(&self) -> DecorationKinds {
+        DecorationKinds::LABEL | DecorationKinds::INLINE | DecorationKinds::HIGHLIGHT
+    }
+    fn decorations_for_line(&self, line_idx: ContentLine, out: &mut Vec<Decoration>) {
+        if line_idx == ContentLine::new(0) {
+            out.extend(self.labels.iter().copied().map(Decoration::Label));
+            out.extend(self.insert.clone().map(Decoration::Inline));
+            out.extend(
+                self.highlight
+                    .map(|(start, end, scope)| Decoration::Highlight {
+                        range: crate::test_support::byte_range(start, end),
+                        scope,
+                        tier: crate::providers::HighlightTier::BracketMatch,
+                    }),
+            );
+        }
+    }
+}
+
+/// Row `y` of `buf` as text, without the blank cells after it.
+fn row_text(buf: &Grid, y: u16) -> String {
+    let row: String = buf.row(y).iter().map(|cell| cell.text()).collect();
+    row.trim_end().to_owned()
+}
+
+/// A theme and the id of its `label` scope, red on green.
+fn label_theme() -> (Theme, crate::types::ScopeId) {
+    themed_label(crate::types::ResolvedStyle {
+        bg: Some(Rgb(0, 255, 0)),
+        ..fg(Rgb(255, 0, 0))
+    })
+}
+
+/// A theme whose `label` scope is `label`, with its scope id. The primary
+/// selection is white on blue.
+fn themed_label(label: crate::types::ResolvedStyle) -> (Theme, crate::types::ScopeId) {
+    let mut registry = ScopeRegistry::new();
+    let scope = registry.intern("label");
+    let mut theme = theme_with([
+        ("label", label),
+        (
+            "ui.selection.primary",
+            crate::types::ResolvedStyle {
+                bg: Some(Rgb(0, 0, 255)),
+                ..fg(Rgb(255, 255, 255))
+            },
+        ),
+    ]);
+    theme.bake(&registry);
+    (theme, scope)
+}
+
+#[test]
+fn a_label_draws_its_letter_in_place_of_its_cluster() {
+    let (theme, scope) = label_theme();
+    let rope = ropey::Rope::from_str("ab cd\n");
+    let [bid] = hume_core::fresh_ids();
+    let mut pane = Pane::new(bid);
+    pane.providers
+        .add_decoration_source(Box::new(LabelSource::new(&[(3, 'x'), (4, 'y')], scope)));
+
+    let buf = render_test_pane(&mut pane, &rope, &theme, rect(0, 0, 20, 2), WrapMode::None);
+
+    insta::assert_snapshot!(row_text(&buf, 0), @"ab xy");
+    assert_eq!(buf.cell(3, 0).unwrap().style().fg, Some(Rgb(255, 0, 0)));
+    assert_eq!(buf.cell(4, 0).unwrap().style().fg, Some(Rgb(255, 0, 0)));
+    assert_ne!(buf.cell(1, 0).unwrap().style().fg, Some(Rgb(255, 0, 0)));
+}
+
+#[test]
+fn a_label_on_a_wide_cluster_keeps_the_cluster_s_width() {
+    let (theme, scope) = label_theme();
+    // Each ideograph is three bytes and two cells.
+    let rope = ropey::Rope::from_str("中文 ab\n");
+    let [bid] = hume_core::fresh_ids();
+    let mut pane = Pane::new(bid);
+    pane.providers
+        .add_decoration_source(Box::new(LabelSource::new(&[(0, 'x'), (3, 'y')], scope)));
+
+    let buf = render_test_pane(&mut pane, &rope, &theme, rect(0, 0, 20, 2), WrapMode::None);
+
+    insta::assert_snapshot!(row_text(&buf, 0), @"x y  ab");
+    // The padding cell is the label's own.
+    assert_eq!(buf.cell(1, 0).unwrap().style().fg, Some(Rgb(255, 0, 0)));
+}
+
+/// The pane of "ab cd" rendered under `theme`, with `selection` as its
+/// primary selection (anchor, head) and a label `x` of `scope` on `at`.
+fn labelled_selection(
+    theme: &Theme,
+    scope: crate::types::ScopeId,
+    selection: (usize, usize),
+    at: usize,
+) -> Grid {
+    let rope = ropey::Rope::from_str("ab cd\n");
+    let [bid] = hume_core::fresh_ids();
+    let mut pane = Pane::new(bid);
+    pane.selections = Some(crate::test_support::mirror(&rope, &[selection], 0));
+    pane.providers
+        .add_decoration_source(Box::new(LabelSource::new(&[(at, 'x')], scope)));
+    render_test_pane(&mut pane, &rope, theme, rect(0, 0, 20, 2), WrapMode::None)
+}
+
+#[test]
+fn a_label_in_a_selection_keeps_its_own_colors() {
+    let (theme, scope) = label_theme();
+
+    let buf = labelled_selection(&theme, scope, (0, 4), 0);
+
+    let cell = buf.cell(0, 0).unwrap();
+    insta::assert_snapshot!(cell.text(), @"x");
+    assert_eq!(cell.style().fg, Some(Rgb(255, 0, 0)));
+    assert_eq!(cell.style().bg, Some(Rgb(0, 255, 0)));
+    // The selected cell after it is the selection's.
+    let selected = buf.cell(1, 0).unwrap().style();
+    assert_eq!(selected.fg, Some(Rgb(255, 255, 255)));
+    assert_eq!(selected.bg, Some(Rgb(0, 0, 255)));
+}
+
+#[test]
+fn a_label_with_no_background_shows_the_selection_s() {
+    let (theme, scope) = themed_label(fg(Rgb(255, 0, 0)));
+
+    let buf = labelled_selection(&theme, scope, (0, 4), 0);
+
+    let cell = buf.cell(0, 0).unwrap().style();
+    assert_eq!(cell.fg, Some(Rgb(255, 0, 0)));
+    assert_eq!(cell.bg, Some(Rgb(0, 0, 255)));
+}
+
+/// The head of the selection is on the labelled cell.
+#[test]
+fn a_label_under_the_cursor_takes_the_cursor_s_colors() {
+    let mut registry = ScopeRegistry::new();
+    let scope = registry.intern("label");
+    let mut theme = theme_with([
+        ("label", fg(Rgb(255, 0, 0))),
+        ("ui.cursor.primary", fg(Rgb(0, 0, 0))),
+    ]);
+    theme.bake(&registry);
+
+    let buf = labelled_selection(&theme, scope, (3, 3), 3);
+
+    let cell = buf.cell(3, 0).unwrap();
+    insta::assert_snapshot!(cell.text(), @"x");
+    assert_eq!(cell.style().fg, Some(Rgb(0, 0, 0)));
+}
+
+/// The bracket match is the top highlight tier, and the label's color still
+/// replaces its own on the labelled cell.
+#[test]
+fn a_label_s_scope_layers_over_a_highlight_on_its_cluster() {
+    let mut registry = ScopeRegistry::new();
+    let label = registry.intern("label");
+    let matched = registry.intern("match");
+    let mut theme = theme_with([("label", fg(Rgb(255, 0, 0))), ("match", fg(Rgb(0, 255, 0)))]);
+    theme.bake(&registry);
+    let rope = ropey::Rope::from_str("ab cd\n");
+    let [bid] = hume_core::fresh_ids();
+    let mut pane = Pane::new(bid);
+    let mut source = LabelSource::new(&[(3, 'x')], label);
+    source.highlight = Some((3, 5, matched));
+    pane.providers.add_decoration_source(Box::new(source));
+
+    let buf = render_test_pane(&mut pane, &rope, &theme, rect(0, 0, 20, 2), WrapMode::None);
+
+    assert_eq!(buf.cell(3, 0).unwrap().style().fg, Some(Rgb(255, 0, 0)));
+    assert_eq!(buf.cell(4, 0).unwrap().style().fg, Some(Rgb(0, 255, 0)));
+}
+
+/// A source gives its labels in any order: here the last byte first.
+#[test]
+fn labels_draw_at_their_bytes_whatever_order_the_source_gives_them_in() {
+    let (theme, scope) = label_theme();
+    let rope = ropey::Rope::from_str("ab cd\n");
+    let [bid] = hume_core::fresh_ids();
+    let mut pane = Pane::new(bid);
+    pane.providers
+        .add_decoration_source(Box::new(LabelSource::new(
+            &[(4, 'y'), (0, 'w'), (3, 'x')],
+            scope,
+        )));
+
+    let buf = render_test_pane(&mut pane, &rope, &theme, rect(0, 0, 20, 2), WrapMode::None);
+
+    insta::assert_snapshot!(row_text(&buf, 0), @"wb xy");
+}
+
+/// Wrapped at 4 columns the line fills two rows, and each label is drawn on
+/// the row its byte is on: byte 3 ends the first, byte 4 starts the second.
+#[test]
+fn a_label_on_a_wrapped_line_draws_on_the_row_of_its_byte() {
+    let (theme, scope) = label_theme();
+    let rope = ropey::Rope::from_str("abcdefgh\n");
+    let [bid] = hume_core::fresh_ids();
+    let mut pane = Pane::new(bid);
+    pane.providers
+        .add_decoration_source(Box::new(LabelSource::new(&[(3, 'x'), (4, 'y')], scope)));
+
+    let buf = render_test_pane(
+        &mut pane,
+        &rope,
+        &theme,
+        rect(0, 0, 4, 3),
+        WrapMode::Soft { width: 4 },
+    );
+
+    insta::assert_snapshot!(row_text(&buf, 0), @"abcx");
+    insta::assert_snapshot!(row_text(&buf, 1), @"yfgh");
+}
+
+#[test]
+fn a_label_on_a_cluster_a_conceal_draws_other_text_for_is_not_drawn() {
+    let (theme, scope) = label_theme();
+    let rope = ropey::Rope::from_str("ab cd\nzz\n");
+    let [bid] = hume_core::fresh_ids();
+    let mut pane = Pane::new(bid);
+    pane.providers
+        .add_decoration_source(Box::new(crate::test_doubles::ConcealSource::new(vec![(
+            ContentLine::new(0),
+            vec![crate::test_support::replaced(0, 2, "Z", None)],
+        )])));
+    pane.providers
+        .add_decoration_source(Box::new(LabelSource::new(&[(0, 'x'), (3, 'y')], scope)));
+
+    let buf = render_test_pane(&mut pane, &rope, &theme, rect(0, 0, 20, 3), WrapMode::None);
+
+    insta::assert_snapshot!(row_text(&buf, 0), @"Z yd");
+}
+
+#[test]
+fn a_label_leaves_an_inline_insert_at_its_byte_alone() {
+    let (theme, scope) = label_theme();
+    let rope = ropey::Rope::from_str("ab cd\n");
+    let [bid] = hume_core::fresh_ids();
+    let mut pane = Pane::new(bid);
+    let mut source = LabelSource::new(&[(3, 'x')], scope);
+    source.insert = Some(crate::providers::InlineInsert {
+        byte_offset: hume_rope::column::ByteCol::new(3),
+        text: "H".into(),
+        scope,
+    });
+    pane.providers.add_decoration_source(Box::new(source));
+
+    let buf = render_test_pane(&mut pane, &rope, &theme, rect(0, 0, 20, 2), WrapMode::None);
+
+    insta::assert_snapshot!(row_text(&buf, 0), @"ab Hxd");
+}

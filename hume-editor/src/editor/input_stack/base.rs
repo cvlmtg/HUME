@@ -17,7 +17,8 @@ use super::super::error::CommandError;
 use super::super::keymap::{WalkResult, follow_up_mode};
 use super::super::paste_plan::PlannedPaste;
 use super::super::{Editor, EditorState};
-use super::char::{CharRead, MacroRead, read_char};
+use super::char::{CharRead, MacroRead};
+use super::key_read::{KeyRead, read_key};
 use super::paste::PastedText;
 use super::popup::PopupLayer;
 use super::stack::{InputEvent, Layer, LayerHandler, LayerRef, PasteHandler};
@@ -247,7 +248,7 @@ fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
     // and no modifiers are held (Ctrl-4 is not a count digit).
     // `0` without an existing count is not a digit: it falls through to the
     // trie (unbound by default; core:vim-keybind binds it to goto-line-start).
-    // `Q1`/`q1` read `1` as a register name: the char layer above this
+    // `Q1`/`q1` read `1` as a register name: the key-read layer above this
     // handler takes the key before it gets here.
     //
     // ── `Q` / `q` / `"` intercepts (bare key, at trie root, no modifiers) ──
@@ -268,10 +269,10 @@ fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
                     // has no meaning for recording, and would otherwise
                     // reach the first recorded key.
                     ed.state.pending.clear();
-                    read_char(
+                    read_key(
                         &mut ed.state,
                         &ed.view,
-                        CharRead::macro_register(MacroRead::Record),
+                        KeyRead::Char(CharRead::macro_register(MacroRead::Record)),
                     );
                 }
                 return;
@@ -280,10 +281,10 @@ fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
                 if !ed.state.macros.is_replaying() && ed.state.macros.recording_register().is_none()
                 {
                     let count = ed.state.pending.finish().count;
-                    read_char(
+                    read_key(
                         &mut ed.state,
                         &ed.view,
-                        CharRead::macro_register(MacroRead::Replay { count }),
+                        KeyRead::Char(CharRead::macro_register(MacroRead::Replay { count })),
                     );
                 }
                 return;
@@ -293,7 +294,11 @@ fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
                 // right after it. A count typed before it is kept for that
                 // command.
                 let prefix = ed.state.pending.finish();
-                read_char(&mut ed.state, &ed.view, CharRead::register(prefix));
+                read_key(
+                    &mut ed.state,
+                    &ed.view,
+                    KeyRead::Char(CharRead::register(prefix)),
+                );
                 return;
             }
             _ => {}

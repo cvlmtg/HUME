@@ -179,7 +179,7 @@ pub(crate) fn render_pane(
                     .and_then(|scope| compose_ctx.theme.resolve(scope).bg);
                 render::compose_display_line(
                     &rendered,
-                    &style.styles,
+                    render::LinePaint::unlabelled(&style.styles),
                     screen_row,
                     lane_widths,
                     &compose_ctx,
@@ -228,7 +228,10 @@ pub(crate) fn render_pane(
                     .or(line.tint_bg);
                 render::compose_display_line(
                     &rendered,
-                    &style.styles[rendered.display_line.graphemes.clone()],
+                    render::LinePaint {
+                        styles: &style.styles[rendered.display_line.graphemes.clone()],
+                        labels: &style.labels,
+                    },
                     screen_row,
                     lane_widths,
                     &compose_ctx,
@@ -286,7 +289,10 @@ pub(crate) fn render_pane(
         );
         render::compose_display_line(
             &rendered,
-            &style.styles[rendered.display_line.graphemes.clone()],
+            render::LinePaint {
+                styles: &style.styles[rendered.display_line.graphemes.clone()],
+                labels: &style.labels,
+            },
             header_row,
             lane_widths,
             &header_ctx,

@@ -217,6 +217,8 @@ fn goto_trie_holds_real_gotos_and_structural_navigation() {
         (key!('h'), "goto-line-start"),
         (key!('l'), "goto-line-end"),
         (key!('s'), "goto-first-nonblank"),
+        (key!('w'), "goto-word"),
+        (key!('W'), "add-selection-at-word"),
         (key!('f'), "goto-next-function"),
         (key!('F'), "goto-prev-function"),
         (key!('t'), "goto-next-class"),

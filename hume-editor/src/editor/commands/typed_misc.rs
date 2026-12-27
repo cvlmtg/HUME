@@ -6,7 +6,6 @@ use hume_engine::pipeline::{Cycle, Direction, EngineView};
 use hume_engine::types::ResolvedStyle;
 use hume_grid::Rgb;
 use hume_platform::path::AbsolutePath;
-use hume_rope::line::ContentLine;
 use hume_rope::width::{chrome_width, truncate_marked};
 
 use super::super::Editor;
@@ -347,9 +346,7 @@ pub(in crate::editor) fn typed_theme_debug(
         let head = super::pane_view(&ed.state, &ed.view, fp.pane())
             .primary()
             .head();
-        let (ropey_line, byte) = hume_rope::lines::char_to_line_byte(text.rope(), head.offset());
-        // The head is a real cluster, never the phantom trailing line.
-        let line = ContentLine::new(ropey_line.index());
+        let (line, byte) = text.columns().cluster_byte_position(head);
         hume_engine::style::scopes_at_byte(
             line,
             byte,

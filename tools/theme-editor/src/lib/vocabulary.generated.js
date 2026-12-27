@@ -56,7 +56,7 @@ export const CURSOR_LADDERS = {
 
 export const UI_SCOPES = ["ui.background", "ui.text", "ui.text.focus", "ui.selection", "ui.selection.primary", "ui.gutter", "ui.gutter.selected", "ui.linenr", "ui.linenr.selected", "ui.statusline", "ui.statusline.active", "ui.statusline.inactive", "ui.statusline.normal", "ui.statusline.insert", "ui.statusline.select", "ui.statusline.search", "ui.statusline.command", "ui.statusline.sift", "ui.statusline.separator", "ui.popup", "ui.popup.scroll", "ui.context", "ui.menu", "ui.menu.selected", "ui.menu.scroll", "ui.window", "ui.window.focused", "ui.tabline", "ui.tabline.active", "ui.bufferline", "ui.bufferline.active", "ui.cursorline.primary"];
 
-export const VIRTUAL_SCOPES = ["ui.virtual", "ui.virtual.indent-guide", "ui.virtual.whitespace", "ui.virtual.inlay-hint", "ui.virtual.invisible"];
+export const VIRTUAL_SCOPES = ["ui.virtual", "ui.virtual.indent-guide", "ui.virtual.whitespace", "ui.virtual.inlay-hint", "ui.virtual.invisible", "ui.virtual.jump-label"];
 
 export const DIAGNOSTIC_SCOPES = ["diagnostic.error", "diagnostic.warning", "diagnostic.info", "diagnostic.hint", "error.badge", "warning.badge", "info.badge", "hint.badge", "error.inline", "warning.inline", "info.inline", "hint.inline", "error", "warning", "info", "hint"];
 

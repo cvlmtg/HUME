@@ -615,7 +615,7 @@ fn dot_reruns_an_insert_binding_answering_its_read() {
     select_marked(&mut ed, "def\nlonger -[x]>yz\n");
     ed.feed_key(key('.'));
     ed.settle();
-    assert!(!reading_char(&ed), "`.` must not wait for a key");
+    assert!(!reading_key(&ed), "`.` must not wait for a key");
     assert_eq!(ed.doc().text().to_string(), "def\nxyz\n");
 }
 
@@ -685,7 +685,7 @@ fn a_non_repeatable_insert_bindings_read_ends_the_change() {
     );
     ed.feed_key(key('.'));
     ed.settle();
-    assert!(!reading_char(&ed), "`.` must not wait for a key");
+    assert!(!reading_key(&ed), "`.` must not wait for a key");
     assert_eq!(ed.doc().text().to_string(), "bhello\naworld\n");
 }
 
