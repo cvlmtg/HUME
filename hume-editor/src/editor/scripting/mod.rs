@@ -13,7 +13,7 @@ mod init;
 mod language_scripts;
 mod lazy;
 
-pub(in crate::editor) use init::theme_search_paths;
+pub(in crate::editor) use init::{default_config_file, theme_search_paths};
 
 /// A session's `init.scm` as read from disk, or why there is none to
 /// evaluate: `Editor::read_config`'s result. The one read is both the check

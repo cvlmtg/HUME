@@ -6,6 +6,7 @@
 - The statusline's search count reads `/ 1/4` instead of `[1/4]`, and `⟳ 1/4` when the search wrapped around.
 - The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.
 - The hint that a language server is available to install goes away at the next key, and no longer counts as a warning in `:messages`.
+- `:edit-config` opens your `init.scm`, ready to be created if you don't have one yet.
 
 ## [0.25.0] - 2026-12-26
 

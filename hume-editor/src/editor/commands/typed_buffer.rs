@@ -5,6 +5,7 @@ use hume_platform::path::AbsolutePath;
 use super::super::Editor;
 use super::jump::goto_buffer_in_order;
 use super::{FocusedPane, land_pane_at};
+use crate::cli::PathPosition;
 use crate::editor::buffer::{DiskCheckTrigger, ReloadError, lifecycle};
 use crate::editor::error::CommandError;
 use crate::editor::registry::{ArgError, ArgOrForceInput};
@@ -50,36 +51,9 @@ pub(in crate::editor) fn typed_edit(
             let (path_str, pos) = crate::cli::split_path_position(raw_arg, literal_exists)
                 .map_err(CommandError::transient)?;
 
-            // A buffer already open for the file, one whose file was deleted
-            // included, is reused without re-reading.
-            let (bid, is_new) = AbsolutePath::from_typed(path_str, &ed.state.cwd)
-                .and_then(|typed| {
-                    lifecycle::open_or_dedup_and_notify(&mut ed.view, &mut ed.state, typed)
-                })
-                .map_err(|e| CommandError::new(format!("{path_str}: {e}")))?;
-            let opened_msg = is_new.then(|| {
-                let buf = ed.state.buffers.get(bid);
-                Editor::new_file_open_msg(buf)
-                    .unwrap_or_else(|| format!("Opened {}", buf.display_name()))
-            });
-
-            // `land_pane_at` does the only switch when a position is given, so
-            // the jump the `:` dispatcher records starts in the pre-`:e` buffer.
-            match pos {
-                Some(pos) => {
-                    let target = crate::editor::pane_state::line_grapheme_to_cluster(
-                        ed.state.buffers.get(bid).text(),
-                        pos.line,
-                        pos.grapheme_col,
-                    );
-                    land_pane_at(&mut ed.state, &mut ed.view, fp.pane(), bid, target);
-                }
-                None => ed.enter_buffer(fp, bid),
-            }
-            if let Some(msg) = opened_msg {
-                ed.report(Severity::Info, msg);
-            }
-            Ok(())
+            AbsolutePath::from_typed(path_str, &ed.state.cwd)
+                .and_then(|typed| edit_file(ed, fp, typed, pos))
+                .map_err(|e| CommandError::new(format!("{path_str}: {e}")))
         }
         ArgOrForceInput::Bare { force } => {
             // Reload current file. The history-preserving reload keeps the existing
@@ -111,6 +85,54 @@ pub(in crate::editor) fn typed_edit(
                 })
         }
     }
+}
+
+/// Shows the file `typed` names in pane `fp`, at `pos` when given, and
+/// reports a file it had to open. A buffer already open for the file, one
+/// whose file was deleted included, is reused without re-reading.
+fn edit_file(
+    ed: &mut Editor,
+    fp: FocusedPane,
+    typed: AbsolutePath,
+    pos: Option<PathPosition>,
+) -> std::io::Result<()> {
+    let (bid, is_new) = lifecycle::open_or_dedup_and_notify(&mut ed.view, &mut ed.state, typed)?;
+    let opened_msg = is_new.then(|| {
+        let buf = ed.state.buffers.get(bid);
+        Editor::new_file_open_msg(buf).unwrap_or_else(|| format!("Opened {}", buf.display_name()))
+    });
+
+    // `land_pane_at` does the only switch when a position is given, so
+    // the jump the `:` dispatcher records starts in the buffer left behind.
+    match pos {
+        Some(pos) => {
+            let target = crate::editor::pane_state::line_grapheme_to_cluster(
+                ed.state.buffers.get(bid).text(),
+                pos.line,
+                pos.grapheme_col,
+            );
+            land_pane_at(&mut ed.state, &mut ed.view, fp.pane(), bid, target);
+        }
+        None => ed.enter_buffer(fp, bid),
+    }
+    if let Some(msg) = opened_msg {
+        ed.report(Severity::Info, msg);
+    }
+    Ok(())
+}
+
+/// `:edit-config`: open the config file (see [`Editor::config_file`]) as `:e`
+/// opens a path, so a missing one is an empty buffer that `:w` creates.
+pub(in crate::editor) fn typed_edit_config(
+    ed: &mut Editor,
+    fp: FocusedPane,
+) -> Result<(), CommandError> {
+    let path = ed
+        .config_file()
+        .ok_or_else(|| CommandError::new("no config directory: HOME/APPDATA unset"))?;
+    AbsolutePath::from_path(&path, &ed.state.cwd)
+        .and_then(|typed| edit_file(ed, fp, typed, None))
+        .map_err(|e| CommandError::new(format!("{}: {e}", path.display())))
 }
 
 /// `:checktime`: check every open buffer against its backing file, right

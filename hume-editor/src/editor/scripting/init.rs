@@ -1,7 +1,7 @@
 //! Starting the scripting host and evaluating the runtime files and
 //! `init.scm`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use hume_core::{BufferId, Severity};
 use hume_scripting::Effect;
@@ -241,17 +241,29 @@ impl Editor {
         }
     }
 
+    /// The config file `:edit-config` opens: the `--config` file, or the
+    /// default `init.scm`, which `--no-config` skips but does not hide.
+    /// `None` when that needs a config directory and there is none.
+    pub(in crate::editor) fn config_file(&self) -> Option<PathBuf> {
+        match &self.config_source {
+            ConfigSource::File(path) => Some(path.clone()),
+            ConfigSource::Default | ConfigSource::Skip => {
+                self.state.dirs.config.as_deref().map(default_config_file)
+            }
+        }
+    }
+
     /// Reads the `init.scm` this session evaluates, at startup and on every
     /// `:reload-config`, which must re-run the file the session booted from
     /// rather than falling back to the default one.
     pub(in crate::editor) fn read_config(&self) -> ConfigRead {
-        let (path, required) = match &self.config_source {
-            ConfigSource::File(path) => (path.clone(), true),
+        let required = match &self.config_source {
+            ConfigSource::File(_) => true,
             ConfigSource::Skip => return ConfigRead::Skipped,
-            ConfigSource::Default => match &self.state.dirs.config {
-                Some(dir) => (dir.join("init.scm"), false),
-                None => return ConfigRead::NoConfigDir,
-            },
+            ConfigSource::Default => false,
+        };
+        let Some(path) = self.config_file() else {
+            return ConfigRead::NoConfigDir;
         };
         let what = if required { "--config" } else { "init.scm" };
         let source = match std::fs::read_to_string(&path) {
@@ -293,6 +305,12 @@ impl Editor {
         };
         self.apply_init_result(host, result);
     }
+}
+
+/// The config file a session with no `--config` reads, in the config
+/// directory `config_dir`.
+pub(in crate::editor) fn default_config_file(config_dir: &Path) -> PathBuf {
+    config_dir.join("init.scm")
 }
 
 /// Ordered list of directories to search for theme TOML files.

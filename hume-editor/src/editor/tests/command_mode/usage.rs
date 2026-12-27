@@ -28,6 +28,7 @@ fn every_builtin_typed_command_has_a_usage_line() {
     :checktime
     :earlier [<n>|<age>]
     :edit [<path>] | :edit!
+    :edit-config
     :get global|buffer|pane key
     :goto <line>
     :later [<n>|<age>]

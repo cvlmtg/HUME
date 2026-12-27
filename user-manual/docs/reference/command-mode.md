@@ -202,6 +202,7 @@ See [Settings](settings.md) for every option.
 | Command | Effect |
 |---------|--------|
 | `:plugins`, `:plugin-status` | Show each plugin entry's state (declared, loaded or failed), what is still waiting to trigger it, and any plugin that is not installed (absent) |
+| `:edit-config` | Open your `init.scm`, or the file given with `--config`. If there is none yet, it opens an empty buffer and the first `:w` creates the file, along with its folder. See [Configuration](../configuration.md) |
 | `:reload-config` | Re-run `init.scm` from scratch |
 | `:ver`, `:version` | Show the editor version |
 | `:tutor` | Open the interactive tutorial |

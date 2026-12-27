@@ -73,7 +73,7 @@ fn the_command_an_alias_names_comes_first() {
     let mut ed = editor_from("-[h]>ello\n");
     command_line(&mut ed, "e");
     ed.handle_key(key_tab());
-    assert_eq!(minibuf_candidates(&ed), ["edit", "earlier"]);
+    assert_eq!(minibuf_candidates(&ed), ["edit", "earlier", "edit-config"]);
 }
 
 /// An alias matches only whole: `w` does not list `toggle-soft-wrap` for

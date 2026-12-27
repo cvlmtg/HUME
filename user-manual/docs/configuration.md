@@ -6,23 +6,22 @@ Options, key bindings, the statusline, plugins, and language servers are all con
 
 Use the `:set` command for changes during a session, and an `init.scm` file for persistent configuration loaded at startup.
 
+Type `:edit-config` to open it. If you don't have one yet, you get an empty buffer, and `:w` creates the file in the right place. `:reload-config` then applies it without a restart.
+
 HUME reads `init.scm` from:
 
 - **macOS / Linux:** `$XDG_CONFIG_HOME/hume/init.scm` (defaults to `~/.config/hume/init.scm`)
 - **Windows:** `%APPDATA%\hume\init.scm`
 
-Pass `--config <FILE>` (see [Command-line Flags](cli.md)) to load a different file instead. [Themes](themes.md) and the data directory still resolve from the standard directories above. `:reload-config` re-runs whichever file the session started from.
+Pass `--config <FILE>` (see [Command-line Flags](cli.md)) to load a different file instead. [Themes](themes.md) and the data directory still resolve from the standard directories above. `:reload-config` re-runs whichever file the session started from, and `:edit-config` opens it. With `--no-config`, `:edit-config` still opens your usual `init.scm`.
 
 ## Example init.scm
 
-HUME ships a starter config as `init.scm.example` in its runtime directory (see [File locations](#file-locations)):
-
-- `share/hume/runtime/init.scm.example` in the macOS/Linux release archive;
-- `runtime/init.scm.example` on Windows or in a source checkout.
-
-Copy it to `~/.config/hume/init.scm` (`%APPDATA%\hume\init.scm` on Windows) and edit it:
+To start from HUME's starter config, copy it from here, type `:edit-config`, paste it and save with `:w`:
 
 <<< @/../../runtime/init.scm.example{scheme}
+
+The same file comes with HUME as `init.scm.example`, in the runtime directory (see [File locations](#file-locations)).
 
 What the plugins it loads give you:
 

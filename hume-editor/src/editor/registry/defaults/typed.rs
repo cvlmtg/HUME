@@ -116,6 +116,14 @@ impl CommandRegistry {
         .jump(JumpRule::Selections)
         .reg(self);
         typed(
+            "edit-config",
+            "Open your config file.",
+            &[],
+            NativeTyped::Bare(typed_edit_config),
+        )
+        .jump(JumpRule::Selections)
+        .reg(self);
+        typed(
             "checktime",
             "Check every open buffer against its file on disk, right now.",
             &[],

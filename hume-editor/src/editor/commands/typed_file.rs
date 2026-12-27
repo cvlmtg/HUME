@@ -4,12 +4,13 @@ use hume_core::{
 use hume_platform::io::FileMeta;
 use hume_platform::path::AbsolutePath;
 
-use super::super::Editor;
 use super::super::before_save::{AfterWrite, SAVE_IN_PROGRESS};
+use super::super::{Editor, EditorState};
 use super::{CloseRefused, FocusedPane};
 use crate::editor::buffer::lifecycle::{self, CloseBufferRefused};
 use crate::editor::buffer::{Buffer, BufferFile, TextRefusal};
 use crate::editor::error::CommandError;
+use crate::editor::scripting::default_config_file;
 use crate::editor::settings::{self, BufferTarget};
 use crate::editor::tab;
 
@@ -317,6 +318,25 @@ impl<'a> WriteKind<'a> {
     }
 }
 
+/// Creates the config directory when `target` is the default `init.scm`, so
+/// the first save of a config works where HUME has never been configured. Any
+/// other path into a missing directory is left to fail as a likely typo.
+fn make_config_dir_for(state: &EditorState, target: &AbsolutePath) -> std::io::Result<()> {
+    let Some(dir) = state.dirs.config.as_deref() else {
+        return Ok(());
+    };
+    let config_file = AbsolutePath::from_path(&default_config_file(dir), &state.cwd)?;
+    let is_config_file = config_file
+        .resolve()
+        .and_then(|config| Ok(target.resolve()? == config))
+        // A path that does not resolve fails in the write, which reports it.
+        .unwrap_or(false);
+    if is_config_file {
+        std::fs::create_dir_all(dir)?;
+    }
+    Ok(())
+}
+
 /// Serialize the buffer and write it to disk.
 ///
 /// What the write does is `arg` classified against the buffer now (see
@@ -355,6 +375,7 @@ fn write_file(
             (target, baseline, kind.reaches_own_file())
         }
     };
+    make_config_dir_for(&ed.state, &target).map_err(|e| CommandError::new(e.to_string()))?;
     let (meta, retried) = write_to(&target, &content, baseline, force)?;
     if becomes_file {
         let file =
