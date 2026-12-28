@@ -15,6 +15,7 @@ use hume_core::PaneRef;
 use hume_editing::text::BufferText;
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
+use hume_ops::motion::{PickStep, WordPick};
 use hume_rope::cluster::ClusterRange;
 use hume_scripting::CanonicalKey;
 
@@ -25,7 +26,7 @@ use super::super::{BufferStore, Editor, EditorState};
 use super::char::{self, AfterRead, CharRead, Resolved};
 use super::paste::PastedText;
 use super::stack::{InputEvent, Layer, LayerHandler, LayerRef, PasteHandler, PopupEviction};
-use super::word_label::{LabelRead, LabelStep, WordPick};
+use super::word_label::LabelRead;
 
 /// One pending read.
 pub(in crate::editor) enum KeyRead {
@@ -58,8 +59,8 @@ impl KeyRead {
                 None => Step::NoFit(Self::Char(read)),
             },
             Self::Label(mut read) => match read.take(key, buffers) {
-                Some(LabelStep::More) => Step::More(Self::Label(read)),
-                Some(LabelStep::Word(word)) => Step::Done(Answered::Word(read, word)),
+                Some(PickStep::More) => Step::More(Self::Label(read)),
+                Some(PickStep::Word(word)) => Step::Done(Answered::Word(read, word)),
                 None => Step::NoFit(Self::Label(read)),
             },
         }
@@ -155,22 +156,19 @@ fn key_read_input(ed: &mut Editor, r: LayerRef, ev: InputEvent) {
         .input
         .at_mut::<KeyReadLayer>(r)
         .expect("key_read_input runs for its own KeyReadLayer");
-    if let Some(wheel) = ev.wheel() {
-        let scrolled = wheel_scroll(&ed.view, wheel).map(|scroll| scroll.pane);
-        layer.reads.retain(|read| match read {
-            KeyRead::Char(_) => true,
-            KeyRead::Label(read) => Some(read.pane()) != scrolled,
-        });
-        if layer.reads.is_empty() {
-            ed.state.truncate_layers(&ed.view, r);
-        }
-        ed.fall_through(r, ev);
-        return;
-    }
     let key = match ev {
         InputEvent::Key(key) => key,
         InputEvent::Mouse(mouse) => {
-            if is_fresh_gesture(mouse.kind) {
+            if let Some(scroll) = wheel_scroll(&ed.view, &mouse) {
+                layer.reads.retain(|read| match read {
+                    KeyRead::Char(_) => true,
+                    KeyRead::Label(read) => read.pane() != scroll.pane,
+                });
+                if layer.reads.is_empty() {
+                    ed.state.truncate_layers(&ed.view, r);
+                }
+                ed.fall_through(r, ev);
+            } else if is_fresh_gesture(mouse.kind) {
                 ed.state.truncate_layers(&ed.view, r);
             } else {
                 ed.fall_through(r, ev);

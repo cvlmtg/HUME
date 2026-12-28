@@ -6,7 +6,7 @@
 use std::any::Any;
 
 use hume_scripting::CanonicalKey;
-use termina::event::{MouseEvent, MouseEventKind};
+use termina::event::MouseEvent;
 
 use hume_core::{PaneId, Severity};
 use hume_engine::pipeline::EngineView;
@@ -40,26 +40,6 @@ pub(in crate::editor) struct LayerRef {
 pub(in crate::editor) enum InputEvent {
     Key(CanonicalKey),
     Mouse(MouseEvent),
-}
-
-impl InputEvent {
-    /// The turn of the scroll wheel this is, which a layer reading its next
-    /// key passes to the layers below.
-    pub(in crate::editor) fn wheel(&self) -> Option<&MouseEvent> {
-        match self {
-            Self::Mouse(
-                mouse @ MouseEvent {
-                    kind:
-                        MouseEventKind::ScrollUp
-                        | MouseEventKind::ScrollDown
-                        | MouseEventKind::ScrollLeft
-                        | MouseEventKind::ScrollRight,
-                    ..
-                },
-            ) => Some(mouse),
-            Self::Key(_) | Self::Mouse(_) => None,
-        }
-    }
 }
 
 /// The function that handles one event at a layer. A fn pointer rather than
