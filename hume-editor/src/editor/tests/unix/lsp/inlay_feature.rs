@@ -1086,22 +1086,16 @@ fn split_long_fixture(
     (rig, guard, first, second)
 }
 
-/// The lines pane `pid` showed on the last frame.
-fn visible(ed: &Editor, pid: PaneId) -> (usize, usize) {
-    let range = ed.last_shown_lines[&pid].1.visible;
-    (range.start.index(), range.end.index())
-}
-
-/// The `(start, end)` line range of each `textDocument/inlayHint` request, in
+/// The line range of each `textDocument/inlayHint` request, in
 /// the order they were sent.
-fn requested_ranges(requests: &RequestLog) -> Vec<(usize, usize)> {
+fn requested_ranges(requests: &RequestLog) -> Vec<std::ops::Range<usize>> {
     requests
         .borrow()
         .iter()
         .filter(|(_, method, _)| method == "textDocument/inlayHint")
         .map(|(_, _, params)| {
             let line = |end: &str| params["range"][end]["line"].as_u64().unwrap() as usize;
-            (line("start"), line("end"))
+            line("start")..line("end")
         })
         .collect()
 }
@@ -1129,9 +1123,12 @@ fn two_panes_far_apart_each_request_their_own_lines() {
     ];
     let (mut rig, _guard, first, second) = split_long_fixture(tmp.path(), 99, &[both, both]);
     let bid = rig.ed.focused_buffer_id();
-    let (first, second) = (visible(&rig.ed, first), visible(&rig.ed, second));
+    let (first, second) = (
+        visible_lines(&rig.ed, first),
+        visible_lines(&rig.ed, second),
+    );
     assert!(
-        first.1 < second.0 && second.1 == 100,
+        first.end < second.start && second.end == 100,
         "premise: {first:?} and {second:?} are apart, the second at the end"
     );
 
@@ -1149,7 +1146,10 @@ fn two_panes_far_apart_each_request_their_own_lines() {
 fn overlapping_panes_send_one_request() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut rig, _guard, first, second) = split_long_fixture(tmp.path(), 0, &[&[]]);
-    let (first, second) = (visible(&rig.ed, first), visible(&rig.ed, second));
+    let (first, second) = (
+        visible_lines(&rig.ed, first),
+        visible_lines(&rig.ed, second),
+    );
     assert_eq!(first, second, "premise: both panes show the top");
 
     type_cmd(&mut rig.ed, ":toggle-inlay-hints");
@@ -1215,9 +1215,9 @@ fn a_hint_outside_its_requested_lines_is_dropped() {
     let bid = rig.ed.focused_buffer_id();
     fire_viewport_change(&mut rig.ed);
     settle_until_idle(&mut rig.ed);
-    let shown = visible(&rig.ed, rig.ed.view.focused_pane());
+    let shown = visible_lines(&rig.ed, rig.ed.view.focused_pane());
     assert!(
-        shown.1 <= 99,
+        shown.end <= 99,
         "premise: {shown:?} stops above the last line"
     );
 

@@ -429,14 +429,6 @@ fn line_starts(text: &str) -> Vec<usize> {
     starts
 }
 
-impl Preview {
-    /// The lines pane `pid` showed on the last frame.
-    fn visible(&self, pid: PaneId) -> std::ops::Range<usize> {
-        let range = self.ed.last_shown_lines[&pid].1.visible;
-        range.start.index()..range.end.index()
-    }
-}
-
 // ── Frames ────────────────────────────────────────────────────────────
 
 /// One of each element, ending in a plain line the cursor sits on.
@@ -529,12 +521,12 @@ fn a_wrapped_view_settles() {
     pin_wrap(&mut p.ed, WrapMode::Soft { width: 0 });
     let pid = p.ed.view.focused_pane();
     p.render();
-    let settled = (p.visible(pid), p.conceals(bid));
+    let settled = (visible_lines(&p.ed, pid), p.conceals(bid));
 
     p.frame();
     p.wait();
 
-    assert_eq!((p.visible(pid), p.conceals(bid)), settled);
+    assert_eq!((visible_lines(&p.ed, pid), p.conceals(bid)), settled);
 }
 
 /// A table whose first row would sit on the pane's last row, under the
@@ -550,7 +542,7 @@ fn a_wide_table_below_the_last_row_keeps_its_top_border() {
     let bid = p.open("a.md", &text);
     let pid = p.ed.view.focused_pane();
     p.render();
-    let settled = (p.visible(pid), p.conceals(bid));
+    let settled = (visible_lines(&p.ed, pid), p.conceals(bid));
     assert_eq!(
         settled.0,
         0..BORDER + 1,
@@ -565,7 +557,7 @@ fn a_wide_table_below_the_last_row_keeps_its_top_border() {
     p.frame();
     p.wait();
 
-    assert_eq!((p.visible(pid), p.conceals(bid)), settled);
+    assert_eq!((visible_lines(&p.ed, pid), p.conceals(bid)), settled);
 }
 
 /// Two tables of long rows under `##` headings.
@@ -609,12 +601,12 @@ fn a_table_row_under_the_header_rows_settles() {
         UNDER_HEADERS,
         "premise: the table's last row is on the top row"
     );
-    let settled = (p.visible(pid), p.conceals(bid));
+    let settled = (visible_lines(&p.ed, pid), p.conceals(bid));
 
     p.frame();
     p.wait();
 
-    assert_eq!((p.visible(pid), p.conceals(bid)), settled);
+    assert_eq!((visible_lines(&p.ed, pid), p.conceals(bid)), settled);
 }
 
 /// A code block between two lines of text.

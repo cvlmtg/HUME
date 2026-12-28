@@ -35,7 +35,7 @@ fn scroll_past_the_rendered_window_renders_the_new_lines_after_the_debounce() {
     let bid = p.open("a.md", &text);
     let pid = p.ed.view.focused_pane();
     p.render();
-    let first = p.visible(pid);
+    let first = visible_lines(&p.ed, pid);
     assert_eq!(
         p.conceal_starts(bid),
         sections_meeting(&text, first.clone())
@@ -44,7 +44,7 @@ fn scroll_past_the_rendered_window_renders_the_new_lines_after_the_debounce() {
     p.ed.feed_key(key_ctrl('d'));
     p.ed.feed_key(key_ctrl('d'));
     p.frame();
-    let second = p.visible(pid);
+    let second = visible_lines(&p.ed, pid);
     assert!(
         second.start >= first.end,
         "premise: the view scrolled past {first:?}, to {second:?}"
@@ -74,7 +74,7 @@ fn a_fence_crossing_the_window_edge_is_set_whole() {
     let bid = p.open("a.md", &text);
     let pid = p.ed.view.focused_pane();
     p.render();
-    let shown = p.visible(pid);
+    let shown = visible_lines(&p.ed, pid);
     assert!(
         shown.contains(&20) && !shown.contains(&60),
         "premise: {shown:?} shows the opening fence only"
@@ -110,7 +110,7 @@ fn a_table_crossing_the_window_edge_is_set_whole_with_its_widths() {
     let pid = p.ed.view.focused_pane();
     seek_to_line(&mut p.ed, 70);
     p.render();
-    let shown = p.visible(pid);
+    let shown = visible_lines(&p.ed, pid);
     assert!(
         (11..60).contains(&shown.start),
         "premise: {shown:?} starts inside the table"
@@ -165,7 +165,7 @@ fn the_empty_line_between_two_tables_at_the_window_top_carries_the_upper_tables_
     keys(&mut p.ed, "zk");
     p.render();
     assert_eq!(
-        p.visible(pid).start,
+        visible_lines(&p.ed, pid).start,
         SHARED,
         "premise: the shared line is the first visible line"
     );
@@ -197,7 +197,7 @@ fn emphasis_crossing_the_window_edge_hides_both_delimiters() {
     let bid = p.open("a.md", &text);
     let pid = p.ed.view.focused_pane();
     p.render();
-    let shown = p.visible(pid);
+    let shown = visible_lines(&p.ed, pid);
     assert!(
         shown.contains(&EDGE) && !shown.contains(&(EDGE + 1)),
         "premise: {shown:?} ends at the line holding the opening `**`"
@@ -234,7 +234,7 @@ fn a_heading_above_the_window_is_set_for_its_pinned_section() {
     seek_to_line(&mut p.ed, 99);
     p.render();
     assert!(
-        p.visible(pid).start > 20,
+        visible_lines(&p.ed, pid).start > 20,
         "premise: the window starts below `## c`"
     );
     assert_eq!(p.conceal_starts(bid), [starts[10], starts[20]]);
@@ -257,7 +257,7 @@ fn two_panes_on_one_buffer_render_each_viewport_and_not_the_lines_between() {
     let text = sectioned(100);
     let (bid, first, second) = two_panes(&mut p, &text, 80);
     p.render();
-    let (first, second) = (p.visible(first), p.visible(second));
+    let (first, second) = (visible_lines(&p.ed, first), visible_lines(&p.ed, second));
     assert!(
         first.end <= 30 && second.start >= 40 && second.end <= 90,
         "premise: {first:?} and {second:?} leave the section at 30 between them and the one at 90 after"
@@ -285,7 +285,7 @@ fn a_quoted_code_block_spanning_two_panes_is_set_once() {
     let starts = line_starts(&text);
     let (bid, first, second) = two_panes(&mut p, &text, 75);
     p.render();
-    let (first, second) = (p.visible(first), p.visible(second));
+    let (first, second) = (visible_lines(&p.ed, first), visible_lines(&p.ed, second));
     assert!(
         first.contains(&11)
             && !first.contains(&70)
@@ -328,7 +328,7 @@ fn a_table_spanning_two_panes_keeps_its_top_border_and_sets_each_row_once() {
     let starts = line_starts(&text);
     let (bid, first, second) = two_panes(&mut p, &text, 75);
     p.render();
-    let (first, second) = (p.visible(first), p.visible(second));
+    let (first, second) = (visible_lines(&p.ed, first), visible_lines(&p.ed, second));
     assert!(
         first.contains(&8)
             && !first.contains(&70)

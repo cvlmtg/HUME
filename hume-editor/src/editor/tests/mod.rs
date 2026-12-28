@@ -1425,6 +1425,12 @@ fn log_entries(ed: &Editor) -> Vec<(Severity, &str)> {
         .collect()
 }
 
+/// The lines pane `pid` showed on the last frame.
+fn visible_lines(ed: &Editor, pid: PaneId) -> std::ops::Range<usize> {
+    let range = ed.last_shown_lines[&pid].1.visible;
+    range.start.index()..range.end.index()
+}
+
 /// Move the focused pane's primary cursor to the start of buffer line `line`.
 /// Avoids depending on a specific motion command.
 fn seek_to_line(ed: &mut Editor, line: usize) {

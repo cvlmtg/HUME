@@ -318,11 +318,7 @@ fn two_panes_show_both_ranges() {
     seek_to_line(&mut c.ed, 150);
     c.render();
 
-    let visible = |pid: PaneId| {
-        let range = c.ed.last_shown_lines[&pid].1.visible;
-        range.start.index()..range.end.index()
-    };
-    let (top, bottom) = (visible(first), visible(second));
+    let (top, bottom) = (visible_lines(&c.ed, first), visible_lines(&c.ed, second));
     assert!(
         top.end < bottom.start && bottom.end < 200,
         "premise: {top:?} and {bottom:?} leave lines between and after them"
@@ -343,11 +339,7 @@ fn overlapping_panes_paint_each_line_once() {
     seek_to_line(&mut c.ed, 30);
     c.render();
 
-    let visible = |pid: PaneId| {
-        let range = c.ed.last_shown_lines[&pid].1.visible;
-        range.start.index()..range.end.index()
-    };
-    let (top, bottom) = (visible(first), visible(second));
+    let (top, bottom) = (visible_lines(&c.ed, first), visible_lines(&c.ed, second));
     assert!(
         top.start < bottom.start && bottom.start < top.end && top.end < bottom.end,
         "premise: {top:?} and {bottom:?} overlap"
@@ -379,11 +371,7 @@ fn the_focused_pane_claims_the_budget_first() {
     seek_to_line(&mut c.ed, 150);
     c.render();
 
-    let visible = |pid: PaneId| {
-        let range = c.ed.last_shown_lines[&pid].1.visible;
-        range.start.index()..range.end.index()
-    };
-    let (top, focused) = (visible(first), visible(second));
+    let (top, focused) = (visible_lines(&c.ed, first), visible_lines(&c.ed, second));
     assert!(
         top.end < focused.start && focused.len() > 10,
         "premise: {top:?} is above {focused:?}, which shows more than 10 lines"
@@ -407,8 +395,7 @@ fn a_pane_in_another_tab_claims_after_the_shown_one() {
 
     let shown = c.ed.view.focused_pane();
     assert_ne!(shown, hidden, "premise: the new tab has its own pane");
-    let range = c.ed.last_shown_lines[&shown].1.visible;
-    let range = range.start.index()..range.end.index();
+    let range = visible_lines(&c.ed, shown);
     assert!(
         range.start > 0 && range.len() > 10,
         "premise: {range:?} is below the hidden tab's top and shows more than 10 lines"
@@ -463,9 +450,8 @@ fn a_scroll_paints_the_lines_it_shows() {
     for (cursor, shown) in [(60, 40..64), (65, 45..69), (38, 35..59)] {
         seek_to_line(&mut c.ed, cursor);
         c.render();
-        let range = c.ed.last_shown_lines[&pid].1.visible;
         assert_eq!(
-            range.start.index()..range.end.index(),
+            visible_lines(&c.ed, pid),
             shown,
             "premise: the view after line {cursor}"
         );
@@ -653,9 +639,8 @@ fn the_default_budget_is_8000_chars() {
     run_set(&mut c.ed, "global wrap-mode=none").expect(":set global wrap-mode=none");
     c.render();
     let pid = c.ed.view.focused_pane();
-    let shown = c.ed.last_shown_lines[&pid].1.visible;
     assert_eq!(
-        shown.start.index()..shown.end.index(),
+        visible_lines(&c.ed, pid),
         0..2,
         "premise: both lines are shown"
     );
@@ -794,7 +779,7 @@ fn a_header_row_line_is_painted() {
         "premise: a header row draws line 0"
     );
     assert!(
-        c.ed.last_shown_lines[&pid].1.visible.start.index() > 0,
+        visible_lines(&c.ed, pid).start > 0,
         "premise: the body starts below line 0"
     );
 
@@ -1074,8 +1059,7 @@ fn a_palette_below_the_view_is_read_once_per_text() {
     for cursor in [0, 60] {
         seek_to_line(&mut c.ed, cursor);
         c.render();
-        let shown = c.ed.last_shown_lines[&pid].1.visible;
-        let shown = shown.start.index()..shown.end.index();
+        let shown = visible_lines(&c.ed, pid);
         assert!(
             shown.contains(&cursor) && shown.end <= 200,
             "premise: {shown:?} shows line {cursor} and no palette line"
