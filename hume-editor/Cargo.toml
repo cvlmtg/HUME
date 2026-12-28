@@ -132,3 +132,7 @@ harness = false
 [[bench]]
 name = "language_scripts"
 harness = false
+
+[[bench]]
+name = "word_labels"
+harness = false

@@ -15,8 +15,9 @@
 //! [`DiagnosticsBench`] for `benches/lsp_diagnostics.rs`,
 //! [`ShellWordBench`] for `benches/shells.rs`, [`LongLineBench`] for
 //! `benches/long_line.rs`, [`CommandPaletteBench`] for
-//! `benches/command_palette.rs`, and [`LanguageScriptsBench`] for
-//! `benches/language_scripts.rs`.
+//! `benches/command_palette.rs`, [`LanguageScriptsBench`] for
+//! `benches/language_scripts.rs`, and [`WordLabelBench`] for
+//! `benches/word_labels.rs`.
 
 mod mock_host;
 pub use crate::editor::bench::{
@@ -24,7 +25,8 @@ pub use crate::editor::bench::{
     DiagnosticsMix, Keys, LONG_LINE_MARKS, LanguageScriptsBench, ListSample, LongLineBench,
     LongLineSample, MarkdownBench, OnPasteBench, OpenedFiles, PasteHandlers, PluginRenderBench,
     PreviewSample, SHELL_DIALECTS, ScriptsPresent, SelectionHistoryBench, ShellWordBench,
-    StoreSize, UndotreeBench, colorizer_bench, markdown_preview_bench,
+    StoreSize, UndotreeBench, WordLabelBench, WordLabelSample, colorizer_bench,
+    markdown_preview_bench,
 };
 pub use crate::editor::script_host;
 pub use mock_host::MockHost;
