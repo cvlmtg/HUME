@@ -372,7 +372,7 @@ pub fn conceal_ranges_overlap<T: Copy + Ord>(a: ExclusiveRange<T>, b: ExclusiveR
     (a.start < b.end && b.start < a.end) || (a.is_empty() && a == b)
 }
 
-/// A letter drawn in place of one cluster of a buffer line, as a label over
+/// A character drawn in place of one cluster of a buffer line, as a label over
 /// the text. Paint only: the cluster keeps its cell and its width, so the
 /// line's layout is the one it has without the label, and a cluster a
 /// conceal hides draws none.

@@ -319,6 +319,22 @@ settings_enum!(CommandCompletion, [
     FirstCandidate => "first-candidate",
 ]);
 
+/// How `goto-word` and `add-selection-at-word` read the word to act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WordJumpLabels {
+    /// Every word in view is labelled with two letters. HUME's default.
+    #[default]
+    TwoLetter,
+    /// The word's first character is typed, then a one-character label while
+    /// several words are left.
+    FirstLetter,
+}
+
+settings_enum!(WordJumpLabels, [
+    TwoLetter => "two-letter",
+    FirstLetter => "first-letter",
+]);
+
 /// Which whitespace the word family (`w`/`W`/`b`/`B`, `mm`/`MM`,
 /// `maw`/`maW`) adds to the word it selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -348,3 +348,192 @@ fn labels_count_clusters_over_the_unicode_corpus() {
         assert_eq!(letters, two_cluster_runs(&content), "sample {s:?}");
     }
 }
+
+// ── WordsByFirstLetter ───────────────────────────────────────────────────────
+
+/// The words of `text` shown whole, for a head at char `head`.
+fn words_from(text: &BufferText, head: usize) -> WordsByFirstLetter {
+    WordsByFirstLetter::in_view(
+        text,
+        whole_lines(text),
+        at(text, head),
+        WordChars::default(),
+    )
+}
+
+/// The labels typing `first` gives several words of `text` for a head at
+/// char `head`.
+fn labels_after(text: &BufferText, head: usize, first: char) -> OneKeyLabels {
+    several(words_from(text, head).starting_with(first))
+}
+
+/// The labels of a key that left several words.
+fn several(narrowed: Option<Narrowed>) -> OneKeyLabels {
+    match narrowed {
+        Some(Narrowed::Several(labels)) => labels,
+        other => panic!("several words are left, got {other:?}"),
+    }
+}
+
+/// The word of a key that left one.
+fn one(narrowed: Option<Narrowed>) -> ClusterRange {
+    match narrowed {
+        Some(Narrowed::One(word)) => word,
+        other => panic!("one word is left, got {other:?}"),
+    }
+}
+
+/// Each label with the char offset of the cluster it draws over.
+fn one_key_cells(labels: &OneKeyLabels) -> Vec<(char, usize)> {
+    labels
+        .cells()
+        .map(|(cluster, label)| (label, cluster.offset().index()))
+        .collect()
+}
+
+#[test]
+fn a_first_letter_keeps_the_words_that_start_with_it_case_included() {
+    let text = BufferText::from("pa Pb pc Pd\n");
+    assert_eq!(
+        one_key_cells(&labels_after(&text, 0, 'p')),
+        [('a', 0), ('b', 6)]
+    );
+    assert_eq!(
+        one_key_cells(&labels_after(&text, 0, 'P')),
+        [('a', 3), ('b', 9)]
+    );
+}
+
+#[test]
+fn a_first_letter_one_word_starts_with_picks_it() {
+    // (text, typed character, start and length of the word)
+    let cases = [
+        ("pa Pb\n", 'P', 3, 2),
+        ("a b cd\n", 'b', 2, 1),
+        ("ab 7up\n", '7', 3, 3),
+        ("ab _x\n", '_', 3, 2),
+        ("ab émile\n", 'é', 3, 5),
+        ("ab 漢字\n", '漢', 3, 2),
+        // `e` with a combining acute accent is one cluster of two chars.
+        ("ab e\u{301}mile\n", 'e', 3, 6),
+    ];
+    for (content, first, start, len) in cases {
+        let text = BufferText::from(content);
+        assert_eq!(
+            one(words_from(&text, 0).starting_with(first)),
+            word_at(&text, start, len),
+            "{content:?} {first:?}"
+        );
+    }
+}
+
+#[test]
+fn a_first_letter_no_word_starts_with_keeps_nothing() {
+    let text = BufferText::from("ab .cd\n");
+    let words = words_from(&text, 0);
+    for first in ['b', 'A', '.', ' ', '\n'] {
+        assert!(words.starting_with(first).is_none(), "{first:?}");
+    }
+}
+
+#[test]
+fn a_first_letter_follows_the_buffer_s_word_chars() {
+    let text = BufferText::from("ab -cd\n");
+    let words =
+        WordsByFirstLetter::in_view(&text, whole_lines(&text), at(&text, 0), WordChars::new("-"));
+    assert_eq!(one(words.starting_with('-')), word_at(&text, 3, 3));
+}
+
+#[test]
+fn a_view_of_one_cluster_words_has_words_by_first_letter() {
+    assert!(!words_from(&BufferText::from("a . !\n"), 0).is_empty());
+    assert!(words_from(&BufferText::from(". !\n"), 0).is_empty());
+}
+
+/// Only the first cluster has to be drawn, whatever cuts the rest.
+#[test]
+fn a_word_is_kept_when_its_first_cluster_is_drawn() {
+    let text = BufferText::from("ab ac ad\n");
+    // `ab` starts left of what is shown, and `ad` shows its `a` alone.
+    let run = word_at(&text, 1, 6);
+    let words = WordsByFirstLetter::in_view(
+        &text,
+        [(ContentLine::new(0), run)],
+        at(&text, 0),
+        WordChars::default(),
+    );
+    assert_eq!(
+        one_key_cells(&several(words.starting_with('a'))),
+        [('a', 3), ('b', 6)]
+    );
+}
+
+// ── OneKeyLabels ─────────────────────────────────────────────────────────────
+
+#[test]
+fn one_key_labels_alternate_after_and_before_the_head_nearest_first() {
+    let text = BufferText::from("w w w w x w\n");
+    assert_eq!(
+        one_key_cells(&labels_after(&text, 4, 'w')),
+        [('a', 4), ('b', 2), ('c', 6), ('d', 0), ('e', 10)]
+    );
+}
+
+/// A text of `count` words `w`, the n-th at char `2 * n`.
+fn w_words(count: usize) -> BufferText {
+    BufferText::from(format!("{}\n", "w ".repeat(count)).as_str())
+}
+
+#[test]
+fn one_key_labels_run_through_the_letters_and_the_digits_then_repeat() {
+    let labels = labels_after(&w_words(80), 0, 'w');
+    let round = "abcdefghijklmnopqrstuvwxyz0123456789";
+    let expected: Vec<(char, usize)> = [round, round, &round[..8]]
+        .concat()
+        .chars()
+        .enumerate()
+        .map(|(n, label)| (label, 2 * n))
+        .collect();
+    assert_eq!(one_key_cells(&labels), expected);
+}
+
+#[test]
+fn a_label_one_word_carries_picks_it() {
+    let text = w_words(37);
+    let labels = labels_after(&text, 0, 'w');
+    assert_eq!(one(labels.pick('b')), word_at(&text, 2, 1));
+    assert_eq!(one(labels.pick('z')), word_at(&text, 2 * 25, 1));
+    assert_eq!(one(labels.pick('0')), word_at(&text, 2 * 26, 1));
+    assert_eq!(one(labels.pick('9')), word_at(&text, 2 * 35, 1));
+}
+
+#[test]
+fn a_label_several_words_carry_labels_them_again_nearest_first() {
+    let text = w_words(80);
+    let again = several(labels_after(&text, 0, 'w').pick('c'));
+    assert_eq!(
+        one_key_cells(&again),
+        [('a', 2 * 2), ('b', 2 * 38), ('c', 2 * 74)]
+    );
+    assert_eq!(one(again.pick('c')), word_at(&text, 2 * 74, 1));
+    assert!(again.pick('d').is_none());
+}
+
+/// 36 * 36 + 1 words take three labels to tell the furthest one apart.
+#[test]
+fn labels_repeat_for_as_many_rounds_as_the_words_need() {
+    let text = w_words(36 * 36 + 1);
+    let second = several(labels_after(&text, 0, 'w').pick('a'));
+    assert_eq!(second.cells().count(), 37);
+    let third = several(second.pick('a'));
+    assert_eq!(one_key_cells(&third), [('a', 0), ('b', 2 * 36 * 36)]);
+    assert_eq!(one(third.pick('b')), word_at(&text, 2 * 36 * 36, 1));
+}
+
+#[test]
+fn a_label_no_word_carries_keeps_nothing() {
+    let labels = labels_after(&w_words(3), 0, 'w');
+    for label in ['d', 'A', '0', ' '] {
+        assert!(labels.pick(label).is_none(), "{label:?}");
+    }
+}

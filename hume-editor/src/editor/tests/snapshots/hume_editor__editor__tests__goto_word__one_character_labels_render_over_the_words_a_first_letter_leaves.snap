@@ -1,0 +1,7 @@
+---
+source: hume-editor/src/editor/tests/goto_word.rs
+expression: panes
+---
+<fg=#ebdbb2,bg=#3c3836>  </><fg=#fabd2f,bg=#3c3836>1 </><fg=#3c3836,bg=#bdae93,bold>a</><fg=#ebdbb2,bg=#3c3836>ree </><fg=#b16286,bg=#3c3836,bold>b</><fg=#ebdbb2,bg=#3c3836>wo</>
+<fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828>1 </><fg=#ebdbb2,bg=#282828>  </><fg=#b16286,bg=#282828,bold>c</><fg=#ebdbb2,bg=#282828> 漢 字  </><fg=#b16286,bg=#282828,bold>d</><fg=#ebdbb2,bg=#282828>hree</>
+<fg=#928374,bg=#282828>~</>

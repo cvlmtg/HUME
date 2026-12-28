@@ -150,7 +150,7 @@ enum Bound {
     PaneChar(PaneCharCmdFn, Target, char),
     /// `EditorCmdBody::PaneText`, with the pattern its operand named.
     PaneText(PaneTextCmdFn, Target, String),
-    /// `EditorCmdBody::PaneWord`, with the word its label picked.
+    /// `EditorCmdBody::PaneWord`, with the word the user picked.
     PaneWord(PickedWordFn, Target, ClusterRange),
 }
 
@@ -260,7 +260,7 @@ pub(super) enum MissingOperand {
     /// Text typed at `prompt`, opened in the focused pane `fp`.
     Text { prompt: TextPrompt, fp: FocusedPane },
     /// A word of the view of `pane`, the pane the command resolved to,
-    /// picked by the label drawn over it, for the `body` that takes it.
+    /// picked by a label read, for the `body` that takes it.
     Word {
         body: PickedWordFn,
         pane: CommandPane,
@@ -286,8 +286,8 @@ pub(in crate::editor) struct PendingDispatch {
     pub(in crate::editor) ctx: CmdCtx,
 }
 
-/// A word command waiting for the word the user picks by its label, run on
-/// `pane` as dispatched with `ctx` once they do
+/// A word command waiting for the word a label read picks, run on `pane`
+/// as dispatched with `ctx` once it has
 /// ([`run_picked`](super::run_picked)). It holds the command's word body
 /// itself, so the picked word binds to no other shape.
 pub(in crate::editor) struct PendingWord {

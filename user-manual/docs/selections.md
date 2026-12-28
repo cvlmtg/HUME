@@ -156,7 +156,7 @@ The everyday ways to get several, and to get back to one:
 - **Every match inside a region:** select the region (`x` for a line, `m i p` for a paragraph, `%` for the buffer), then press `s` and type a pattern. See [Sift within](#sift-within-s).
 - **One per line:** select several lines, then `S`.
 - **A column of cursors:** `C` adds a copy of each selection on the line below. Press it again, or give it a count, for more lines.
-- **Words you pick:** `g W` shows two letters over every word on screen. Type the two letters of a word to add it as a selection.
+- **Words you pick:** by default, `g W` shows two letters over every word on screen. Type the two letters of a word to add it as a selection. The [`word-jump-labels`](reference/settings.md#global-options) option lets you type its first character instead.
 - **Back to one:** `,` keeps the primary selection and drops the others.
 
 <div class="key-demo">

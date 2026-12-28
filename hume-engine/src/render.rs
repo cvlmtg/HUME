@@ -354,9 +354,9 @@ pub(crate) fn compose_display_line(
             continue;
         }
 
-        let mut letter = [0; 4];
+        let mut utf8 = [0; 4];
         let draw = match crate::style::label_at(paint.labels, g) {
-            Some(label) => CellDraw::Run(label.glyph.encode_utf8(&mut letter)),
+            Some(label) => CellDraw::Run(label.glyph.encode_utf8(&mut utf8)),
             None => draw,
         };
         match draw {

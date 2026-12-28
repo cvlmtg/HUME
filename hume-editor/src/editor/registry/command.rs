@@ -79,7 +79,7 @@ pub(in crate::editor) type PaneTextCmdFn = fn(
 ) -> Result<(), CommandError>;
 
 /// Function pointer for an [`EditorCmdBody::PaneWord`] body: the selections
-/// once the user picked a word of their text by its label.
+/// once the user picked a word of their text.
 pub(in crate::editor) type PickedWordFn = fn(EditState, ClusterRange, MotionMode) -> EditState;
 
 /// The prompt a [`EditorCmdBody::PaneText`] command opens to read its text

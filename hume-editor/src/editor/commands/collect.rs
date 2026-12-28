@@ -1,6 +1,6 @@
 //! Reading the operand a native command was dispatched without from the
 //! user, then running the command with it: the character from the next key,
-//! the text typed at the command's prompt, or the word picked by its label.
+//! the text typed at the command's prompt, or the word picked in view.
 
 use hume_engine::pipeline::EngineView;
 
@@ -24,7 +24,7 @@ pub(in crate::editor) enum NoRead {
     Refused(ReplayRefusal),
     /// The shell prompt is an overlay, and a minibuffer is open under it.
     MinibufferOpen,
-    /// The pane shows no word a label could pick.
+    /// The pane shows no word to pick.
     NoWordInView,
 }
 

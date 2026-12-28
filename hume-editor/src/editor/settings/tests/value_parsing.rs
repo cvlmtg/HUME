@@ -200,6 +200,10 @@ fn settings_enum_parse_error_lists_every_accepted_value() {
         DiagSeverity::parse("bogus").unwrap_err(),
         "expected error, warning, info, or hint, got 'bogus'"
     );
+    assert_eq!(
+        WordJumpLabels::parse("bogus").unwrap_err(),
+        "expected two-letter or first-letter, got 'bogus'"
+    );
 }
 
 #[test]

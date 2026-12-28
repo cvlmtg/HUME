@@ -55,13 +55,22 @@ Lorem<span class="head">&nbsp;</span>ipsum dolor sit
 
 ## Jump to a word on screen
 
-`g w` shows two letters over the start of every word on screen. Type the two letters of a word and it becomes the selection.
+By default, `g w` shows two letters over the start of every word on screen. Type the two letters of a word and it becomes the selection.
 
 | Key | Movement |
 |-----|----------|
 | `g w` + label | Select the word under that label |
 
-The words nearest the cursor get the first labels. A word of a single character gets none, and neither does text a plugin hides from view. Any key that isn't a label cancels, and so does scrolling that pane with the wheel: the selection stays as it was. When no word is on screen, HUME shows "no word in view".
+The words nearest the cursor get the first labels. A word of a single character gets none, and neither does text a plugin hides from view.
+
+With the [`word-jump-labels`](reference/settings.md#global-options) option set to `first-letter`, you start from the word itself instead. `g w` shows no label and waits for the character the word starts with, uppercase or lowercase as in the text:
+
+- When one word on screen starts with it, that word becomes the selection at once.
+- When several do, each shows a one-character label, a letter or a digit. Type the label of the word you want. With more than 36 such words some share a label: typing it labels those again, until one is left.
+
+A word of a single character can be picked this way too.
+
+Either way, a key that doesn't lead to a word cancels, and so does scrolling that pane with the wheel: the selection stays as it was. When no word is on screen, HUME shows "no word in view".
 
 In [Extend mode](selections.md#extend-mode) the selection grows to the word instead. With several selections only the primary one moves. To add the word as one more selection, use `g W` (see [Multiple selections](selections.md#multiple-selections)).
 

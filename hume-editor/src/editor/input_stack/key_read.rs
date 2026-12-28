@@ -1,5 +1,6 @@
 //! The `KeyRead` layer: the next keys typed are read for whatever asked for
-//! them, a character (`char.rs`) or the label of a word in view
+//! them, a character (`char.rs`) or the pick of a word in view, by a
+//! two-letter label or by its first character and a one-character label
 //! (`word_label.rs`). Reads made while one is pending take the following
 //! keys in the order they were made. The scroll wheel passes through: an up
 //! or down notch ends the label reads of the pane it is for, whose labels
@@ -14,7 +15,6 @@ use hume_core::PaneRef;
 use hume_editing::text::BufferText;
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
-use hume_ops::motion::WordLabels;
 use hume_rope::cluster::ClusterRange;
 use hume_scripting::CanonicalKey;
 
@@ -25,7 +25,7 @@ use super::super::{BufferStore, Editor, EditorState};
 use super::char::{self, AfterRead, CharRead, Resolved};
 use super::paste::PastedText;
 use super::stack::{InputEvent, Layer, LayerHandler, LayerRef, PasteHandler, PopupEviction};
-use super::word_label::{LabelRead, LabelStep};
+use super::word_label::{LabelRead, LabelStep, WordPick};
 
 /// One pending read.
 pub(in crate::editor) enum KeyRead {
@@ -58,7 +58,7 @@ impl KeyRead {
                 None => Step::NoFit(Self::Char(read)),
             },
             Self::Label(mut read) => match read.take(key, buffers) {
-                Some(LabelStep::First) => Step::More(Self::Label(read)),
+                Some(LabelStep::More) => Step::More(Self::Label(read)),
                 Some(LabelStep::Word(word)) => Step::Done(Answered::Word(read, word)),
                 None => Step::NoFit(Self::Label(read)),
             },
@@ -88,14 +88,14 @@ pub(in crate::editor) struct KeyReadLayer {
 }
 
 impl KeyReadLayer {
-    /// The labels to draw in `pane`, whose buffer's text is `text`: those
-    /// of the read the next key goes to, when it reads a label of that pane
-    /// and `text` is still the text the words are in.
+    /// The pick whose labels are drawn in `pane`, whose buffer's text is
+    /// `text`: that of the read the next key goes to, when it picks a word of
+    /// that pane and `text` is still the text the words are in.
     pub(in crate::editor) fn labels_shown_in(
         &self,
         pane: PaneRef,
         text: &BufferText,
-    ) -> Option<&WordLabels> {
+    ) -> Option<&WordPick> {
         match self.reads.front()? {
             KeyRead::Label(read) => read.shown_in(pane, text),
             KeyRead::Char(_) => None,

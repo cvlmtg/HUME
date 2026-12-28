@@ -864,6 +864,10 @@ define_settings! {
             parser: Typed;
         "clipboard-joins-ring" => clipboard_joins_ring: ClipboardJoinsRing = ClipboardJoinsRing::default(),
             parser: Typed;
+        // Read as `goto-word` or `add-selection-at-word` starts to read its
+        // word; a read already pending goes on as it started.
+        "word-jump-labels" => word_jump_labels: WordJumpLabels = WordJumpLabels::default(),
+            parser: Typed;
         "popup-border" => popup_border: bool = true,
             parser: Bool;
         "key-hints" => key_hints: bool = true,
@@ -1085,7 +1089,7 @@ pub(in crate::editor) use setting_arg::{ArgSplit, SettingArg};
 pub use values::{
     ClipboardJoinsRing, CommandCompletion, CursorShape, MessagesMinSeverity, ObjectJumpAlign,
     SessionRoot, SignColumnConfig, SignColumnMode, StoreDirectory, TablineVisibility,
-    WordSelectsWhitespace,
+    WordJumpLabels, WordSelectsWhitespace,
 };
 
 #[cfg(test)]

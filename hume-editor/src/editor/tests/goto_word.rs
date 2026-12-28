@@ -1,7 +1,10 @@
 //! `goto-word` (`g w`) and `add-selection-at-word` (`g W`): jumping to a
-//! word of the view by the two letters drawn over it.
+//! word of the view by the two letters drawn over it, or, with
+//! `word-jump-labels=first-letter`, by its first character and then a
+//! one-character label while several words are left.
 
 use super::*;
+use crate::editor::settings::WordJumpLabels;
 use hume_engine::providers::CellLabel;
 use pretty_assertions::assert_eq;
 
@@ -165,19 +168,25 @@ fn a_macro_replays_the_label_keys() {
 /// The selections and the jump list after `input` ends a label read, and
 /// whether the key after it reaches Normal mode.
 fn ends_the_read(input: impl FnOnce(&mut Editor)) {
+    ends_the_read_opened_by(WordJumpLabels::TwoLetter, "gw", input);
+}
+
+/// [`ends_the_read`] for the read `open` leaves pending under `labels`.
+fn ends_the_read_opened_by(labels: WordJumpLabels, open: &str, input: impl FnOnce(&mut Editor)) {
     let mut ed = sized_editor("-[o]>ne two three\n");
+    ed.state.settings.word_jump_labels = labels;
     let jumps = snapshot_bookkeeping(&ed).jump_len;
-    keys(&mut ed, "gw");
-    assert!(reading_key(&ed), "setup: the labels are up");
+    keys(&mut ed, open);
+    assert!(reading_key(&ed), "setup: {open} leaves the read pending");
 
     input(&mut ed);
 
-    assert!(!reading_key(&ed));
-    assert_eq!(state(&ed), "-[o]>ne two three\n");
-    assert_eq!(snapshot_bookkeeping(&ed).jump_len, jumps);
-    assert_eq!(drawn_labels(&mut ed), []);
+    assert!(!reading_key(&ed), "after {open}");
+    assert_eq!(state(&ed), "-[o]>ne two three\n", "after {open}");
+    assert_eq!(snapshot_bookkeeping(&ed).jump_len, jumps, "after {open}");
+    assert_eq!(drawn_labels(&mut ed), [], "after {open}");
     keys(&mut ed, "l");
-    assert_eq!(state(&ed), "o-[n]>e two three\n");
+    assert_eq!(state(&ed), "o-[n]>e two three\n", "after {open}");
 }
 
 #[test]
@@ -627,4 +636,292 @@ fn labels_render_over_the_words_they_name() {
     // The statusline row names the temporary file.
     let panes: String = full.lines().take(3).collect::<Vec<_>>().join("\n");
     insta::assert_snapshot!(panes);
+}
+
+#[test]
+fn one_character_labels_render_over_the_words_a_first_letter_leaves() {
+    use super::conceal_bridge::decorated_editor;
+    use super::render_snapshot::render_to_styled_string;
+
+    let (mut ed, _file) = decorated_editor("-[t]>ree two\n  t 漢字 three\n");
+    ed.state.settings.word_jump_labels = WordJumpLabels::FirstLetter;
+    ed.view.theme = crate::testing::build_snapshot_theme();
+    let rect = hume_grid::Rect::new(0, 0, 30, 4);
+    ed.resize_terminal(rect.width, rect.height);
+    keys(&mut ed, "gwt");
+    let full = render_to_styled_string(&mut ed, rect);
+    // The statusline row names the temporary file.
+    let panes: String = full.lines().take(3).collect::<Vec<_>>().join("\n");
+    insta::assert_snapshot!(panes);
+}
+
+// ── By first letter ──────────────────────────────────────────────────────────
+
+/// [`sized_editor`] with `word-jump-labels` set to `first-letter`.
+fn first_letter_editor(text: &str) -> Editor {
+    let mut ed = sized_editor(text);
+    ed.state.settings.word_jump_labels = WordJumpLabels::FirstLetter;
+    ed
+}
+
+/// `count` words `ab`, ten to a line. The one at `selected` is selected, or
+/// with `None` the cursor is on the first letter of the first.
+fn ab_words(count: usize, selected: Option<usize>) -> String {
+    (0..count)
+        .map(|n| {
+            let word = match selected {
+                None if n == 0 => "-[a]>b",
+                Some(at) if at == n => "-[ab]>",
+                _ => "ab",
+            };
+            let end = if n % 10 == 9 || n == count - 1 {
+                "\n"
+            } else {
+                " "
+            };
+            format!("{word}{end}")
+        })
+        .collect()
+}
+
+#[test]
+fn a_first_letter_one_word_starts_with_picks_it_at_once() {
+    // (keys, selections after them)
+    let cases = [
+        ("gwf", "one two three -[four]> 5x P\n"),
+        ("gw5", "one two three four -[5x]> P\n"),
+        ("gwP", "one two three four 5x -[P]>\n"),
+        ("gWf", "-[o]>ne two three -{four}> 5x P\n"),
+        ("egwf", "-[one two three four]> 5x P\n"),
+    ];
+    for (typed, expected) in cases {
+        let mut ed = first_letter_editor("-[o]>ne two three four 5x P\n");
+        keys(&mut ed, typed);
+        assert_eq!(state(&ed), expected, "{typed}");
+        assert!(!reading_key(&ed), "{typed}");
+    }
+}
+
+#[test]
+fn a_label_picks_one_of_the_words_a_first_letter_leaves() {
+    // (keys, selections after them)
+    let cases = [
+        ("gwtb", "one two -[three]> four\n"),
+        ("gWtb", "-[o]>ne two -{three}> four\n"),
+        ("egwtb", "-[one two three]> four\n"),
+    ];
+    for (typed, expected) in cases {
+        let mut ed = first_letter_editor("-[o]>ne two three four\n");
+        keys(&mut ed, typed);
+        assert_eq!(state(&ed), expected, "{typed}");
+        assert!(!reading_key(&ed), "{typed}");
+    }
+}
+
+/// Nothing is drawn until a first character leaves several words, then one
+/// character over the first cluster of each, and nothing after the pick.
+#[test]
+fn labels_are_drawn_over_the_words_a_first_letter_leaves() {
+    let mut ed = first_letter_editor("one two -[t]>hree\nt four\n");
+    keys(&mut ed, "gw");
+    assert_eq!(drawn_labels(&mut ed), []);
+    assert!(reading_key(&ed), "the read waits for a first character");
+
+    keys(&mut ed, "t");
+    assert_eq!(
+        drawn_labels(&mut ed),
+        [(0, 4, 'b'), (0, 8, 'a'), (1, 0, 'c')]
+    );
+    let jump_label = scope(&ed, "ui.virtual.jump-label");
+    let pid = ed.view.focused_pane();
+    assert!(
+        pane_labels(&ed, pid)
+            .iter()
+            .all(|(_, label)| label.scope == jump_label)
+    );
+
+    keys(&mut ed, "c");
+    assert_eq!(state(&ed), "one two three\n-[t]> four\n");
+    assert_eq!(drawn_labels(&mut ed), []);
+}
+
+#[test]
+fn a_digit_label_picks_the_word_after_the_letters() {
+    let mut ed = first_letter_editor(&ab_words(30, None));
+    keys(&mut ed, "gwa1");
+    assert_eq!(state(&ed), ab_words(30, Some(27)));
+}
+
+/// Words 0 and 36 are both `a`: the label keeps the two and labels them
+/// again.
+#[test]
+fn a_label_several_words_carry_takes_a_second_label() {
+    let mut ed = first_letter_editor(&ab_words(40, None));
+    keys(&mut ed, "gwa");
+    let labels: String = drawn_labels(&mut ed)
+        .into_iter()
+        .map(|(_, _, label)| label)
+        .collect();
+    assert_eq!(labels, "abcdefghijklmnopqrstuvwxyz0123456789abcd");
+
+    keys(&mut ed, "a");
+    assert_eq!(drawn_labels(&mut ed), [(0, 0, 'a'), (3, 18, 'b')]);
+    assert!(reading_key(&ed), "the read waits for a second label");
+
+    keys(&mut ed, "b");
+    assert_eq!(state(&ed), ab_words(40, Some(36)));
+    assert!(!reading_key(&ed));
+}
+
+#[test]
+fn a_first_letter_jump_records_a_jump() {
+    let mut ed = first_letter_editor("-[o]>ne two\nthree four\n");
+    let before = snapshot_bookkeeping(&ed).jump_len;
+    keys(&mut ed, "gwtb");
+    assert_eq!(state(&ed), "one two\n-[three]> four\n");
+    assert_eq!(snapshot_bookkeeping(&ed).jump_len, before + 1);
+    ed.handle_key(key_ctrl('o'));
+    assert_eq!(state(&ed), "-[o]>ne two\nthree four\n");
+}
+
+#[test]
+fn a_macro_replays_the_first_letter_and_the_label() {
+    let mut ed = first_letter_editor("-[o]>ne two three four\n");
+    keys(&mut ed, "QQgwtbQ");
+    assert_eq!(state(&ed), "one two -[three]> four\n");
+    set_cursor(&mut ed, 0);
+    keys(&mut ed, "qq");
+    ed.drain_replay_queue();
+    assert_eq!(state(&ed), "one two -[three]> four\n");
+}
+
+#[test]
+fn a_key_that_fits_no_step_ends_a_first_letter_read() {
+    let before_the_first = [key_esc(), key('z'), key('O'), key(' '), key_ctrl('t')];
+    let after_the_first = [key_esc(), key('c'), key('A'), key('0'), key_ctrl('a')];
+    for (open, unfit) in [("gw", before_the_first), ("gwt", after_the_first)] {
+        for typed in unfit {
+            ends_the_read_opened_by(WordJumpLabels::FirstLetter, open, |ed| ed.handle_key(typed));
+        }
+    }
+}
+
+#[test]
+fn a_click_a_paste_and_the_wheel_end_a_first_letter_read() {
+    let inputs: [fn(&mut Editor); 3] = [
+        |ed| {
+            draw(ed);
+            ed.handle_input(mouse_left_down(12, 0));
+        },
+        |ed| ed.feed_paste("two"),
+        |ed| {
+            draw(ed);
+            ed.handle_input(mouse_wheel(true));
+        },
+    ];
+    for open in ["gw", "gwt"] {
+        for input in inputs {
+            ends_the_read_opened_by(WordJumpLabels::FirstLetter, open, input);
+        }
+    }
+}
+
+/// The words belong to the text they were found in, so a key that fitted
+/// before the change ends the read.
+#[test]
+fn a_text_change_leaves_a_first_letter_read_no_word() {
+    for (open, typed) in [("gw", "t"), ("gwt", "a")] {
+        let mut ed = first_letter_editor("-[o]>ne two three\n");
+        keys(&mut ed, open);
+        assert!(reading_key(&ed), "setup: {open} leaves the read pending");
+        reload_from_dump(&mut ed, "ten two three\n");
+        let reloaded = state(&ed);
+        assert_eq!(drawn_labels(&mut ed), [], "{open}");
+        keys(&mut ed, typed);
+        assert_eq!(state(&ed), reloaded, "{open}");
+        assert!(!reading_key(&ed), "{open}");
+        assert_eq!(ed.state.mode(), Mode::Normal, "{open}");
+    }
+}
+
+#[test]
+fn a_view_with_no_word_refuses_a_first_letter_read() {
+    let mut ed = first_letter_editor("-[.]> !\n");
+    keys(&mut ed, "gw");
+    assert!(!reading_key(&ed));
+    assert!(
+        status(&ed).contains("no word in view"),
+        "status: {:?}",
+        status(&ed)
+    );
+    keys(&mut ed, "l");
+    assert_eq!(state(&ed), ".-[ ]>!\n");
+}
+
+/// The option is read as the read opens: a pending one goes on as it
+/// started, and the next follows the new value.
+#[test]
+fn an_open_read_keeps_the_labels_it_started_with() {
+    let text = "-[o]>ne two three\n";
+    let picked = "one -[two]> three\n";
+    for (from, to, first, second) in [
+        ("two-letter", "first-letter", "ab", "ta"),
+        ("first-letter", "two-letter", "ta", "ab"),
+    ] {
+        let mut ed = sized_editor(text);
+        run_set(&mut ed, &format!("global word-jump-labels={from}")).unwrap();
+        keys(&mut ed, "gw");
+        run_set(&mut ed, &format!("global word-jump-labels={to}")).unwrap();
+        keys(&mut ed, first);
+        assert_eq!(state(&ed), picked, "opened under {from}");
+
+        set_cursor(&mut ed, 0);
+        assert_eq!(state(&ed), text, "setup: the cursor is back");
+        keys(&mut ed, "gw");
+        keys(&mut ed, second);
+        assert_eq!(state(&ed), picked, "opened under {to}");
+    }
+}
+
+#[test]
+fn only_the_focused_pane_draws_one_character_labels() {
+    let mut ed = first_letter_editor("-[o]>ne two three\n");
+    let first = ed.view.focused_pane();
+    ed.execute_typed("vsplit", None).unwrap();
+    keys(&mut ed, "gwt");
+    assert_eq!(drawn_labels(&mut ed), [(0, 4, 'a'), (0, 8, 'b')]);
+    assert_eq!(pane_labels(&ed, first), []);
+}
+
+/// `three ` is hidden on a line the cursor is not on, so `t` leaves `two`
+/// alone.
+#[test]
+fn a_first_letter_passes_over_a_word_a_conceal_hides() {
+    use super::conceal_bridge::{decorated_editor, hiding, set};
+
+    let (mut ed, _file) = decorated_editor("-[o]>ne\ntwo three four\n");
+    ed.state.settings.word_jump_labels = WordJumpLabels::FirstLetter;
+    ed.resize_terminal(80, 25);
+    set(&mut ed, "test", vec![hiding(8, 14)]);
+    draw(&mut ed);
+
+    keys(&mut ed, "gwt");
+    assert_eq!(state(&ed), "one\n-[two]> three four\n");
+}
+
+/// A character read made while a first-letter read is pending takes the key
+/// after its last one.
+#[test]
+fn a_character_read_waits_for_every_key_of_a_first_letter_read() {
+    let mut ed = first_letter_editor("-[o]>ne two three four\n");
+    keys(&mut ed, "gw");
+    ed.execute_keymap_command("find-forward", Count::typed(1), false);
+
+    keys(&mut ed, "ta");
+    assert_eq!(state(&ed), "one -[two]> three four\n");
+    assert!(ed.state.last_find.is_none(), "no key has reached the find");
+
+    keys(&mut ed, "r");
+    assert!(ed.state.last_find.is_some(), "the key reached the find");
+    assert!(!reading_key(&ed));
 }

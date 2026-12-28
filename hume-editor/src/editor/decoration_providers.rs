@@ -336,11 +336,11 @@ impl Editor {
         let reads = self.state.input.find::<super::input_stack::KeyReadLayer>();
         for p in panes {
             let text = self.state.buffers.get(p.bid).text();
-            let labels =
+            let pick =
                 reads.and_then(|reads| reads.labels_shown_in(PaneRef::new(p.bid, p.pid), text));
             let mut by_line: rustc_hash::FxHashMap<ContentLine, Vec<CellLabel>> =
                 rustc_hash::FxHashMap::default();
-            for (cluster, glyph) in labels.into_iter().flat_map(|labels| labels.cells()) {
+            for (cluster, glyph) in pick.into_iter().flat_map(|pick| pick.cells()) {
                 let (line, at) = text.columns().cluster_byte_position(cluster);
                 by_line.entry(line).or_default().push(CellLabel {
                     at,

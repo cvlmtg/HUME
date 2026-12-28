@@ -101,7 +101,7 @@ HUME's tab bar reads `ui.tabline`, and falls back to Helix's `ui.bufferline` whe
 - `:` for typed commands, `/` for search
 - `d`, `c`, `y`, `p` for delete/change/yank/paste
 - `u` / `U` undo / redo
-- `g w` jumps to a word on screen by its two-letter label (see [Jump to a word on screen](moving-around.md#jump-to-a-word-on-screen)). With several selections it moves only the primary one, where Helix drops the others
+- `g w` jumps to a word on screen by its two-letter label, or by its first character with `word-jump-labels=first-letter` (see [Jump to a word on screen](moving-around.md#jump-to-a-word-on-screen)). With several selections it moves only the primary one, where Helix drops the others
 - `>` / `<` indent / unindent the lines a selection touches, with count support (`3>`). HUME rewrites each line's whole indent in the buffer's `indent-style`; see [Lines and alignment](editing.md#lines-and-alignment)
 - `m i` or `m a` followed by `f`, `t`, `a`, `c`, `u`, `v` or `x` selects the enclosing function, class/type, argument, comment, unit test, value, or tag pair. See [Text objects](selections.md#text-objects)
   - The letters match Helix's match-mode text objects, except unit test (`T` → `u`) and value (`e` → `v`)

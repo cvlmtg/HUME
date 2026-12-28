@@ -70,6 +70,29 @@ fn get_statusline_reports_the_sections_as_set_takes_them() {
 }
 
 #[test]
+fn word_jump_labels_is_set_and_read_at_global_scope_only() {
+    let mut ed = editor_from("-[a]>b\n");
+    insta::assert_snapshot!(
+        get(&mut ed, "global word-jump-labels"),
+        @"word-jump-labels=two-letter"
+    );
+    run_set(&mut ed, "global word-jump-labels=first-letter").unwrap();
+    insta::assert_snapshot!(
+        get(&mut ed, "global word-jump-labels"),
+        @"word-jump-labels=first-letter"
+    );
+    run_set(&mut ed, "buffer word-jump-labels=two-letter").unwrap_err();
+    insta::assert_snapshot!(
+        get_error(&mut ed, "buffer word-jump-labels"),
+        @"'word-jump-labels' cannot be read with :get buffer (valid scopes: global)"
+    );
+    insta::assert_snapshot!(
+        get(&mut ed, "global word-jump-labels"),
+        @"word-jump-labels=first-letter"
+    );
+}
+
+#[test]
 fn get_an_unknown_setting_errors() {
     let mut ed = editor_from("-[a]>b\n");
     insta::assert_snapshot!(get_error(&mut ed, "global foo"), @"unknown setting 'foo'");

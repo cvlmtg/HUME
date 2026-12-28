@@ -68,7 +68,7 @@ impl Editor {
     ///
     /// A native command dispatched without the operand it takes reads it
     /// from the user first: the next key's character, its prompt, or a word
-    /// picked by its label. During `.` a character or a prompt takes the
+    /// picked in the pane's view. During `.` a character or a prompt takes the
     /// recorded answer instead, and a label read is refused.
     ///
     /// Returns `false` when the command refused or failed, or its operand

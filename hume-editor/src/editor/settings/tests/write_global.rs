@@ -38,6 +38,19 @@ fn set_global_tabline() {
 }
 
 #[test]
+fn set_global_word_jump_labels() {
+    for (text, value) in [
+        ("two-letter", WordJumpLabels::TwoLetter),
+        ("first-letter", WordJumpLabels::FirstLetter),
+    ] {
+        assert_eq!(
+            global("word-jump-labels", text).unwrap().word_jump_labels,
+            value
+        );
+    }
+}
+
+#[test]
 fn set_global_tabline_rejects_unknown_value() {
     assert!(global("tabline", "sometimes").is_err());
 }

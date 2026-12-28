@@ -108,7 +108,9 @@ pub use word::{
     cmd_select_prev_word,
 };
 mod word_jump;
-pub use word_jump::{WordLabels, add_selection_at_word, goto_word};
+pub use word_jump::{
+    Narrowed, OneKeyLabels, WordLabels, WordsByFirstLetter, add_selection_at_word, goto_word,
+};
 mod paragraph;
 pub(crate) use paragraph::paragraph_at;
 pub use paragraph::{cmd_goto_next_paragraph, cmd_goto_prev_paragraph};

@@ -195,9 +195,9 @@ pub(super) fn ecmd_pane_text(
     ecmd_builder(name, doc, EditorCmdBody::PaneText(fun, prompt))
 }
 
-/// A command that runs on any pane and acts on a word the user picks by
-/// its label. See [`crate::editor::registry::EditorCmdBody::PaneWord`]. Only
-/// a key runs it: the label is read from the keys after the command's own,
+/// A command that runs on any pane and acts on a word the user picks in
+/// its view. See [`crate::editor::registry::EditorCmdBody::PaneWord`]. Only
+/// a key runs it: the pick is read from the keys after the command's own,
 /// so a script's `call!` has no word to pass.
 pub(super) fn ecmd_pane_word(
     name: &'static str,
