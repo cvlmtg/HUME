@@ -1,5 +1,4 @@
 use super::super::*;
-use crate::edit::delete_selection;
 use test_fixtures::assert_state;
 
 // ── move_right ────────────────────────────────────────────────────────────
@@ -467,32 +466,6 @@ fn extend_goto_buffer_end_from_the_buffer_start_covers_the_buffer() {
             MotionMode::Extend
         ),
         "-[aaa\nbbb\n]>"
-    );
-}
-
-#[test]
-fn deleting_to_goto_buffer_end_from_a_line_start_leaves_no_empty_line() {
-    assert_state!(
-        "aaa\n-[b]>bb\nccc\n",
-        |(text, sels)| delete_selection(cmd_goto_buffer_end(
-            test_fixtures::testing::state(text, sels),
-            1,
-            MotionMode::Extend
-        )),
-        "-[a]>aa\n"
-    );
-}
-
-#[test]
-fn deleting_to_goto_buffer_end_from_mid_line_keeps_the_text_before() {
-    assert_state!(
-        "aaa\nb-[b]>b\nccc\n",
-        |(text, sels)| delete_selection(cmd_goto_buffer_end(
-            test_fixtures::testing::state(text, sels),
-            1,
-            MotionMode::Extend
-        )),
-        "aaa\nb-[\n]>"
     );
 }
 

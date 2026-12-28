@@ -104,7 +104,7 @@ These work the way you expect, on the same keys:
 - `i` / `a` / `I` / `A` / `o` / `O` to enter Insert mode, `c` / `d` / `y` / `p` to change / delete / yank / paste
 - `Q` to record a macro and `q` to play it
 - `u` undo, `U` redo
-- `g h` line start, `g l` line end, `g g` first line, `g e` end of the file
+- `g h` line start, `g l` line end, `g g` start of the file, `g e` end of the file
 - Registers hold one entry per selection, and pasting into as many selections gives each its own entry
 
 ## Key differences

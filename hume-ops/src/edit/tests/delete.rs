@@ -602,6 +602,15 @@ fn delete_selection_last_line_removes_line_not_content() {
 }
 
 #[test]
+fn delete_selection_of_whole_lines_through_the_last_leaves_no_blank_line() {
+    assert_state!(
+        "aaa\n-[bbb\nccc\n]>",
+        |(text, sels)| delete_selection(test_fixtures::testing::state(text, sels)),
+        "-[a]>aa\n"
+    );
+}
+
+#[test]
 fn delete_selection_last_line_with_empty_preceding_line() {
     // "foo\n\nbar\n": delete last line → "foo\n\n", cursor on the now-last
     // empty line ('\n' at pos 4).
@@ -678,6 +687,15 @@ fn delete_selection_partial_last_line_still_caps() {
         "foo\nb-[ar\n]>",
         |(text, sels)| delete_selection(test_fixtures::testing::state(text, sels)),
         "foo\nb-[\n]>"
+    );
+}
+
+#[test]
+fn delete_selection_from_mid_line_through_the_last_line_still_caps() {
+    assert_state!(
+        "aaa\nb-[bb\nccc\n]>",
+        |(text, sels)| delete_selection(test_fixtures::testing::state(text, sels)),
+        "aaa\nb-[\n]>"
     );
 }
 
