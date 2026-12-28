@@ -13,9 +13,7 @@ fn goto_first_line_records_jump() {
     ed.handle_key(key('g'));
     ed.handle_key(key('g'));
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(0)
     );
 
@@ -104,9 +102,7 @@ fn large_motion_records_jump() {
     ed.handle_key(key('0'));
     ed.handle_key(key('j'));
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(10)
     );
 
@@ -128,9 +124,7 @@ fn search_confirm_records_jump() {
     ed.handle_key(key_enter());
     assert_eq!(ed.state.mode(), Mode::Normal);
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(15)
     );
 
@@ -284,9 +278,7 @@ fn select_all_records_jump() {
     assert_ne!(after_select_all, before, "% must move the cursor");
     // The cursor must be on the last line (line 19 in a 20-line buffer).
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(19),
         "% should place the cursor at the last line"
     );

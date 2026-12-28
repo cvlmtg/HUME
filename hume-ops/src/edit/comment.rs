@@ -555,7 +555,7 @@ impl OpenerWalk {
     /// The nearest line above `site`'s that does not start with a leader,
     /// `None` when every line above does. `site` starts a leader.
     fn opener(&mut self, text: &BufferText, site: ClusterStart) -> Option<ContentLine> {
-        let line = text.char_to_line(site.offset());
+        let line = text.lines().of(site);
         let opener = match self.last {
             Some((last, opener)) if last.advance(1) == line => opener,
             _ => ExclusiveRange::new(ContentLine::default(), line)

@@ -1225,11 +1225,7 @@ fn j_and_k_fall_through_leaving_the_drawer_selection_untouched() {
     let mut ed = editor_from("-[a]>bc\ndef\nghi\n");
     arm_three_items(&mut ed, tmp.path());
 
-    let cursor_line = |ed: &Editor| {
-        let head = ed.current_view().primary().head().offset();
-        let bid = ed.focused_buffer_id();
-        ed.state.buffers.get(bid).text().char_to_line(head)
-    };
+    let cursor_line = |ed: &Editor| ed.current_view().primary().head_line();
 
     ed.feed_key(key('j'));
     ed.settle();

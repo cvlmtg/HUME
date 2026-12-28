@@ -46,7 +46,7 @@ pub fn indent_for_new_line(
 ) -> Option<BreakIndent> {
     let target = Target::NewLine(text.char_to_byte(split.offset()));
     let model = model(layers, text, target, tab_width)?;
-    let split_line = text.char_to_line(split.offset());
+    let split_line = text.lines().of(split);
     let baselines = InclusiveRange::new(ContentLine::new(0), split_line)
         .iter()
         .rev();

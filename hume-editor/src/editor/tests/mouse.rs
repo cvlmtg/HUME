@@ -163,9 +163,7 @@ fn scroll_up_moves_viewport_and_cursor_together() {
         "viewport must scroll up by mouse_scroll_lines (3)"
     );
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(12),
         "cursor must move with the viewport so it stays at the same screen row (5)"
     );
@@ -584,7 +582,7 @@ fn stacked_split_click_translates_row_by_the_panes_rect_origin() {
         .view(ed.state.buffers.get(bid).text())
         .primary();
     assert_eq!(
-        ed.doc().text().char_to_line(sel.head().offset()),
+        sel.head_line(),
         hume_rope::line::ContentLine::new(3),
         "row 15 in pane B (rect.y=12) must resolve to buffer line 3, not \
          raw row 15 in the buffer (which would be past EOF) or be rejected \

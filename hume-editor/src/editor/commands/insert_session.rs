@@ -101,7 +101,7 @@ pub(in crate::editor) fn arm_autoindent(
         .iter()
         .map(|sel| {
             let head = sel.head();
-            let line_start = text.lines().start(text.char_to_line(head.offset()));
+            let line_start = text.lines().start(sel.head_line());
             armed_entry(
                 text,
                 ExclusiveRange::new(line_start.offset(), head.offset()),

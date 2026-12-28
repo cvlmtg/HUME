@@ -209,7 +209,7 @@ fn should_dedent_backspace(state: &EditorState, view: &EngineView, fp: FocusedPa
             return false;
         }
         let p = sel.head();
-        let line_idx = text.char_to_line(p.offset());
+        let line_idx = sel.head_line();
         let line_start = text.line_to_char(line_idx.into());
         // `p > line_start` rules out char_col 0 (nothing to dedent). `p <=
         // leading_whitespace_end` keeps the all-or-nothing "in leading ws"

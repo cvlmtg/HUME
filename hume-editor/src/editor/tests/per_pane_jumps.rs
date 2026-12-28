@@ -13,9 +13,7 @@ fn p7_pane_jumps_ctrl_o_backward() {
     ed.handle_key(key('g'));
     ed.handle_key(key('g'));
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(0)
     );
 

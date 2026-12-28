@@ -10,12 +10,12 @@ use crate::MotionMode;
 /// Inner line: the line content excluding the trailing newline.
 /// Returns `None` for lines that contain only a newline (no content to select).
 fn inner_line(text: &BufferText, pos: ClusterStart) -> Option<ClusterRange> {
-    text.lines().content_range(text.char_to_line(pos.offset()))
+    text.lines().content_range(text.lines().of(pos))
 }
 
 /// Around line: the full line including the trailing newline.
 fn around_line(text: &BufferText, pos: ClusterStart) -> Option<ClusterRange> {
-    Some(text.lines().range(text.char_to_line(pos.offset())))
+    Some(text.lines().range(text.lines().of(pos)))
 }
 
 pub fn cmd_inner_line(state: EditState, _count: usize, mode: MotionMode) -> EditState {

@@ -1020,7 +1020,7 @@ fn electric_with(
     let (text, cursor) = marked(src);
     let syntax = Syntax::attach_sync(Arc::clone(bundle), &text, &empty_langs());
     let layers = syntax.layers().expect("the text parses");
-    let line = text.char_to_line(cursor.offset());
+    let line = text.lines().of(cursor);
     electric_indent(layers, &text, line, cursor, trigger, word_chars, tw).map(BufferLineCol::get)
 }
 

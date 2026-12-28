@@ -61,7 +61,7 @@ pub fn electric_candidates(
                 ElectricTrigger::Typed => sel.head(),
                 ElectricTrigger::LineBreak => sel.start(),
             };
-            let line = text.char_to_line(at.offset());
+            let line = text.lines().of(at);
             let indent = line_indent_range(text, at.offset());
             let qualifies = armed.range.start == indent.chars().start
                 && !indent.is_blank()

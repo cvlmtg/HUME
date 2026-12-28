@@ -31,7 +31,7 @@ fn armed_at<'a>(
     EditView::bind(text, sels)
         .iter()
         .map(|sel| {
-            let line = text.char_to_line(sel.head().offset());
+            let line = sel.head_line();
             let start = text.lines().start(line).offset();
             ArmedIndent {
                 range: ExclusiveRange::new(start, start.shift(ws_len as isize)),

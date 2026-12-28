@@ -103,7 +103,7 @@ impl FoldSet {
     pub(in crate::editor) fn shown_ends(&self, view: EditView<'_>) -> Option<SelectionSet> {
         let text = view.text();
         let shown = |sel: SelectionView<'_>, end: ClusterStart| {
-            let line = text.char_to_line(end.offset());
+            let line = text.lines().of(end);
             let lines = sel.lines();
             let hidden = self.hidden.is_hidden(line)
                 && self

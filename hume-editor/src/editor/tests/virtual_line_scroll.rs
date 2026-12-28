@@ -191,10 +191,7 @@ fn wheel_passes_a_mid_buffer_ghost_block() {
          previous position) is the reported bug. Got {positions:?}"
     );
     assert!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset())
-            > hume_rope::line::ContentLine::new(8),
+        ed.current_view().primary().head_line() > hume_rope::line::ContentLine::new(8),
         "the cursor must have advanced past the block too, not stayed stuck at its near edge"
     );
 }
@@ -503,10 +500,7 @@ fn view_scroll_cursor_follow_counts_virtual_lines_toward_its_budget() {
             true,
             MotionMode::Move,
         );
-        let cursor_line = ed
-            .doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset());
+        let cursor_line = ed.current_view().primary().head_line();
         assert_eq!(
             cursor_line,
             hume_rope::line::ContentLine::new(2),

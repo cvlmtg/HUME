@@ -95,7 +95,7 @@ pub(crate) fn paragraph_at(
     pos: ClusterStart,
     include_gap: bool,
 ) -> Option<ClusterRange> {
-    let line = text.char_to_line(pos.offset()).index();
+    let line = text.lines().of(pos).index();
 
     // Climb backward from `line` itself (a run of 0 means `line` is blank,
     // the "no paragraph here" case) to the paragraph's first line.
@@ -146,7 +146,7 @@ pub fn cmd_goto_prev_paragraph(
 /// nothing below), then the target paragraph's own content and gap.
 fn next_paragraph(text: &BufferText, pos: ClusterStart) -> Option<ClusterRange> {
     let total = text.content_line_count().get();
-    let line = text.char_to_line(pos.offset()).index();
+    let line = text.lines().of(pos).index();
     let mut tokens = content_tokens_at(text, line);
 
     let mut target = line + content_run(&mut tokens);
@@ -172,7 +172,7 @@ fn next_paragraph(text: &BufferText, pos: ClusterStart) -> Option<ClusterRange> 
 /// backward count only sees the blanks at or above `pos`, never the ones
 /// below it.
 fn prev_paragraph(text: &BufferText, pos: ClusterStart) -> Option<ClusterRange> {
-    let line = text.char_to_line(pos.offset()).index();
+    let line = text.lines().of(pos).index();
     let mut back = text.line_tokens_back_from(RopeyLine::new(line)).peekable();
 
     let after_paragraph = line.checked_sub(content_run(&mut back))?;

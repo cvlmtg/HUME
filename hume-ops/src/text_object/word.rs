@@ -124,7 +124,7 @@ pub fn cmd_select_word_nearest_on_line(
 ) -> EditState {
     state.map(|sel| {
         let text = sel.text();
-        let line = text.lines().range(text.char_to_line(sel.anchor().offset()));
+        let line = text.lines().range(text.lines().of(sel.anchor()));
         let found = nearest_word_on_line(
             text,
             sel.anchor(),

@@ -130,9 +130,7 @@ fn half_page_down_moves_the_view() {
         "half-page-down from the top must scroll the view by height/2 (12)"
     );
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(15),
         "cursor lands scroll-margin (3) rows below the new top, not pinned to row 0"
     );
@@ -524,9 +522,7 @@ fn half_page_down_overshoots_a_virtual_line_block_taller_than_the_budget() {
     ed.handle_key(key_ctrl('d'));
 
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(2),
         "half-page-down over a 4-line virtual block (budget 3) must overshoot to line 2, not stall on line 1"
     );

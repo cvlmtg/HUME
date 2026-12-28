@@ -7,12 +7,12 @@ use crate::LineEnd;
 
 /// Jump to the first character on the current line.
 pub(super) fn goto_line_start(text: &BufferText, head: ClusterStart) -> ClusterStart {
-    text.lines().start(text.char_to_line(head.offset()))
+    text.lines().start(text.lines().of(head))
 }
 
 /// Jump to the end of the current line, where `end` says.
 pub(super) fn goto_line_end(text: &BufferText, head: ClusterStart, end: LineEnd) -> ClusterStart {
-    let line = text.char_to_line(head.offset());
+    let line = text.lines().of(head);
     match end {
         LineEnd::LastCluster => text.lines().content_end(line),
         LineEnd::LineBreak => text.lines().newline(line),
@@ -25,7 +25,7 @@ pub(super) fn goto_line_end(text: &BufferText, head: ClusterStart, end: LineEnd)
 /// spaces), the motion is a no-op and the cursor stays at its current
 /// position.
 pub(super) fn goto_first_nonblank(text: &BufferText, head: ClusterStart) -> ClusterStart {
-    let line = text.char_to_line(head.offset());
+    let line = text.lines().of(head);
     let first = text.lines().indent_end(line);
     if first == text.lines().newline(line) {
         head

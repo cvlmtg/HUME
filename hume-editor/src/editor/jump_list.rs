@@ -59,7 +59,7 @@ impl JumpEntry {
     /// Carry this entry through `change`, keeping `primary_line` in step.
     fn translate(&mut self, change: &TextChange<'_>) {
         let head = self.selections.translate(change);
-        self.primary_line = change.after().char_to_line(head.offset());
+        self.primary_line = change.after().lines().of(head);
     }
 
     /// Build a jump entry from selections of `text`, the buffer's current

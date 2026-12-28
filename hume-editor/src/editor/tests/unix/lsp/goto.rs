@@ -86,9 +86,7 @@ fn single_location_hashmap_jumps_directly() {
     run_goto(&mut ed, "lsp/goto-definition");
 
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(1),
         "a single Location must jump directly to line 1 (0-indexed)"
     );
@@ -131,9 +129,7 @@ fn single_element_array_jumps_directly() {
     run_goto(&mut ed, "lsp/goto-definition");
 
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(1),
         "a length-1 Location[] must jump directly, not open the drawer"
     );
@@ -163,9 +159,7 @@ fn multi_element_array_opens_the_drawer_and_row_select_jumps() {
     ed.settle();
 
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(1),
         "selecting row 2 in the drawer must jump to that entry's line"
     );
@@ -188,9 +182,7 @@ fn duplicate_locations_in_one_answer_jump_directly() {
 
     assert!(ed.state.input.drawer().is_none());
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(1),
     );
 }
@@ -215,9 +207,7 @@ fn locations_that_are_not_files_are_skipped_with_one_warning() {
     run_goto(&mut ed, "lsp/goto-definition");
 
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(1),
     );
     let warnings = warning_texts(&ed);
@@ -368,9 +358,7 @@ fn multi_element_location_link_array_opens_the_drawer_and_row_select_jumps() {
     ed.settle();
 
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(1),
         "selecting a LocationLink drawer row must jump to targetSelectionRange's line"
     );
@@ -390,9 +378,7 @@ fn location_link_array_prefers_target_selection_range() {
     run_goto(&mut ed, "lsp/goto-definition");
 
     assert_eq!(
-        ed.doc()
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(1),
         "a single-entry LocationLink[] must jump using targetSelectionRange"
     );
@@ -666,9 +652,7 @@ fn each_command_sends_its_own_method() {
         run_goto(&mut ed, cmd);
 
         assert_eq!(
-            ed.doc()
-                .text()
-                .char_to_line(ed.current_view().primary().head().offset()),
+            ed.current_view().primary().head_line(),
             hume_rope::line::ContentLine::new(1),
             "{cmd} must send {method} and jump on its response"
         );

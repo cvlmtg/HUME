@@ -50,7 +50,7 @@ fn extend_line_span(sel: SelectionView<'_>, forward: bool) -> Selection {
         );
     }
 
-    let anchor_line = text.char_to_line(sel.anchor().offset());
+    let anchor_line = text.lines().of(sel.anchor());
     let head_line = sel.head_line();
     let new_head_line = if forward {
         if head_line == text.last_content_line() {

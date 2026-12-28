@@ -184,8 +184,8 @@ impl<'a> SelectionView<'a> {
     /// The lines of the first and last covered clusters.
     pub fn lines(self) -> InclusiveRange<ContentLine> {
         InclusiveRange::new(
-            self.text.char_to_line(self.sel.start().offset()),
-            self.text.char_to_line(self.sel.last().offset()),
+            self.text.lines().of(self.sel.start()),
+            self.text.lines().of(self.sel.last()),
         )
     }
 
@@ -212,17 +212,13 @@ impl<'a> SelectionView<'a> {
     }
 
     pub fn head_line(self) -> ContentLine {
-        self.text.char_to_line(self.sel.head().offset())
+        self.text.lines().of(self.sel.head())
     }
 
     /// Whether the first covered cluster starts its line.
     pub fn starts_line(self) -> bool {
         let start = self.sel.start();
-        start
-            == self
-                .text
-                .lines()
-                .start(self.text.char_to_line(start.offset()))
+        start == self.text.lines().start(self.text.lines().of(start))
     }
 
     /// Whether this selection covers whole lines: it starts a line and ends

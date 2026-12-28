@@ -331,7 +331,7 @@ pub fn plan_line_breaks(
                     let lead = match comment_prefix(text, indent, indent.line_break, comments) {
                         Some(prefix) => prefix,
                         None => {
-                            let line = text.char_to_line(sel.start().offset());
+                            let line = text.lines().of(sel.start());
                             let computed = (line != ContentLine::default())
                                 .then(|| {
                                     new_indent
@@ -499,7 +499,7 @@ fn spaces_to_stops(state: EditState, tab_width: u8) -> Edited {
     apply_edit(state, |b, sel| {
         let text = b.text();
         let at = sel.start();
-        let line = text.char_to_line(at.offset());
+        let line = text.lines().of(at);
         let (from, from_col) = match prev {
             Some((prev_line, prev_at, prev_col)) if prev_line == line => (prev_at, prev_col),
             _ => (text.lines().start(line).into(), BufferLineCol::new(0)),

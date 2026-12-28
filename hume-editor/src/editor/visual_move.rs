@@ -107,7 +107,7 @@ fn buffer_line_target(
     down: bool,
     count: usize,
 ) -> Option<ContentLine> {
-    let line = text.char_to_line(head.offset());
+    let line = text.lines().of(head);
     let target_line = if down {
         // On the last content line, line + count would be the phantom
         // trailing line (the structural \n); clamp, there is nothing past it.
@@ -332,7 +332,7 @@ fn copied_end(
     landing: DisplayColTarget,
 ) -> ClusterStart {
     let line = hume_rope::line::ContentLine::new(line);
-    if end == text.lines().newline(text.char_to_line(end.offset())) {
+    if end == text.lines().newline(text.lines().of(end)) {
         return text.lines().newline(line);
     }
     dlm.char_at_buffer_line_col(line, display_col, landing)
@@ -385,7 +385,7 @@ fn copy_selection_vertically(
         .collect();
     let end_cols = dlm.buffer_line_col_each(&ends);
     for (sel, &[first_col, last_col]) in view.iter().zip(end_cols.as_chunks::<2>().0) {
-        let anchor_line = text.char_to_line(sel.anchor().offset()).index() as isize;
+        let anchor_line = text.lines().of(sel.anchor()).index() as isize;
         let head_line = sel.head_line().index() as isize;
 
         // The outermost line in the copy direction determines the offset target.
@@ -603,9 +603,9 @@ pub(super) fn cmd_visual_select_word_nearest_on_line(
             st.map(|sel| {
                 let text = sel.text();
                 let pos = dlm.locate_display_line(sel.anchor());
-                let bounds = dlm.content_display_line_clusters(pos).unwrap_or_else(|| {
-                    text.lines().range(text.char_to_line(sel.anchor().offset()))
-                });
+                let bounds = dlm
+                    .content_display_line_clusters(pos)
+                    .unwrap_or_else(|| text.lines().range(text.lines().of(sel.anchor())));
                 let found = nearest_word_on_line(
                     text,
                     sel.anchor(),

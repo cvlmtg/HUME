@@ -50,7 +50,7 @@ fn nth_char_on_line_forward(
     n: usize,
     skipped: usize,
 ) -> Option<ClusterStart> {
-    let newline = text.lines().newline(text.char_to_line(head.offset()));
+    let newline = text.lines().newline(text.lines().of(head));
     text.clusters()
         .graphemes_at(head.into())
         .skip(1 + skipped)
@@ -69,7 +69,7 @@ fn nth_char_on_line_backward(
     n: usize,
     skipped: usize,
 ) -> Option<ClusterStart> {
-    let first = text.lines().start(text.char_to_line(head.offset()));
+    let first = text.lines().start(text.lines().of(head));
     text.clusters()
         .before(head.into())
         .skip(skipped)

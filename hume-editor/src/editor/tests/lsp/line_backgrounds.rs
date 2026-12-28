@@ -134,13 +134,8 @@ fn cursorline_wins_over_the_line_background_tint() {
         ),
     );
     type_cmd(&mut ed, ":go");
-    let bid = ed.focused_buffer_id();
     assert_eq!(
-        ed.state
-            .buffers
-            .get(bid)
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(1),
         "sanity: cursor on the tinted line"
     );
@@ -199,13 +194,8 @@ fn line_background_shows_through_when_cursorline_has_no_bg() {
         ),
     );
     type_cmd(&mut ed, ":go");
-    let bid = ed.focused_buffer_id();
     assert_eq!(
-        ed.state
-            .buffers
-            .get(bid)
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(1),
         "sanity: cursor on the tinted line"
     );
@@ -245,13 +235,8 @@ fn line_background_reflects_the_post_scroll_viewport_not_the_pre_scroll_one() {
         &mut ed,
         "line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9",
     );
-    let bid = ed.focused_buffer_id();
     assert_eq!(
-        ed.state
-            .buffers
-            .get(bid)
-            .text()
-            .char_to_line(ed.current_view().primary().head().offset()),
+        ed.current_view().primary().head_line(),
         hume_rope::line::ContentLine::new(9),
         "sanity: cursor lands on the last line, off-screen at the default top_line=0"
     );

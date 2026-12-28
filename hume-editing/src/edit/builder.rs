@@ -525,7 +525,7 @@ enum LinePlace {
 impl LineEnd {
     /// `end`, a cluster of `text`, moved to `line` of the new text.
     fn of(text: &BufferText, end: ClusterStart, line: ContentLine) -> Self {
-        let old = text.char_to_line(end.offset());
+        let old = text.lines().of(end);
         let place = if end == text.lines().newline(old) {
             LinePlace::Break
         } else {

@@ -23,9 +23,11 @@ impl StatuslineElement for PositionElement {
 
     fn read<'a>(editor: &'a HumeStatusline<'_>) -> Self::Data<'a> {
         let text = editor.doc().text();
-        let head = editor.current_view().primary().head();
-        let head_line = text.char_to_line(head.offset());
-        let grapheme_col = text.columns().grapheme_col(head_line, head.offset());
+        let primary = editor.current_view().primary();
+        let head_line = primary.head_line();
+        let grapheme_col = text
+            .columns()
+            .grapheme_col(head_line, primary.head().offset());
         Position {
             line: head_line.number(),
             grapheme_col: grapheme_col.number(),

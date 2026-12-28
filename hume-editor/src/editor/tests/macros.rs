@@ -277,8 +277,7 @@ fn macro_replay_with_count() {
     ed.handle_key(key('g'));
     ed.handle_key(key('g'));
 
-    let start = ed.current_view().primary().head().offset();
-    let start_line = ed.doc().text().char_to_line(start);
+    let start_line = ed.current_view().primary().head_line();
     assert_eq!(
         start_line,
         hume_rope::line::ContentLine::new(0),
@@ -291,10 +290,7 @@ fn macro_replay_with_count() {
     ed.handle_key(key('q'));
     ed.drain_replay_queue();
 
-    let end_line = ed
-        .doc()
-        .text()
-        .char_to_line(ed.current_view().primary().head().offset());
+    let end_line = ed.current_view().primary().head_line();
     assert_eq!(
         end_line,
         hume_rope::line::ContentLine::new(3),
