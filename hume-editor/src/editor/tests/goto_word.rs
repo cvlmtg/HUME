@@ -447,7 +447,7 @@ fn a_word_picked_for_a_closed_pane_runs_nothing_and_says_why() {
     ed.feed_events([key('a'), key('a')]);
 
     assert!(
-        has_error(&ed, "'goto-word': pane has been closed"),
+        has_error(&ed, "goto-word: pane has been closed"),
         "{:?}",
         error_log(&ed)
     );

@@ -22,8 +22,8 @@ use super::super::minibuf::history::HistoryKind;
 use super::super::replay::WaitingInput;
 use super::super::{EditorState, MiniBuffer};
 use super::{
-    CommandPane, FocusedPane, PendingDispatch, doc, effective_word_chars, pane_selections,
-    pane_view, set_pane_selections, set_primary_selection,
+    CommandPane, FocusedPane, PendingDispatch, apply_pane_motion, doc, effective_word_chars,
+    pane_selections, pane_view, set_pane_selections,
 };
 use crate::editor::error::CommandError;
 
@@ -192,7 +192,8 @@ fn search_jump(
             t.state_mut(&mut state.panes.entries, view)
                 .search_cursor
                 .wrapped = wrapped;
-            set_primary_selection(state, view, t, new_sel);
+            let moved = current.replace_primary(new_sel);
+            set_pane_selections(state, view, t, moved.into_selections());
             Ok(())
         }
         None => Err(CommandError::transient("no match")),
@@ -359,12 +360,14 @@ pub(in crate::editor) fn cmd_search_word_under_cursor(
     let Some(range) = inner_word_impl(text, primary.head(), is_word_boundary, chars) else {
         return Ok(());
     };
-    // Computed here (before set_primary_selection) so the immutable `text`/
-    // `chars` borrows end before we mutably borrow state.
+    // Read before the selection is written, which borrows `state` mutably
+    // and so ends the `text` and `chars` borrows.
     let word = text.slice(range.chars()).to_string();
     let raw = word_search_input(&word, chars);
 
-    set_primary_selection(state, view, t, Selection::covering(range, Facing::Forward));
+    apply_pane_motion(state, view, t, |st| {
+        st.replace_primary(Selection::covering(range, Facing::Forward))
+    });
 
     set_search_pattern(state, view, t, raw)
 }

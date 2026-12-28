@@ -460,7 +460,7 @@ pub(in crate::editor) fn report_arg_error(
     name: &str,
     error: &impl std::fmt::Display,
 ) {
-    state.report(Severity::Error, format!("'{name}': {error}"));
+    state.report(Severity::Error, format!("{name}: {error}"));
 }
 
 /// A native command resolved against its target: the single value

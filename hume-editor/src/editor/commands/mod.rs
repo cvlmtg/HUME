@@ -392,19 +392,6 @@ pub(super) fn set_pane_selections(
         .set_selections(sels, text);
 }
 
-/// Replace the primary selection in `t`'s pane (merging overlaps).
-pub(super) fn set_primary_selection(
-    state: &mut EditorState,
-    view: &EngineView,
-    t: CommandPane,
-    new_sel: hume_editing::selection::Selection,
-) {
-    let text = state.buffers.get(t.bid(view)).text();
-    let pbs = t.state_mut(&mut state.panes.entries, view);
-    let replaced = pbs.state(text).replace_primary(new_sel);
-    pbs.set_selections(replaced.into_selections(), text);
-}
-
 mod collect;
 mod comment;
 mod edit;

@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use super::error::CommandError;
 use super::registry::{Dispatchable, MappableCommand, ScriptCommand, TypedBody, TypedCommand};
 use super::{Editor, commands, replay};
-use hume_core::{Count, PaneRef, Severity};
+use hume_core::{Count, PaneRef};
 use hume_scripting::ScriptValue;
 
 // ── Command dispatch context ──────────────────────────────────────────────────
@@ -213,7 +213,7 @@ impl Editor {
         let focused = match commands::FocusedPane::resolve(&self.state, &self.view, pane) {
             Ok(focused) => focused,
             Err(e) => {
-                self.report(Severity::Error, format!("{name}: {e}"));
+                commands::report_arg_error(&mut self.state, name, &e);
                 return;
             }
         };

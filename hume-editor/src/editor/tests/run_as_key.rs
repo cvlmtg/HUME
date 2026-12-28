@@ -184,11 +184,15 @@ fn a_count_typed_before_the_script_command_does_not_reach_the_run() {
 #[test]
 fn a_pane_that_lost_focus_or_closed_runs_nothing_and_says_why() {
     let cases: [(&[CanonicalKey], &str, &str); 2] = [
-        (&[], "pane-vsplit", "focused pane"),
+        (
+            &[],
+            "pane-vsplit",
+            "delete: acts on the focused pane, which this pane isn't",
+        ),
         (
             &[key_ctrl('p'), key('v')],
             "pane-close",
-            "pane has been closed",
+            "delete: pane has been closed",
         ),
     ];
     for (setup, then, error) in cases {
