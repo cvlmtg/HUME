@@ -74,21 +74,21 @@ fn word_jump_labels_is_set_and_read_at_global_scope_only() {
     let mut ed = editor_from("-[a]>b\n");
     insta::assert_snapshot!(
         get(&mut ed, "global word-jump-labels"),
-        @"word-jump-labels=two-letter"
-    );
-    run_set(&mut ed, "global word-jump-labels=first-letter").unwrap();
-    insta::assert_snapshot!(
-        get(&mut ed, "global word-jump-labels"),
         @"word-jump-labels=first-letter"
     );
-    run_set(&mut ed, "buffer word-jump-labels=two-letter").unwrap_err();
+    run_set(&mut ed, "global word-jump-labels=two-letter").unwrap();
+    insta::assert_snapshot!(
+        get(&mut ed, "global word-jump-labels"),
+        @"word-jump-labels=two-letter"
+    );
+    run_set(&mut ed, "buffer word-jump-labels=first-letter").unwrap_err();
     insta::assert_snapshot!(
         get_error(&mut ed, "buffer word-jump-labels"),
         @"'word-jump-labels' cannot be read with :get buffer (valid scopes: global)"
     );
     insta::assert_snapshot!(
         get(&mut ed, "global word-jump-labels"),
-        @"word-jump-labels=first-letter"
+        @"word-jump-labels=two-letter"
     );
 }
 

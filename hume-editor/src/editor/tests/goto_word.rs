@@ -41,6 +41,11 @@ fn editor_labelling(labels: WordJumpLabels, text: &str) -> Editor {
     ed
 }
 
+/// [`sized_editor`] with `word-jump-labels` set to `two-letter`.
+fn two_letter_editor(text: &str) -> Editor {
+    editor_labelling(WordJumpLabels::TwoLetter, text)
+}
+
 /// Each value of `word-jump-labels` with the keys that pick `two` from a
 /// cursor on `one`, in a line that starts `one two three`.
 const PICKS_OF_TWO: [(WordJumpLabels, &str); 2] = [
@@ -52,7 +57,7 @@ const PICKS_OF_TWO: [(WordJumpLabels, &str); 2] = [
 
 #[test]
 fn goto_word_selects_the_word_its_label_names() {
-    let mut ed = sized_editor("-[o]>ne two three four\n");
+    let mut ed = two_letter_editor("-[o]>ne two three four\n");
     keys(&mut ed, "gwac");
     assert_eq!(state(&ed), "one two -[three]> four\n");
     assert!(!reading_key(&ed));
@@ -60,14 +65,14 @@ fn goto_word_selects_the_word_its_label_names() {
 
 #[test]
 fn labels_alternate_after_and_before_the_cursor() {
-    let mut ed = sized_editor("one two -[t]>hree four\n");
+    let mut ed = two_letter_editor("one two -[t]>hree four\n");
     keys(&mut ed, "gwab");
     assert_eq!(state(&ed), "one -[two]> three four\n");
 }
 
 #[test]
 fn goto_word_moves_the_primary_and_keeps_the_other_selections() {
-    let mut ed = sized_editor("-[one]> -{two}> three four\n");
+    let mut ed = two_letter_editor("-[one]> -{two}> three four\n");
     // From the head on `two`'s last letter: `three` is `aa`, `two` `ab`,
     // `four` `ac`, `one` `ad`.
     keys(&mut ed, "gwac");
@@ -76,7 +81,7 @@ fn goto_word_moves_the_primary_and_keeps_the_other_selections() {
 
 #[test]
 fn goto_word_extends_in_extend_mode_and_stays_in_it() {
-    let mut ed = sized_editor("-[o]>ne two three\n");
+    let mut ed = two_letter_editor("-[o]>ne two three\n");
     keys(&mut ed, "egwac");
     assert_eq!(state(&ed), "-[one two three]>\n");
     assert_eq!(ed.state.mode(), Mode::Extend);
@@ -84,7 +89,7 @@ fn goto_word_extends_in_extend_mode_and_stays_in_it() {
 
 #[test]
 fn add_selection_at_word_adds_the_word_as_the_primary() {
-    let mut ed = sized_editor("-[one]> two three\n");
+    let mut ed = two_letter_editor("-[one]> two three\n");
     // From the head on `one`'s last letter: `two` is `aa`, `one` `ab`,
     // `three` `ac`.
     keys(&mut ed, "gWac");
@@ -93,7 +98,7 @@ fn add_selection_at_word_adds_the_word_as_the_primary() {
 
 #[test]
 fn a_word_on_another_line_is_reached() {
-    let mut ed = sized_editor("-[o]>ne two\nthree four\n");
+    let mut ed = two_letter_editor("-[o]>ne two\nthree four\n");
     keys(&mut ed, "gwad");
     assert_eq!(state(&ed), "one two\nthree -[four]>\n");
 }
@@ -133,7 +138,7 @@ fn goto_word_records_a_jump_the_jump_list_returns_from() {
 
 #[test]
 fn add_selection_at_word_records_a_jump() {
-    let mut ed = sized_editor("-[o]>ne two\nthree four\n");
+    let mut ed = two_letter_editor("-[o]>ne two\nthree four\n");
     let before = snapshot_bookkeeping(&ed).jump_len;
     keys(&mut ed, "gWad");
     assert_eq!(snapshot_bookkeeping(&ed).jump_len, before + 1);
@@ -141,7 +146,7 @@ fn add_selection_at_word_records_a_jump() {
 
 #[test]
 fn a_jump_in_extend_mode_is_a_step_of_the_selection_history() {
-    let mut ed = sized_editor("-[o]>ne two three\nfour\n");
+    let mut ed = two_letter_editor("-[o]>ne two three\nfour\n");
     press(&mut ed, "x");
     let line = state(&ed);
     assert_eq!(
@@ -157,7 +162,7 @@ fn a_jump_in_extend_mode_is_a_step_of_the_selection_history() {
 
 #[test]
 fn an_added_selection_is_a_step_of_the_selection_history() {
-    let mut ed = sized_editor("-[o]>ne two three\nfour\n");
+    let mut ed = two_letter_editor("-[o]>ne two three\nfour\n");
     press(&mut ed, "x");
     let line = state(&ed);
     assert_eq!(
@@ -173,7 +178,7 @@ fn an_added_selection_is_a_step_of_the_selection_history() {
 
 #[test]
 fn dot_repeat_does_not_jump_again() {
-    let mut ed = sized_editor("-[o]>ne two three\n");
+    let mut ed = two_letter_editor("-[o]>ne two three\n");
     keys(&mut ed, "gwab");
     assert_eq!(state(&ed), "one -[two]> three\n");
     keys(&mut ed, "d");
@@ -268,7 +273,7 @@ fn a_click_a_paste_and_the_wheel_end_the_read() {
 /// A release is the tail of a click made before the read.
 #[test]
 fn a_button_release_keeps_the_read() {
-    let mut ed = sized_editor("-[o]>ne two three\n");
+    let mut ed = two_letter_editor("-[o]>ne two three\n");
     keys(&mut ed, "gw");
     draw(&mut ed);
 
@@ -283,7 +288,7 @@ fn a_button_release_keeps_the_read() {
 /// are in.
 #[test]
 fn the_scroll_wheel_over_another_pane_keeps_the_read() {
-    let mut ed = sized_editor(&format!("-[o]>ne two\n{}", "line\n".repeat(60)));
+    let mut ed = two_letter_editor(&format!("-[o]>ne two\n{}", "line\n".repeat(60)));
     let left = ed.view.focused_pane();
     ed.execute_typed("vsplit", None).unwrap();
     assert_ne!(
@@ -313,7 +318,7 @@ fn the_scroll_wheel_over_another_pane_keeps_the_read() {
 /// A sideways notch scrolls no pane.
 #[test]
 fn a_sideways_wheel_notch_keeps_the_read() {
-    let mut ed = sized_editor("-[o]>ne two three\n");
+    let mut ed = two_letter_editor("-[o]>ne two three\n");
     keys(&mut ed, "gw");
     draw(&mut ed);
 
@@ -443,7 +448,7 @@ fn a_script_cannot_run_the_commands() {
 /// character.
 #[test]
 fn a_label_read_waits_for_the_character_read_made_before_it() {
-    let mut ed = sized_editor("-[o]>ne two three four\n");
+    let mut ed = two_letter_editor("-[o]>ne two three four\n");
     keys(&mut ed, "f");
     ed.execute_keymap_command("goto-word", Count::typed(1), false);
     assert_eq!(drawn_labels(&mut ed), [], "the next key is the find's");
@@ -480,7 +485,7 @@ fn a_character_read_waits_for_the_label_read_made_before_it() {
 /// made behind a character read whose callback closes it.
 #[test]
 fn a_word_picked_for_a_closed_pane_runs_nothing_and_says_why() {
-    let mut ed = sized_editor("-[o]>ne two three\n");
+    let mut ed = two_letter_editor("-[o]>ne two three\n");
     ed.execute_typed("vsplit", None).unwrap();
     attach_script(
         &mut ed,
@@ -540,7 +545,7 @@ fn the_scroll_wheel_ends_a_label_read_and_keeps_a_character_read() {
 
 #[test]
 fn each_word_draws_its_two_letters_over_its_first_two_clusters() {
-    let mut ed = sized_editor("-[o]>ne two\nthree\n");
+    let mut ed = two_letter_editor("-[o]>ne two\nthree\n");
     keys(&mut ed, "gw");
     assert_eq!(
         drawn_labels(&mut ed),
@@ -563,7 +568,7 @@ fn each_word_draws_its_two_letters_over_its_first_two_clusters() {
 
 #[test]
 fn the_labels_go_once_a_word_is_picked() {
-    let mut ed = sized_editor("-[o]>ne two\n");
+    let mut ed = two_letter_editor("-[o]>ne two\n");
     keys(&mut ed, "gw");
     assert_eq!(drawn_labels(&mut ed).len(), 4, "setup: two words");
     keys(&mut ed, "ab");

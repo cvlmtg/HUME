@@ -9,8 +9,8 @@
 - `:edit-config` opens your `init.scm`.
 - The prompt to reload a file changed on disk no longer opens over the `|` line.
 - `core:colorizer` paints the palette names of a theme file, such as the `sand` in `fg = "sand"`, with the color its `[palette]` table gives them.
-- `g w` shows a two-letter label over every word on screen and jumps to the one you type. `g W` adds that word as a new selection.
-- `word-jump-labels=first-letter` makes `g w` and `g W` pick a word by its first character, then by a one-character label when several words start with it.
+- `g w` jumps to a word on screen: type its first character, then a one-character label when several words start with it. `g W` adds that word as a new selection.
+- `word-jump-labels=two-letter` makes `g w` and `g W` show a two-letter label over every word on screen instead.
 
 ## [0.25.0] - 2026-12-26
 

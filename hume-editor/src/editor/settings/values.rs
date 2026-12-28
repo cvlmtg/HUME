@@ -322,12 +322,12 @@ settings_enum!(CommandCompletion, [
 /// How `goto-word` and `add-selection-at-word` read the word to act on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WordJumpLabels {
-    /// Every word in view is labelled with two letters. HUME's default.
-    #[default]
+    /// Every word in view is labelled with two letters.
     TwoLetter,
     /// Every word in view is labelled with its first character. That
     /// character is typed, then a one-character label while several words
-    /// are left.
+    /// are left. HUME's default.
+    #[default]
     FirstLetter,
 }
 

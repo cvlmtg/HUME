@@ -384,8 +384,8 @@ fn confirm_does_not_open_over_a_character_read() {
     assert!(ed.state.last_find.is_some(), "the key reached the find");
 }
 
-/// A label read owns the next two keys: a confirm opened over it would take
-/// the first letter of the label.
+/// A label read owns the next keys: a confirm opened over it would take the
+/// first of them.
 #[test]
 fn confirm_does_not_open_over_a_label_read() {
     let (mut ed, tmp) = editor_with_file("-[o]>ne two three four\n", "one two three four\n");
@@ -395,7 +395,7 @@ fn confirm_does_not_open_over_a_label_read() {
 
     assert_ambient_change_only_warns(&mut ed, &tmp, bid);
 
-    keys(&mut ed, "ac");
+    keys(&mut ed, "tb");
     assert_eq!(state(&ed), "one two -[three]> four\n");
 }
 

@@ -28,7 +28,7 @@ fn editor_settings_default_values() {
     assert!(s.pane_dividers);
     assert!(s.statusline_mode_colors);
     assert_eq!(s.tabline, TablineVisibility::Dynamic);
-    assert_eq!(s.word_jump_labels, WordJumpLabels::TwoLetter);
+    assert_eq!(s.word_jump_labels, WordJumpLabels::FirstLetter);
     assert_eq!(s.gutter_signs, SignColumnConfig::default());
     assert!(s.context_headers);
     assert!(!s.context_outer_level);
