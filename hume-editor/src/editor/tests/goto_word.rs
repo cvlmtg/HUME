@@ -17,7 +17,7 @@ fn pane_labels(ed: &Editor, pid: PaneId) -> Vec<(usize, CellLabel)> {
         .into_iter()
         .flat_map(|(line, labels)| labels.into_iter().map(move |label| (line.index(), label)))
         .collect();
-    labels.sort_unstable_by_key(|&(line, label)| (line, label.at));
+    labels.sort_unstable_by_key(|&(_, label)| label.at);
     labels
 }
 

@@ -19,7 +19,6 @@ use hume_decorations::{
 };
 use hume_engine::providers::{CellLabel, Conceal, ConcealSpan, conceal_ranges_overlap};
 use hume_ops::pair::{matching_bracket, matching_bracket_beside};
-use hume_rope::cluster::ClusterBound;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange, InclusiveRange};
 
@@ -349,15 +348,14 @@ impl Editor {
                 })
                 .collect();
             labels.sort_unstable_by_key(|label| label.at);
-            // One line lookup for each labelled line, as the labels are in
-            // text order.
+            // In text order the labels of a line are one run.
             let mut by_line = rustc_hash::FxHashMap::default();
             let mut below = labels.as_slice();
             while let Some(first) = below.first() {
-                let line = hume_rope::lines::cluster_line(text.rope(), first.at);
-                let end = text.lines().range(line).end();
-                let (on_line, rest) = below
-                    .split_at(below.partition_point(|label| ClusterBound::from(label.at) < end));
+                let line = text.lines().of(first.at);
+                let newline = text.lines().newline(line);
+                let (on_line, rest) =
+                    below.split_at(below.partition_point(|label| label.at <= newline));
                 by_line.insert(line, on_line.to_vec());
                 below = rest;
             }

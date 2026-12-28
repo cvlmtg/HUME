@@ -67,6 +67,11 @@ impl<'a> ClusterView<'a> {
 }
 
 impl<'a> LineView<'a> {
+    /// See [`hume_rope::lines::cluster_line`].
+    pub fn of(self, at: ClusterStart) -> ContentLine {
+        hume_rope::lines::cluster_line(self.0.rope(), at)
+    }
+
     /// See [`hume_rope::lines::line_start`].
     pub fn start(self, line: ContentLine) -> ClusterStart {
         hume_rope::lines::line_start(self.0.rope(), line)

@@ -1084,7 +1084,7 @@ fn labels_draw_on_their_clusters_whatever_order_the_source_gives_them_in() {
 }
 
 /// Wrapped at 4 columns the line fills two rows, and each label is drawn on
-/// the row its byte is on: byte 3 ends the first, byte 4 starts the second.
+/// the row its cluster is on: char 3 ends the first, char 4 starts the second.
 #[test]
 fn a_label_on_a_wrapped_line_draws_on_the_row_of_its_cluster() {
     let (theme, scope) = label_theme();
