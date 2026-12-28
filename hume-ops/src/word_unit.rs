@@ -11,7 +11,7 @@ use crate::WhitespaceSide;
 pub(crate) type IsBoundary = fn(CharClass, CharClass) -> bool;
 
 /// The char that classifies the cluster starting at `pos`.
-fn first_char(text: &BufferText, pos: ClusterStart) -> char {
+pub(crate) fn first_char(text: &BufferText, pos: ClusterStart) -> char {
     text.char_at(pos.offset())
         .expect("a cluster start lies inside the text")
 }

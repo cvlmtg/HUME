@@ -15,6 +15,7 @@ use hume_rope::line::ContentLine;
 use super::land_on_span;
 use crate::MotionMode;
 use crate::search::SearchDirection;
+use crate::word_unit::first_char;
 
 /// The letters a label is written in, in label order.
 const ALPHABET: &[u8; 26] = b"abcdefghijklmnopqrstuvwxyz";
@@ -31,6 +32,21 @@ fn letter_index(letter: char) -> Option<usize> {
 /// The letter at place `index` of [`ALPHABET`].
 fn letter_at(index: usize) -> char {
     char::from(ALPHABET[index])
+}
+
+/// The items of `after` and `before` in turn, an `after` one first, then the
+/// rest of the longer.
+fn alternate<T>(
+    after: impl IntoIterator<Item = T>,
+    before: impl IntoIterator<Item = T>,
+) -> impl Iterator<Item = T> {
+    let mut after = after.into_iter();
+    let mut before = before.into_iter();
+    std::iter::from_fn(move || match (after.next(), before.next()) {
+        (None, None) => None,
+        (after, before) => Some(after.into_iter().chain(before)),
+    })
+    .flatten()
 }
 
 /// The words `shown` holds that `candidate` takes, each with what it answers:
@@ -61,15 +77,7 @@ fn nearest_words<T: Copy>(
         }));
     }
     let (before, after) = found.split_at(found.partition_point(|(word, _)| word.start() < head));
-    let mut after = after.iter();
-    let mut before = before.iter().rev();
-    std::iter::from_fn(|| match (after.next(), before.next()) {
-        (None, None) => None,
-        (after, before) => Some(after.into_iter().chain(before)),
-    })
-    .flatten()
-    .copied()
-    .collect()
+    alternate(after, before.iter().rev()).copied().collect()
 }
 
 /// A word a two-letter label is drawn over.
@@ -147,26 +155,24 @@ pub struct WordsByFirstLetter {
     /// Nearest first. The character is the first of the word's first cluster:
     /// the base letter of one written with combining marks.
     words: Vec<(ClusterRange, char)>,
+    head: ClusterStart,
 }
 
 impl WordsByFirstLetter {
     /// The words `shown` holds, the runs of clusters a pane draws, each
     /// within one line, in text order: every run of word characters whose
-    /// first cluster is drawn, one cluster long or more. They go nearest
-    /// first, alternating between those starting at or after `head` and those
-    /// starting before it.
+    /// first cluster is drawn, one cluster long or more. `head` is where the
+    /// labels of [`Self::starting_with`] start from.
     pub fn in_view(
         text: &BufferText,
         shown: impl IntoIterator<Item = (ContentLine, ClusterRange)>,
         head: ClusterStart,
         chars: WordChars<'_>,
     ) -> Self {
-        let first_letter = |word: ClusterRange, _| {
-            let mut clusters = text.clusters().graphemes_at(word.start().into());
-            clusters.next().map(|cluster| cluster.first())
-        };
+        let first_letter = |word: ClusterRange, _| Some(first_char(text, word.start()));
         Self {
             words: nearest_words(text, shown, head, chars, first_letter),
+            head,
         }
     }
 
@@ -181,6 +187,7 @@ impl WordsByFirstLetter {
             self.words
                 .iter()
                 .filter_map(|&(word, letter)| (letter == first).then_some(word)),
+            self.head,
         )
     }
 }
@@ -193,13 +200,16 @@ pub enum Narrowed {
 }
 
 impl Narrowed {
-    /// `None` when `words` is empty.
-    fn to(words: impl Iterator<Item = ClusterRange>) -> Option<Self> {
-        let words: Vec<ClusterRange> = words.collect();
+    /// The words left of a nearest-first order, `None` when there is none.
+    /// Several are put in label order: nearest first, alternating between
+    /// those starting at or after `head` and those starting before it.
+    fn to(words: impl Iterator<Item = ClusterRange>, head: ClusterStart) -> Option<Self> {
+        let (after, before): (Vec<_>, Vec<_>) = words.partition(|word| word.start() >= head);
+        let words: Vec<ClusterRange> = alternate(after, before).collect();
         match words[..] {
             [] => None,
             [word] => Some(Self::One(word)),
-            _ => Some(Self::Several(OneKeyLabels { words })),
+            _ => Some(Self::Several(OneKeyLabels { words, head })),
         }
     }
 }
@@ -208,7 +218,9 @@ impl Narrowed {
 /// to `9`, then `a` again, nearest word first.
 #[derive(Debug)]
 pub struct OneKeyLabels {
+    /// In label order.
     words: Vec<ClusterRange>,
+    head: ClusterStart,
 }
 
 impl OneKeyLabels {
@@ -227,12 +239,13 @@ impl OneKeyLabels {
         self.labelled().map(|(word, label)| (word.start(), label))
     }
 
-    /// The words labelled `label`, still nearest first and labelled again
-    /// from `a`, `None` when no word carries it.
+    /// The words labelled `label`, labelled again from `a`, `None` when no
+    /// word carries it.
     pub fn pick(&self, label: char) -> Option<Narrowed> {
         Narrowed::to(
             self.labelled()
                 .filter_map(|(word, carried)| (carried == label).then_some(word)),
+            self.head,
         )
     }
 }

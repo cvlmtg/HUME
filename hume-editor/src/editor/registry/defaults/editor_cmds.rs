@@ -298,20 +298,16 @@ impl CommandRegistry {
         .selection_step(SelectionEffect::Extends)
         .reg(self);
 
-        // ── Editor commands — jump to a word by its label ────────────────────
+        // ── Editor commands — jump to a word picked in view ──────────────────
         // No recipe step: a label names a word of one view, and `.` runs
         // from another cursor.
-        ecmd_pane_word(
-            "goto-word",
-            "Jump to a word in view by its label.",
-            goto_word,
-        )
-        .jump(JumpRule::Primary)
-        .selection_effect(SelectionEffect::Extends)
-        .reg(self);
+        ecmd_pane_word("goto-word", "Jump to a word you pick in view.", goto_word)
+            .jump(JumpRule::Primary)
+            .selection_effect(SelectionEffect::Extends)
+            .reg(self);
         ecmd_pane_word(
             "add-selection-at-word",
-            "Add a selection at a word in view by its label.",
+            "Add a selection at a word you pick in view.",
             add_selection_at_word,
         )
         .jump(JumpRule::Primary)

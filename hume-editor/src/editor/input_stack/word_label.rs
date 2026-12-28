@@ -19,14 +19,17 @@
 use hume_core::{PaneId, PaneRef};
 use hume_editing::text::BufferText;
 use hume_editing::tracked::Tracked;
+use hume_editing::word::WordChars;
 use hume_engine::pipeline::EngineView;
 use hume_ops::motion::{Narrowed, OneKeyLabels, WordLabels, WordsByFirstLetter};
 use hume_rope::cluster::{ClusterRange, ClusterStart};
+use hume_rope::line::ContentLine;
 use hume_scripting::CanonicalKey;
 use termina::event::KeyCode;
 
 use super::super::commands::{self, CommandPane, NoRead, PendingWord};
 use super::super::replay::{InputOpener, InputScope};
+use super::super::settings::WordJumpLabels;
 use super::super::{BufferStore, Editor, EditorState};
 use super::key_read::{KeyRead, read_key};
 
@@ -39,7 +42,10 @@ pub(in crate::editor) struct LabelRead {
 }
 
 /// How the keys of a label read pick a word, and how far they have got.
-pub(in crate::editor) enum WordPick {
+pub(in crate::editor) struct WordPick(Progress);
+
+/// The state of a pick, by the `word-jump-labels` value it opened with.
+enum Progress {
     TwoLetter {
         labels: WordLabels,
         /// The label's first letter, once typed.
@@ -49,7 +55,7 @@ pub(in crate::editor) enum WordPick {
 }
 
 /// The next key of a pick by first letter.
-pub(in crate::editor) enum FirstLetterPick {
+enum FirstLetterPick {
     /// The character the word starts with.
     Letter(WordsByFirstLetter),
     /// The label of one of the words left.
@@ -65,12 +71,43 @@ pub(super) enum LabelStep {
 }
 
 impl WordPick {
+    /// A pick, as `by` says, of one of the words `shown` holds: the runs of
+    /// clusters a pane draws of `text`. The words nearest to `head` are
+    /// labelled first. `None` when `shown` holds no word to pick.
+    pub(in crate::editor) fn open(
+        by: WordJumpLabels,
+        text: &BufferText,
+        shown: Vec<(ContentLine, ClusterRange)>,
+        head: ClusterStart,
+        chars: WordChars<'_>,
+    ) -> Option<Self> {
+        let (progress, empty) = match by {
+            WordJumpLabels::TwoLetter => {
+                let labels = WordLabels::in_view(text, shown, head, chars);
+                let empty = labels.is_empty();
+                (
+                    Progress::TwoLetter {
+                        labels,
+                        first: None,
+                    },
+                    empty,
+                )
+            }
+            WordJumpLabels::FirstLetter => {
+                let words = WordsByFirstLetter::in_view(text, shown, head, chars);
+                let empty = words.is_empty();
+                (Progress::FirstLetter(FirstLetterPick::Letter(words)), empty)
+            }
+        };
+        (!empty).then_some(Self(progress))
+    }
+
     /// Each cluster a label character draws over, with the character.
     pub(in crate::editor) fn cells(&self) -> impl Iterator<Item = (ClusterStart, char)> + '_ {
-        let (two_letter, one_key) = match self {
-            Self::TwoLetter { labels, .. } => (Some(labels), None),
-            Self::FirstLetter(FirstLetterPick::Letter(_)) => (None, None),
-            Self::FirstLetter(FirstLetterPick::Label(labels)) => (None, Some(labels)),
+        let (two_letter, one_key) = match &self.0 {
+            Progress::TwoLetter { labels, .. } => (Some(labels), None),
+            Progress::FirstLetter(FirstLetterPick::Letter(_)) => (None, None),
+            Progress::FirstLetter(FirstLetterPick::Label(labels)) => (None, Some(labels)),
         };
         let two_letter = two_letter.into_iter().flat_map(WordLabels::cells);
         two_letter.chain(one_key.into_iter().flat_map(OneKeyLabels::cells))
@@ -78,16 +115,16 @@ impl WordPick {
 
     /// Hands the pick `typed`, `None` when it does not fit.
     fn take(&mut self, typed: char) -> Option<LabelStep> {
-        match self {
-            Self::TwoLetter {
+        match &mut self.0 {
+            Progress::TwoLetter {
                 labels,
                 first: Some(first),
             } => labels.pick(*first, typed).map(LabelStep::Word),
-            Self::TwoLetter { labels, first } => labels.starts(typed).then(|| {
+            Progress::TwoLetter { labels, first } => labels.starts(typed).then(|| {
                 *first = Some(typed);
                 LabelStep::More
             }),
-            Self::FirstLetter(pick) => {
+            Progress::FirstLetter(pick) => {
                 let left = match pick {
                     FirstLetterPick::Letter(words) => words.starting_with(typed),
                     FirstLetterPick::Label(labels) => labels.pick(typed),

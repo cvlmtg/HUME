@@ -172,7 +172,7 @@ The everyday ways to get several, and to get back to one:
 | Sift within selection | `s` | Enter a regex pattern; each selection is narrowed to its sub-matches. Start it with `!/` to split at the matches instead, `k/` to keep the selections holding a match, `k!/` to keep the others |
 | Split on newlines | `S` | Split multi-line selections into one selection per line |
 | Copy to next line | `C` | Add a copy of each selection on the line below, at the same columns. No text is copied |
-| Add a word | `g W` + label | Add the word under that label as a selection, and make it the primary. See [Jump to a word on screen](moving-around.md#jump-to-a-word-on-screen) |
+| Add a word | `g W` + label | Add the word you pick, by its label or its first character, as a selection, and make it the primary. See [Jump to a word on screen](moving-around.md#jump-to-a-word-on-screen) |
 | Trim whitespace | `_` | Shrink each selection so it starts and ends on non-whitespace; the text is unchanged. A selection of only whitespace is dropped, unless all of them are: then each becomes a cursor |
 | Keep primary | `,` | Remove all selections except the primary |
 | Remove primary | `Ctrl-,` | Remove the primary selection, promote next (kitty only) |

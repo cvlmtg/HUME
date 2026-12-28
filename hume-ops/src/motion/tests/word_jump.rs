@@ -537,3 +537,25 @@ fn a_label_no_word_carries_keeps_nothing() {
         assert!(labels.pick(label).is_none(), "{label:?}");
     }
 }
+
+/// A word that does not start with the typed character takes no turn: `x`
+/// and `y` right after the head leave the first label to the `w` after them.
+#[test]
+fn one_key_labels_alternate_among_the_words_left() {
+    let text = BufferText::from("w w x y w w\n");
+    assert_eq!(
+        one_key_cells(&labels_after(&text, 4, 'w')),
+        [('a', 8), ('b', 2), ('c', 10), ('d', 0)]
+    );
+}
+
+/// With ten words before the head and seventy from it on, `b` is on the
+/// 9th, the 37th and the 73rd word.
+#[test]
+fn labels_given_again_alternate_after_and_before_the_head() {
+    let again = several(labels_after(&w_words(80), 2 * 10, 'w').pick('b'));
+    assert_eq!(
+        one_key_cells(&again),
+        [('a', 2 * 37), ('b', 2 * 9), ('c', 2 * 73)]
+    );
+}

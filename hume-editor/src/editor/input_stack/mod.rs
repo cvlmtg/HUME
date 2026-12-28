@@ -69,4 +69,4 @@ pub(in crate::editor) use search::{SearchLayer, SearchOrigin, commit_search, pre
 pub(in crate::editor) use shell_prompt::open_shell_prompt;
 pub(in crate::editor) use sift::{SiftLayer, SiftReuse};
 pub(in crate::editor) use snapshot::PaneSnapshot;
-pub(in crate::editor) use word_label::{FirstLetterPick, WordPick, read_command_word};
+pub(in crate::editor) use word_label::{WordPick, read_command_word};

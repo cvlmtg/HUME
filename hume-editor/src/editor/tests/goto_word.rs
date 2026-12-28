@@ -22,7 +22,7 @@ fn pane_labels(ed: &Editor, pid: PaneId) -> Vec<(usize, CellLabel)> {
 }
 
 /// The labels a frame syncs onto the focused pane, as `(line, byte,
-/// letter)` in line then byte order.
+/// character)` in line then byte order.
 fn drawn_labels(ed: &mut Editor) -> Vec<(usize, usize, char)> {
     render(ed);
     pane_labels(ed, ed.view.focused_pane())
@@ -699,6 +699,7 @@ fn a_first_letter_one_word_starts_with_picks_it_at_once() {
         keys(&mut ed, typed);
         assert_eq!(state(&ed), expected, "{typed}");
         assert!(!reading_key(&ed), "{typed}");
+        assert_eq!(drawn_labels(&mut ed), [], "{typed}");
     }
 }
 

@@ -272,7 +272,7 @@ impl std::fmt::Display for Missing {
         match self.operand {
             MissingOperand::Char => write!(f, "needs a character"),
             MissingOperand::Text { prompt, .. } => write!(f, "needs {}", prompt.operand_noun()),
-            MissingOperand::Word { .. } => write!(f, "needs a word picked by its label"),
+            MissingOperand::Word { .. } => write!(f, "needs a word picked in view"),
         }
     }
 }
