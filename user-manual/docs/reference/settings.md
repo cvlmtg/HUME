@@ -55,7 +55,7 @@ The `lsp-` options apply to every language server. `core:lsp` takes its own opti
 | `theme` | string | `sand` | Active color [theme](../themes.md) name. Empty selects the built-in fallback theme |
 | `undo-directory` | path | `""` | Where saved undo history is kept (see [Saved undo history](../files-and-buffers.md#saved-undo-history)). Empty means `undo` in HUME's state directory. Otherwise an absolute path, which may start with `~` |
 | `undo-levels` | integer | `0` | Max undo states kept per buffer; `0` means unlimited. Past the limit, new edits drop the oldest states, including whole abandoned branches |
-| `word-jump-labels` | `two-letter` \| `first-letter` | `two-letter` | How `goto-word` (`g w`) and `add-selection-at-word` (`g W`) let you pick a word. `two-letter` shows a two-letter label over every word on screen. `first-letter` waits for the word's first character, then shows a one-character label over each word that starts with it when there are several. See [Jump to a word on screen](../moving-around.md#jump-to-a-word-on-screen) |
+| `word-jump-labels` | `two-letter` \| `first-letter` | `two-letter` | How `goto-word` (`g w`) and `add-selection-at-word` (`g W`) let you pick a word. `two-letter` shows a two-letter label over every word on screen. `first-letter` marks the first character of every word and waits for you to type one, then shows a one-character label over each word that starts with it when there are several. See [Jump to a word on screen](../moving-around.md#jump-to-a-word-on-screen) |
 
 ::: details `clipboard-joins-ring` values
 - `always`: copied text joins the kill ring at your next `p`, `d`, `c` or `y`.

@@ -1,9 +1,9 @@
 //! Jumping to a word of a view: which words can be picked, in which order,
 //! with which label, how a typed key narrows them, and what picking one does
 //! to the selections. A word is picked in one of two ways: by a two-letter
-//! label ([`WordLabels`]), or by its first character ([`WordsByFirstLetter`])
-//! and then, while several words are left, a one-character label
-//! ([`OneKeyLabels`]).
+//! label ([`WordLabels`]), or by its first character, which every word is
+//! marked with ([`WordsByFirstLetter`]), and then, while several words are
+//! left, a one-character label ([`OneKeyLabels`]).
 
 use hume_editing::selection::{Facing, Selection};
 use hume_editing::state::EditState;
@@ -178,6 +178,14 @@ impl WordsByFirstLetter {
 
     pub fn is_empty(&self) -> bool {
         self.words.is_empty()
+    }
+
+    /// The first cluster of each word, with the character the word starts
+    /// with: the one [`Self::starting_with`] keeps it for.
+    pub fn cells(&self) -> impl Iterator<Item = (ClusterStart, char)> + '_ {
+        self.words
+            .iter()
+            .map(|&(word, letter)| (word.start(), letter))
     }
 
     /// The words that start with `first`, letter case included, `None` when

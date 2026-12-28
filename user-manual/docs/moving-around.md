@@ -63,7 +63,7 @@ By default, `g w` shows two letters over the start of every word on screen. Type
 
 The words nearest the cursor get the first labels. A word of a single character gets none, and neither does text a plugin hides from view.
 
-With the [`word-jump-labels`](reference/settings.md#global-options) option set to `first-letter`, you start from the word itself instead. `g w` shows no label and waits for the character the word starts with, uppercase or lowercase as in the text:
+With the [`word-jump-labels`](reference/settings.md#global-options) option set to `first-letter`, you start from the word itself instead. `g w` marks the first character of every word on screen and waits for you to type the one your word starts with, uppercase or lowercase as in the text:
 
 - When one word on screen starts with it, that word becomes the selection at once.
 - When several do, each shows a one-character label, a letter or a digit. Type the label of the word you want. With more than 36 such words some share a label: typing it labels those again, until one is left.

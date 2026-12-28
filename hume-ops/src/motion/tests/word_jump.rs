@@ -392,6 +392,19 @@ fn one_key_cells(labels: &OneKeyLabels) -> Vec<(char, usize)> {
 }
 
 #[test]
+fn every_word_is_marked_with_the_character_it_starts_with() {
+    // `e` with a combining acute accent is one cluster of two chars.
+    let text = BufferText::from("pa Pb e\u{301}x 7 _y\n");
+    // The head is on `e`, so the words come out of text order.
+    let mut cells: Vec<(usize, char)> = words_from(&text, 6)
+        .cells()
+        .map(|(cluster, letter)| (cluster.offset().index(), letter))
+        .collect();
+    cells.sort_unstable();
+    assert_eq!(cells, [(0, 'p'), (3, 'P'), (6, 'e'), (10, '7'), (12, '_')]);
+}
+
+#[test]
 fn a_first_letter_keeps_the_words_that_start_with_it_case_included() {
     let text = BufferText::from("pa Pb pc Pd\n");
     assert_eq!(

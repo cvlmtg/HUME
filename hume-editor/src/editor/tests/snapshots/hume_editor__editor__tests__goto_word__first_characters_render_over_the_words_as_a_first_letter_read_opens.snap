@@ -1,0 +1,7 @@
+---
+source: hume-editor/src/editor/tests/goto_word.rs
+expression: "first_letter_frame(\"gw\")"
+---
+<fg=#ebdbb2,bg=#3c3836>  </><fg=#fabd2f,bg=#3c3836>1 </><fg=#3c3836,bg=#bdae93,bold>t</><fg=#ebdbb2,bg=#3c3836>ree </><fg=#b16286,bg=#3c3836,bold>t</><fg=#ebdbb2,bg=#3c3836>wo</>
+<fg=#ebdbb2,bg=#282828>  </><fg=#665c54,bg=#282828>1 </><fg=#ebdbb2,bg=#282828>  </><fg=#b16286,bg=#282828,bold>t</><fg=#ebdbb2,bg=#282828> </><fg=#b16286,bg=#282828,bold>漢 </><fg=#ebdbb2,bg=#282828>字  </><fg=#b16286,bg=#282828,bold>t</><fg=#ebdbb2,bg=#282828>hree</>
+<fg=#928374,bg=#282828>~</>

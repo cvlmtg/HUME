@@ -5,10 +5,10 @@
 //!
 //! - `two-letter`: every word is labelled with two letters, and two keys type
 //!   one. The first must begin a label.
-//! - `first-letter`: no label is drawn until a key gives the character the
-//!   word starts with. When several words start with it, each is labelled
-//!   with one character, and typing one keeps the words that carry it, which
-//!   are labelled again until one is left.
+//! - `first-letter`: every word is labelled with the character it starts
+//!   with, and a key gives that character. When several words start with it,
+//!   each is labelled with one character, and typing one keeps the words that
+//!   carry it, which are labelled again until one is left.
 //!
 //! The labels are drawn in the read's pane while the next key goes to it.
 //! Only a character held with no modifier but Shift fits. The words belong to
@@ -104,13 +104,15 @@ impl WordPick {
 
     /// Each cluster a label character draws over, with the character.
     pub(in crate::editor) fn cells(&self) -> impl Iterator<Item = (ClusterStart, char)> + '_ {
-        let (two_letter, one_key) = match &self.0 {
-            Progress::TwoLetter { labels, .. } => (Some(labels), None),
-            Progress::FirstLetter(FirstLetterPick::Letter(_)) => (None, None),
-            Progress::FirstLetter(FirstLetterPick::Label(labels)) => (None, Some(labels)),
+        let (two_letter, first_letter, one_key) = match &self.0 {
+            Progress::TwoLetter { labels, .. } => (Some(labels), None, None),
+            Progress::FirstLetter(FirstLetterPick::Letter(words)) => (None, Some(words), None),
+            Progress::FirstLetter(FirstLetterPick::Label(labels)) => (None, None, Some(labels)),
         };
         let two_letter = two_letter.into_iter().flat_map(WordLabels::cells);
-        two_letter.chain(one_key.into_iter().flat_map(OneKeyLabels::cells))
+        let first_letter = first_letter.into_iter().flat_map(WordsByFirstLetter::cells);
+        let one_key = one_key.into_iter().flat_map(OneKeyLabels::cells);
+        two_letter.chain(first_letter).chain(one_key)
     }
 
     /// Hands the pick `typed`, `None` when it does not fit.

@@ -1,7 +1,7 @@
 //! `goto-word` (`g w`) and `add-selection-at-word` (`g W`): jumping to a
 //! word of the view by the two letters drawn over it, or, with
-//! `word-jump-labels=first-letter`, by its first character and then a
-//! one-character label while several words are left.
+//! `word-jump-labels=first-letter`, by its first character, drawn over it,
+//! and then a one-character label while several words are left.
 
 use super::*;
 use crate::editor::settings::WordJumpLabels;
@@ -638,8 +638,9 @@ fn labels_render_over_the_words_they_name() {
     insta::assert_snapshot!(panes);
 }
 
-#[test]
-fn one_character_labels_render_over_the_words_a_first_letter_leaves() {
+/// The pane rows of a frame drawn once `typed` has gone to an editor whose
+/// `word-jump-labels` is `first-letter`.
+fn first_letter_frame(typed: &str) -> String {
     use super::conceal_bridge::decorated_editor;
     use super::render_snapshot::render_to_styled_string;
 
@@ -648,11 +649,20 @@ fn one_character_labels_render_over_the_words_a_first_letter_leaves() {
     ed.view.theme = crate::testing::build_snapshot_theme();
     let rect = hume_grid::Rect::new(0, 0, 30, 4);
     ed.resize_terminal(rect.width, rect.height);
-    keys(&mut ed, "gwt");
+    keys(&mut ed, typed);
     let full = render_to_styled_string(&mut ed, rect);
     // The statusline row names the temporary file.
-    let panes: String = full.lines().take(3).collect::<Vec<_>>().join("\n");
-    insta::assert_snapshot!(panes);
+    full.lines().take(3).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn first_characters_render_over_the_words_as_a_first_letter_read_opens() {
+    insta::assert_snapshot!(first_letter_frame("gw"));
+}
+
+#[test]
+fn one_character_labels_render_over_the_words_a_first_letter_leaves() {
+    insta::assert_snapshot!(first_letter_frame("gwt"));
 }
 
 // ── By first letter ──────────────────────────────────────────────────────────
@@ -719,13 +729,30 @@ fn a_label_picks_one_of_the_words_a_first_letter_leaves() {
     }
 }
 
-/// Nothing is drawn until a first character leaves several words, then one
-/// character over the first cluster of each, and nothing after the pick.
+/// Every word draws the character it starts with until one is typed. Then
+/// the words that character leaves draw one label each over their first
+/// cluster, and nothing is drawn after the pick.
 #[test]
-fn labels_are_drawn_over_the_words_a_first_letter_leaves() {
-    let mut ed = first_letter_editor("one two -[t]>hree\nt four\n");
+fn a_first_letter_read_draws_first_characters_then_labels() {
+    let mut ed = first_letter_editor("one two -[t]>hree\nt Four\n");
+    let pid = ed.view.focused_pane();
     keys(&mut ed, "gw");
-    assert_eq!(drawn_labels(&mut ed), []);
+    assert_eq!(
+        drawn_labels(&mut ed),
+        [
+            (0, 0, 'o'),
+            (0, 4, 't'),
+            (0, 8, 't'),
+            (1, 0, 't'),
+            (1, 2, 'F')
+        ]
+    );
+    let jump_label = scope(&ed, "ui.virtual.jump-label");
+    assert!(
+        pane_labels(&ed, pid)
+            .iter()
+            .all(|(_, label)| label.scope == jump_label)
+    );
     assert!(reading_key(&ed), "the read waits for a first character");
 
     keys(&mut ed, "t");
@@ -733,8 +760,6 @@ fn labels_are_drawn_over_the_words_a_first_letter_leaves() {
         drawn_labels(&mut ed),
         [(0, 4, 'b'), (0, 8, 'a'), (1, 0, 'c')]
     );
-    let jump_label = scope(&ed, "ui.virtual.jump-label");
-    let pid = ed.view.focused_pane();
     assert!(
         pane_labels(&ed, pid)
             .iter()
@@ -742,7 +767,7 @@ fn labels_are_drawn_over_the_words_a_first_letter_leaves() {
     );
 
     keys(&mut ed, "c");
-    assert_eq!(state(&ed), "one two three\n-[t]> four\n");
+    assert_eq!(state(&ed), "one two three\n-[t]> Four\n");
     assert_eq!(drawn_labels(&mut ed), []);
 }
 

@@ -325,8 +325,9 @@ pub enum WordJumpLabels {
     /// Every word in view is labelled with two letters. HUME's default.
     #[default]
     TwoLetter,
-    /// The word's first character is typed, then a one-character label while
-    /// several words are left.
+    /// Every word in view is labelled with its first character. That
+    /// character is typed, then a one-character label while several words
+    /// are left.
     FirstLetter,
 }
 
