@@ -4,7 +4,9 @@
 //! with a label on each word the first key left (`gw` and that key). The
 //! `hand_to_render` rows time the part of those frames that hands the
 //! labels to the render. Each runs on one-cluster words, the most a view
-//! holds, and on prose.
+//! holds, and on prose. The `mid_view` rows open the read with the cursor
+//! half way down the view: a pick lists its words nearest the cursor first,
+//! so there its labels reach the render out of text order.
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use hume_editor::testing::{WordLabelBench, WordLabelSample};
@@ -21,6 +23,9 @@ const SAMPLES: [(&str, WordLabelSample, char, usize); 2] = [
     ("prose", WordLabelSample::Prose, 't', 100),
 ];
 
+/// Keys that move the cursor from the text's start to the middle of the view.
+const TO_MID_VIEW: &str = "30j";
+
 fn bench_word_labels(c: &mut Criterion) {
     let root = tempfile::tempdir().expect("a temp dir");
     let mut group = c.benchmark_group("word_labels");
@@ -34,6 +39,16 @@ fn bench_word_labels(c: &mut Criterion) {
         for (read_name, keys, at_least) in [
             ("first_characters", "gw".to_string(), at_least),
             ("labels", format!("gw{key}"), at_least / 20),
+            (
+                "first_characters_mid_view",
+                format!("{TO_MID_VIEW}gw"),
+                at_least,
+            ),
+            (
+                "labels_mid_view",
+                format!("{TO_MID_VIEW}gw{key}"),
+                at_least / 20,
+            ),
         ] {
             let mut bench = WordLabelBench::new(root.path(), sample, &keys);
             let cells = bench.label_cells();
