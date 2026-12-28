@@ -212,8 +212,8 @@ fn default_keymap_omits_kitty_only_binds() {
 fn goto_trie_holds_real_gotos_and_structural_navigation() {
     let trie = default_normal_keymap();
     let must_resolve: &[(CanonicalKey, &str)] = &[
-        (key!('g'), "goto-first-line"),
-        (key!('e'), "goto-last-line"),
+        (key!('g'), "goto-buffer-start"),
+        (key!('e'), "goto-buffer-end"),
         (key!('h'), "goto-line-start"),
         (key!('l'), "goto-line-end"),
         (key!('s'), "goto-first-nonblank"),

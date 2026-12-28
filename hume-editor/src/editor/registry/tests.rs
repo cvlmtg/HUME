@@ -181,8 +181,8 @@ fn is_extendable_motion_and_selection_always_true() {
         "move-left",
         "move-down",
         "move-up",
-        "goto-first-line",
-        "goto-last-line",
+        "goto-buffer-start",
+        "goto-buffer-end",
         "goto-line-start",
         "goto-line-end",
         "goto-first-nonblank",
@@ -864,8 +864,8 @@ fn jump_and_visual_move_flags_are_correct() {
     }
 
     let gotos_and_buffer_switches = [
-        "goto-first-line",
-        "goto-last-line",
+        "goto-buffer-start",
+        "goto-buffer-end",
         "goto-matching-pair",
         "goto-next-paragraph",
         "goto-prev-paragraph",

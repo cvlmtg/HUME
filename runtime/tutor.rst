@@ -121,9 +121,9 @@ The release pipeline failed during artifact signing because the certificate had 
 ------------------
 
 +----+------------------------------------+
-| gg | go to the FIRST line of the buffer |
+| gg | go to the START of the buffer      |
 +----+------------------------------------+
-| ge | go to the LAST line of the buffer  |
+| ge | go to the END of the buffer        |
 +----+------------------------------------+
 
 To jump to a specific line by number, type ``:N`` at the command prompt
@@ -245,7 +245,7 @@ Summary
 +-----------------+---------------------------------------------+
 | b / B           | previous word / WORD                        |
 +-----------------+---------------------------------------------+
-| gg / ge         | first / last line                           |
+| gg / ge         | start / end of the buffer                   |
 +-----------------+---------------------------------------------+
 | :N / :goto N    | jump to line N by number (e.g. ``:42``)     |
 +-----------------+---------------------------------------------+

@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::edit::delete_selection;
 use test_fixtures::assert_state;
 
 // ── move_right ────────────────────────────────────────────────────────────
@@ -308,13 +309,13 @@ fn extend_right_multi_cursor() {
     );
 }
 
-// ── goto_first_line ───────────────────────────────────────────────────────
+// ── goto_buffer_start ─────────────────────────────────────────────────────
 
 #[test]
-fn goto_first_line_from_middle() {
+fn goto_buffer_start_from_middle() {
     assert_state!(
         "hello\nwor-[l]>d\n",
-        |(text, sels)| cmd_goto_first_line(
+        |(text, sels)| cmd_goto_buffer_start(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
@@ -324,10 +325,10 @@ fn goto_first_line_from_middle() {
 }
 
 #[test]
-fn goto_first_line_already_at_start() {
+fn goto_buffer_start_already_at_start() {
     assert_state!(
         "-[h]>ello\nworld\n",
-        |(text, sels)| cmd_goto_first_line(
+        |(text, sels)| cmd_goto_buffer_start(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
@@ -337,10 +338,10 @@ fn goto_first_line_already_at_start() {
 }
 
 #[test]
-fn goto_first_line_single_line_buffer() {
+fn goto_buffer_start_single_line_buffer() {
     assert_state!(
         "hel-[l]>o\n",
-        |(text, sels)| cmd_goto_first_line(
+        |(text, sels)| cmd_goto_buffer_start(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
@@ -350,10 +351,10 @@ fn goto_first_line_single_line_buffer() {
 }
 
 #[test]
-fn goto_first_line_empty_buffer() {
+fn goto_buffer_start_empty_buffer() {
     assert_state!(
         "-[\n]>",
-        |(text, sels)| cmd_goto_first_line(
+        |(text, sels)| cmd_goto_buffer_start(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
@@ -363,10 +364,10 @@ fn goto_first_line_empty_buffer() {
 }
 
 #[test]
-fn goto_first_line_multi_cursor() {
+fn goto_buffer_start_multi_cursor() {
     assert_state!(
         "-{a}>bc\ndef\nghi-[j]>\n",
-        |(text, sels)| cmd_goto_first_line(
+        |(text, sels)| cmd_goto_buffer_start(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
@@ -375,39 +376,39 @@ fn goto_first_line_multi_cursor() {
     );
 }
 
-// ── goto_last_line ────────────────────────────────────────────────────────
+// ── goto_buffer_end ───────────────────────────────────────────────────────
 
 #[test]
-fn goto_last_line_from_first() {
+fn goto_buffer_end_from_first() {
     assert_state!(
         "-[h]>ello\nworld\n",
-        |(text, sels)| cmd_goto_last_line(
+        |(text, sels)| cmd_goto_buffer_end(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
         ),
-        "hello\n-[w]>orld\n"
+        "hello\nworld-[\n]>"
     );
 }
 
 #[test]
-fn goto_last_line_already_at_last() {
+fn goto_buffer_end_already_at_end() {
     assert_state!(
-        "hello\n-[w]>orld\n",
-        |(text, sels)| cmd_goto_last_line(
+        "hello\nworld-[\n]>",
+        |(text, sels)| cmd_goto_buffer_end(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
         ),
-        "hello\n-[w]>orld\n"
+        "hello\nworld-[\n]>"
     );
 }
 
 #[test]
-fn goto_last_line_single_line_buffer() {
+fn goto_buffer_end_single_line_buffer() {
     assert_state!(
         "-[\n]>",
-        |(text, sels)| cmd_goto_last_line(
+        |(text, sels)| cmd_goto_buffer_end(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
@@ -417,29 +418,81 @@ fn goto_last_line_single_line_buffer() {
 }
 
 #[test]
-fn goto_last_line_multi_line() {
+fn goto_buffer_end_multi_line() {
     assert_state!(
         "aaa\n-[b]>bb\nccc\n",
-        |(text, sels)| cmd_goto_last_line(
+        |(text, sels)| cmd_goto_buffer_end(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
         ),
-        "aaa\nbbb\n-[c]>cc\n"
+        "aaa\nbbb\nccc-[\n]>"
     );
 }
 
 #[test]
-fn goto_last_line_multi_cursor() {
+fn goto_buffer_end_multi_cursor() {
     // Both cursors converge to the same position: merged into one.
     assert_state!(
         "-{a}>aa\nbbb\n-[c]>cc\n",
-        |(text, sels)| cmd_goto_last_line(
+        |(text, sels)| cmd_goto_buffer_end(
             test_fixtures::testing::state(text, sels),
             1,
             MotionMode::Move
         ),
-        "aaa\nbbb\n-[c]>cc\n"
+        "aaa\nbbb\nccc-[\n]>"
+    );
+}
+
+#[test]
+fn extend_goto_buffer_end_from_mid_line() {
+    assert_state!(
+        "aaa\nb-[b]>b\nccc\n",
+        |(text, sels)| cmd_goto_buffer_end(
+            test_fixtures::testing::state(text, sels),
+            1,
+            MotionMode::Extend
+        ),
+        "aaa\nb-[bb\nccc\n]>"
+    );
+}
+
+#[test]
+fn extend_goto_buffer_end_from_the_buffer_start_covers_the_buffer() {
+    assert_state!(
+        "-[a]>aa\nbbb\n",
+        |(text, sels)| cmd_goto_buffer_end(
+            test_fixtures::testing::state(text, sels),
+            1,
+            MotionMode::Extend
+        ),
+        "-[aaa\nbbb\n]>"
+    );
+}
+
+#[test]
+fn deleting_to_goto_buffer_end_from_a_line_start_leaves_no_empty_line() {
+    assert_state!(
+        "aaa\n-[b]>bb\nccc\n",
+        |(text, sels)| delete_selection(cmd_goto_buffer_end(
+            test_fixtures::testing::state(text, sels),
+            1,
+            MotionMode::Extend
+        )),
+        "-[a]>aa\n"
+    );
+}
+
+#[test]
+fn deleting_to_goto_buffer_end_from_mid_line_keeps_the_text_before() {
+    assert_state!(
+        "aaa\nb-[b]>b\nccc\n",
+        |(text, sels)| delete_selection(cmd_goto_buffer_end(
+            test_fixtures::testing::state(text, sels),
+            1,
+            MotionMode::Extend
+        )),
+        "aaa\nb-[\n]>"
     );
 }
 

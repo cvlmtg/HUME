@@ -98,7 +98,7 @@ fn seek_motion(
 mod matching_pair;
 use matching_pair::goto_matching_pair;
 mod char_move;
-use char_move::{goto_first_line, goto_last_line, move_left, move_right};
+use char_move::{goto_buffer_end, goto_buffer_start, move_left, move_right};
 mod line;
 use line::{goto_first_nonblank, goto_line_end, goto_line_start};
 mod word;
@@ -167,13 +167,13 @@ motion_cmd!(
 
 motion_cmd!(
     /// Move or extend cursors to the first character of the buffer.
-    cmd_goto_first_line,
-    goto_first_line
+    cmd_goto_buffer_start,
+    goto_buffer_start
 );
 motion_cmd!(
-    /// Move or extend cursors to the first character of the last line.
-    cmd_goto_last_line,
-    goto_last_line
+    /// Move or extend cursors to the last character of the buffer, its structural `\n`.
+    cmd_goto_buffer_end,
+    goto_buffer_end
 );
 
 motion_cmd!(

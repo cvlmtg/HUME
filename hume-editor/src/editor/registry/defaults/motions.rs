@@ -5,7 +5,7 @@ use crate::editor::registry::{
     CommandRegistry, MappableCommand, NativeCommand, SelectionBody, SelectionEffect,
 };
 use hume_ops::motion::{
-    cmd_goto_first_line, cmd_goto_first_nonblank, cmd_goto_last_line, cmd_goto_line_end,
+    cmd_goto_buffer_end, cmd_goto_buffer_start, cmd_goto_first_nonblank, cmd_goto_line_end,
     cmd_goto_line_start, cmd_goto_matching_pair, cmd_goto_next_paragraph, cmd_goto_prev_paragraph,
     cmd_move_left, cmd_move_right, cmd_select_line, cmd_select_line_backward,
     cmd_select_next_uppercase_word, cmd_select_next_word, cmd_select_prev_uppercase_word,
@@ -49,16 +49,16 @@ impl CommandRegistry {
         // ── BufferText-level goto motions ─────────────────────────────────────────
         super::motion!(
             self,
-            "goto-first-line",
+            "goto-buffer-start",
             "Move cursors to the first character of the buffer.",
-            cmd_goto_first_line,
+            cmd_goto_buffer_start,
             jump(Selections)
         );
         super::motion!(
             self,
-            "goto-last-line",
-            "Move cursors to the start of the last line.",
-            cmd_goto_last_line,
+            "goto-buffer-end",
+            "Move cursors to the last character of the buffer.",
+            cmd_goto_buffer_end,
             jump(Selections)
         );
 

@@ -5,7 +5,7 @@ use pretty_assertions::assert_eq;
 
 /// `gg` from the middle of the file records the pre-jump position.
 #[test]
-fn goto_first_line_records_jump() {
+fn goto_buffer_start_records_jump() {
     let mut ed = jump_editor(10);
     let before = state(&ed);
 
@@ -22,9 +22,9 @@ fn goto_first_line_records_jump() {
     assert_eq!(state(&ed), before);
 }
 
-/// `ge` (goto-last-line) records a jump.
+/// `ge` (goto-buffer-end) records a jump.
 #[test]
-fn goto_last_line_records_jump() {
+fn goto_buffer_end_records_jump() {
     let mut ed = jump_editor(5);
     let before = state(&ed);
 
@@ -759,14 +759,14 @@ fn view_buffer_refresh_drops_its_jump_entries() {
         Some(hume_rope::line::ContentLine::new(0)),
     );
 
-    // `ge` (goto-last-line) records an entry tagged with this view buffer.
+    // `ge` (goto-buffer-end) records an entry tagged with this view buffer.
     ed.handle_key(key('g'));
     ed.handle_key(key('e'));
 
     let pid = ed.view.focused_pane();
     assert!(
         ed.state.panes.entries[pid].jumps.entries_for_buffer(bid),
-        "goto-last-line should have recorded an entry for the view buffer"
+        "goto-buffer-end should have recorded an entry for the view buffer"
     );
 
     // Re-open the same label: refreshes content in place via `set_view_content`.
@@ -807,7 +807,7 @@ fn view_buffer_refresh_reseeds_every_pane_viewing_it() {
     // Move pane B's cursor off line 0, deep into content that won't exist
     // after the refresh below.
     ed.handle_key(key('g'));
-    ed.handle_key(key('e')); // goto-last-line
+    ed.handle_key(key('e')); // goto-buffer-end
     assert_ne!(
         ed.current_view().primary().head().offset(),
         co(0),
@@ -860,7 +860,7 @@ fn view_buffer_refresh_reseeds_a_pane_that_switched_away_before_the_refresh() {
     // Pane A moves deep into content that won't exist after the refresh below.
     ed.switch_focused_pane(pid_a);
     ed.handle_key(key('g'));
-    ed.handle_key(key('e')); // goto-last-line
+    ed.handle_key(key('e')); // goto-buffer-end
     assert_ne!(
         ed.current_view().primary().head().offset(),
         co(0),
@@ -1072,13 +1072,13 @@ fn assert_goto_records_every_selection(name: &str, initial: &str) {
 }
 
 #[test]
-fn goto_first_line_records_every_selection() {
-    assert_goto_records_every_selection("goto-first-line", "a\n-{b}>\n-[c]>\n");
+fn goto_buffer_start_records_every_selection() {
+    assert_goto_records_every_selection("goto-buffer-start", "a\n-{b}>\n-[c]>\n");
 }
 
 #[test]
-fn goto_last_line_records_every_selection() {
-    assert_goto_records_every_selection("goto-last-line", "-{a}>\n-[b]>\nc\n");
+fn goto_buffer_end_records_every_selection() {
+    assert_goto_records_every_selection("goto-buffer-end", "-{a}>\n-[b]>\nc\n");
 }
 
 #[test]

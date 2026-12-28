@@ -42,9 +42,9 @@ Move the cursor or selection.
 |---------|-------------|--------|
 | `find-backward` | `F` + char | Find previous occurrence of a character (inclusive, backward). From `call!`, pass the character as an argument. |
 | `find-forward` | `f` + char | Find next occurrence of a character (inclusive, forward). From `call!`, pass the character as an argument. |
-| `goto-first-line` | `g g` | Move cursors to the first character of the buffer. |
+| `goto-buffer-end` | `g e` | Move cursors to the last character of the buffer, its final line break. |
+| `goto-buffer-start` | `g g` | Move cursors to the first character of the buffer. |
 | `goto-first-nonblank` | `g s` | Move cursors to the first non-blank character on the line. |
-| `goto-last-line` | `g e` | Move cursors to the first character of the last line. |
 | `goto-line-end` | `End` / `g l` | Move cursors to the last character on the line, or past it in Insert mode. |
 | `goto-line-start` | `Home` / `g h` | Move cursors to the start of the line. |
 | `goto-matching-pair` | `#` | Move cursors to the matching bracket or tag. |

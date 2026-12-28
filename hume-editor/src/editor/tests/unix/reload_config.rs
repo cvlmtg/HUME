@@ -944,9 +944,9 @@ fn reload_config_preserves_undo_jumplist_history_registers_mode_and_focus() {
     let pre_reload_pid = ed.view.focused_pane();
     let text_before_edit = ed.doc().text().to_string();
 
-    // Jump list: a large motion (goto-last-line) records the pre-jump
+    // Jump list: a large motion (goto-buffer-end) records the pre-jump
     // position (line 0). `ge`'s own binding is verified in defaults.rs;
-    // see `goto_last_line_records_jump` for the same pattern.
+    // see `goto_buffer_end_records_jump` for the same pattern.
     ed.feed_key(key('g'));
     ed.feed_key(key('e'));
 
@@ -1051,7 +1051,7 @@ fn reload_config_preserves_undo_jumplist_history_registers_mode_and_focus() {
         ed.current_view().primary().head().offset(),
         co(0),
         "jump-backward must still return to the position recorded before \
-         the reload (start of the buffer, before the goto-last-line jump)"
+         the reload (start of the buffer, before the goto-buffer-end jump)"
     );
 }
 

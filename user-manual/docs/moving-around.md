@@ -76,8 +76,8 @@ The idiomatic line movements live under the `g` prefix:
 
 | Key | Movement |
 |-----|----------|
-| `g g` | First line of file |
-| `g e` | Last line of file |
+| `g g` | Start of file |
+| `g e` | End of file |
 | `g h`/`Home` | Start of line |
 | `g l`/`End` | End of line |
 | `g s` | First non-whitespace character on the line |

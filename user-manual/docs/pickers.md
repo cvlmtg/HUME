@@ -67,7 +67,7 @@ Other pickers that list a fixed set of rows narrow the same way, such as the one
 
 `H` opens a picker over the editor commands your keys run in this buffer. Each row shows the keys that run the command, its name and the first line of its description. The commands no key runs come after, with no keys, plugins' commands included. Built-in commands that work only in Insert mode, such as `exit-insert`, are left out unless one of your keys runs them.
 
-Typing narrows the list to the commands that match every word you type, in upper or lower case. A word matches a name, a key or a description that contains it, and a name that has its letters in order, as `gfl` matches `goto-first-line`. The best matches come first:
+Typing narrows the list to the commands that match every word you type, in upper or lower case. A word matches a name, a key or a description that contains it, and a name that has its letters in order, as `gbs` matches `goto-buffer-start`. The best matches come first:
 
 1. the command whose name is the word;
 2. names that start with it;

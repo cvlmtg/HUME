@@ -128,6 +128,10 @@ Helix grows a selection in select mode (`v`). HUME's equivalent is Extend mode (
 
 HUME also has one-shot extends (`Ctrl-w`, `Ctrl-b`, …) that extend for a single keystroke without changing mode. They need the kitty keyboard protocol, except `Ctrl-x`, which works on any terminal.
 
+### Going to the end of the file
+
+HUME's `g e` goes to the very end of the file, so extending with it selects the last line too. Helix's stops at the start of the last line: press `g e` then `g h` for that.
+
 ### Word motions and whitespace
 
 Helix's `w` selects from the cursor up to the start of the next word, so the selection ends with the whitespace after a word. HUME's `w` selects the next whole word together with the whitespace before it, so deleting it never leaves a double space. `b`, `W` and `B` follow the same rule.

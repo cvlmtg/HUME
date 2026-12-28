@@ -160,8 +160,8 @@ fn build_uppercase_match_trie() -> KeyTrie {
 /// Build the `g` sub-trie for goto commands.
 ///
 /// ```text
-/// g ─┬─ g  → goto-first-line
-///    ├─ e  → goto-last-line
+/// g ─┬─ g  → goto-buffer-start
+///    ├─ e  → goto-buffer-end
 ///    ├─ h  → goto-line-start
 ///    ├─ l  → goto-line-end
 ///    ├─ s  → goto-first-nonblank
@@ -171,8 +171,8 @@ fn build_uppercase_match_trie() -> KeyTrie {
 /// ```
 fn build_goto_trie() -> KeyTrie {
     let mut t = KeyTrie::default();
-    t.bind_leaf(key!('g'), cmd!("goto-first-line"));
-    t.bind_leaf(key!('e'), cmd!("goto-last-line"));
+    t.bind_leaf(key!('g'), cmd!("goto-buffer-start"));
+    t.bind_leaf(key!('e'), cmd!("goto-buffer-end"));
     t.bind_leaf(key!('h'), cmd!("goto-line-start"));
     t.bind_leaf(key!('l'), cmd!("goto-line-end"));
     t.bind_leaf(key!('s'), cmd!("goto-first-nonblank"));

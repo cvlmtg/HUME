@@ -2,15 +2,28 @@
 
 ## Unreleased
 
-- The statusline shows how many selections there are and which one is the primary, as in `⌶ 2/5`. If you call `configure-statusline!`, add `"Selections"` to get it.
-- The statusline's search count reads `/ 1/4` instead of `[1/4]`, and `⟳ 1/4` when the search wrapped around.
-- The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.
-- The hint that a language server is available to install goes away at the next key, and no longer counts as a warning in `:messages`.
-- `:edit-config` opens your `init.scm`.
-- The prompt to reload a file changed on disk no longer opens over the `|` line.
-- `core:colorizer` paints the palette names of a theme file, such as the `sand` in `fg = "sand"`, with the color its `[palette]` table gives them.
+### Breaking changes
+- Renamed commands: `goto-first-line` → `goto-buffer-start`, `goto-last-line` → `goto-buffer-end`. Rename them in your key bindings and `call!`s.
+- `g e` goes to the end of the file instead of the start of its last line, so extending with it selects up to the end. For the start of the last line, press `g e` then `g h`.
+
+### Editing
 - `g w` jumps to a word on screen: type its first character, then a one-character label when several words start with it. `g W` adds that word as a new selection.
 - `word-jump-labels=two-letter` makes `g w` and `g W` show a two-letter label over every word on screen instead.
+
+### Configuration & options
+- `:edit-config` opens your `init.scm`.
+
+### Panes & interface
+- The statusline shows how many selections there are and which one is the primary, as in `⌶ 2/5`. If you call `configure-statusline!`, add `"Selections"` to get it.
+- The statusline's search count reads `/ 1/4` instead of `[1/4]`, and `⟳ 1/4` when the search wrapped around.
+
+### Plugins & scripting
+- `core:colorizer` paints the palette names of a theme file, such as the `sand` in `fg = "sand"`, with the color its `[palette]` table gives them.
+
+### Fixes
+- The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.
+- The hint that a language server is available to install goes away at the next key, and no longer counts as a warning in `:messages`.
+- The prompt to reload a file changed on disk no longer opens over the `|` line.
 
 ## [0.25.0] - 2026-12-26
 

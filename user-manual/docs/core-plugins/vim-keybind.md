@@ -1,6 +1,6 @@
 # core:vim-keybind
 
-Vim keys: `$`, `^`, `0`, `C` and `D` (change/delete to end of line), `Ctrl-6` (alternate buffer), and `o` in Extend mode to swap the selection's ends. It doesn't bind `G`, which is HUME's own [edit prefix](../reference/default-keys.md#edit-prefix-g); `g e` already goes to the last line.
+Vim keys: `$`, `^`, `0`, `C` and `D` (change/delete to end of line), `Ctrl-6` (alternate buffer), and `o` in Extend mode to swap the selection's ends. It doesn't bind `G`, which is HUME's own [edit prefix](../reference/default-keys.md#edit-prefix-g); `g e` already goes to the end of the file.
 
 ```scheme
 (load-plugin! "core:stdlib")

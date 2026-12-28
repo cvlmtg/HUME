@@ -678,7 +678,7 @@ fn picker_accept_switching_buffers_mid_frame_scrolls_new_buffer_into_view() {
     std::fs::write(&tall, &content).unwrap();
     let path = script_path(&tall);
 
-    // The Enter binding switches buffers, then jumps to the last line. Both must
+    // The Enter binding switches buffers, then jumps to the buffer end. Both must
     // land on the NEW buffer within the same prepare_frame the switch runs in.
     run(
         &mut ed,
@@ -688,7 +688,7 @@ fn picker_accept_switching_buffers_mid_frame_scrolls_new_buffer_into_view() {
                  (picker-show! pane (list (cons "tall" {path}))
                    (test-picker-keys (lambda (p) (when p (let ((new-bid (open-buffer! p)))
                      (switch-to-buffer! pane new-bid)
-                     (call! "goto-last-line" (focused-pane)))))))))"#
+                     (call! "goto-buffer-end" (focused-pane)))))))))"#
         ),
     );
     type_cmd(&mut ed, ":go");
@@ -700,7 +700,7 @@ fn picker_accept_switching_buffers_mid_frame_scrolls_new_buffer_into_view() {
     // Accept: Enter queues its binding as a PendingWork::Call.
     ed.feed_key(key_enter());
 
-    // The next prepare_frame drains the callback (switch + goto-last-line on
+    // The next prepare_frame drains the callback (switch + goto-buffer-end on
     // the tall buffer) then must scroll *that* buffer into view before
     // rendering, not the pane's viewport from before the switch.
     let _ = ed.render_to_buf(rect);

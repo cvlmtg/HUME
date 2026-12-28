@@ -298,11 +298,11 @@ fn remote_call_jump_list_follows_the_target_pane() {
 
     live_host!(ed)
         .run_command_sync(
-            "goto-last-line",
+            "goto-buffer-end",
             PaneRef::new(bid_b, pid_b),
             NativeCall::default(),
         )
-        .expect("goto-last-line on B must not error");
+        .expect("goto-buffer-end on B must not error");
 
     assert_eq!(
         ed.state.panes.entries[pid_b].jumps.len(),

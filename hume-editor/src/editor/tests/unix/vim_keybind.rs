@@ -127,7 +127,7 @@ fn vim_keybind_leaves_the_native_g_prefix_intact() {
             .keymap
             .lookup_command(BindMode::Normal, &[key('G')]),
         None,
-        "bare G must not be a leaf: it's the case/rename prefix, not goto-last-line"
+        "bare G must not be a leaf: it's the case/rename prefix, not goto-buffer-end"
     );
 }
 

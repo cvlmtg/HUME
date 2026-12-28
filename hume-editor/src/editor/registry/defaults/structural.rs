@@ -45,7 +45,7 @@ pub(in crate::editor) struct StructuralObject {
 /// requires every `key` here to be lowercase (enforced by a
 /// `debug_assert!` in that function) and every uppercased form to be
 /// distinct. Helix's `T` has no such lowercase form, and `e` collides with
-/// HUME's native `goto-last-line`. `u` ("unit test") and `v` ("value", for
+/// HUME's native `goto-buffer-end`. `u` ("unit test") and `v` ("value", for
 /// `entry`) are free in both this and the `g` trie.
 pub(in crate::editor) const STRUCTURAL_OBJECTS: &[StructuralObject] = &[
     StructuralObject {

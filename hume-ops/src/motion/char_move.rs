@@ -18,11 +18,11 @@ pub(super) fn move_left(text: &BufferText, head: ClusterStart) -> ClusterStart {
 // ── BufferText-level goto motions (inner) ────────────────────────────────────────
 
 /// Jump to the first character of the buffer.
-pub(super) fn goto_first_line(text: &BufferText, _head: ClusterStart) -> ClusterStart {
+pub(super) fn goto_buffer_start(text: &BufferText, _head: ClusterStart) -> ClusterStart {
     text.clusters().first()
 }
 
-/// Jump to the first character of the last (real) line of the buffer.
-pub(super) fn goto_last_line(text: &BufferText, _head: ClusterStart) -> ClusterStart {
-    text.lines().start(text.last_content_line())
+/// Jump to the last character of the buffer, its structural `\n`.
+pub(super) fn goto_buffer_end(text: &BufferText, _head: ClusterStart) -> ClusterStart {
+    text.clusters().last()
 }

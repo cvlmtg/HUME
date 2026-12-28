@@ -57,7 +57,7 @@ A few more keys you'll want early:
 
 - `d` on its own deletes the character under the cursor (Vim's `x`), since the cursor is already a one-character selection.
 - `g h` and `g l` go to the start and end of the line, `g s` to its first non-blank character (Vim's `^`).
-- `g g` and `g e` go to the first and last line.
+- `g g` and `g e` go to the start and end of the file.
 - `/`, `n` and `N` search as in Vim, selecting each match.
 
 ### Saving and quitting
@@ -281,7 +281,7 @@ Vim's `0` / `$` / `^` are not bound by default; HUME uses the `g` keys above. To
 (load-plugin! "core:vim-keybind")
 ```
 
-`G` is the edit prefix (`G L` / `G U` / `G C`, `G G` to toggle comments, plus `G R` with `core:lsp`), and `core:vim-keybind` does not restore Vim's meaning for it. `g e` reaches the last line either way.
+`G` is the edit prefix (`G L` / `G U` / `G C`, `G G` to toggle comments, plus `G R` with `core:lsp`), and `core:vim-keybind` does not restore Vim's meaning for it. `g e` goes to the end of the file either way.
 
 | Vim | HUME (native) | HUME (`core:vim-keybind`) |
 |-----|----------------|---------------------------|

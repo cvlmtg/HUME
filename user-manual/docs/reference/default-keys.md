@@ -175,8 +175,8 @@ Press `g` then a second key. Each names a destination: a place in the buffer or,
 
 | Key | Command | Kitty | Action |
 |-----|---------|:-----:|--------|
-| `g g` | `goto-first-line` |  | Go to first line of buffer |
-| `g e` | `goto-last-line` |  | Go to last line of buffer |
+| `g g` | `goto-buffer-start` |  | Go to start of buffer |
+| `g e` | `goto-buffer-end` |  | Go to end of buffer |
 | `g h` | `goto-line-start` |  | Go to line start |
 | `g l` | `goto-line-end` |  | Go to line end |
 | `g s` | `goto-first-nonblank` |  | Go to first non-blank on line |

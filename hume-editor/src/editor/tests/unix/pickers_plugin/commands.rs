@@ -93,10 +93,10 @@ fn a_query_narrows_the_rows_by_name_key_or_doc_word() {
     press(&mut ed, "H");
     let total = ed.state.input.picker().unwrap().total_len();
 
-    type_query(&mut ed, "goto-first-line");
+    type_query(&mut ed, "goto-buffer-start");
     assert_eq!(
         matched_names(&ed).first().map(String::as_str),
-        Some("goto-first-line")
+        Some("goto-buffer-start")
     );
     assert!(ed.state.input.picker().unwrap().total_len() < total);
 
@@ -111,7 +111,10 @@ fn a_query_narrows_the_rows_by_name_key_or_doc_word() {
     type_query(&mut ed, "grapheme");
     let names = matched_names(&ed);
     assert!(names.contains(&"move-left".to_owned()), "{names:?}");
-    assert!(!names.contains(&"goto-first-line".to_owned()), "{names:?}");
+    assert!(
+        !names.contains(&"goto-buffer-start".to_owned()),
+        "{names:?}"
+    );
 }
 
 #[test]
@@ -152,7 +155,7 @@ fn every_word_of_a_query_must_match() {
     press(&mut ed, "H");
     type_query(&mut ed, "goto line");
     let names = matched_names(&ed);
-    assert!(names.contains(&"goto-first-line".to_owned()), "{names:?}");
+    assert!(names.contains(&"goto-line-start".to_owned()), "{names:?}");
     assert!(
         !names.contains(&"goto-matching-pair".to_owned()),
         "{names:?}"

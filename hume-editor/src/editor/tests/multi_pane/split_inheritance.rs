@@ -329,7 +329,7 @@ fn split_same_buffer_clones_jump_list_then_diverges() {
     let mut ed = jump_editor(10);
     let pid_a = ed.view.focused_pane();
 
-    // `gg` (goto-first-line) is a jump command: records the pre-jump position.
+    // `gg` (goto-buffer-start) is a jump command: records the pre-jump position.
     ed.handle_key(key('g'));
     ed.handle_key(key('g'));
     assert_eq!(
@@ -349,7 +349,7 @@ fn split_same_buffer_clones_jump_list_then_diverges() {
     );
 
     // A new jump in the new pane must not leak back into the source pane.
-    // `ge` (goto-last-line) is a jump command; cursor is at line 0 (inherited
+    // `ge` (goto-buffer-end) is a jump command; cursor is at line 0 (inherited
     // from the source pane's `gg`), so it records {line 0} and moves to line 19.
     ed.handle_key(key('g'));
     ed.handle_key(key('e'));

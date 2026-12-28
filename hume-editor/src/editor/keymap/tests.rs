@@ -25,7 +25,7 @@ fn bind_sequence_multi_key() {
     trie.bind_sequence(
         &[key!('g'), key!('g')],
         KeymapCommand {
-            name: "goto-first-line".into(),
+            name: "goto-buffer-start".into(),
             force_extend: false,
         },
     );
@@ -35,7 +35,7 @@ fn bind_sequence_multi_key() {
     ));
     assert!(matches!(
         trie.walk(&[key!('g'), key!('g')]),
-        Some(WalkResult::Leaf(ref c)) if &*c.name == "goto-first-line"
+        Some(WalkResult::Leaf(ref c)) if &*c.name == "goto-buffer-start"
     ));
 }
 
@@ -95,7 +95,7 @@ fn unbind_sequence_keeps_a_prefix_of_other_bindings() {
     trie.bind_sequence(
         &[key!('g'), key!('g')],
         KeymapCommand {
-            name: "goto-first-line".into(),
+            name: "goto-buffer-start".into(),
             force_extend: false,
         },
     );
@@ -387,7 +387,7 @@ fn collect_command_names_includes_nested_leaves() {
     trie.bind_sequence(
         &[key!('g'), key!('g')],
         KeymapCommand {
-            name: "goto-first-line".into(),
+            name: "goto-buffer-start".into(),
             force_extend: false,
         },
     );
@@ -396,7 +396,7 @@ fn collect_command_names_includes_nested_leaves() {
     trie.collect_command_names(&mut names);
     names.sort();
 
-    assert_eq!(names, vec!["delete-char-forward", "goto-first-line"]);
+    assert_eq!(names, vec!["delete-char-forward", "goto-buffer-start"]);
 }
 
 #[test]

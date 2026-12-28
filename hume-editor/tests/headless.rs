@@ -300,14 +300,14 @@ fn a_line_suffix_on_the_input_places_the_cursor_before_the_first_key() {
 fn a_command_picked_by_a_key_stream_is_the_one_its_query_names() {
     let run = run_headless(
         "(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:pickers\")",
-        "Hgoto-last-line<ret>d",
+        "Hgoto-buffer-end<ret>iX<esc>",
         "",
     );
 
     assert_eq!(run.exit_code, Some(0), "stderr:\n{}", run.stderr);
     assert_eq!(
         run.output.as_deref(),
-        Some("hello\norld\n"),
-        "goto-last-line ran, then `d` deleted on the last line"
+        Some("hello\nworldX\n"),
+        "goto-buffer-end ran, then `i` inserted at the end of the text"
     );
 }

@@ -539,20 +539,20 @@ fn script_call_repeatable_cmd_sets_dot_repeat() {
     );
 }
 
-/// **Jump list**: an explicit-jump EditorCmd (`goto-last-line`) invoked
+/// **Jump list**: an explicit-jump EditorCmd (`goto-buffer-end`) invoked
 /// via Scheme must push a `JumpEntry` so Ctrl-o can return.
 ///
 /// The entry comes from the `with_jump` call in `commands::run`.
 #[test]
 fn script_call_jump_cmd_records_jump_entry() {
-    // 10-line buffer so goto-last-line causes a large line delta.
+    // 10-line buffer so goto-buffer-end causes a large line delta.
     let content = "-[l]>ine1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n";
     let mut ed = editor_from(content);
 
     attach_script(
         &mut ed,
         r#"(define-command! "script-goto-end" ""
-                 (lambda (pane) (call! "goto-last-line" pane)))"#,
+                 (lambda (pane) (call! "goto-buffer-end" pane)))"#,
     );
 
     let pane_id = ed.view.focused_pane();
@@ -568,7 +568,7 @@ fn script_call_jump_cmd_records_jump_entry() {
         .entries_for_buffer(bid);
     assert!(
         !had_entries_before && has_entries_after,
-        "jump list must gain entries after script (call! \"goto-last-line\" pane)"
+        "jump list must gain entries after script (call! \"goto-buffer-end\" pane)"
     );
 }
 
@@ -1055,29 +1055,29 @@ fn parity_delete_bookkeeping_keypress_vs_script() {
     );
 }
 
-/// **Parity: explicit jump command**: `goto-last-line` dispatched via keypress vs
-/// via Scheme `(call! "goto-last-line" pane)` must push the same number of jump entries.
+/// **Parity: explicit jump command**: `goto-buffer-end` dispatched via keypress vs
+/// via Scheme `(call! "goto-buffer-end" pane)` must push the same number of jump entries.
 #[test]
 fn parity_jump_bookkeeping_keypress_vs_script() {
     let content = "-[l]>ine1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n";
 
     // Path A: keypress.
     let mut ed_key = editor_from(content);
-    ed_key.execute_keymap_command("goto-last-line", Count::typed(1), false);
+    ed_key.execute_keymap_command("goto-buffer-end", Count::typed(1), false);
     let snap_key = snapshot_bookkeeping(&ed_key);
 
-    // Path B: Scheme (call! "goto-last-line" pane).
+    // Path B: Scheme (call! "goto-buffer-end" pane).
     let mut ed_script = editor_from(content);
     attach_script(
         &mut ed_script,
-        r#"(define-command! "script-goto-end" "" (lambda (pane) (call! "goto-last-line" pane)))"#,
+        r#"(define-command! "script-goto-end" "" (lambda (pane) (call! "goto-buffer-end" pane)))"#,
     );
     ed_script.execute_keymap_command("script-goto-end", Count::typed(1), false);
     let snap_script = snapshot_bookkeeping(&ed_script);
 
     assert_eq!(
         snap_key, snap_script,
-        "keypress vs script dispatch of 'goto-last-line' must leave identical jump bookkeeping"
+        "keypress vs script dispatch of 'goto-buffer-end' must leave identical jump bookkeeping"
     );
 }
 

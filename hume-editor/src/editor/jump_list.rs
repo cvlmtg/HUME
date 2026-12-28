@@ -1,7 +1,7 @@
 //! Jump list: a navigable history of cursor positions before large movements.
 //!
 //! Records the cursor position (as a full [`SelectionSet`]) before "jump"
-//! commands like `goto-first-line`, `goto-last-line`, `search-next`,
+//! commands like `goto-buffer-start`, `goto-buffer-end`, `search-next`,
 //! `search-prev`, page scroll, buffer switches, and any motion that crosses
 //! more than `EditorSettings::jump_list_min_lines` lines. The user navigates
 //! the history with `jump-backward` and `jump-forward`.
@@ -464,7 +464,7 @@ impl JumpCapture {
     ///
     /// `moved` guards every push: `JumpList::push` truncates forward history
     /// unconditionally, so a navigation that turned out to be a no-op (`:42`
-    /// already on line 42, `goto-first-line` already on line 1, a search
+    /// already on line 42, `goto-buffer-start` already on line 1, a search
     /// confirmed on the match already under the cursor) must not push at
     /// all. The whole `Selection` is compared, not just its head:
     /// `select-all` from the buffer's own last char moves only the anchor.

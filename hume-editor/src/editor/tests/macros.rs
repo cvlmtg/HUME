@@ -273,7 +273,7 @@ fn macro_replay_with_count() {
     ed.handle_key(key('j'));
     ed.handle_key(key('Q'));
 
-    // Go back to line 0 (gg = goto-first-line) so replay has room to move 3 lines.
+    // Go back to line 0 (gg = goto-buffer-start) so replay has room to move 3 lines.
     ed.handle_key(key('g'));
     ed.handle_key(key('g'));
 

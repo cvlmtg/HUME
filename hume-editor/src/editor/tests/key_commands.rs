@@ -42,7 +42,7 @@ fn a_row_shows_every_key_of_its_command_and_its_doc() {
             doc: "Move cursors one grapheme to the left.".to_owned(),
         }
     );
-    assert_eq!(row("goto-first-line").keys, strings(&["g g"]));
+    assert_eq!(row("goto-buffer-start").keys, strings(&["g g"]));
     assert_eq!(row("search-backward").keys, strings(&["?"]));
 }
 
@@ -123,7 +123,7 @@ fn a_sequence_a_higher_layer_hides_is_listed_under_the_command_that_wins() {
         keys_of(&ed, "move-right"),
         Some(strings(&["g g", "l", "right"]))
     );
-    assert_eq!(keys_of(&ed, "goto-first-line"), Some(Vec::new()));
+    assert_eq!(keys_of(&ed, "goto-buffer-start"), Some(Vec::new()));
 }
 
 #[test]
@@ -447,9 +447,9 @@ fn a_local_keymap_hides_the_global_sequence_it_rebinds() {
         keys_of(&ed, "move-right"),
         Some(strings(&["g g", "l", "right"]))
     );
-    assert_eq!(keys_of(&ed, "goto-first-line"), Some(Vec::new()));
+    assert_eq!(keys_of(&ed, "goto-buffer-start"), Some(Vec::new()));
 
     open_other_buffer(&mut ed, "xyz\n");
     assert_eq!(keys_of(&ed, "move-right"), Some(strings(&["l", "right"])));
-    assert_eq!(keys_of(&ed, "goto-first-line"), Some(strings(&["g g"])));
+    assert_eq!(keys_of(&ed, "goto-buffer-start"), Some(strings(&["g g"])));
 }

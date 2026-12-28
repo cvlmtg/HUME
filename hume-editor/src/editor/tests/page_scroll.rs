@@ -271,7 +271,7 @@ fn pane_viewport_range_after_an_unrendered_jump_is_the_jump_s_view() {
     assert_eq!(unrendered, range_after_jump(true));
 }
 
-/// Runs `goto-last-line` and then `then` on the focused pane of a 100-line
+/// Runs `goto-buffer-end` and then `then` on the focused pane of a 100-line
 /// buffer: in one command when `render` is false, so no frame or key falls
 /// between them, and as two commands with a frame between when it is true.
 fn jump_to_end_then(then: &str, render: bool) -> Editor {
@@ -280,13 +280,13 @@ fn jump_to_end_then(then: &str, render: bool) -> Editor {
     attach_script(
         &mut ed,
         &format!(
-            r#"(define-command! "end-then" "" (lambda (pane) (call! "goto-last-line" pane) (call! "{then}" pane)))
+            r#"(define-command! "end-then" "" (lambda (pane) (call! "goto-buffer-end" pane) (call! "{then}" pane)))
                (define-command! "then" "" (lambda (pane) (call! "{then}" pane)))"#
         ),
     );
     ed.render_to_buf(rect);
     if render {
-        ed.execute_keymap_command("goto-last-line", Count::typed(1), false);
+        ed.execute_keymap_command("goto-buffer-end", Count::typed(1), false);
         ed.render_to_buf(rect);
         ed.execute_keymap_command("then", Count::typed(1), false);
     } else {
