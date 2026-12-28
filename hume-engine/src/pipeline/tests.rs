@@ -867,12 +867,14 @@ struct LabelSource {
 }
 
 impl LabelSource {
-    fn new(labels: &[(usize, char)], scope: crate::types::ScopeId) -> Self {
+    /// A label of `scope` for each `(char, glyph)` of `labels`, on the
+    /// cluster of `rope` that starts at that char.
+    fn new(rope: &ropey::Rope, labels: &[(usize, char)], scope: crate::types::ScopeId) -> Self {
         Self {
             labels: labels
                 .iter()
                 .map(|&(at, glyph)| crate::providers::CellLabel {
-                    at: hume_rope::column::ByteCol::new(at),
+                    at: crate::test_support::at(rope, at),
                     glyph,
                     scope,
                 })
@@ -943,7 +945,11 @@ fn a_label_draws_its_letter_in_place_of_its_cluster() {
     let [bid] = hume_core::fresh_ids();
     let mut pane = Pane::new(bid);
     pane.providers
-        .add_decoration_source(Box::new(LabelSource::new(&[(3, 'x'), (4, 'y')], scope)));
+        .add_decoration_source(Box::new(LabelSource::new(
+            &rope,
+            &[(3, 'x'), (4, 'y')],
+            scope,
+        )));
 
     let buf = render_test_pane(&mut pane, &rope, &theme, rect(0, 0, 20, 2), WrapMode::None);
 
@@ -956,12 +962,16 @@ fn a_label_draws_its_letter_in_place_of_its_cluster() {
 #[test]
 fn a_label_on_a_wide_cluster_keeps_the_cluster_s_width() {
     let (theme, scope) = label_theme();
-    // Each ideograph is three bytes and two cells.
+    // Each ideograph is two cells.
     let rope = ropey::Rope::from_str("中文 ab\n");
     let [bid] = hume_core::fresh_ids();
     let mut pane = Pane::new(bid);
     pane.providers
-        .add_decoration_source(Box::new(LabelSource::new(&[(0, 'x'), (3, 'y')], scope)));
+        .add_decoration_source(Box::new(LabelSource::new(
+            &rope,
+            &[(0, 'x'), (1, 'y')],
+            scope,
+        )));
 
     let buf = render_test_pane(&mut pane, &rope, &theme, rect(0, 0, 20, 2), WrapMode::None);
 
@@ -983,7 +993,7 @@ fn labelled_selection(
     let mut pane = Pane::new(bid);
     pane.selections = Some(crate::test_support::mirror(&rope, &[selection], 0));
     pane.providers
-        .add_decoration_source(Box::new(LabelSource::new(&[(at, 'x')], scope)));
+        .add_decoration_source(Box::new(LabelSource::new(&rope, &[(at, 'x')], scope)));
     render_test_pane(&mut pane, &rope, theme, rect(0, 0, 20, 2), WrapMode::None)
 }
 
@@ -1044,7 +1054,7 @@ fn a_label_s_scope_layers_over_a_highlight_on_its_cluster() {
     let rope = ropey::Rope::from_str("ab cd\n");
     let [bid] = hume_core::fresh_ids();
     let mut pane = Pane::new(bid);
-    let mut source = LabelSource::new(&[(3, 'x')], label);
+    let mut source = LabelSource::new(&rope, &[(3, 'x')], label);
     source.highlight = Some((3, 5, matched));
     pane.providers.add_decoration_source(Box::new(source));
 
@@ -1054,15 +1064,16 @@ fn a_label_s_scope_layers_over_a_highlight_on_its_cluster() {
     assert_eq!(buf.cell(4, 0).unwrap().style().fg, Some(Rgb(0, 255, 0)));
 }
 
-/// A source gives its labels in any order: here the last byte first.
+/// A source gives its labels in any order: here the last cluster first.
 #[test]
-fn labels_draw_at_their_bytes_whatever_order_the_source_gives_them_in() {
+fn labels_draw_on_their_clusters_whatever_order_the_source_gives_them_in() {
     let (theme, scope) = label_theme();
     let rope = ropey::Rope::from_str("ab cd\n");
     let [bid] = hume_core::fresh_ids();
     let mut pane = Pane::new(bid);
     pane.providers
         .add_decoration_source(Box::new(LabelSource::new(
+            &rope,
             &[(4, 'y'), (0, 'w'), (3, 'x')],
             scope,
         )));
@@ -1075,13 +1086,17 @@ fn labels_draw_at_their_bytes_whatever_order_the_source_gives_them_in() {
 /// Wrapped at 4 columns the line fills two rows, and each label is drawn on
 /// the row its byte is on: byte 3 ends the first, byte 4 starts the second.
 #[test]
-fn a_label_on_a_wrapped_line_draws_on_the_row_of_its_byte() {
+fn a_label_on_a_wrapped_line_draws_on_the_row_of_its_cluster() {
     let (theme, scope) = label_theme();
     let rope = ropey::Rope::from_str("abcdefgh\n");
     let [bid] = hume_core::fresh_ids();
     let mut pane = Pane::new(bid);
     pane.providers
-        .add_decoration_source(Box::new(LabelSource::new(&[(3, 'x'), (4, 'y')], scope)));
+        .add_decoration_source(Box::new(LabelSource::new(
+            &rope,
+            &[(3, 'x'), (4, 'y')],
+            scope,
+        )));
 
     let buf = render_test_pane(
         &mut pane,
@@ -1107,7 +1122,11 @@ fn a_label_on_a_cluster_a_conceal_draws_other_text_for_is_not_drawn() {
             vec![crate::test_support::replaced(0, 2, "Z", None)],
         )])));
     pane.providers
-        .add_decoration_source(Box::new(LabelSource::new(&[(0, 'x'), (3, 'y')], scope)));
+        .add_decoration_source(Box::new(LabelSource::new(
+            &rope,
+            &[(0, 'x'), (3, 'y')],
+            scope,
+        )));
 
     let buf = render_test_pane(&mut pane, &rope, &theme, rect(0, 0, 20, 3), WrapMode::None);
 
@@ -1115,12 +1134,12 @@ fn a_label_on_a_cluster_a_conceal_draws_other_text_for_is_not_drawn() {
 }
 
 #[test]
-fn a_label_leaves_an_inline_insert_at_its_byte_alone() {
+fn a_label_leaves_an_inline_insert_before_its_cluster_alone() {
     let (theme, scope) = label_theme();
     let rope = ropey::Rope::from_str("ab cd\n");
     let [bid] = hume_core::fresh_ids();
     let mut pane = Pane::new(bid);
-    let mut source = LabelSource::new(&[(3, 'x')], scope);
+    let mut source = LabelSource::new(&rope, &[(3, 'x')], scope);
     source.insert = Some(crate::providers::InlineInsert {
         byte_offset: hume_rope::column::ByteCol::new(3),
         text: "H".into(),

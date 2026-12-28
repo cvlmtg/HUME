@@ -28,7 +28,7 @@ pub struct StyleScratch {
     pub decorations: Vec<Decoration>,
     /// Sorted highlight intervals split by tier; built once per buffer line.
     pub tier_bufs: TierBufs,
-    /// The buffer line's labels, sorted by byte; built with `tier_bufs`.
+    /// The buffer line's labels, sorted by cluster; built with `tier_bufs`.
     pub labels: Vec<CellLabel>,
     /// Selection display-column spans for the current display line (all selections, including primary).
     pub sel_spans: Vec<(DisplayLineCol, DisplayLineCol)>,
@@ -61,15 +61,15 @@ impl Default for StyleScratch {
     }
 }
 
-/// The label of `labels`, a buffer line's sorted by byte, drawn over cell
-/// `g`: the one at the byte of a cell showing its own cluster. An inline
-/// insert at that byte and a conceal's text over it take none.
+/// The label of `labels`, a buffer line's sorted by cluster, drawn over cell
+/// `g`: the one on the cluster of a cell showing its own cluster. An inline
+/// insert before that cluster and a conceal's text over it take none.
 pub(crate) fn label_at(labels: &[CellLabel], g: &Grapheme) -> Option<CellLabel> {
     if !g.draws_its_cluster() {
         return None;
     }
     let at = labels
-        .binary_search_by_key(&g.byte_range.start, |label| label.at)
+        .binary_search_by_key(&g.pos?, |label| label.at)
         .ok()?;
     Some(labels[at])
 }

@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use bitflags::bitflags;
 use hume_grid::Rect;
+use hume_rope::cluster::ClusterStart;
 use hume_rope::column::ByteCol;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{ExclusiveRange, InclusiveRange};
@@ -378,8 +379,8 @@ pub fn conceal_ranges_overlap<T: Copy + Ord>(a: ExclusiveRange<T>, b: ExclusiveR
 /// conceal hides draws none.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct CellLabel {
-    /// Byte offset within the buffer line of the cluster the label covers.
-    pub at: ByteCol,
+    /// The cluster the label covers.
+    pub at: ClusterStart,
     pub glyph: char,
     /// Layered over the cluster's highlights and a selection it is in,
     /// under a cursor on it.

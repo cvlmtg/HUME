@@ -223,7 +223,7 @@ pub(crate) struct LinePaint<'a> {
     /// One style per grapheme of the display line, indexed from the display
     /// line's own first grapheme.
     pub styles: &'a [ResolvedStyle],
-    /// The buffer line's labels, sorted by byte, each drawn in place of its
+    /// The buffer line's labels, sorted by cluster, each drawn in place of its
     /// cluster.
     pub labels: &'a [CellLabel],
 }

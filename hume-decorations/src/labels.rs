@@ -29,12 +29,13 @@ impl DecorationSource for PaneLabels {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hume_editing::text::BufferText;
     use hume_engine::types::ScopeId;
-    use hume_rope::column::ByteCol;
+    use hume_rope::cluster::ClusterStart;
 
-    fn label(at: usize, glyph: char) -> CellLabel {
+    fn label(at: ClusterStart, glyph: char) -> CellLabel {
         CellLabel {
-            at: ByteCol::new(at),
+            at,
             glyph,
             scope: ScopeId(7),
         }
@@ -42,12 +43,15 @@ mod tests {
 
     #[test]
     fn pane_labels_answers_its_line_and_nothing_else() {
+        let text = BufferText::from("\n\nxy\n");
+        let x = text.lines().start(ContentLine::new(2));
+        let y = text.clusters().next(x).expect("a cluster after the first");
         let provider = PaneLabels {
             data: SharedSlot::new(FxHashMap::default()),
         };
         provider.data.set(FxHashMap::from_iter([(
             ContentLine::new(2),
-            vec![label(0, 'a'), label(1, 'b')],
+            vec![label(x, 'a'), label(y, 'b')],
         )]));
 
         let mut out = Vec::new();
@@ -62,7 +66,7 @@ mod tests {
                 _ => panic!("a label source emitted another kind"),
             })
             .collect();
-        assert_eq!(labels, [label(0, 'a'), label(1, 'b')]);
+        assert_eq!(labels, [label(x, 'a'), label(y, 'b')]);
         assert_eq!(provider.kinds(), DecorationKinds::LABEL);
     }
 }

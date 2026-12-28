@@ -19,6 +19,7 @@ use hume_decorations::{
 };
 use hume_engine::providers::{CellLabel, Conceal, ConcealSpan, conceal_ranges_overlap};
 use hume_ops::pair::{matching_bracket, matching_bracket_beside};
+use hume_rope::cluster::ClusterBound;
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange, InclusiveRange};
 
@@ -338,15 +339,27 @@ impl Editor {
             let text = self.state.buffers.get(p.bid).text();
             let pick =
                 reads.and_then(|reads| reads.labels_shown_in(PaneRef::new(p.bid, p.pid), text));
-            let mut by_line: rustc_hash::FxHashMap<ContentLine, Vec<CellLabel>> =
-                rustc_hash::FxHashMap::default();
-            for (cluster, glyph) in pick.into_iter().flat_map(|pick| pick.cells()) {
-                let (line, at) = text.columns().cluster_byte_position(cluster);
-                by_line.entry(line).or_default().push(CellLabel {
+            let mut labels: Vec<CellLabel> = pick
+                .into_iter()
+                .flat_map(|pick| pick.cells())
+                .map(|(at, glyph)| CellLabel {
                     at,
                     glyph,
                     scope: label_scope,
-                });
+                })
+                .collect();
+            labels.sort_unstable_by_key(|label| label.at);
+            // One line lookup for each labelled line, as the labels are in
+            // text order.
+            let mut by_line = rustc_hash::FxHashMap::default();
+            let mut below = labels.as_slice();
+            while let Some(first) = below.first() {
+                let line = hume_rope::lines::cluster_line(text.rope(), first.at);
+                let end = text.lines().range(line).end();
+                let (on_line, rest) = below
+                    .split_at(below.partition_point(|label| ClusterBound::from(label.at) < end));
+                by_line.insert(line, on_line.to_vec());
+                below = rest;
             }
             self.state.panes.entries[p.pid].render.set_labels(by_line);
         }

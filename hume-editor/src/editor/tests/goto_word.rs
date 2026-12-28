@@ -9,7 +9,7 @@ use hume_engine::providers::CellLabel;
 use pretty_assertions::assert_eq;
 
 /// The labels the last frame synced onto pane `pid`, each with its line, in
-/// line then byte order.
+/// text order.
 fn pane_labels(ed: &Editor, pid: PaneId) -> Vec<(usize, CellLabel)> {
     let mut labels: Vec<(usize, CellLabel)> = ed.state.panes.entries[pid]
         .render
@@ -25,9 +25,12 @@ fn pane_labels(ed: &Editor, pid: PaneId) -> Vec<(usize, CellLabel)> {
 /// character)` in line then byte order.
 fn drawn_labels(ed: &mut Editor) -> Vec<(usize, usize, char)> {
     render(ed);
+    let columns = ed.doc().text().columns();
     pane_labels(ed, ed.view.focused_pane())
         .into_iter()
-        .map(|(line, CellLabel { at, glyph, .. })| (line, at.index(), glyph))
+        .map(|(line, CellLabel { at, glyph, .. })| {
+            (line, columns.cluster_byte_position(at).1.index(), glyph)
+        })
         .collect()
 }
 
@@ -663,7 +666,7 @@ fn a_word_a_conceal_hides_gets_no_label() {
 
 #[test]
 fn a_word_scrolled_out_sideways_gets_no_label() {
-    // Forty `ab` words at bytes 0, 3, ... 117, then `tail` at 120.
+    // Forty `ab` words at chars 0, 3, ... 117, then `tail` at 120.
     let line = format!("{}tail\n", "ab ".repeat(40));
     let mut ed = unwrapped_editor(&line, 0);
     ed.resize_terminal(40, 10);
@@ -676,11 +679,12 @@ fn a_word_scrolled_out_sideways_gets_no_label() {
     frame(&mut ed, 40, 10);
     let firsts: Vec<usize> = pane_labels(&ed, ed.view.focused_pane())
         .into_iter()
-        .map(|(_, label)| label.at.index())
+        .map(|(_, label)| label.at.offset().index())
         .filter(|at| at % 3 == 0)
         .collect();
-    // The line is ASCII, so a byte is a column: the labelled words are
-    // those from the first one that starts in view to `tail`.
+    // The line is the text's first and ASCII, so a char is a column: the
+    // labelled words are those from the first one that starts in view to
+    // `tail`.
     let in_view: Vec<usize> = (0..=120).step_by(3).filter(|&at| at >= left).collect();
     assert_eq!(firsts, in_view);
 }
