@@ -92,7 +92,7 @@ It repeats the whole edit, the selecting included. After `x` `d` deletes a line,
 - A register you named for the edit (`"3d`) is used again. One typed right before `.` replaces it, as a count does: `"5.` deletes into register 5, or after a paste pastes register 5.
 - An accepted completion writes the same text at the cursor, without its edits elsewhere, such as an added import.
 - A pick in a drawer (references, the undo tree) is never repeated.
-- A key you bound in Insert mode runs its command again at the new cursor. See [Falling back to a key's normal Insert-mode behaviour](configuration.md#falling-back-to-a-key-s-normal-insert-mode-behaviour).
+- A key you bound in Insert mode runs its command again at the new cursor. See [Falling back to a key's normal Insert-mode behaviour](key-bindings.md#falling-back-to-a-key-s-normal-insert-mode-behaviour).
 :::
 
 ## Changing case

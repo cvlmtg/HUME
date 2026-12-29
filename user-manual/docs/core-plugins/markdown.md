@@ -197,7 +197,7 @@ With a Markdown [language server](../lsp.md#install-a-server) installed (`:lsp-i
 
 ## Commands
 
-The keys are bound in Markdown buffers only, in the keymap named `"markdown"`. Pass that name as `#:keymap` to rebind or unbind one; see [Keys for one buffer](../configuration.md#keys-for-one-buffer).
+The keys are bound in Markdown buffers only, in the keymap named `"markdown"`. Pass that name as `#:keymap` to rebind or unbind one; see [Keys for one buffer](../key-bindings.md#keys-for-one-buffer).
 
 | Command | Default key | Effect |
 |---------|-------------|--------|

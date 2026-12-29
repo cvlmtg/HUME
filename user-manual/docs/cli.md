@@ -42,7 +42,7 @@ You can paste a `file:line:col` from a compiler, linter or `grep` straight onto 
 - **Messages:** every message HUME logs goes to stderr, trace detail included, and any error makes `hume` exit with status 1.
 - **Clipboard:** the run has a clipboard of its own. What it yanks never reaches the system clipboard, and `p` never pastes from it.
 
-In the key stream every character is one keystroke, a space included, and a line break or a tab character presses Enter or Tab. Other keys go in angle brackets, by the names `bind-key!` takes (see [Key-string grammar](configuration.md#key-string-grammar)): `<esc>`, `<ret>`, `<tab>`, `<backspace>`, `<up>`, `<pageup>`, `<f1>` and so on. Modifiers are written `<c-x>` or `<ctrl-x>` (Ctrl), `<a-x>` or `<alt-x>` (Alt), `<s-tab>` or `<shift-tab>` (Shift). `<lt>` types a literal `<`, and `<c->>` is Ctrl with `>`. Any other control character in the stream is an error.
+In the key stream every character is one keystroke, a space included, and a line break or a tab character presses Enter or Tab. Other keys go in angle brackets, by the names `bind-key!` takes (see [Key-string grammar](key-bindings.md#key-string-grammar)): `<esc>`, `<ret>`, `<tab>`, `<backspace>`, `<up>`, `<pageup>`, `<f1>` and so on. Modifiers are written `<c-x>` or `<ctrl-x>` (Ctrl), `<a-x>` or `<alt-x>` (Alt), `<s-tab>` or `<shift-tab>` (Shift). `<lt>` types a literal `<`, and `<c->>` is Ctrl with `>`. Any other control character in the stream is an error.
 
 ## Environment
 

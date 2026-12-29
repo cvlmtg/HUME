@@ -49,7 +49,7 @@ While you type:
 - `Ctrl-w` deletes the word before the cursor, and `Ctrl-r` inserts a register or the current file's path.
 - `Backspace` on an empty line closes the prompt.
 
-[Command mode](reference/command-mode.md) lists every command, and [Keys in the command line](configuration.md#keys-in-the-command-line) shows how to bind keys there.
+[Command mode](reference/command-mode.md) lists every command, and [Keys in the command line](key-bindings.md#keys-in-the-command-line) shows how to bind keys there.
 
 **Label:** `CMD`
 

@@ -135,7 +135,7 @@ A macro records a sequence of keys into a register and replays it: `Q` starts an
 
 A recorded macro is text in its register, one line of the keys you pressed, so you can edit it like any other text:
 
-- A character you type is itself, and any other key is its name in angle brackets, as in `wbc<esc>` or `<ctrl-x>`, with `<lt>` for `<`. The names are those of the [key-string grammar](configuration.md#key-string-grammar).
+- A character you type is itself, and any other key is its name in angle brackets, as in `wbc<esc>` or `<ctrl-x>`, with `<lt>` for `<`. The names are those of the [key-string grammar](key-bindings.md#key-string-grammar).
 - `"qp` pastes the macro in `q` as text, and after you edit it, `"qy` puts it back for `q q` to replay.
 - Any text in `q` or `0`–`9` replays as the keys it spells, a line break as Enter and a tab as Tab.
 - Text yanked from several selections replays as one, the pieces joined as a paste into one cursor joins them.

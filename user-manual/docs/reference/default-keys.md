@@ -320,7 +320,7 @@ Open the `:` prompt with `:` from Normal mode.
 | `Ctrl-w` | Delete word before cursor |
 | `Ctrl-r` | Insert a register, or the file's path (`f`) or directory (`p`), as in Insert mode |
 
-A key you bind in `'command` mode replaces these; see [Keys in the `:` prompt](../configuration.md#keys-in-the-command-line).
+A key you bind in `'command` mode replaces these; see [Keys in the `:` prompt](../key-bindings.md#keys-in-the-command-line).
 
 ## Search mode
 

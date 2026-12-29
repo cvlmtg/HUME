@@ -30,7 +30,7 @@ HUME starts lean: language servers, fuzzy pickers, live git diff, the undo-histo
 2. Type `:edit-config` to open your config file, and paste it there.
 3. Save with `:w`, then type `:reload-config` to apply it.
 
-See [Configuration](configuration.md) for what each plugin does, and for changing options and keys.
+See [Configuration](configuration.md) for what each plugin does and for changing options, and [Key Bindings](key-bindings.md) for changing keys.
 
 ## The modal idea
 

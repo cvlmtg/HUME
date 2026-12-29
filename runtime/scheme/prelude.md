@@ -40,5 +40,5 @@ of `ctrl-r` in `init.scm` replaces them.
 
 Three forms: the macros `bind-keys!` and `unbind-keys!`, and the procedure
 `configure-statusline!`. For signatures and usage examples, see the user manual:
-- [Configuration — Key bindings](https://cvlmtg.github.io/HUME/configuration.html#key-bindings)
+- [Key Bindings](https://cvlmtg.github.io/HUME/key-bindings.html)
 - [Settings — Statusline](https://cvlmtg.github.io/HUME/reference/settings.html#statusline)

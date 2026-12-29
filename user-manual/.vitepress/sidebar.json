@@ -91,6 +91,10 @@
         "link": "/configuration"
       },
       {
+        "text": "Key Bindings",
+        "link": "/key-bindings"
+      },
+      {
         "text": "Themes",
         "link": "/themes"
       },

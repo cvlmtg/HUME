@@ -43,7 +43,7 @@ This is the last beta planned to have breaking changes. After some testing and p
 - A `"` register applies only to the command right after it: type it right before the yank, delete or paste it is for.
 - `_` drops the selections that hold only whitespace, and so does `trim-selection-whitespace` called from a script: don't call it where every selection must stay.
 - A buffer option you set by hand, with `:set buffer` or a command you run, is kept when a language script or a hook of your `init.scm` sets it later. See [Which value wins](user-manual/docs/configuration.md#which-value-wins).
-- `unbind-key!` with `#:keymap` turns the key off in the buffers the keymap is attached to, its global binding included. To get the global binding back there, detach the keymap or bind the same command in it. See [Keys for one buffer](user-manual/docs/configuration.md#keys-for-one-buffer).
+- `unbind-key!` with `#:keymap` turns the key off in the buffers the keymap is attached to, its global binding included. To get the global binding back there, detach the keymap or bind the same command in it. See [Keys for one buffer](user-manual/docs/key-bindings.md#keys-for-one-buffer).
 - A second `define-language!` or `configure-language!` from `init.scm`, or from a plugin, replaces the first, where it was ignored with a warning: delete the one you don't want.
 - A session saved by an earlier version is not restored.
 - A control character other than a line break or a tab is an error in `--keys`: write that key's name in angle brackets instead.

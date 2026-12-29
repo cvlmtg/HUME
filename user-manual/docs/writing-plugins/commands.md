@@ -79,7 +79,7 @@ An editor command runs when the user presses a key bound to it, or when a script
 (bind-key! 'normal "X" "my-plugin/delete-and-deselect")
 ```
 
-The description is shown in the key-hint box, which has room for its first 50 columns, so start it with a short summary. [Key bindings](../configuration.md#key-bindings) covers `bind-key!`, and [Calling other commands](#calling-other-commands) covers `call!`.
+The description is shown in the key-hint box, which has room for its first 50 columns, so start it with a short summary. [Key Bindings](../key-bindings.md) covers `bind-key!`, and [Calling other commands](#calling-other-commands) covers `call!`.
 
 `define-command!` takes two keywords after the lambda: [`#:repeatable`](#dot-repeat) for a command that `.` should repeat, and [`#:inline-output`](#terminal-output) for one that writes to the terminal. A command can't have both.
 

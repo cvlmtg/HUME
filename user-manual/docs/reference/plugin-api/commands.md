@@ -96,4 +96,4 @@ The commands keys run come first, ordered by their first key; then each editor c
 | `attach-keymap!` | `(attach-keymap! buffer name)`{.sig} Turn on keymap `name` in `buffer`, ahead of the keymaps attached before it (an already attached one keeps its place). A name with no key bound or unbound in it logs a warning and does nothing |
 | `detach-keymap!` | `(detach-keymap! buffer name)`{.sig} Turn off keymap `name` in `buffer`; a name with no key bound or unbound in it logs a warning |
 
-See [Key bindings](../../configuration.md#key-bindings) for the key-string grammar and full examples, and [Keys for one buffer](../../configuration.md#keys-for-one-buffer) for keymaps.
+See [Key Bindings](../../key-bindings.md) for the key-string grammar and full examples, and [Keys for one buffer](../../key-bindings.md#keys-for-one-buffer) for keymaps.

@@ -129,7 +129,7 @@ This command turns lines into Markdown headings. `G H` makes a level-one heading
         (detach-keymap! buffer "markdown-keys"))))
 ```
 
-The keys go into a keymap of their own, which the hook turns on in Markdown buffers only (see [Keys for one buffer](../configuration.md#keys-for-one-buffer)).
+The keys go into a keymap of their own, which the hook turns on in Markdown buffers only (see [Keys for one buffer](../key-bindings.md#keys-for-one-buffer)).
 
 The helpers, in order:
 

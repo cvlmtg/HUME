@@ -28,7 +28,7 @@
 ;; ── Your settings & key bindings ─────────────────────────────────────────────
 ;; Full reference, in the user manual:
 ;; https://cvlmtg.github.io/HUME/reference/settings.html (every option)
-;; https://cvlmtg.github.io/HUME/configuration.html (key bindings)
+;; https://cvlmtg.github.io/HUME/key-bindings.html (key bindings)
 ;; https://cvlmtg.github.io/HUME/plugins.html (custom commands, hooks).
 ;;
 ;;   (set-option! "indent-width" 2) ; sets a global option:
