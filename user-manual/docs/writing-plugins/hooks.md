@@ -56,7 +56,7 @@ A handler can pull details when it fires. This one logs how many errors a buffer
 
 ## Before a save
 
-`on-before-buffer-save` fires for `:w`, `:wq` and `:wa`, but not for a write that doesn't reach the buffer's own file (a read-only buffer, a buffer with no path). The file is written once every handler has finished:
+`on-before-buffer-save` fires for `:w`, `:wq` and `:wa` and for the editor commands `buffer-write` and `buffer-write-all`, but not for a write that doesn't reach the buffer's own file (a read-only buffer, a buffer with no path). The file is written once every handler has finished:
 
 - A `(buffer)` handler finishes when it returns.
 - A `(buffer done)` handler finishes when it calls `(done)`, so it can wait for a later reply, such as a language server's. Call `done` on every path, failures included.

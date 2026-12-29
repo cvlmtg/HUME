@@ -239,7 +239,7 @@ fn pathless_buffer_is_refused_without_holding() {
     );
 }
 
-fn traces(ed: &Editor) -> Vec<String> {
+pub(in crate::editor::tests) fn traces(ed: &Editor) -> Vec<String> {
     ed.state
         .message_log
         .entries()
@@ -420,7 +420,7 @@ pub(in crate::editor::tests) fn two_dirty_buffers() -> (
     (ed, file_a, file_b, dir)
 }
 
-fn type_edit(ed: &mut Editor) {
+pub(in crate::editor::tests) fn type_edit(ed: &mut Editor) {
     ed.handle_key(key('i'));
     ed.handle_key(key('x'));
     ed.handle_key(key_esc());

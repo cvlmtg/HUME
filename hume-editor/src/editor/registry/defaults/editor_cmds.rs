@@ -566,6 +566,18 @@ impl CommandRegistry {
         )
         .jump(JumpRule::Selections)
         .reg(self);
+        ecmd_pane(
+            "buffer-write",
+            "Write the buffer to its file.",
+            cmd_buffer_write,
+        )
+        .reg(self);
+        ecmd_pane(
+            "buffer-write-all",
+            "Write all modified buffers to disk.",
+            cmd_buffer_write_all,
+        )
+        .reg(self);
 
         // ── Editor commands — tab pages ─────────────────────────────────────────
         // No `.jump(..)`: switching tabs changes the focused pane itself (a

@@ -15,6 +15,7 @@
 
 ### Configuration & options
 - `:edit-config` opens your `init.scm`.
+- New `buffer-write` and `buffer-write-all` editor commands save from a key or a script, as `:w` and `:wa` do.
 
 ### Panes & interface
 - The statusline shows how many selections there are and which one is the primary, as in `⌶ 2/5`. If you call `configure-statusline!`, add `"Selections"` to get it.

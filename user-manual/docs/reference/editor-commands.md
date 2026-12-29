@@ -27,6 +27,8 @@ Every command on this page needs a pane value; a buffer value (from `(buffers)`,
 - switching or opening tabs
 - every pane focus, split, close, rotate, resize and zoom command
 
+`buffer-write` and `buffer-write-all` write the file once the calling code has returned, so `(buffer-dirty? buffer)` right after the call is still `#t`. `(call! "buffer-write" pane)` returns `#f` when the buffer can't be saved: it has no file, it is read-only, or a save of it is already waiting.
+
 A `pane` the command can't act on raises an error; the command never falls back to whatever is focused. See [Calling other commands](../writing-plugins/commands.md#calling-other-commands) for how a plugin uses these.
 
 Some commands also take a value that a key press asks for. From a script, that value is an argument, as each entry says:
@@ -282,6 +284,8 @@ Split, focus, and close panes; switch buffers; switch tabs.
 | `buffer-goto-next` | — | Switch to the next buffer, in the order they were opened. |
 | `buffer-goto-prev` | — | Switch to the previous buffer, in the order they were opened. |
 | `buffer-new` | — | Open a new empty scratch buffer. |
+| `buffer-write` | — | Save the buffer to its file, as `:w` does. |
+| `buffer-write-all` | — | Save every modified buffer, as `:wa` does. |
 | `pane-close` | `Ctrl-p c` | Close the focused pane. |
 | `pane-equalize` | `Ctrl-p =` | Give every pane of the tab an equal share of its row or column. |
 | `pane-focus-down` | `Ctrl-p j` | Focus the pane below. |

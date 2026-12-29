@@ -2347,6 +2347,7 @@ mod buffer;
 mod buffer_search_script;
 mod buffer_store;
 mod buffer_text_script;
+mod buffer_write;
 mod builtin_pane_needs;
 mod busy_buffer;
 mod callback_arity;

@@ -32,7 +32,7 @@ If something else creates a file at that path before you save, `:w` refuses to o
 - `:write-quit` (`:wq`) saves, then closes as [`:quit`](#quitting) does.
 - `:write!` saves even over a file that changed on disk since you last read or saved it, and retries with a permission change when the system refuses the first attempt.
 
-[Quitting and saving](reference/command-mode.md#quitting-and-saving) lists every form. A `[+]` in the statusline means the buffer has unsaved changes. CRLF line endings are preserved on save (see [Persistence and safety](#persistence-and-safety)).
+To save from a key, bind the editor commands `buffer-write` and `buffer-write-all` in `init.scm`. [Quitting and saving](reference/command-mode.md#quitting-and-saving) lists every form. A `[+]` in the statusline means the buffer has unsaved changes. CRLF line endings are preserved on save (see [Persistence and safety](#persistence-and-safety)).
 
 HUME has one working directory, which `:print-working-directory` (`:pwd`) shows and `:change-directory` (`:cd`) changes. Relative paths in commands resolve against it, which isn't necessarily the shell's.
 

@@ -1,12 +1,14 @@
 use hume_core::{
-    Behalf, BufferId, BufferIntrinsicOption, OnUnsaved, OptionInput, OptionValue, Severity,
+    Behalf, BufferId, BufferIntrinsicOption, Count, OnUnsaved, OptionInput, OptionValue, Severity,
 };
+use hume_engine::pipeline::EngineView;
+use hume_ops::MotionMode;
 use hume_platform::io::FileMeta;
 use hume_platform::path::AbsolutePath;
 
-use super::super::before_save::{AfterWrite, SAVE_IN_PROGRESS};
+use super::super::before_save::AfterWrite;
 use super::super::{Editor, EditorState};
-use super::{CloseRefused, FocusedPane};
+use super::{CloseRefused, CommandPane, FocusedPane};
 use crate::editor::buffer::lifecycle::{self, CloseBufferRefused};
 use crate::editor::buffer::{Buffer, BufferFile, TextRefusal};
 use crate::editor::error::CommandError;
@@ -21,9 +23,6 @@ pub(in crate::editor) enum WriteError {
     /// The buffer's own file changed on disk since it was read or written;
     /// `!` writes anyway.
     Stale,
-    /// Not attempted: the buffer already has a write waiting on its
-    /// handlers.
-    InProgress,
     Failed(CommandError),
 }
 
@@ -37,7 +36,6 @@ impl From<WriteError> for CommandError {
     fn from(e: WriteError) -> Self {
         match e {
             WriteError::Stale => CommandError::transient(STALE_WRITE_MSG),
-            WriteError::InProgress => CommandError::transient(SAVE_IN_PROGRESS),
             WriteError::Failed(e) => e,
         }
     }
@@ -158,8 +156,8 @@ pub(in crate::editor) fn typed_write_quit(
     ed.request_write(fp.bid(&ed.view), fp, arg, force, quit)
 }
 
-/// Writes `bid`, then carries out `after`. The commit step behind
-/// `Editor::request_write`, run at once or when a parked write is released.
+/// Writes `bid`, then carries out `after`: the commit step of a parked
+/// write.
 pub(in crate::editor) fn write_and_continue(
     ed: &mut Editor,
     bid: BufferId,
@@ -295,11 +293,12 @@ pub(in crate::editor) enum WriteRefusal {
 }
 
 impl WriteRefusal {
-    fn message(self, buf: &Buffer) -> String {
-        match self {
+    /// The error a write of `buf` refused for this reason reports.
+    pub(in crate::editor) fn error(self, buf: &Buffer) -> CommandError {
+        CommandError::transient(match self {
             Self::ReadOnly => TextRefusal::ReadOnly.message(buf),
             Self::NoFileName => "no file name".to_string(),
-        }
+        })
     }
 }
 
@@ -359,9 +358,7 @@ fn write_file(
     let buf = ed.state.buffers.get(bid);
     let (content, line_count) = (buf.serialized(), buf.text().content_line_count());
     let (target, baseline, becomes_file) = match WriteKind::classify(buf, arg) {
-        WriteKind::Refused(refusal) => {
-            return Err(CommandError::transient(refusal.message(buf)).into());
-        }
+        WriteKind::Refused(refusal) => return Err(refusal.error(buf).into()),
         WriteKind::Save(file) => (file.typed().clone(), Some(file), true),
         kind @ (WriteKind::SaveAs(path) | WriteKind::Export(path)) => {
             // A relative path resolves against editor.cwd, not the process
@@ -401,40 +398,38 @@ pub(in crate::editor) fn typed_write_all(
     fp: FocusedPane,
     force: bool,
 ) -> Result<(), CommandError> {
-    // A buffer `:w` would refuse is skipped, since erroring would abort the
-    // batch after partial saves. A locked file is named in the batch's
-    // report; a buffer with no file is not `:wa`'s to write.
-    let (mut dirty_savable, mut read_only) = (Vec::new(), Vec::new());
-    for (id, buf) in ed.state.buffers.iter() {
-        if !ed.state.has_unsaved_changes(id) {
-            continue;
-        }
-        match WriteKind::classify(buf, None) {
-            WriteKind::Save(_) => dirty_savable.push(id),
-            WriteKind::Refused(WriteRefusal::ReadOnly) if buf.file().is_some() => {
-                read_only.push(id);
-            }
-            _ => {}
-        }
+    // A buffer whose file changed on disk is skipped: one stale buffer among
+    // several dirty ones shouldn't block saving the rest. Any other write
+    // failure ends the batch.
+    for bid in ed.state.park_write_all(fp.pid(), force) {
+        ed.commit_unheld_write(bid)?;
     }
-
-    if dirty_savable.is_empty() && read_only.is_empty() {
-        return Ok(());
-    }
-
-    // The writes form one batch, reported once every member has finished,
-    // which may be later than this command when handlers hold some. A buffer
-    // whose file changed on disk, or whose write is already waiting, is
-    // skipped: one stale buffer among several dirty ones shouldn't block
-    // saving the rest. `force` (`:wa!`) writes through the stale ones
-    // instead, same as a per-buffer `:w!`. Any other write failure ends the
-    // batch.
-    let batch = ed.state.pending_writes.open_batch(read_only);
-    for bid in dirty_savable {
-        ed.request_write(bid, fp, None, force, AfterWrite::Batch(batch))?;
-    }
-    ed.state.pending_writes.seal(batch);
     ed.report_finished_write_batches();
+    Ok(())
+}
+
+/// `buffer-write`: save the pane's buffer to its file, as `:w` does. The
+/// write is committed by the drain pass after the command.
+pub(in crate::editor) fn cmd_buffer_write(
+    state: &mut EditorState,
+    view: &mut EngineView,
+    t: CommandPane,
+    _count: Count,
+    _mode: MotionMode,
+) -> Result<(), CommandError> {
+    state.park_write(t.bid(view), t.pid(), None, false, AfterWrite::Nothing)
+}
+
+/// `buffer-write-all`: save every modified buffer, as `:wa` does. The writes
+/// are committed by the drain pass after the command.
+pub(in crate::editor) fn cmd_buffer_write_all(
+    state: &mut EditorState,
+    _view: &mut EngineView,
+    t: CommandPane,
+    _count: Count,
+    _mode: MotionMode,
+) -> Result<(), CommandError> {
+    state.park_write_all(t.pid(), false);
     Ok(())
 }
 

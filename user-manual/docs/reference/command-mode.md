@@ -51,6 +51,13 @@ For running HUME from a shell instead, see [Command-line Flags](../cli.md).
 
 Relative paths given to `:w` resolve against HUME's working directory (`:pwd`).
 
+To save from a key, bind the editor commands `buffer-write` and `buffer-write-all` in `init.scm`. They save as `:w` and `:wa` do.
+
+```scheme
+(bind-key! 'normal "space w" "buffer-write")
+(bind-key! 'normal "space W" "buffer-write-all")
+```
+
 ## Files
 
 | Command | Effect |
