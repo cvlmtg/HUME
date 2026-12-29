@@ -129,7 +129,7 @@ fn multi_pane_quit_prompts_the_surviving_panes_buffer() {
 /// as a keymap `EditorCmd` with no `&mut Editor` at all to call the check on.
 /// Pins that the post-dispatch chokepoint covers a keymap command with no
 /// per-command plumbing. Also pins that the pending sequence is cleared before the
-/// `c` leaf runs (`input_stack/base.rs`'s Leaf arm), so `confirm_permit`
+/// `c` leaf runs (`input_stack/base.rs`'s `Press::Run` arm), so `confirm_permit`
 /// isn't blocked by the still-just-consumed `Ctrl-p` prefix.
 #[test]
 fn ctrl_p_c_pane_close_prompts_the_surviving_panes_buffer() {

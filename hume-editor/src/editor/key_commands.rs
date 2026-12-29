@@ -67,7 +67,7 @@ impl ConfigState {
         let mut keys = self
             .bound_commands(buffer, mode)
             .filter(|(bound, _)| bound.name() == cmd.name())
-            .map(|(_, bound)| bound.binding.extends(&self.registry, mode, false));
+            .map(|(_, bound)| bound.extend);
         match keys.next() {
             Some(first) if keys.all(|extends| extends == first) => first,
             _ => KeymapCommand {
@@ -86,8 +86,7 @@ impl ConfigState {
         buffer: BufferId,
         mode: EditorMode,
     ) -> impl Iterator<Item = (&MappableCommand, BoundSequence)> {
-        self.local_keymaps
-            .bound_sequences(&self.keymap, buffer, mode)
+        self.bound_sequences(buffer, mode)
             .into_iter()
             .filter_map(|bound| Some((self.registry.get_mappable(&bound.binding.name)?, bound)))
     }

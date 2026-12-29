@@ -37,9 +37,9 @@ pub(crate) enum Driver {
     },
     /// A scripted key stream (`--keys`), with no one to answer a prompt. With
     /// no terminal to negotiate the kitty protocol, it assumes full
-    /// capability: without it a Ctrl-letter key such as `<c-w>` does nothing,
-    /// since `handle_normal` strips the Ctrl modifier only under kitty. It has
-    /// no OS clipboard: the `c` register is the run's clipboard.
+    /// capability: without it a Ctrl key with no binding of its own, such as
+    /// `<c-w>`, does nothing (`ConfigState::press`). It has no OS clipboard:
+    /// the `c` register is the run's clipboard.
     Headless,
 }
 

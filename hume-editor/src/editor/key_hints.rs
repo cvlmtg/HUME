@@ -40,22 +40,18 @@ impl Editor {
         if !self.state.settings.key_hints {
             return Vec::new();
         }
-        let following =
-            self.state
-                .config
-                .following(buffer, self.state.mode(), self.kitty_enabled, pending);
+        let following = self
+            .state
+            .config
+            .following(buffer, self.state.mode(), pending);
         let mut hints: Vec<KeyHint> = following
             .into_iter()
-            .filter_map(|(key, press)| {
-                let target = match press {
+            .map(|(key, press)| KeyHint {
+                name: hume_scripting::key_name(key),
+                target: match press {
                     Press::Run { binding, .. } => HintTarget::Command(binding.name),
                     Press::Group(_) => HintTarget::Group,
-                    Press::Nothing => return None,
-                };
-                Some(KeyHint {
-                    name: hume_scripting::key_name(key),
-                    target,
-                })
+                },
             })
             .collect();
         hints.sort_by_cached_key(|hint| key_order(&hint.name));

@@ -329,7 +329,7 @@ A key string is a whitespace-separated list of tokens. Each token is `[modifier-
 Examples: `"ctrl-j"`, `"shift-tab"`, `"ctrl-shift-left"`, and multi-key sequences such as `"g e"`, `"m i w"`, `"ctrl-p h"`.
 
 ::: tip Keybind ergonomics
-You don't have to release `Ctrl` at the right moment in a key sequence. Once a sequence starts with `Ctrl`, `Ctrl` is ignored on its later keys:
+You don't have to release `Ctrl` at the right moment in a key sequence. After a `Ctrl` key in a sequence, `Ctrl` is ignored on the later keys:
 
 - With `"ctrl-p h"` bound, `Ctrl-p Ctrl-h` runs it too. Write the later keys without `ctrl-`: `"ctrl-p ctrl-h"` is an error.
 - A `Ctrl` key with no binding of its own takes the plain key's binding and extends the selection: with `"g e"` bound, `Ctrl-g e` and `Ctrl-g Ctrl-e` both extend to the end of the file. If the command can't extend the selection, nothing runs.

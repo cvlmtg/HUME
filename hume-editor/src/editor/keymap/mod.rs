@@ -28,8 +28,8 @@ use defaults::{default_extend_keymap, default_insert_keymap, default_normal_keym
 use hume_scripting::CanonicalKey;
 #[cfg(test)]
 pub(in crate::editor) use local::RESOLVED;
-pub(in crate::editor) use local::{BoundSequence, LocalKeymaps, UnknownKeymap};
-pub(in crate::editor) use press::{GroupKey, KeySequence, Press};
+pub(in crate::editor) use local::{LocalKeymaps, UnknownKeymap};
+pub(in crate::editor) use press::{BoundSequence, GroupKey, KeySequence, Press};
 
 use hume_core::{BindMode, ByOrigin, ConfigOrigin};
 use hume_engine::types::EditorMode;

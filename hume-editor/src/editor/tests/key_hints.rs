@@ -252,6 +252,22 @@ fn a_one_shot_ctrl_prefix_lists_only_the_keys_that_run() {
 }
 
 #[test]
+fn a_one_shot_ctrl_prefix_lists_a_key_bound_to_an_unknown_name() {
+    let mut ed = editor_from_kitty("-[a]>bc\n");
+    bind_global(
+        &mut ed,
+        BindMode::Normal,
+        &[key('M'), key('q')],
+        "no-such-command",
+    );
+    ed.feed_key(key_ctrl('M'));
+    assert_eq!(
+        listed(&ed),
+        pairs(&[("M", "select-uppercase-word"), ("q", "no-such-command")])
+    );
+}
+
+#[test]
 fn the_box_shows_the_first_line_of_a_commands_doc() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = open_headless(None);

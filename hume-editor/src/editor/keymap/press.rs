@@ -1,6 +1,6 @@
 //! What a key press does in Normal and Extend mode. [`ConfigState::press`]
-//! is the one place that decides it, for the key handler and for the
-//! key-hint box.
+//! is the one place that decides it, for the key handler, for the key-hint
+//! box and for the list of the sequences that run a command.
 //!
 //! A key runs what the keymaps bind its sequence to. Ctrl adds two rules:
 //!
@@ -31,10 +31,11 @@ pub(in crate::editor) struct KeySequence {
 /// A key that opens a group, as [`ConfigState::press`] read it.
 pub(in crate::editor) struct GroupKey {
     key: CanonicalKey,
+    /// The sequence through `key` is a one-shot extend.
     one_shot: bool,
 }
 
-/// What a key press does.
+/// What a key press does, for a key that does something.
 pub(in crate::editor) enum Press {
     /// Run the binding's command, extending or not.
     Run {
@@ -43,8 +44,14 @@ pub(in crate::editor) enum Press {
     },
     /// The key opens a group: more keys are needed.
     Group(GroupKey),
-    /// The key runs nothing and ends the sequence.
-    Nothing,
+}
+
+/// A key sequence bound to a command in a buffer, and whether pressing it
+/// runs the command extending.
+pub(in crate::editor) struct BoundSequence {
+    pub(in crate::editor) keys: Vec<CanonicalKey>,
+    pub(in crate::editor) binding: KeymapCommand,
+    pub(in crate::editor) extend: bool,
 }
 
 impl KeySequence {
@@ -55,7 +62,7 @@ impl KeySequence {
     /// Add the key that [`ConfigState::press`] said opens a group after
     /// these keys.
     pub(in crate::editor) fn enter(&mut self, group: GroupKey) {
-        self.one_shot |= group.one_shot;
+        self.one_shot = group.one_shot;
         self.keys.push(group.key);
     }
 
@@ -78,8 +85,9 @@ impl KeySequence {
 
 impl ConfigState {
     /// What pressing `key` does in `buffer` after the `pending` keys, with
-    /// the editor in `mode`. `kitty` is whether the terminal speaks the
-    /// kitty keyboard protocol.
+    /// the editor in `mode`: `None` when it runs nothing, which ends the
+    /// sequence. `kitty` is whether the terminal speaks the kitty keyboard
+    /// protocol.
     pub(in crate::editor) fn press(
         &self,
         buffer: BufferId,
@@ -87,18 +95,32 @@ impl ConfigState {
         kitty: bool,
         pending: Option<&KeySequence>,
         key: CanonicalKey,
-    ) -> Press {
+    ) -> Option<Press> {
         let mut sequence = pending.cloned().unwrap_or_default();
-        self.press_after(buffer, mode, kitty, &mut sequence, key)
+        let (key, resolved) = self.look_up(buffer, mode, &mut sequence, key);
+        // Without the protocol a terminal sends some Ctrl keys as Tab, Enter
+        // or Backspace, so a plain key's binding must not answer to them.
+        if kitty
+            && sequence.keys.is_empty()
+            && key.modifiers().contains(Modifiers::CONTROL)
+            && matches!(resolved, WalkResult::NoMatch)
+        {
+            let plain = key.without(Modifiers::all());
+            let resolved =
+                self.local_keymaps
+                    .resolve(&self.keymap, buffer, BindMode::Normal, &[plain]);
+            return self.read(resolved, plain, mode, true);
+        }
+        self.read(resolved, key, mode, sequence.one_shot)
     }
 
-    /// Each key that does something after the `pending` keys, with what
-    /// [`Self::press`] says it does.
+    /// Each key the keymaps bind after the `pending` keys that does
+    /// something, with what [`Self::press`] says it does. A one-shot Ctrl
+    /// key is no binding, so an empty `pending` lists none.
     pub(in crate::editor) fn following(
         &self,
         buffer: BufferId,
         mode: EditorMode,
-        kitty: bool,
         pending: &KeySequence,
     ) -> Vec<(CanonicalKey, Press)> {
         let ignores_ctrl = pending.ignores_ctrl();
@@ -108,25 +130,64 @@ impl ConfigState {
             .into_iter()
             // No press reaches a key bound with a Ctrl the sequence ignores.
             .filter(|key| !(ignores_ctrl && key.modifiers().contains(Modifiers::CONTROL)))
-            .filter_map(
-                |key| match self.press_after(buffer, mode, kitty, &mut sequence, key) {
-                    Press::Nothing => None,
-                    press => Some((key, press)),
-                },
-            )
+            .filter_map(|key| {
+                let (key, resolved) = self.look_up(buffer, mode, &mut sequence, key);
+                let press = self.read(resolved, key, mode, pending.one_shot)?;
+                Some((key, press))
+            })
             .collect()
     }
 
-    /// [`Self::press`] after `sequence`, which it borrows to look the keys
-    /// up and hands back unchanged.
-    fn press_after(
+    /// Every key sequence bound to a command in `buffer` with the editor in
+    /// `mode`: [`Self::following`] from the first key down, so each sequence
+    /// resolves once, as pressing its keys resolves it.
+    pub(in crate::editor) fn bound_sequences(
         &self,
         buffer: BufferId,
         mode: EditorMode,
-        kitty: bool,
+    ) -> Vec<BoundSequence> {
+        let mut bound = Vec::new();
+        self.collect_bound(buffer, mode, &KeySequence::default(), &mut bound);
+        bound
+    }
+
+    fn collect_bound(
+        &self,
+        buffer: BufferId,
+        mode: EditorMode,
+        prefix: &KeySequence,
+        bound: &mut Vec<BoundSequence>,
+    ) {
+        for (key, press) in self.following(buffer, mode, prefix) {
+            match press {
+                Press::Run { binding, extend } => {
+                    let mut keys = prefix.keys.clone();
+                    keys.push(key);
+                    bound.push(BoundSequence {
+                        keys,
+                        binding,
+                        extend,
+                    });
+                }
+                Press::Group(group) => {
+                    let mut group_keys = prefix.clone();
+                    group_keys.enter(group);
+                    self.collect_bound(buffer, mode, &group_keys, bound);
+                }
+            }
+        }
+    }
+
+    /// `key` as it is looked up after `sequence`, without a Ctrl the
+    /// sequence ignores, and what the keymaps answer for it. `sequence` holds
+    /// the key for the lookup and comes back unchanged.
+    fn look_up(
+        &self,
+        buffer: BufferId,
+        mode: EditorMode,
         sequence: &mut KeySequence,
         key: CanonicalKey,
-    ) -> Press {
+    ) -> (CanonicalKey, WalkResult) {
         let key = if sequence.ignores_ctrl() {
             key.without(Modifiers::CONTROL)
         } else {
@@ -140,45 +201,34 @@ impl ConfigState {
             &sequence.keys,
         );
         sequence.keys.pop();
+        (key, resolved)
+    }
+
+    /// What `key` does where the keymaps answer `resolved` for it, in a
+    /// sequence that is a one-shot extend or not.
+    fn read(
+        &self,
+        resolved: WalkResult,
+        key: CanonicalKey,
+        mode: EditorMode,
+        one_shot: bool,
+    ) -> Option<Press> {
         match resolved {
-            WalkResult::Leaf(binding) => self.run(binding, mode, sequence.one_shot),
-            WalkResult::Interior => Press::Group(GroupKey {
-                key,
-                one_shot: false,
-            }),
-            // Without the protocol a terminal sends some Ctrl keys as Tab,
-            // Enter or Backspace, so a plain key's binding must not answer
-            // to them.
-            WalkResult::NoMatch
-                if kitty
-                    && sequence.keys.is_empty()
-                    && key.modifiers().contains(Modifiers::CONTROL) =>
-            {
-                let plain = key.without(Modifiers::all());
-                let resolved =
-                    self.local_keymaps
-                        .resolve(&self.keymap, buffer, BindMode::Normal, &[plain]);
-                match resolved {
-                    WalkResult::Leaf(binding) => self.run(binding, mode, true),
-                    WalkResult::Interior => Press::Group(GroupKey {
-                        key: plain,
-                        one_shot: true,
-                    }),
-                    WalkResult::NoMatch => Press::Nothing,
-                }
-            }
-            WalkResult::NoMatch => Press::Nothing,
+            WalkResult::Leaf(binding) => self.run(binding, mode, one_shot),
+            WalkResult::Interior => Some(Press::Group(GroupKey { key, one_shot })),
+            WalkResult::NoMatch => None,
         }
     }
 
-    /// Run `binding`'s command. A one-shot extend runs it extending, or not
-    /// at all when it cannot extend.
-    fn run(&self, binding: KeymapCommand, mode: EditorMode, one_shot: bool) -> Press {
+    /// Run `binding`'s command. A one-shot extend runs it extending, and
+    /// runs no command that cannot extend. A name that is no command runs
+    /// either way, so that running it reports the name.
+    fn run(&self, binding: KeymapCommand, mode: EditorMode, one_shot: bool) -> Option<Press> {
         let extend = binding.extends(&self.registry, mode, one_shot);
-        if one_shot && !extend {
-            Press::Nothing
+        if one_shot && !extend && self.registry.get_mappable(&binding.name).is_some() {
+            None
         } else {
-            Press::Run { binding, extend }
+            Some(Press::Run { binding, extend })
         }
     }
 }

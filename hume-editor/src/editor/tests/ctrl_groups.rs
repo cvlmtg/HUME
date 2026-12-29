@@ -148,6 +148,27 @@ fn a_one_shot_extend_runs_no_command_that_cannot_extend() {
     }
 }
 
+#[test]
+fn a_one_shot_extend_reports_a_key_bound_to_an_unknown_name() {
+    for second in [key('q'), key_ctrl('q')] {
+        let mut ed = editor_from_kitty("-[a]>bc\n");
+        bind_global(
+            &mut ed,
+            BindMode::Normal,
+            &[key('M'), key('q')],
+            "no-such-command",
+        );
+        ed.feed_keys([key_ctrl('M'), second]);
+        let warnings = log_at(&ed, Severity::Warning);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("unknown command: no-such-command")),
+            "{second:?}: {warnings:?}"
+        );
+    }
+}
+
 /// `z z` centers the view on the cursor, which cannot extend.
 #[test]
 fn ctrl_z_then_z_leaves_the_view_where_it_is() {

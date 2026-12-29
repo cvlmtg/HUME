@@ -271,7 +271,7 @@ fn handle_normal(ed: &mut Editor, key: CanonicalKey) {
         key,
     );
     match press {
-        Press::Run { binding, extend } => {
+        Some(Press::Run { binding, extend }) => {
             let prefix = ed.state.pending.finish();
             ed.run_keymap_command(
                 &binding.name,
@@ -282,7 +282,7 @@ fn handle_normal(ed: &mut Editor, key: CanonicalKey) {
                 },
             );
         }
-        Press::Group(group) => ed.state.pending.enter(group, buffer),
-        Press::Nothing => ed.state.pending.clear(),
+        Some(Press::Group(group)) => ed.state.pending.enter(group, buffer),
+        None => ed.state.pending.clear(),
     }
 }

@@ -3,12 +3,11 @@
 use std::rc::Rc;
 
 use hume_core::{BindMode, BufferId, ConfigOrigin};
-use hume_engine::types::EditorMode;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use hume_scripting::CanonicalKey;
 
-use super::{Keymap, KeymapCommand, WalkResult, bind_mode, follow_up_mode};
+use super::{Keymap, WalkResult};
 
 /// Every named keymap, and which buffers each is attached to.
 #[derive(Default)]
@@ -22,12 +21,6 @@ pub(in crate::editor) struct LocalKeymaps {
 /// An attach or detach named a keymap nothing has bound or unbound a key in.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::editor) struct UnknownKeymap;
-
-/// A key sequence that runs a command in a buffer, and its binding.
-pub(in crate::editor) struct BoundSequence {
-    pub(in crate::editor) keys: Vec<CanonicalKey>,
-    pub(in crate::editor) binding: KeymapCommand,
-}
 
 #[cfg(test)]
 thread_local! {
@@ -172,66 +165,6 @@ impl LocalKeymaps {
         out
     }
 
-    /// Each key that can follow `prefix` in `buffer` with the editor in
-    /// `mode`, and what it resolves to there, as the next key press resolves
-    /// it ([`follow_up_mode`]). A key an unbinding, a shorter binding or a
-    /// higher keymap hides resolves to [`WalkResult::NoMatch`].
-    fn following_keys(
-        &self,
-        global: &Keymap,
-        buffer: BufferId,
-        mode: EditorMode,
-        prefix: &[CanonicalKey],
-    ) -> Vec<(CanonicalKey, WalkResult)> {
-        let mut sequence = prefix.to_vec();
-        self.child_keys(global, buffer, bind_mode(mode), prefix)
-            .into_iter()
-            .map(|key| {
-                sequence.push(key);
-                let resolved = self.resolve(global, buffer, follow_up_mode(mode, key), &sequence);
-                sequence.pop();
-                (key, resolved)
-            })
-            .collect()
-    }
-
-    /// Every key sequence that runs a command in `buffer` with the editor in
-    /// `mode`, with its binding: [`Self::following_keys`] from the first key
-    /// down, so each sequence resolves once, as a key press would resolve
-    /// it.
-    pub(in crate::editor) fn bound_sequences(
-        &self,
-        global: &Keymap,
-        buffer: BufferId,
-        mode: EditorMode,
-    ) -> Vec<BoundSequence> {
-        let mut bound = Vec::new();
-        self.collect_bound(global, buffer, mode, &mut Vec::new(), &mut bound);
-        bound
-    }
-
-    fn collect_bound(
-        &self,
-        global: &Keymap,
-        buffer: BufferId,
-        mode: EditorMode,
-        prefix: &mut Vec<CanonicalKey>,
-        bound: &mut Vec<BoundSequence>,
-    ) {
-        for (key, resolved) in self.following_keys(global, buffer, mode, prefix) {
-            prefix.push(key);
-            match resolved {
-                WalkResult::Leaf(binding) => bound.push(BoundSequence {
-                    keys: prefix.clone(),
-                    binding,
-                }),
-                WalkResult::Interior => self.collect_bound(global, buffer, mode, prefix, bound),
-                WalkResult::NoMatch => {}
-            }
-            prefix.pop();
-        }
-    }
-
     /// The keymaps a key in `buffer` is looked up in, first to last: its
     /// attached keymaps, newest first, then `global`.
     fn lookup_order<'a>(
@@ -247,8 +180,8 @@ impl LocalKeymaps {
 }
 
 impl crate::editor::Editor {
-    /// Resolve `keys` in the focused buffer. Every key handler looks keys up
-    /// here.
+    /// Resolve `keys` in the focused buffer, for the Insert and command-line
+    /// key handlers.
     pub(in crate::editor) fn resolve_keys(
         &self,
         mode: BindMode,
