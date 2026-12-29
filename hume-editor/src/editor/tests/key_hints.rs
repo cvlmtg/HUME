@@ -227,6 +227,30 @@ fn a_one_shot_ctrl_prefix_is_titled_as_pressed() {
     insta::assert_snapshot!(title, @" ctrl-g ");
 }
 
+/// `M q` cannot extend and `M ctrl-f` takes a Ctrl the sequence ignores.
+#[test]
+fn a_one_shot_ctrl_prefix_lists_only_the_keys_that_run() {
+    let mut ed = editor_from_kitty("-[a]>bc\n");
+    bind_global(
+        &mut ed,
+        BindMode::Normal,
+        &[key('M'), key('l')],
+        "move-right",
+    );
+    bind_global(&mut ed, BindMode::Normal, &[key('M'), key('q')], "delete");
+    bind_global(
+        &mut ed,
+        BindMode::Normal,
+        &[key('M'), key_ctrl('f')],
+        "move-left",
+    );
+    ed.feed_key(key_ctrl('M'));
+    assert_eq!(
+        listed(&ed),
+        pairs(&[("l", "move-right"), ("M", "select-uppercase-word")])
+    );
+}
+
 #[test]
 fn the_box_shows_the_first_line_of_a_commands_doc() {
     let tmp = tempfile::tempdir().unwrap();

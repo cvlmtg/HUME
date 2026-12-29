@@ -257,7 +257,7 @@ Unbinding a key in a keymap turns the key off in the buffers the keymap is attac
 - Unbinding the start of a sequence turns off every sequence under it, except those the same keymap binds.
 - A key unbound in `'normal` is off in Extend mode too, unless an `'extend` binding in the same keymap, or in one attached later, takes it. Unbinding in `'extend` turns off only `'extend` bindings: the key then runs its `'normal` one, extending.
 - A key unbound in `'insert` does what it does with no binding at all: `Tab` indents, a letter types itself.
-- On terminals with the kitty keyboard protocol, unbinding `Ctrl` with a motion key, such as `Ctrl-j`, leaves its one-shot extend: it extends the selection as `j` moves.
+- An unbound `Ctrl` key, such as `Ctrl-j`, is a `Ctrl` key with no binding of its own: see [Keybind ergonomics](#key-string-grammar).
 
 How HUME looks up keys in a buffer:
 
@@ -328,7 +328,14 @@ A key string is a whitespace-separated list of tokens. Each token is `[modifier-
 
 Examples: `"ctrl-j"`, `"shift-tab"`, `"ctrl-shift-left"`, and multi-key sequences such as `"g e"`, `"m i w"`, `"ctrl-p h"`.
 
-In a sequence, `Ctrl` is ignored on the keys after a `Ctrl` key, so it can stay held: `"ctrl-p h"` also runs for `Ctrl-p Ctrl-h`. Write those keys without `ctrl-`: `"ctrl-p ctrl-h"` is an error.
+::: tip Keybind ergonomics
+You don't have to release `Ctrl` at the right moment in a key sequence. Once a sequence starts with `Ctrl`, `Ctrl` is ignored on its later keys:
+
+- With `"ctrl-p h"` bound, `Ctrl-p Ctrl-h` runs it too. Write the later keys without `ctrl-`: `"ctrl-p ctrl-h"` is an error.
+- A `Ctrl` key with no binding of its own takes the plain key's binding and extends the selection: with `"g e"` bound, `Ctrl-g e` and `Ctrl-g Ctrl-e` both extend to the end of the file. If the command can't extend the selection, nothing runs.
+
+The second needs the kitty keyboard protocol. Other terminals can't tell some `Ctrl` keys from `Tab` or `Enter`, so there only a `Ctrl` key with a binding of its own does anything.
+:::
 
 ::: tip Binding the backslash key
 In Scheme string literals `\` is the escape character, so to bind the `\` key write it escaped: `"\\"`, not `"\"`:

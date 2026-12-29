@@ -158,7 +158,7 @@ impl LocalKeymaps {
     /// The keys that follow `keys` in `buffer` in any keymap [`Self::resolve`]
     /// walks. A key here may still resolve to nothing, where a higher keymap
     /// or layer hides it; resolve each to learn what it does.
-    fn child_keys(
+    pub(super) fn child_keys(
         &self,
         global: &Keymap,
         buffer: BufferId,
@@ -176,7 +176,7 @@ impl LocalKeymaps {
     /// `mode`, and what it resolves to there, as the next key press resolves
     /// it ([`follow_up_mode`]). A key an unbinding, a shorter binding or a
     /// higher keymap hides resolves to [`WalkResult::NoMatch`].
-    pub(in crate::editor) fn following_keys(
+    fn following_keys(
         &self,
         global: &Keymap,
         buffer: BufferId,

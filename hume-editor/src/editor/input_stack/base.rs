@@ -5,16 +5,15 @@
 use hume_scripting::CanonicalKey;
 use termina::event::{KeyCode, Modifiers};
 
-use hume_core::{BindMode, BufferId, Count};
+use hume_core::{BufferId, Count};
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
 use hume_ops::MotionMode;
-use hume_scripting::ctrl_ignored_after;
 
 use super::super::commands::cmd_clear_search;
 use super::super::dispatch::CmdCtx;
 use super::super::error::CommandError;
-use super::super::keymap::{WalkResult, follow_up_mode};
+use super::super::keymap::{GroupKey, KeySequence, Press};
 use super::super::paste_plan::PlannedPaste;
 use super::super::{Editor, EditorState};
 use super::char::{CharRead, MacroRead};
@@ -39,7 +38,7 @@ pub(in crate::editor) struct BaseLayer {
 #[derive(Default)]
 pub(in crate::editor) struct PendingInput {
     prefix: Prefix,
-    sequence: Option<KeySequence>,
+    sequence: Option<StartedSequence>,
 }
 
 /// What is typed before a command's keys: a count, and the register a `"`
@@ -50,36 +49,26 @@ pub(in crate::editor) struct Prefix {
     pub(in crate::editor) register: Option<char>,
 }
 
-/// A multi-key sequence in progress: never empty, started in `buffer`. `ctrl_extend` is whether it began with a kitty one-shot Ctrl
-/// key that resolved to a prefix node; at Leaf resolution that intent
-/// applies only if the command is extendable.
-struct KeySequence {
-    keys: Vec<CanonicalKey>,
-    ctrl_extend: bool,
+/// A multi-key sequence in progress: never empty, started in `buffer`.
+struct StartedSequence {
+    keys: KeySequence,
     buffer: BufferId,
 }
 
 impl PendingInput {
     pub(in crate::editor) fn keys(&self) -> &[CanonicalKey] {
-        self.sequence.as_ref().map_or(&[], |seq| &seq.keys)
+        self.sequence.as_ref().map_or(&[], |seq| seq.keys.keys())
     }
 
-    /// Add `key`, pressed in `buffer`, which must be where the sequence
-    /// started.
-    pub(in crate::editor) fn push(&mut self, key: CanonicalKey, buffer: BufferId) {
-        match &mut self.sequence {
-            Some(seq) => {
-                debug_assert_eq!(seq.buffer, buffer);
-                seq.keys.push(key);
-            }
-            None => {
-                self.sequence = Some(KeySequence {
-                    keys: vec![key],
-                    ctrl_extend: false,
-                    buffer,
-                });
-            }
-        }
+    /// Add the key that opens `group`, pressed in `buffer`, which must be
+    /// where the sequence started.
+    fn enter(&mut self, group: GroupKey, buffer: BufferId) {
+        let seq = self.sequence.get_or_insert_with(|| StartedSequence {
+            keys: KeySequence::default(),
+            buffer,
+        });
+        debug_assert_eq!(seq.buffer, buffer);
+        seq.keys.enter(group);
     }
 
     /// Whether the sequence started in a buffer other than `buffer`. Its
@@ -91,15 +80,14 @@ impl PendingInput {
             .is_some_and(|seq| seq.buffer != buffer)
     }
 
-    /// The keys still pending for a key pressed in `buffer`: none with no
-    /// sequence, or with one that started in another buffer, which the next
-    /// key there drops.
-    pub(in crate::editor) fn live_in(&self, buffer: BufferId) -> &[CanonicalKey] {
-        if self.started_outside(buffer) {
-            &[]
-        } else {
-            self.keys()
-        }
+    /// The sequence still pending for a key pressed in `buffer`: none with
+    /// no sequence, or with one that started in another buffer, which the
+    /// next key there drops.
+    pub(in crate::editor) fn live_in(&self, buffer: BufferId) -> Option<&KeySequence> {
+        self.sequence
+            .as_ref()
+            .filter(|seq| seq.buffer == buffer)
+            .map(|seq| &seq.keys)
     }
 
     /// Whether something is typed toward the next command a key pressed in
@@ -111,31 +99,6 @@ impl PendingInput {
             && (self.prefix.count.is_typed()
                 || self.prefix.register.is_some()
                 || self.sequence.is_some())
-    }
-
-    /// The pending keys, to show the user. A kitty one-shot Ctrl prefix,
-    /// stored as its bare key, has its CONTROL back; a Ctrl ignored inside a
-    /// Ctrl group is left out.
-    pub(in crate::editor) fn pressed(&self) -> impl Iterator<Item = CanonicalKey> + '_ {
-        let ctrl_extend = self.ctrl_extend();
-        self.keys().iter().enumerate().map(move |(i, &key)| {
-            if i == 0 && ctrl_extend {
-                key.with(Modifiers::CONTROL)
-            } else {
-                key
-            }
-        })
-    }
-
-    pub(in crate::editor) fn ctrl_extend(&self) -> bool {
-        self.sequence.as_ref().is_some_and(|seq| seq.ctrl_extend)
-    }
-
-    fn mark_ctrl_extend(&mut self) {
-        self.sequence
-            .as_mut()
-            .expect("a one-shot Ctrl key is pushed before it is marked")
-            .ctrl_extend = true;
     }
 
     pub(in crate::editor) fn count(&self) -> Count {
@@ -215,15 +178,10 @@ fn paste_over_selections(
 
 // ── Normal mode ───────────────────────────────────────────────────────────
 
-fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
+fn handle_normal(ed: &mut Editor, key: CanonicalKey) {
     let buffer = ed.focused_buffer_id();
     if ed.state.pending.started_outside(buffer) {
         ed.state.pending.clear();
-    }
-
-    // Ctrl may stay held after a Ctrl prefix.
-    if ctrl_ignored_after(ed.state.pending.keys()) {
-        key = key.without(Modifiers::CONTROL);
     }
 
     // ── Hard-reset on Esc ─────────────────────────────────────────────────
@@ -305,97 +263,16 @@ fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
         }
     }
 
-    // ── Stage 1: Ctrl-key normalisation + one-shot extend ────────────────
-    //
-    // Two categories of CONTROL keys:
-    // 1. Explicit Ctrl bindings (Ctrl-c, Ctrl-r, Ctrl-,, Ctrl-x, Ctrl-X):
-    //    have a dedicated trie entry, used as-is regardless of kitty mode.
-    // 2. Implicit Ctrl-motion (Ctrl-h/j/k/l/w/b, …): no explicit binding.
-    //    With kitty enabled, one-shot extend: strip CONTROL, look up the
-    //    bare key, dispatch extend=true. Without kitty it runs nothing:
-    //    legacy terminals can't reliably distinguish Ctrl-letter from
-    //    control codes.
-    //
-    // Detection: try the key as-is first; on NoMatch with CONTROL set,
-    // strip it and retry only if kitty is enabled.
-    //
-    // REPORT_ALTERNATE_KEYS (enabled at init) makes the terminal send the
-    // shifted character directly. The decoder swaps in the alternate
-    // keycode and strips SHIFT, so Ctrl-} arrives as Char('}') with just
-    // CONTROL, and stripping CONTROL gives the correct bare key,
-    // independent of layout.
-
-    // Trie walk + Ctrl normalisation in one pass.
-    //
-    // For Ctrl keys at the trie root, walk once to check for an explicit
-    // binding. If found, reuse that result directly (no second walk).
-    // If NoMatch, strip CONTROL and re-walk only on kitty terminals.
-    let (resolved, ctrl_extend) =
-        if key.modifiers().contains(Modifiers::CONTROL) && ed.state.pending.keys().is_empty() {
-            let explicit = ed.resolve_keys(BindMode::Normal, &[key]);
-            match explicit {
-                WalkResult::NoMatch if ed.kitty_enabled => {
-                    // Kitty mode: strip CONTROL, re-walk as extend. Only proceed if the
-                    // resolved command is extendable. This prevents e.g. Ctrl-u running
-                    // "undo" (not a motion) as a one-shot extend.
-                    let bare = key.without(Modifiers::all());
-                    ed.state.pending.push(bare, buffer);
-                    let resolved = ed.resolve_keys(BindMode::Normal, ed.state.pending.keys());
-                    let ctrl_extend = match &resolved {
-                        // Prefix key (g, m, z…): persist extend intent for the
-                        // remaining keys in the sequence. Extendability is
-                        // checked at Leaf resolution, not here.
-                        WalkResult::Interior => {
-                            ed.state.pending.mark_ctrl_extend();
-                            true
-                        }
-                        WalkResult::Leaf(binding) => {
-                            binding.extends(&ed.state.config.registry, ed.state.mode(), true)
-                        }
-                        WalkResult::NoMatch => false,
-                    };
-                    if !ctrl_extend {
-                        ed.state.pending.clear();
-                        return;
-                    }
-                    (resolved, true)
-                }
-                // Legacy: the key runs nothing and ends the input.
-                WalkResult::NoMatch => {
-                    ed.state.pending.clear();
-                    return;
-                }
-                // Explicit Ctrl-letter binding. Pressing Ctrl is not a
-                // request to extend here: only the binding's own
-                // force_extend (e.g. Ctrl-x → select-line) extends it, and
-                // Stage 2 applies that to every binding alike.
-                // Interior: the Ctrl-key starts a multi-key sequence (e.g.
-                // Ctrl-p → pane prefix); save it as pending so the
-                // follow-up keypress can complete the trie walk.
-                WalkResult::Leaf(_) => (explicit, false),
-                WalkResult::Interior => {
-                    ed.state.pending.push(key, buffer);
-                    (explicit, false)
-                }
-            }
-        } else {
-            let mode = follow_up_mode(ed.state.mode(), key);
-            ed.state.pending.push(key, buffer);
-            (
-                ed.resolve_keys(mode, ed.state.pending.keys()),
-                ed.state.pending.ctrl_extend(),
-            )
-        };
-
-    // ── Stage 2: Final extend merge ───────────────────────────────────────
-    //
-    // `KeymapCommand::extends` merges the editor's mode, the Ctrl path's one-shot
-    // extend (`ctrl_extend`) and the binding's own. `extend` is passed as a
-    // parameter; no mode transition occurs.
-    match resolved {
-        WalkResult::Leaf(binding) => {
+    let press = ed.state.config.press(
+        buffer,
+        ed.state.mode(),
+        ed.kitty_enabled,
+        ed.state.pending.live_in(buffer),
+        key,
+    );
+    match press {
+        Press::Run { binding, extend } => {
             let prefix = ed.state.pending.finish();
-            let extend = binding.extends(&ed.state.config.registry, ed.state.mode(), ctrl_extend);
             ed.run_keymap_command(
                 &binding.name,
                 CmdCtx {
@@ -405,11 +282,7 @@ fn handle_normal(ed: &mut Editor, mut key: CanonicalKey) {
                 },
             );
         }
-        WalkResult::Interior => {
-            // More keys needed. The pending sequence stays populated.
-        }
-        WalkResult::NoMatch => {
-            ed.state.pending.clear();
-        }
+        Press::Group(group) => ed.state.pending.enter(group, buffer),
+        Press::Nothing => ed.state.pending.clear(),
     }
 }

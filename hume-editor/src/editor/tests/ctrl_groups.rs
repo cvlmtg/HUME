@@ -1,5 +1,6 @@
-//! Ctrl held inside a group bound under a Ctrl key, such as `Ctrl-p`: the
-//! keys after the Ctrl key run what they run without Ctrl.
+//! Ctrl held inside a group opened with a Ctrl key: one bound with it, such
+//! as `Ctrl-p`, or the plain key's group as a one-shot extend, such as
+//! `Ctrl-g`. The keys after the Ctrl key run what they run without Ctrl.
 
 use super::*;
 use hume_core::BindMode;
@@ -109,12 +110,66 @@ fn ctrl_tells_keys_apart_in_a_group_bound_without_it() {
     }
 }
 
-/// `Ctrl-g` is the `g` group with a one-shot extend, not a group of its own.
+/// `Ctrl-g` is the `g` group with a one-shot extend.
 #[test]
-fn a_one_shot_extend_prefix_takes_no_ctrl_on_its_next_key() {
-    let mut ed = editor_from_kitty("ab-[c]>\n");
-    ed.feed_keys([key_ctrl('g'), key_ctrl('h')]);
-    assert_eq!(state(&ed), "ab-[c]>\n");
-    ed.feed_keys([key_ctrl('g'), key('h')]);
-    assert_eq!(state(&ed), "<[abc]-\n");
+fn ctrl_stays_held_through_a_one_shot_extend() {
+    for second in [key('e'), key_ctrl('e')] {
+        let mut ed = editor_from_kitty("-[a]>b\ncd\n");
+        ed.feed_keys([key_ctrl('g'), second]);
+        assert_eq!(state(&ed), "-[ab\ncd\n]>", "{second:?}");
+    }
+}
+
+#[test]
+fn ctrl_stays_held_through_a_nested_one_shot_group() {
+    let mut ed = editor_from_kitty("-[a]>bc\n");
+    bind_global(
+        &mut ed,
+        BindMode::Normal,
+        &[key('M'), key('a'), key('b')],
+        "move-right",
+    );
+    ed.feed_keys([key_ctrl('M'), key_ctrl('a'), key_ctrl('b')]);
+    assert_eq!(state(&ed), "-[ab]>c\n");
+}
+
+/// The keys are used up all the same: the `l` after them is a key of its
+/// own.
+#[test]
+fn a_one_shot_extend_runs_no_command_that_cannot_extend() {
+    for second in [key('q'), key_ctrl('q')] {
+        let mut ed = editor_from_kitty("-[a]>bc\n");
+        bind_global(&mut ed, BindMode::Normal, &[key('M'), key('q')], "delete");
+        ed.feed_keys([key_ctrl('M'), second]);
+        assert_eq!(state(&ed), "-[a]>bc\n", "{second:?}");
+        assert_eq!(ed.state.pending.keys(), [], "{second:?}");
+        ed.feed_key(key('l'));
+        assert_eq!(state(&ed), "a-[b]>c\n", "{second:?}");
+    }
+}
+
+/// `z z` centers the view on the cursor, which cannot extend.
+#[test]
+fn ctrl_z_then_z_leaves_the_view_where_it_is() {
+    let tall = format!("{}-[a]>\n{}", "a\n".repeat(20), "a\n".repeat(40));
+    for (keys, centers) in [
+        ([key('z'), key('z')], true),
+        ([key_ctrl('z'), key('z')], false),
+        ([key_ctrl('z'), key_ctrl('z')], false),
+    ] {
+        let mut ed = editor_from_kitty(&tall);
+        let top = ed.viewport().top();
+        ed.feed_keys(keys);
+        assert_eq!(ed.viewport().top() != top, centers, "{keys:?}");
+        assert_eq!(ed.state.pending.keys(), [], "{keys:?}");
+    }
+}
+
+/// Without the kitty protocol `Ctrl-g` opens no group: the `l` after it
+/// moves as a key of its own.
+#[test]
+fn an_unbound_ctrl_key_opens_no_group_without_kitty() {
+    let mut ed = editor_from("-[a]>bc\n");
+    ed.feed_keys([key_ctrl('g'), key('l')]);
+    assert_eq!(state(&ed), "a-[b]>c\n");
 }

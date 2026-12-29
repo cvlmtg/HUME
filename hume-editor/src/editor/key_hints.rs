@@ -7,7 +7,7 @@ use hume_engine::pipeline::ScreenLayout;
 use hume_ui::key_hints::{KeyHintRow, resolve_key_hints};
 
 use super::Editor;
-use super::keymap::{WalkResult, key_order};
+use super::keymap::{Press, key_order};
 use super::registry::MappableCommand;
 
 /// A key that can follow the pending ones, and what pressing it does.
@@ -34,22 +34,23 @@ impl Editor {
     /// a shorter binding or a higher keymap hides is left out.
     pub(in crate::editor) fn key_hints(&self) -> Vec<KeyHint> {
         let buffer = self.focused_buffer_id();
-        let pending = self.state.pending.live_in(buffer);
-        if !self.state.settings.key_hints || pending.is_empty() {
+        let Some(pending) = self.state.pending.live_in(buffer) else {
+            return Vec::new();
+        };
+        if !self.state.settings.key_hints {
             return Vec::new();
         }
-        let config = &self.state.config;
         let following =
-            config
-                .local_keymaps
-                .following_keys(&config.keymap, buffer, self.state.mode(), pending);
+            self.state
+                .config
+                .following(buffer, self.state.mode(), self.kitty_enabled, pending);
         let mut hints: Vec<KeyHint> = following
             .into_iter()
-            .filter_map(|(key, resolved)| {
-                let target = match resolved {
-                    WalkResult::Leaf(binding) => HintTarget::Command(binding.name),
-                    WalkResult::Interior => HintTarget::Group,
-                    WalkResult::NoMatch => return None,
+            .filter_map(|(key, press)| {
+                let target = match press {
+                    Press::Run { binding, .. } => HintTarget::Command(binding.name),
+                    Press::Group(_) => HintTarget::Group,
+                    Press::Nothing => return None,
                 };
                 Some(KeyHint {
                     name: hume_scripting::key_name(key),
@@ -65,10 +66,11 @@ impl Editor {
     /// row shows its command's [summary](MappableCommand::summary), the
     /// plugin of one not loaded yet, or why a key can't run the name; a
     /// further group shows `+…`. The title is the keys
-    /// [pressed so far](super::input_stack::base::PendingInput::pressed).
+    /// [pressed so far](super::keymap::KeySequence::pressed).
     pub(in crate::editor) fn sync_key_hints_view(&self, screen: &ScreenLayout) {
         let hints = self.key_hints();
-        let view = (!hints.is_empty()).then(|| {
+        let pending = self.state.pending.live_in(self.focused_buffer_id());
+        let view = pending.filter(|_| !hints.is_empty()).map(|pending| {
             let registry = &self.state.config.registry;
             let rows: Vec<KeyHintRow> = hints
                 .into_iter()
@@ -83,7 +85,7 @@ impl Editor {
                 })
                 .collect();
             resolve_key_hints(
-                &hume_scripting::key_sequence_name(self.state.pending.pressed()),
+                &hume_scripting::key_sequence_name(pending.pressed()),
                 &rows,
                 screen.area_above_statusline(),
                 self.state.settings.popup_border,

@@ -291,7 +291,7 @@ fn confirm_does_not_open_mid_pending_key_sequence() {
     let (mut ed, tmp) = editor_with_file("-[h]>ello\n", "hello\n");
     let bid = ed.focused_buffer_id();
     rewrite_externally(&tmp, "hello, externally changed!\n");
-    ed.state.pending.push(key('g'), bid);
+    ed.handle_key(key('g'));
 
     ed.check_buffer_disk_state(bid, DiskCheckTrigger::Ambient);
 

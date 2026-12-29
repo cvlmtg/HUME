@@ -39,7 +39,7 @@ fn kitty_ctrl_k_extends_up() {
 
 /// Ctrl-w extends to the next word in kitty mode.
 /// Ctrl-w has no explicit trie binding; the strip-CONTROL fallback resolves it
-/// to bare 'w' → select-next-word with ctrl_extend=true.
+/// to bare 'w' → select-next-word as a one-shot extend.
 #[test]
 fn kitty_ctrl_w_extends_next_word() {
     let mut ed = editor_from_kitty("-[h]>ello world\n");
@@ -376,22 +376,6 @@ fn kitty_ctrl_g_then_click_drops_one_shot_extend() {
     ed.handle_input(mouse_left_down(1, 0));
     ed.handle_key(key('l'));
     assert_eq!(state(&ed), "he-[l]>lo\n");
-}
-
-/// Ctrl-z z must NOT extend: view-cursor-center is not extendable.
-/// The flag is persisted at the Interior node but rejected at Leaf resolution.
-#[test]
-fn kitty_ctrl_z_z_does_not_extend() {
-    let mut ed = editor_from_kitty("-[h]>ello\n");
-    ed.handle_key(key_ctrl('z'));
-    ed.handle_key(key('z'));
-    // Selection must stay collapsed.
-    let sel = ed.current_view().primary();
-    assert_eq!(
-        sel.anchor().offset(),
-        sel.head().offset(),
-        "Ctrl-z z must not extend"
-    );
 }
 
 /// Esc after Ctrl-g must drop the one-shot extend so the next keypress

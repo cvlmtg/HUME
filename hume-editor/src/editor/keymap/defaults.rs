@@ -297,11 +297,8 @@ pub(super) fn default_normal_keymap() -> KeyTrie {
     // (below) is a graceful bonus on top of that model, not the model itself.
     //
     // NOTE: Ctrl-h/j/k/l/w/b (kitty one-shot extend) are NOT bound in the trie.
-    // The dispatcher normalises them: strips CONTROL and passes extend=true to
-    // run_keymap_command when kitty_enabled is true. Commands without an
-    // extend variant in the registry are suppressed (no-op). In legacy mode
-    // these are a silent no-op.
-    // See `handle_normal` in `input_stack/base.rs` for the normalisation logic.
+    // `ConfigState::press` (`press.rs`) reads a Ctrl key with no binding as
+    // the plain key, extending, on a terminal with the kitty protocol.
     // Ctrl-w is a kitty one-shot extend for `select-next-word`. The pane prefix is Ctrl-p.
 
     // ── Word motion ───────────────────────────────────────────────────────────

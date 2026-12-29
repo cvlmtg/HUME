@@ -5,11 +5,13 @@
 //! `g <key>`). Every keymap holds one layer of bindings per `ConfigOrigin`,
 //! the compiled defaults in the bundled one, and the highest layer that knows
 //! a sequence decides it. The global [`Keymap`] holds the editor-wide
-//! bindings, and [`LocalKeymaps`] the named keymaps attached to buffers. Key
-//! handlers look keys up through `Editor::resolve_keys`; the Normal-mode
-//! handler in `input_stack/base.rs` accumulates a count prefix and runs
-//! commands through [`crate::editor::registry::CommandRegistry`]. A command
-//! that takes a character (f/t/F/T/r) reads it from the next key itself.
+//! bindings, and [`LocalKeymaps`] the named keymaps attached to buffers. The
+//! Insert and command-line handlers look a key up through
+//! `Editor::resolve_keys`. The Normal-mode handler in `input_stack/base.rs`
+//! accumulates a count prefix and asks `ConfigState::press` (`press.rs`)
+//! what each key does, then runs commands through
+//! [`crate::editor::registry::CommandRegistry`]. A command that takes a
+//! character (f/t/F/T/r) reads it from the next key itself.
 //!
 //! Only base command names are stored; Extend mode is a `MotionMode` parameter
 //! chosen at dispatch time. Each keymap's sparse `extend` trie holds overrides
@@ -20,12 +22,14 @@
 #[macro_use]
 mod defaults;
 mod local;
+mod press;
 use defaults::{default_extend_keymap, default_insert_keymap, default_normal_keymap};
 
 use hume_scripting::CanonicalKey;
 #[cfg(test)]
 pub(in crate::editor) use local::RESOLVED;
 pub(in crate::editor) use local::{BoundSequence, LocalKeymaps, UnknownKeymap};
+pub(in crate::editor) use press::{GroupKey, KeySequence, Press};
 
 use hume_core::{BindMode, ByOrigin, ConfigOrigin};
 use hume_engine::types::EditorMode;
@@ -45,8 +49,8 @@ pub(in crate::editor) fn bind_mode(mode: EditorMode) -> BindMode {
     }
 }
 
-/// The keymap mode a key is looked up in once it is not a Ctrl key starting
-/// a sequence: [`bind_mode`], except that a Ctrl key never takes an Extend
+/// The keymap mode `key` is looked up in with the editor in `mode`:
+/// [`bind_mode`], except that a key looked up with Ctrl never takes an Extend
 /// override.
 pub(in crate::editor) fn follow_up_mode(mode: EditorMode, key: CanonicalKey) -> BindMode {
     if key.modifiers().contains(Modifiers::CONTROL) {
