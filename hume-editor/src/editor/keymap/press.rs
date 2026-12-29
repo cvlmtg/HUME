@@ -53,23 +53,12 @@ pub(in crate::editor) struct BoundSequence {
     pub(in crate::editor) extend: bool,
 }
 
-/// The keymap mode a Normal-mode key press is looked up in with the editor
-/// in `mode`: Extend mode's overrides apply in Extend mode.
+/// The keymap mode a key press is looked up in with the editor in `mode`:
+/// Extend mode's overrides apply in Extend mode.
 fn bind_mode(mode: EditorMode) -> BindMode {
     match mode {
         EditorMode::Extend => BindMode::Extend,
         _ => BindMode::Normal,
-    }
-}
-
-/// The keymap mode `key` is looked up in with the editor in `mode`:
-/// [`bind_mode`], except that a key looked up with Ctrl never takes an Extend
-/// override.
-fn lookup_mode(mode: EditorMode, key: CanonicalKey) -> BindMode {
-    if key.modifiers().contains(Modifiers::CONTROL) {
-        BindMode::Normal
-    } else {
-        bind_mode(mode)
     }
 }
 
@@ -121,11 +110,10 @@ impl ConfigState {
         } else {
             key
         };
-        let bind = lookup_mode(mode, key);
+        let bind = bind_mode(mode);
         let resolved = self.look_up(buffer, bind, &mut sequence, key);
         // Without the protocol a terminal sends some Ctrl keys as Tab, Enter
         // or Backspace, so a plain key's binding must not answer to them.
-        // The plain key is looked up in the Ctrl key's keymap mode.
         if kitty
             && sequence.keys.is_empty()
             && key.modifiers().contains(Modifiers::CONTROL)
@@ -148,14 +136,15 @@ impl ConfigState {
         pending: &KeySequence,
     ) -> Vec<(CanonicalKey, Press)> {
         let ignores_ctrl = pending.ignores_ctrl();
+        let bind = bind_mode(mode);
         let mut sequence = pending.clone();
         self.local_keymaps
-            .child_keys(&self.keymap, buffer, bind_mode(mode), &pending.keys)
+            .child_keys(&self.keymap, buffer, bind, &pending.keys)
             .into_iter()
             // No press reaches a key bound with a Ctrl the sequence ignores.
             .filter(|key| !(ignores_ctrl && key.modifiers().contains(Modifiers::CONTROL)))
             .filter_map(|key| {
-                let resolved = self.look_up(buffer, lookup_mode(mode, key), &mut sequence, key);
+                let resolved = self.look_up(buffer, bind, &mut sequence, key);
                 let press = self.read(resolved, key, mode, pending.one_shot)?;
                 Some((key, press))
             })

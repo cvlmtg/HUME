@@ -143,6 +143,23 @@ fn extend_mode_lists_an_override_in_place_of_the_normal_command() {
 }
 
 #[test]
+fn extend_mode_lists_a_ctrl_key_bound_there() {
+    let mut ed = editor_from("-[a]>bc\n");
+    bind_global(
+        &mut ed,
+        BindMode::Extend,
+        &[key('M'), key_ctrl('f')],
+        "move-left",
+    );
+    ed.feed_key(key('e'));
+    ed.feed_key(key('M'));
+    assert_eq!(
+        listed(&ed),
+        pairs(&[("ctrl-f", "move-left"), ("M", "select-uppercase-word")])
+    );
+}
+
+#[test]
 fn nothing_is_listed_without_a_pending_prefix() {
     let mut ed = editor_from("-[a]>bc\n");
     assert_eq!(listed(&ed), []);

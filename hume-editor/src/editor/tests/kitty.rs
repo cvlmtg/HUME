@@ -498,6 +498,22 @@ fn extend_mode_ctrl_d_extends() {
     );
 }
 
+/// `l` bound in `'extend` to `move-left` does there what `h` does.
+#[test]
+fn a_one_shot_ctrl_key_takes_an_extend_binding_in_extend_mode() {
+    for pressed in [key('l'), key_ctrl('l')] {
+        let mut ed = editor_from_kitty("a-[b]>c\n");
+        bind_global(
+            &mut ed,
+            hume_core::BindMode::Extend,
+            &[key('l')],
+            "move-left",
+        );
+        ed.feed_keys([key('e'), pressed]);
+        assert_eq!(state(&ed), "<[ab]-c\n", "{pressed:?}");
+    }
+}
+
 // ── Insert mode — modified letters ─────────────────────────────────────────
 
 /// An unbound letter held with any modifier but Shift types nothing; with

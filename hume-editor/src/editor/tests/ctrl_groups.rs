@@ -90,6 +90,20 @@ fn an_extend_override_runs_with_ctrl_held() {
 }
 
 #[test]
+fn a_ctrl_key_bound_in_extend_runs_in_extend_mode() {
+    for keys in [vec![key_ctrl('y')], vec![key('z'), key_ctrl('f')]] {
+        for kitty in [false, true] {
+            let mut ed = editor_from("a-[b]>c\n");
+            ed.set_kitty_support(kitty);
+            bind_global(&mut ed, BindMode::Extend, &keys, "move-left");
+            ed.feed_key(key('e'));
+            ed.feed_keys(keys.iter().copied());
+            assert_eq!(state(&ed), "<[ab]-c\n", "{keys:?}, kitty: {kitty}");
+        }
+    }
+}
+
+#[test]
 fn ctrl_tells_keys_apart_in_a_group_bound_without_it() {
     for (second, expected) in [(key('f'), "a-[b]>c\n"), (key_ctrl('f'), "ab-[c]>\n")] {
         let mut ed = editor_from("a-[b]>c\n");
