@@ -1,7 +1,9 @@
 //! `buffer-write` and `buffer-write-all`: the editor commands a key or a
 //! script's `call!` saves with.
 
-use super::before_save::{dirty_editor, on_disk, traces, two_dirty_buffers, type_edit};
+use super::before_save::{
+    RELEASE_HANDLER, dirty_editor, on_disk, traces, two_dirty_buffers, type_edit, type_held_write,
+};
 use super::*;
 use hume_core::BindMode;
 use hume_scripting::host::CommandDispatch;
@@ -13,11 +15,11 @@ fn press_bound(ed: &mut Editor, command: &str) {
     ed.feed_event(key_ctrl('s'));
 }
 
-/// What `(call! "buffer-write" pane)` yields.
-fn call_buffer_write(ed: &mut Editor, pane: hume_core::PaneRef) -> bool {
+/// What `(call! command pane)` yields.
+fn call_command(ed: &mut Editor, command: &str, pane: hume_core::PaneRef) -> bool {
     live_host!(ed)
-        .run_command_sync("buffer-write", pane, NativeCall::default())
-        .expect("buffer-write runs through a pane showing its buffer")
+        .run_command_sync(command, pane, NativeCall::default())
+        .expect("the command runs through a pane showing its buffer")
 }
 
 const SYNC_HANDLER: &str = r#"
@@ -27,12 +29,6 @@ const SYNC_HANDLER: &str = r#"
 
 const TRACE_HANDLER: &str = r#"
 (register-hook! 'on-before-buffer-save (lambda (buffer) (log! 'trace "before")))
-"#;
-
-const HELD_HANDLER: &str = r#"
-(define held-done #f)
-(register-hook! 'on-before-buffer-save (lambda (pane done) (set! held-done done)))
-(define-typed-command! "finish" "" (lambda () (held-done)))
 "#;
 
 #[test]
@@ -58,7 +54,7 @@ fn a_call_through_another_pane_saves_that_panes_buffer() {
     type_edit(&mut ed);
     assert_ne!(ed.view.focused_pane(), pane_a.pane(), "setup");
 
-    assert!(call_buffer_write(&mut ed, pane_a));
+    assert!(call_command(&mut ed, "buffer-write", pane_a));
     ed.settle();
 
     assert_eq!(on_disk(&file_a), "ab\n");
@@ -70,7 +66,7 @@ fn a_buffer_with_no_file_is_refused() {
     let mut ed = editor_from("-[a]>b\n");
     let pane = focused_pane(&ed);
 
-    assert!(!call_buffer_write(&mut ed, pane));
+    assert!(!call_command(&mut ed, "buffer-write", pane));
 
     assert_eq!(status(&ed), "no file name");
 }
@@ -82,7 +78,7 @@ fn a_locked_buffer_is_refused() {
     ed.execute_typed("ro", None).unwrap();
     let pane = focused_pane(&ed);
 
-    assert!(!call_buffer_write(&mut ed, pane));
+    assert!(!call_command(&mut ed, "buffer-write", pane));
     ed.settle();
 
     assert_eq!(status(&ed), read_only_refusal(&ed));
@@ -92,12 +88,12 @@ fn a_locked_buffer_is_refused() {
 #[test]
 fn a_second_write_while_handlers_hold_the_first_is_refused() {
     let (mut ed, file, dir) = dirty_editor();
-    run(&mut ed, dir.path(), HELD_HANDLER);
+    run(&mut ed, dir.path(), RELEASE_HANDLER);
     let pane = focused_pane(&ed);
 
-    assert!(call_buffer_write(&mut ed, pane));
+    assert!(call_command(&mut ed, "buffer-write", pane));
     ed.settle();
-    assert!(!call_buffer_write(&mut ed, pane));
+    assert!(!call_command(&mut ed, "buffer-write", pane));
     ed.settle();
 
     assert_eq!(status(&ed), "save in progress");
@@ -131,12 +127,12 @@ fn a_before_save_handlers_edit_lands_in_the_written_file() {
 #[test]
 fn a_handler_taking_done_holds_the_write() {
     let (mut ed, file, dir) = dirty_editor();
-    run(&mut ed, dir.path(), HELD_HANDLER);
+    run(&mut ed, dir.path(), RELEASE_HANDLER);
 
     press_bound(&mut ed, "buffer-write");
     assert_eq!(on_disk(&file), "zz\n", "the write waits for done");
 
-    type_cmd(&mut ed, ":finish");
+    type_cmd(&mut ed, ":release");
     ed.settle();
     assert_eq!(on_disk(&file), "ab\n");
 }
@@ -177,17 +173,6 @@ fn buffer_write_all_raises_the_event_for_each_file_it_writes() {
     assert_eq!(on_disk(&file_b), "xyy\n");
 }
 
-const NEVER_DONE_HANDLER: &str =
-    r#"(register-hook! 'on-before-buffer-save (lambda (pane done) (if #f #f)))"#;
-
-/// Types `:w` under a handler that holds it until the timeout. The write is
-/// still parked when this returns.
-fn type_held_write(ed: &mut Editor, dir: &std::path::Path) {
-    run(ed, dir, NEVER_DONE_HANDLER);
-    type_cmd(ed, ":set global hook-before-save-timeout-ms=1");
-    type_cmd(ed, ":w");
-}
-
 fn key_bound_in_insert(ed: &mut Editor, _dir: &std::path::Path) {
     bind_global(ed, BindMode::Insert, &[key_ctrl('s')], "buffer-write");
     ed.feed_events([key('i'), key('x'), key_ctrl('s')]);
@@ -196,9 +181,7 @@ fn key_bound_in_insert(ed: &mut Editor, _dir: &std::path::Path) {
 fn write_all_called_in_insert(ed: &mut Editor, _dir: &std::path::Path) {
     ed.feed_events([key('i'), key('x')]);
     let pane = focused_pane(ed);
-    live_host!(ed)
-        .run_command_sync("buffer-write-all", pane, NativeCall::default())
-        .expect("buffer-write-all runs through the focused pane");
+    assert!(call_command(ed, "buffer-write-all", pane));
     ed.settle();
 }
 

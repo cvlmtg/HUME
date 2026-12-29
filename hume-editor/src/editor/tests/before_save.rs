@@ -81,14 +81,8 @@ fn timeout_counts_from_when_the_handlers_are_raised() {
 #[test]
 fn write_proceeds_when_a_handler_never_calls_done() {
     let (mut ed, file, dir) = dirty_editor();
-    run(
-        &mut ed,
-        dir.path(),
-        r#"(register-hook! 'on-before-buffer-save (lambda (pane done) (if #f #f)))"#,
-    );
-    type_cmd(&mut ed, ":set global hook-before-save-timeout-ms=1");
 
-    type_cmd(&mut ed, ":w");
+    type_held_write(&mut ed, dir.path());
     ed.settle();
     assert_eq!(on_disk(&file), "zz\n");
 
@@ -257,11 +251,23 @@ pub(in crate::editor::tests) fn warning_texts(ed: &Editor) -> Vec<String> {
         .collect()
 }
 
+/// Types `:w` under a handler that holds it until the timeout. The write is
+/// still parked when this returns.
+pub(in crate::editor::tests) fn type_held_write(ed: &mut Editor, dir: &std::path::Path) {
+    run(
+        ed,
+        dir,
+        r#"(register-hook! 'on-before-buffer-save (lambda (pane done) (if #f #f)))"#,
+    );
+    type_cmd(ed, ":set global hook-before-save-timeout-ms=1");
+    type_cmd(ed, ":w");
+}
+
 pub(in crate::editor::tests) fn warnings(ed: &Editor) -> usize {
     warning_texts(ed).len()
 }
 
-const RELEASE_HANDLER: &str = r#"
+pub(in crate::editor::tests) const RELEASE_HANDLER: &str = r#"
 (define held-done #f)
 (register-hook! 'on-before-buffer-save (lambda (pane done) (set! held-done done)))
 (define-typed-command! "release" "" (lambda () (held-done)))

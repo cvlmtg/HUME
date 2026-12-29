@@ -339,13 +339,9 @@ pub(in crate::editor) fn record_open_edits(
     let sels = stores.panes.seeded(pane, buffer).selections().clone();
     match stores.insert_at_mut(pane, buffer) {
         Some(insert) => {
-            let fresh = buffers
-                .get(buffer)
-                .begin_edit_group(sels.clone(), sels.clone());
+            let fresh = buffers.get(buffer).begin_edit_group(sels.clone(), sels);
             let recorded = std::mem::replace(insert.group_mut(), fresh);
-            buffers
-                .get_mut(buffer)
-                .commit_edit_group(recorded, sels, pane);
+            commit_group(buffers, stores.panes, pane, buffer, recorded);
         }
         None => commit_paste_group(buffers, stores.panes, stores.session),
     }

@@ -52,7 +52,7 @@ struct WriteBatch {
     read_only: Vec<BufferId>,
 }
 
-pub(super) const SAVE_IN_PROGRESS: &str = "save in progress";
+const SAVE_IN_PROGRESS: &str = "save in progress";
 
 /// The holds a parked write waits on.
 enum Holds {
@@ -69,7 +69,8 @@ enum Holds {
 
 /// A write waiting for its buffer's `on-before-buffer-save` handlers.
 pub(super) struct PendingWrite {
-    /// Save-as target; `None` writes the buffer's own file.
+    /// The path the write command named; `None` writes the buffer's own
+    /// file.
     arg: Option<String>,
     /// The pane the write command ran in; the event names it while it shows
     /// the buffer.
@@ -163,11 +164,9 @@ impl PendingWrites {
 
     /// The requester of `bid`'s write if its event is still to be raised.
     fn unraised_requester(&self, bid: BufferId) -> Option<PaneId> {
-        self.writes
-            .iter()
-            .find(|(parked, _)| *parked == bid)
-            .filter(|(_, write)| matches!(write.holds, Holds::NotRaised))
-            .map(|(_, write)| write.requester)
+        self.get(bid)
+            .filter(|write| matches!(write.holds, Holds::NotRaised))
+            .map(|write| write.requester)
     }
 
     /// Opens `holds` on `bid`'s write, one per handler taking `done`, with
@@ -323,9 +322,6 @@ impl EditorState {
                 _ => {}
             }
         }
-        if savable.is_empty() && in_progress.is_empty() && read_only.is_empty() {
-            return savable;
-        }
         let batch = self.pending_writes.open_batch(read_only, in_progress);
         for &bid in &savable {
             let write = PendingWrite::unraised(requester, None, force, AfterWrite::Batch(batch));
@@ -336,16 +332,16 @@ impl EditorState {
 }
 
 impl Editor {
-    /// Writes `bid` now, or once its `on-before-buffer-save` handlers are
-    /// done. `pane` is the pane the write command ran in.
+    /// Writes the buffer of `pane`, the pane the write command ran in, now
+    /// or once its `on-before-buffer-save` handlers are done.
     pub(super) fn request_write(
         &mut self,
-        bid: BufferId,
         pane: FocusedPane,
         arg: Option<&str>,
         force: bool,
         after: AfterWrite,
     ) -> Result<(), CommandError> {
+        let bid = pane.bid(&self.view);
         self.state.park_write(bid, pane.pid(), arg, force, after)?;
         self.commit_unheld_write(bid).map(drop)
     }

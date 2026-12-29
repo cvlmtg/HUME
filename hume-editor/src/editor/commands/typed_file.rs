@@ -143,7 +143,7 @@ pub(in crate::editor) fn typed_write(
     arg: Option<&str>,
     force: bool,
 ) -> Result<(), CommandError> {
-    ed.request_write(fp.bid(&ed.view), fp, arg, force, AfterWrite::Nothing)
+    ed.request_write(fp, arg, force, AfterWrite::Nothing)
 }
 
 pub(in crate::editor) fn typed_write_quit(
@@ -153,11 +153,17 @@ pub(in crate::editor) fn typed_write_quit(
     force: bool,
 ) -> Result<(), CommandError> {
     let quit = AfterWrite::Quit(fp.handle(&ed.view));
-    ed.request_write(fp.bid(&ed.view), fp, arg, force, quit)
+    ed.request_write(fp, arg, force, quit)
 }
 
 /// Writes `bid`, then carries out `after`: the commit step of a parked
 /// write.
+///
+/// A failed write never quits, so its buffer keeps its changes; after a
+/// successful write, `force` reaches the quit as `:q!`'s does. A quit whose
+/// pane is not the focused pane showing `bid` any more (the write was parked
+/// while focus moved) is cancelled: the write still happened. A `:wa` write
+/// is recorded in its batch, and a hard failure ends the batch.
 pub(in crate::editor) fn write_and_continue(
     ed: &mut Editor,
     bid: BufferId,
@@ -166,23 +172,6 @@ pub(in crate::editor) fn write_and_continue(
     after: AfterWrite,
 ) -> Result<(), CommandError> {
     let written = write_file(ed, bid, arg, force);
-    conclude_write(ed, bid, written, force, after)
-}
-
-/// Carries out `after` for a write attempt that ended in `written`.
-///
-/// A failed write never quits, so its buffer keeps its changes; after a
-/// successful write, `force` reaches the quit as `:q!`'s does. A quit whose
-/// pane is not the focused pane showing `bid` any more (the write was parked
-/// while focus moved) is cancelled: the write still happened. A `:wa` write
-/// is recorded in its batch, and a hard failure ends the batch.
-pub(in crate::editor) fn conclude_write(
-    ed: &mut Editor,
-    bid: BufferId,
-    written: Result<(), WriteError>,
-    force: bool,
-    after: AfterWrite,
-) -> Result<(), CommandError> {
     let handle = match after {
         AfterWrite::Nothing => return written.map_err(Into::into),
         AfterWrite::Batch(batch) => return ed.record_batch_write(batch, bid, written),
