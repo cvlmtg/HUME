@@ -20,7 +20,7 @@ The `lsp-` options apply to every language server. `core:lsp` takes its own opti
 
 | Option | Type | Default | Effect |
 |--------|------|---------|-------------|
-| `clipboard-joins-ring` | `always` \| `paste` \| `never` | `always` | When text copied in another application joins the kill ring. Values are listed under this table. See [Smart paste](../copy-and-paste.md#smart-paste) |
+| `clipboard-joins-ring` | `always` \| `paste` \| `never` | `always` | When text copied in another application joins the kill ring. See [`clipboard-joins-ring` values](#clipboard-joins-ring-values) and [Smart paste](../copy-and-paste.md#smart-paste) |
 | `command-completion` | `common-prefix` \| `first-candidate` | `common-prefix` | What the first `Tab` at the `:` or `\|` prompt does when several candidates match. `common-prefix` completes their longest shared text without picking one, so the next `Tab` picks the first. `first-candidate` fills in the first candidate at once. On a `:` command name, where the prompt already lists the matching commands as you type, the first `Tab` always fills in the first one |
 | `completion-docs` | bool | `true` | Show the highlighted completion's details and documentation in a box beside the completion menu. When off, or when the box doesn't fit beside the menu, the details show in the menu instead. |
 | `hook-before-save-timeout-ms` | integer ≥ 1 | `1000` | How long a save waits for `on-before-buffer-save` handlers before writing the file anyway |
@@ -47,7 +47,7 @@ The `lsp-` options apply to every language server. `core:lsp` takes its own opti
 | `session-directory` | path | `""` | Where saved sessions are kept (see [Saved sessions](../files-and-buffers.md#saved-sessions)). Empty means `sessions` in HUME's state directory. Otherwise an absolute path, which may start with `~` |
 | `session-persist` | bool | `false` | Starting HUME with no files brings back the session last saved for `session-root`, and quitting saves it. See [Saved sessions](../files-and-buffers.md#saved-sessions) |
 | `session-root` | path | the directory HUME started in | The directory a session belongs to; `:cd` doesn't change it. An absolute path, which may start with `~`. See [Saved sessions](../files-and-buffers.md#saved-sessions) |
-| `shell` | word list | `sh -c` | The program and leading arguments that run a shell command typed after `\|`, which is passed as the last argument. How to set it is listed under this table |
+| `shell` | word list | `sh -c` | The program and leading arguments that run a shell command typed after `\|`, which is passed as the last argument. See [Setting `shell`](#setting-shell) |
 | `statusline` | `left` \| `center` \| `right` | see [Statusline](#statusline) | Three `\|`-separated sections of comma-separated element names. Set it with `configure-statusline!`. From Scheme, `get-option` returns it as a hashmap of `'left`, `'center` and `'right`, each a list of element names, and `set-option!` takes such a hashmap |
 | `statusline-mode-colors` | bool | `true` | Tint the whole statusline with the current mode's color; off shows the [theme](../themes.md)'s base `ui.statusline` color in every mode |
 | `syntax-highlight-max-bytes` | integer ≥ 1 | `1048576` | Files larger than this many bytes are not highlighted |
@@ -57,18 +57,18 @@ The `lsp-` options apply to every language server. `core:lsp` takes its own opti
 | `undo-levels` | integer | `0` | Max undo states kept per buffer; `0` means unlimited. Past the limit, new edits drop the oldest states, including whole abandoned branches |
 | `word-jump-labels` | `first-letter` \| `two-letter` | `first-letter` | How `goto-word` (`g w`) and `add-selection-at-word` (`g W`) let you pick a word. `first-letter` marks the first character of every word and waits for you to type one, then shows a one-character label over each word that starts with it when there are several. `two-letter` shows a two-letter label over every word on screen. See [Jump to a word on screen](../moving-around.md#jump-to-a-word-on-screen) |
 
-::: details `clipboard-joins-ring` values
+### `clipboard-joins-ring` values
+
 - `always`: copied text joins the kill ring at your next `p`, `d`, `c` or `y`.
 - `paste`: only at your next `p`.
 - `never`: it stays on the clipboard, where `"cp` still pastes it.
-:::
 
-::: details Setting `shell`
+### Setting `shell`
+
 - With `:set`, separate words with spaces and double-quote a word that contains spaces.
 - From Scheme, pass a list of strings: `(set-option! "shell" '("fish" "-c"))`.
 
 `Tab` on the `|` prompt follows this shell's quoting (see [Shell commands](../editing.md#shell-commands)).
-:::
 
 ## Buffer options
 
@@ -93,7 +93,7 @@ For one buffer, a value you set by hand, with `:set buffer` or a command you run
 | `file-reload-prompt` | bool | `true` | Prompt to reload when the current buffer's file changes on disk. `false` only warns; reload manually with `:e!` |
 | `gutter-folds` | bool | `true` | Show a caret beside each line a fold starts on, `▾` while open and `▸` while closed, for languages whose grammar has foldable regions. See [Folding](../syntax-highlighting.md#folding) |
 | `gutter-line-numbers` | `absolute` \| `relative` \| `hybrid` | `hybrid` | Line number display in the gutter |
-| `gutter-signs` | `always[:N]` \| `auto[:N]` | `always` | Gutter column for plugin-supplied signs (diagnostics, git changes, etc). Values are listed under this table |
+| `gutter-signs` | `always[:N]` \| `auto[:N]` | `always` | Gutter column for plugin-supplied signs (diagnostics, git changes, etc). See [`gutter-signs` values](#gutter-signs-values) |
 | `indent-guides` | bool | `true` | Draw vertical guides at each indentation level |
 | `indent-smart` | bool | `true` | Enter, `o` and `O` indent a new line from the language's syntax, or copy the current line's indent when the language has no grammar. A closing token such as `}` typed on that new line moves it back to its block's indent. `false`: new lines start at the left margin, except a line that continues a comment, and nothing moves back as you type |
 | `indent-style` | `hard` \| `soft` | `soft` | What `Tab` inserts: `hard` = literal `\t`; `soft` = spaces to next tab stop |
@@ -108,25 +108,26 @@ For one buffer, a value you set by hand, with `:set buffer` or a command you run
 | `whitespace-newline` | `none` \| `all` | `none` | When to render newline indicators |
 | `whitespace-space` | `none` \| `all` \| `trailing` | `none` | When to render space indicators. Also reveals invisible Unicode spaces (non-breaking and ideographic) with a distinct `⍽` marker |
 | `whitespace-tab` | `none` \| `all` \| `trailing` | `none` | When to render tab indicators |
-| `word-chars` | string | `""` | Extra characters counted as part of a word, e.g. `-` makes `foo-bar` one word instead of three. Set it per language in a [language script](../configuration.md#language-scripts). Everything it affects is listed under this table |
-| `word-selects-whitespace` | `off` \| `before` \| `after` | `before` | Which whitespace `w`/`W`/`b`/`B`, `m m`/`M M` and `m a w`/`m a W` add to the word they select. Listed under this table |
+| `word-chars` | string | `""` | Extra characters counted as part of a word, e.g. `-` makes `foo-bar` one word instead of three. Set it per language in a [language script](../configuration.md#language-scripts). See [What `word-chars` affects](#what-word-chars-affects) |
+| `word-selects-whitespace` | `off` \| `before` \| `after` | `before` | Which whitespace `w`/`W`/`b`/`B`, `m m`/`M M` and `m a w`/`m a W` add to the word they select. See [What `word-selects-whitespace` selects](#what-word-selects-whitespace-selects) |
 | `wrap-mode` | `none` \| `soft[:N]` \| `word[:N]` \| `indent[:N]` | `indent` | Line wrapping. `N` is the wrap column (`0` or omitted = pane content width). `:set pane wrap-mode=<value>` also pins one pane above the buffer/global setting; see [Text wrap](#text-wrap) |
 
-::: details `gutter-signs` values
+### `gutter-signs` values
+
 - Bare `always`/`auto` gives one column per registered sign source. A source claims its column when the plugin registers it, so the width doesn't change as signs come and go.
 - `:N` fixes the width at N columns (1–127) instead, hiding lower-priority sources that don't fit.
 - `auto` also collapses to zero width when no signs are visible.
-:::
 
-::: details What `word-selects-whitespace` selects
+### What `word-selects-whitespace` selects
+
 - `before`: the whitespace before the word, or after it when none precedes it (the first word of a line, or a word right after punctuation).
 - `after`: the whitespace after the word, up to the end of the line, or before it when none follows (the last word of a line, or a word right before punctuation).
 - `off`: the bare word; `m a w`/`m a W` then select the same as `m i w`/`m i W`.
 
 Neither `before` nor `after` ever selects a line's indentation.
-:::
 
-::: details What `word-chars` affects
+### What `word-chars` affects
+
 The characters count as part of a word for `w`/`b`, `m m`, `m i w`/`m a w`, the `select-word-nearest-on-line` command, `Ctrl-w`, and `*`. They also affect:
 
 - quote auto-pairing (`'`, `"`, `` ` ``, not bracket pairs)
@@ -136,7 +137,6 @@ The characters count as part of a word for `w`/`b`, `m m`, `m i w`/`m a w`, the 
 - whether `Ctrl-a`/`Ctrl-s` read a `-` as a minus sign
 
 They don't affect `W`/`B`/`M M`, which already treat punctuation as part of an uppercase word. Whitespace and newline characters are rejected.
-:::
 
 Characters the terminal cannot show (control characters, and invisible ones such as a zero-width space or a bidirectional override) always display as their codepoint (`<200b>`), whatever the options above say. They are styled with the [theme](../themes.md#scopes-hume-adds)'s `ui.virtual.invisible` scope. You can't hide them as you can whitespace.
 
