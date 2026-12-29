@@ -32,11 +32,10 @@ pub(in crate::editor) use local::{LocalKeymaps, UnknownKeymap};
 pub(in crate::editor) use press::{BoundSequence, GroupKey, KeySequence, Press};
 
 use hume_core::{BindMode, ByOrigin, ConfigOrigin};
-use hume_engine::types::EditorMode;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::rc::Rc;
 
-use crate::editor::registry::{CommandRegistry, MappableCommand};
+use crate::editor::registry::CommandRegistry;
 
 /// The order keys are listed in: by their `bind-key!` spelling with case
 /// ignored, then, for two spellings that differ only in case, the one with
@@ -78,22 +77,6 @@ pub(super) enum WalkResult {
     /// sequence or a prefix of it, or bound a shorter one as a leaf, so no
     /// binding looked up after it applies.
     NoMatch,
-}
-
-impl KeymapCommand {
-    /// Whether pressing this binding's keys with the editor in `mode` runs
-    /// `cmd`, the command it names, extending: in Extend mode, whichever of
-    /// that mode's keymaps holds the binding, as a one-shot Ctrl extend
-    /// (`one_shot`), or where the binding always extends, for a command that
-    /// can extend.
-    pub(in crate::editor) fn extends(
-        &self,
-        cmd: &MappableCommand,
-        mode: EditorMode,
-        one_shot: bool,
-    ) -> bool {
-        (mode == EditorMode::Extend || one_shot || self.force_extend) && cmd.is_extendable()
-    }
 }
 
 /// A single level of the keymap trie.

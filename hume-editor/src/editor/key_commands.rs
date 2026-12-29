@@ -10,7 +10,7 @@ use hume_scripting::host::KeyCommand;
 use rustc_hash::FxHashMap;
 
 use super::ConfigState;
-use super::keymap::{BoundSequence, KeymapCommand, key_order};
+use super::keymap::{BoundSequence, key_order};
 use super::registry::MappableCommand;
 
 impl ConfigState {
@@ -70,11 +70,7 @@ impl ConfigState {
             .map(|(_, bound)| bound.extend);
         match keys.next() {
             Some(first) if keys.all(|extends| extends == first) => first,
-            _ => KeymapCommand {
-                name: cmd.name().clone(),
-                force_extend: false,
-            }
-            .extends(cmd, mode, false),
+            _ => cmd.extends(mode, false),
         }
     }
 

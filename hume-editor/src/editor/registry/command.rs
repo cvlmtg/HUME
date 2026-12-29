@@ -9,6 +9,7 @@ use hume_core::Count;
 use hume_editing::edit::Edited;
 use hume_editing::state::EditState;
 use hume_engine::pipeline::EngineView;
+use hume_engine::types::EditorMode;
 use hume_ops::motion::ParsedElements;
 use hume_ops::pair::ParsedStrings;
 use hume_ops::search::SearchDirection;
@@ -389,6 +390,14 @@ impl MappableCommand {
             Self::Native(cmd) => cmd.is_extendable(),
             Self::ScriptBacked(_) | Self::Lazy { .. } => true,
         }
+    }
+
+    /// Whether a key runs this command extending with the editor in `mode`:
+    /// in Extend mode, or where the key asks for it (`key_extends`: a
+    /// one-shot Ctrl extend, or a binding that always extends), for a
+    /// command that can extend.
+    pub(in crate::editor) fn extends(&self, mode: EditorMode, key_extends: bool) -> bool {
+        (mode == EditorMode::Extend || key_extends) && self.is_extendable()
     }
 }
 

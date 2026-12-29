@@ -235,7 +235,7 @@ impl ConfigState {
                         extend: false,
                     });
                 };
-                let extend = binding.extends(cmd, mode, one_shot);
+                let extend = cmd.extends(mode, one_shot || binding.force_extend);
                 (extend || !one_shot).then_some(Press::Run {
                     name: binding.name,
                     extend,
