@@ -180,6 +180,7 @@ fn saving_records_the_new_line_ending() {
     run_set(&mut ed, "buffer line-ending=crlf").expect("set crlf");
 
     ed.execute_typed("w", None).expect("write");
+    ed.settle();
 
     assert!(!ed.state.has_unsaved_changes(bid));
     let path = ed.doc().path().expect("file buffer").to_path_buf();

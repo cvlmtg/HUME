@@ -211,6 +211,7 @@ fn export_of_a_read_only_buffer_does_not_hold_for_handlers() {
     let (target, _guard) = temp_file("old\n");
 
     type_cmd(&mut ed, &format!(":w! {}", target.display()));
+    ed.settle();
 
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "ab\n");
 }

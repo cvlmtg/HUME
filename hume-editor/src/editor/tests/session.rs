@@ -792,6 +792,7 @@ fn a_restored_file_keeps_its_saved_undo_history() {
     type_cmd(&mut ed, ":e a.txt");
     type_text(&mut ed, "x");
     type_cmd(&mut ed, ":w");
+    ed.settle();
     quit(&mut ed).expect("the session saves");
 
     let mut again = project.start(&[], &init);

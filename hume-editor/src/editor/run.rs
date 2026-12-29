@@ -480,10 +480,10 @@ impl Editor {
             // dispatch. `should_quit` is also checked after dispatch below
             // (`continue` rather than `break`), which keeps the loop
             // going for exactly one more iteration so it reaches `settle()`
-            // here before this check breaks it. That's what makes `:wq`
-            // correct: it queues `OnBufferSave` and sets `should_quit` in the
-            // same dispatch, and the hook needs this second pass through
-            // `settle()` to actually fire before the loop exits.
+            // here before this check breaks it, so work a quitting dispatch
+            // queued runs before the loop exits. `:wq` quits inside
+            // `settle()` itself, whose drain commits the write, quits and
+            // fires `OnBufferSave`.
             if self.state.should_quit {
                 break;
             }
@@ -595,9 +595,9 @@ impl Editor {
             // Not a `break`: this loop's top now owns the one quit-observation
             // point that runs after `settle()` (see this function's doc).
             // Breaking here instead would strand a hook a quitting dispatch
-            // just queued (`:wq`'s `OnBufferSave`). `continue` still skips
-            // `drain_replay_queue` below, which is what this check is really
-            // for: a macro containing `:q` must not keep replaying past the quit.
+            // just queued. `continue` still skips `drain_replay_queue` below,
+            // which is what this check is really for: a macro containing
+            // `:q` must not keep replaying past the quit.
             if self.state.should_quit {
                 continue;
             }

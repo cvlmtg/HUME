@@ -391,14 +391,13 @@ fn on_buffer_save_native_call_on_a_buffer_in_a_split_edits_that_pane() {
     );
 }
 
-/// **`:wq` fires `OnBufferSave`.** `Editor::run`'s loop observes
-/// `should_quit` right after `settle()`, and the post-dispatch check
-/// `continue`s so a hook queued by the same
-/// dispatch that set `should_quit` (`:wq`'s `OnBufferSave`) survives to be
-/// drained by the loop's *next* iteration before it actually exits. `run`
-/// itself needs a live terminal to drive (see its own doc), so this pins the
-/// drain half of that guarantee directly: dispatch `:wq`, then `settle()`,
-/// and confirm both the hook ran and `should_quit` is set.
+/// **`:wq` fires `OnBufferSave`.** `:wq` parks its write, and the `settle()`
+/// after its dispatch commits the write, quits, and drains the
+/// `OnBufferSave` the write queued, all before `Editor::run`'s loop observes
+/// `should_quit` and exits. `run` itself needs a live terminal to drive (see
+/// its own doc), so this pins the drain half of that guarantee directly:
+/// dispatch `:wq`, then `settle()`, and confirm both the hook ran and
+/// `should_quit` is set.
 #[test]
 fn wq_fires_on_buffer_save_before_quitting() {
     use crate::testing::MockHost;
@@ -414,16 +413,15 @@ fn wq_fires_on_buffer_save_before_quitting() {
     ed.scripting = Some(host);
 
     type_cmd(&mut ed, ":wq");
-    assert!(ed.state.should_quit, "sanity: :wq must set should_quit");
-
     ed.settle();
 
+    assert!(ed.state.should_quit, "sanity: :wq must set should_quit");
     assert!(
         ed.state
             .message_log
             .entries()
             .any(|e| e.severity == Severity::Trace && e.text == "saved"),
-        "on-buffer-save must fire for :wq, even though should_quit is already set"
+        "on-buffer-save must fire in the settle that quits"
     );
 }
 

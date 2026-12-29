@@ -267,6 +267,7 @@ fn tutor_save_does_not_overwrite_source() {
 
     // Save via :w (no-arg write to the buffer's own path, which is the tmp copy).
     ed.execute_typed("w", None).unwrap();
+    ed.settle();
 
     // The install source must be unchanged.
     let source_on_disk = std::fs::read_to_string(&source_path).unwrap();

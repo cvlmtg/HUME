@@ -939,6 +939,7 @@ fn wq_in_a_split_writes_then_refuses() {
     keys(&mut ed, "rx");
     start_sort(&mut ed);
     type_cmd(&mut ed, ":wq");
+    ed.settle();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "x\n");
     assert_eq!(ed.view.shown_pane_ids().len(), 2);
     assert_eq!(status(&ed), pipe_running(&ed, bid, ":q!"));
@@ -1040,6 +1041,7 @@ fn wq_writes_then_refuses() {
     keys(&mut ed, "rx");
     start_sort(&mut ed);
     type_cmd(&mut ed, ":wq");
+    ed.settle();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "x\n");
     assert!(!ed.state.should_quit);
     assert_eq!(status(&ed), pipe_running(&ed, bid, ":q!"));

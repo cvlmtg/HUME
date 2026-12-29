@@ -248,6 +248,7 @@ fn save_as_closes_the_old_uri_and_opens_the_new_one() {
     rig.ed
         .execute_typed("w", Some(new_path.to_str().unwrap()))
         .unwrap();
+    rig.ed.settle();
 
     let new_uri = rig.uri();
     assert_ne!(old_uri, new_uri);

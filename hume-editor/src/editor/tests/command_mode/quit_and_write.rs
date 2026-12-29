@@ -33,6 +33,7 @@ fn colon_w_marks_buffer_clean() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
     assert!(!focused_unsaved(&ed));
 }
 
@@ -746,6 +747,7 @@ fn colon_qa_walk_through_dirty_buffers() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
     assert!(!focused_unsaved(&ed), "first buffer must be clean after :w");
 
     type_cmd(&mut ed, ":qa");
@@ -868,6 +870,7 @@ fn colon_w_path_creates_new_file() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
 
     assert!(
         ed.state
@@ -896,6 +899,7 @@ fn colon_w_path_updates_file_path_for_subsequent_writes() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
     assert!(
         ed.doc()
             .file()
@@ -911,6 +915,7 @@ fn colon_w_path_updates_file_path_for_subsequent_writes() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
     assert!(
         ed.state
             .status_msg
@@ -934,6 +939,7 @@ fn colon_w_path_on_read_only_buffer_exports_without_mutating_source() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
 
     assert!(new_path.exists(), "export target must be written");
     assert_eq!(std::fs::read_to_string(&new_path).unwrap(), "hello\n");
@@ -957,6 +963,7 @@ fn colon_wq_path_saves_to_new_file_and_quits() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
 
     assert!(ed.state.should_quit);
     assert!(new_path.exists());
@@ -970,6 +977,7 @@ fn colon_w_bang_writes_writable_file() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
     assert_eq!(ed.state.status_msg.text(), Some("Written 1 lines"));
     assert_eq!(std::fs::read_to_string(&tmp).unwrap(), "hello\n");
     assert!(!ed.state.should_quit);
@@ -984,6 +992,7 @@ fn colon_wq_bang_force_writes_and_quits() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
     assert_eq!(ed.state.status_msg.text(), Some("Written 1 lines"));
     assert_eq!(std::fs::read_to_string(&tmp).unwrap(), "hello\n");
     assert!(ed.state.should_quit);
@@ -1023,6 +1032,7 @@ fn colon_wq_single_pane_other_buffer_closes_buffer_and_stays() {
     ed.enter_buffer(FocusedPane::current(&ed.view), dirty_buf);
 
     type_cmd(&mut ed, ":wq");
+    ed.settle();
 
     assert!(
         !ed.state.should_quit,

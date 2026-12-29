@@ -2,10 +2,8 @@
 //!
 //! Every write command requests its write through
 //! `EditorState::park_write` or `EditorState::park_write_all`, which park a
-//! [`PendingWrite`] in `EditorState::pending_writes`.
-//! `Editor::commit_unheld_write` then writes at once when no handler reaches
-//! the buffer: a `:` command calls it itself, and the next drain pass calls
-//! it for a write an editor command parked. Otherwise that drain pass raises
+//! [`PendingWrite`] in `EditorState::pending_writes`. The next drain pass
+//! writes at once when no handler reaches the buffer. Otherwise it raises
 //! the event, and the write happens when every handler that took `done` has
 //! called it, or `hook-before-save-timeout-ms` runs out. A hold is open
 //! while its write is parked with the hold in its set, so ending the write
@@ -17,9 +15,7 @@ use hume_core::{BufferId, HostToken, PaneId, PaneRef, Severity};
 use rustc_hash::FxHashSet;
 
 use super::buffer::Buffer;
-use super::commands::{
-    FocusedPane, WriteError, WriteKind, WriteRefusal, shown_through, write_and_continue,
-};
+use super::commands::{WriteError, WriteKind, WriteRefusal, shown_through, write_and_continue};
 use super::error::CommandError;
 use super::event::{BEFORE_BUFFER_SAVE, HeldEvent};
 use super::timer_bridge::TimerPayload;
@@ -78,14 +74,6 @@ pub(super) struct PendingWrite {
     force: bool,
     after: AfterWrite,
     holds: Holds,
-}
-
-/// Where [`Editor::commit_unheld_write`] left a parked write.
-pub(super) enum Parked {
-    /// Committed, or already dropped with its buffer or its batch.
-    Finished,
-    /// Still parked: its handlers are to be raised.
-    Held,
 }
 
 impl PendingWrite {
@@ -271,9 +259,8 @@ impl PendingWrites {
 
 impl EditorState {
     /// Requests the write of `bid` that a command run in `requester` asked
-    /// for, by parking it for [`Editor::commit_unheld_write`]. `Err` for a
-    /// write [`WriteKind`] refuses, and for a buffer whose write is already
-    /// parked.
+    /// for, by parking it for the next drain pass. `Err` for a write
+    /// [`WriteKind`] refuses, and for a buffer whose write is already parked.
     pub(in crate::editor) fn park_write(
         &mut self,
         bid: BufferId,
@@ -296,18 +283,14 @@ impl EditorState {
 
     /// Requests the write of every modified buffer a write with no path
     /// would save, as one batch that is reported once each member has
-    /// finished. Returns the buffers whose write it parked.
+    /// finished.
     ///
     /// A buffer such a write would refuse is skipped, since one refusal
     /// shouldn't keep the others from being saved: a locked file is named in
     /// the batch's report, and so is a buffer whose write is already parked;
     /// a buffer with no file is not this command's to write. `force` writes
     /// each member as `:w!` does.
-    pub(in crate::editor) fn park_write_all(
-        &mut self,
-        requester: PaneId,
-        force: bool,
-    ) -> Vec<BufferId> {
+    pub(in crate::editor) fn park_write_all(&mut self, requester: PaneId, force: bool) {
         let (mut savable, mut in_progress, mut read_only) = (Vec::new(), Vec::new(), Vec::new());
         for (id, buf) in self.buffers.iter() {
             if !self.has_unsaved_changes(id) {
@@ -323,84 +306,68 @@ impl EditorState {
             }
         }
         let batch = self.pending_writes.open_batch(read_only, in_progress);
-        for &bid in &savable {
+        for bid in savable {
             let write = PendingWrite::unraised(requester, None, force, AfterWrite::Batch(batch));
             self.pending_writes.park(bid, write);
         }
-        savable
     }
 }
 
 impl Editor {
-    /// Writes the buffer of `pane`, the pane the write command ran in, now
-    /// or once its `on-before-buffer-save` handlers are done.
-    pub(super) fn request_write(
-        &mut self,
-        pane: FocusedPane,
-        arg: Option<&str>,
-        force: bool,
-        after: AfterWrite,
-    ) -> Result<(), CommandError> {
-        let bid = pane.bid(&self.view);
-        self.state.park_write(bid, pane.pid(), arg, force, after)?;
-        self.commit_unheld_write(bid).map(drop)
-    }
-
-    /// Commits `bid`'s parked write at once when no `on-before-buffer-save`
-    /// handler is to run for it: the hook does not apply to a write that
-    /// cannot reach the buffer's own file (an export, see [`WriteKind`]),
-    /// and otherwise no handler may reach the buffer.
-    pub(in crate::editor) fn commit_unheld_write(
-        &mut self,
-        bid: BufferId,
-    ) -> Result<Parked, CommandError> {
+    /// Whether `on-before-buffer-save` is to be raised for `bid`'s parked
+    /// write. The hook does not apply to a write that cannot reach the
+    /// buffer's own file (an export, see [`WriteKind`]), nor when no handler
+    /// may reach the buffer. `false` for a write that is gone.
+    fn before_save_applies(&mut self, bid: BufferId) -> bool {
         let Some(pending) = self.state.pending_writes.get(bid) else {
-            return Ok(Parked::Finished);
+            return false;
         };
         let buf = self.state.buffers.get(bid);
-        if WriteKind::classify(buf, pending.arg.as_deref()).reaches_own_file() {
-            // Activated first, so their handlers count below. A body can
-            // close the buffer, which drops its write.
-            self.activate_lazy_event_plugins(BEFORE_BUFFER_SAVE);
-            let Some(buf) = self.state.buffers.try_get(bid) else {
-                return Ok(Parked::Finished);
-            };
-            let language = buf.plugin_view.language.as_deref();
-            if self.has_event_handlers(BEFORE_BUFFER_SAVE, None, Audience::Seeing(language)) {
-                return Ok(Parked::Held);
-            }
+        if !WriteKind::classify(buf, pending.arg.as_deref()).reaches_own_file() {
+            return false;
         }
-        self.commit_pending_write(bid)?;
-        Ok(Parked::Finished)
+        // Activated first, so their handlers count below. A body can close
+        // the buffer, which drops its write.
+        self.activate_lazy_event_plugins(BEFORE_BUFFER_SAVE);
+        self.state.buffers.try_get(bid).is_some_and(|buf| {
+            let language = buf.plugin_view.language.as_deref();
+            self.has_event_handlers(BEFORE_BUFFER_SAVE, None, Audience::Seeing(language))
+        })
     }
 
-    /// Records a `:wa` member's outcome in its batch. A hard failure ends
-    /// the batch: its writes still waiting are dropped, and the error is the
-    /// caller's to report.
+    /// Records a `:wa` member's outcome in its batch. A file that changed on
+    /// disk is skipped, since one stale buffer among several dirty ones
+    /// shouldn't block saving the rest. A hard failure ends the batch: its
+    /// writes still waiting are dropped, and the error is the caller's to
+    /// report.
     pub(super) fn record_batch_write(
         &mut self,
         id: WriteBatchId,
         bid: BufferId,
         written: Result<(), WriteError>,
     ) -> Result<(), CommandError> {
-        if let Err(WriteError::Failed(e)) = written {
-            for timer in self.state.pending_writes.drop_batch(id) {
-                self.timers.cancel(timer);
+        let stale = match written {
+            Ok(()) => false,
+            Err(WriteError::Stale) => true,
+            Err(WriteError::Failed(e)) => {
+                for timer in self.state.pending_writes.drop_batch(id) {
+                    self.timers.cancel(timer);
+                }
+                return Err(e);
             }
-            return Err(e);
-        }
+        };
         if let Some(batch) = self.state.pending_writes.batch_mut(id) {
-            match written {
-                Ok(()) => batch.written += 1,
-                Err(WriteError::Stale) => batch.stale.push(bid),
-                Err(WriteError::Failed(_)) => unreachable!("returned above"),
+            if stale {
+                batch.stale.push(bid);
+            } else {
+                batch.written += 1;
             }
         }
         Ok(())
     }
 
     /// Reports each `:wa` whose writes have all finished.
-    pub(in crate::editor) fn report_finished_write_batches(&mut self) {
+    fn report_finished_write_batches(&mut self) {
         for batch in self.state.pending_writes.take_finished() {
             if batch.written > 0 {
                 self.report(Severity::Info, format!("Written {} file(s)", batch.written));
@@ -430,15 +397,15 @@ impl Editor {
     }
 
     /// Raises `on-before-buffer-save` for every parked write still waiting
-    /// for it, and commits those no handler holds. Returns how many writes
-    /// that was, for the drain cap.
+    /// for it, and commits those the event is not raised for. Returns how
+    /// many writes that was, for the drain cap.
     pub(super) fn raise_parked_writes(&mut self) -> usize {
         let unraised = self.state.pending_writes.unraised();
         for &bid in &unraised {
-            match self.commit_unheld_write(bid) {
-                Ok(Parked::Finished) => {}
-                Ok(Parked::Held) => self.fire_before_save(bid),
-                Err(e) => self.report_error(&e),
+            if self.before_save_applies(bid) {
+                self.fire_before_save(bid);
+            } else {
+                self.commit_pending_write(bid);
             }
         }
         unraised.len()
@@ -489,9 +456,7 @@ impl Editor {
     /// `drain_pending_work`, since a `done` can come from any script session.
     pub(super) fn commit_ready_writes(&mut self) {
         for bid in self.state.pending_writes.ready() {
-            if let Err(e) = self.commit_pending_write(bid) {
-                self.report_error(&e);
-            }
+            self.commit_pending_write(bid);
         }
         self.report_finished_write_batches();
     }
@@ -508,25 +473,26 @@ impl Editor {
                 self.before_save_timeout().as_millis()
             ),
         );
-        if let Err(e) = self.commit_pending_write(bid) {
-            self.report_error(&e);
-        }
+        self.commit_pending_write(bid);
     }
 
-    /// Writes `bid` as its parked write asks, if it still has one.
-    fn commit_pending_write(&mut self, bid: BufferId) -> Result<(), CommandError> {
+    /// Writes `bid` as its parked write asks, if it still has one, and
+    /// reports a failure.
+    fn commit_pending_write(&mut self, bid: BufferId) {
         let Some(pending) = self.state.pending_writes.take(bid) else {
-            return Ok(());
+            return;
         };
         if let Some(timeout) = pending.timeout() {
             self.timers.cancel(timeout);
         }
-        write_and_continue(
+        if let Err(e) = write_and_continue(
             self,
             bid,
             pending.arg.as_deref(),
             pending.force,
             pending.after,
-        )
+        ) {
+            self.report_error(&e);
+        }
     }
 }

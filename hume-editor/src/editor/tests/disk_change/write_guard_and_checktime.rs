@@ -25,6 +25,7 @@ fn write_refuses_on_externally_changed_file_but_bang_overrides() {
     );
 
     type_cmd(&mut ed, ":w");
+    ed.settle();
     assert_eq!(
         ed.state.status_msg.text(),
         Some("file has changed on disk (add ! to override)")
@@ -36,6 +37,7 @@ fn write_refuses_on_externally_changed_file_but_bang_overrides() {
     );
 
     type_cmd(&mut ed, ":w!");
+    ed.settle();
     assert_eq!(std::fs::read_to_string(&tmp).unwrap(), "xhello\n");
 }
 
@@ -54,6 +56,7 @@ fn write_recreates_a_vanished_file() {
     std::fs::remove_file(&tmp).unwrap();
 
     type_cmd(&mut ed, ":w");
+    ed.settle();
 
     assert_eq!(
         std::fs::read_to_string(&tmp).unwrap(),
@@ -75,6 +78,7 @@ fn write_percent_refuses_on_externally_changed_own_file() {
     rewrite_externally(&tmp, "hello, externally changed!\n");
 
     type_cmd(&mut ed, ":w %");
+    ed.settle();
 
     assert_eq!(
         ed.state.status_msg.text(),
@@ -100,6 +104,7 @@ fn save_as_to_unrelated_path_succeeds_despite_own_file_changing() {
 
     let (other, _other_guard) = temp_file("");
     type_cmd(&mut ed, &format!(":w {}", other.display()));
+    ed.settle();
 
     assert_eq!(std::fs::read_to_string(&other).unwrap(), "hello\n");
     // Stored buffer paths are canonical, so canonicalize the tempfile's own
@@ -196,6 +201,7 @@ fn write_all_skips_stale_buffer_but_writes_the_rest_bang_overrides() {
     rewrite_externally(&tmp_a, "hello, externally changed!\n");
 
     type_cmd(&mut ed, ":wa");
+    ed.settle();
 
     assert_eq!(
         std::fs::read_to_string(&tmp_a).unwrap(),
@@ -211,6 +217,7 @@ fn write_all_skips_stale_buffer_but_writes_the_rest_bang_overrides() {
     );
 
     type_cmd(&mut ed, ":wa!");
+    ed.settle();
 
     assert_eq!(std::fs::read_to_string(&tmp_a).unwrap(), "xhello\n");
     assert!(!ed.state.has_unsaved_changes(bid_a));

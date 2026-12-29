@@ -287,6 +287,7 @@ fn did_save_and_did_close_each_fire_once() {
     let (mut ed, bid, log) = attached_editor(&tmp);
 
     ed.execute_typed("w", None).unwrap();
+    ed.settle();
     ed.close_buffer(bid)
         .expect("the buffer has no unsaved changes and runs no pipe");
 
@@ -394,6 +395,7 @@ fn save_flushes_pending_change_before_did_save() {
 
     ed.feed_key(key('d'));
     ed.execute_typed("w", None).unwrap();
+    ed.settle();
 
     let recorded = log.borrow();
     let methods: Vec<&str> = recorded

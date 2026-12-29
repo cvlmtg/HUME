@@ -100,6 +100,7 @@ fn two_servers_both_receive_did_open_change_save_close() {
     type_insert(&mut rig.ed, "x");
     rig.ed.drain_lsp();
     rig.ed.execute_typed("w", None).unwrap();
+    rig.ed.settle();
     rig.ed
         .close_buffer(rig.bid)
         .expect("the buffer has no unsaved changes and runs no pipe");

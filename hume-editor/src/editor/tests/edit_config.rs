@@ -55,6 +55,7 @@ fn a_missing_init_scm_opens_empty_and_is_created_by_the_save() {
 
     type_text(&mut ed, "hello");
     type_cmd(&mut ed, ":w");
+    ed.settle();
 
     assert_eq!(
         std::fs::read_to_string(dir.join("init.scm")).unwrap(),
@@ -69,9 +70,13 @@ fn a_save_elsewhere_makes_no_directory() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut ed, dir) = editor_with_config_dir(tmp.path());
 
-    for path in [tmp.path().join("typo").join("a.txt"), dir.join("other.scm")] {
-        let written = ed.execute_typed("write", Some(path.to_str().unwrap()));
-        assert!(written.is_err(), "{}", path.display());
+    let paths = [tmp.path().join("typo").join("a.txt"), dir.join("other.scm")];
+    for (path, failed) in paths.iter().zip(1u64..) {
+        ed.execute_typed("write", Some(path.to_str().unwrap()))
+            .expect("the write is requested");
+        ed.settle();
+        let errors = ed.state.message_log.totals().0;
+        assert_eq!(errors, failed, "{}", path.display());
     }
 
     assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);

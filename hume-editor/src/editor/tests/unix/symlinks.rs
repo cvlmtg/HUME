@@ -21,6 +21,7 @@ fn write_preserves_permissions() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
 
     assert!(
         ed.state
@@ -65,6 +66,7 @@ fn write_follows_symlink() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
 
     assert!(
         ed.state
@@ -249,13 +251,10 @@ fn write_refuses_after_the_link_is_retargeted() {
     ed.handle_key(key('x'));
     ed.handle_key(key_esc());
 
-    let err = ed.execute_typed("w", None).unwrap_err();
+    ed.execute_typed("w", None).unwrap();
+    ed.settle();
 
-    assert!(
-        err.message().contains("changed on disk"),
-        "got: {}",
-        err.message()
-    );
+    assert!(status(&ed).contains("changed on disk"), "{}", status(&ed));
     assert_eq!(
         std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
         "a\n"
@@ -275,6 +274,7 @@ fn forced_write_after_the_link_is_retargeted_writes_its_new_target() {
     ed.handle_key(key_esc());
 
     ed.execute_typed("w!", None).unwrap();
+    ed.settle();
 
     let b = dir.path().join("b.txt");
     assert_eq!(std::fs::read_to_string(&b).unwrap(), "xa\n");
@@ -332,6 +332,7 @@ fn forced_write_through_a_file_replaced_by_a_symlink_reopens_it_under_the_new_ur
     symlink(&real, &main).unwrap();
 
     rig.ed.execute_typed("w!", None).unwrap();
+    rig.ed.settle();
 
     assert!(std::fs::symlink_metadata(&main).unwrap().is_symlink());
     let new_uri = rig.uri();
@@ -395,6 +396,7 @@ fn save_as_steps_out_of_a_symlink_target_on_dot_dot() {
     let mut ed = editor_from("-[h]>ello\n");
     ed.execute_typed("w", Some(typed.to_str().unwrap()))
         .unwrap();
+    ed.settle();
 
     let written = dir.path().join("b/f.txt");
     assert_eq!(std::fs::read_to_string(&written).unwrap(), "hello\n");
@@ -414,6 +416,7 @@ fn export_steps_out_of_a_symlink_target_on_dot_dot() {
     let mut ed = editor_with_read_only_view("hello\n", "view");
     ed.execute_typed("w", Some(typed.to_str().unwrap()))
         .unwrap();
+    ed.settle();
 
     assert_eq!(
         std::fs::read_to_string(dir.path().join("b/g.txt")).unwrap(),
@@ -437,6 +440,7 @@ fn save_as_through_a_symlinked_directory_rekeys_both_paths() {
     let mut ed = editor_from("-[h]>ello\n");
     ed.execute_typed("w", Some(typed.to_str().unwrap()))
         .unwrap();
+    ed.settle();
 
     let resolved = real.canonicalize().unwrap().join("new.rs");
     let buf = ed.doc();

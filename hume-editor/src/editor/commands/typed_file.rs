@@ -143,7 +143,9 @@ pub(in crate::editor) fn typed_write(
     arg: Option<&str>,
     force: bool,
 ) -> Result<(), CommandError> {
-    ed.request_write(fp, arg, force, AfterWrite::Nothing)
+    let bid = fp.bid(&ed.view);
+    ed.state
+        .park_write(bid, fp.pid(), arg, force, AfterWrite::Nothing)
 }
 
 pub(in crate::editor) fn typed_write_quit(
@@ -152,8 +154,8 @@ pub(in crate::editor) fn typed_write_quit(
     arg: Option<&str>,
     force: bool,
 ) -> Result<(), CommandError> {
-    let quit = AfterWrite::Quit(fp.handle(&ed.view));
-    ed.request_write(fp, arg, force, quit)
+    let (bid, quit) = (fp.bid(&ed.view), AfterWrite::Quit(fp.handle(&ed.view)));
+    ed.state.park_write(bid, fp.pid(), arg, force, quit)
 }
 
 /// Writes `bid`, then carries out `after`: the commit step of a parked
@@ -387,13 +389,7 @@ pub(in crate::editor) fn typed_write_all(
     fp: FocusedPane,
     force: bool,
 ) -> Result<(), CommandError> {
-    // A buffer whose file changed on disk is skipped: one stale buffer among
-    // several dirty ones shouldn't block saving the rest. Any other write
-    // failure ends the batch.
-    for bid in ed.state.park_write_all(fp.pid(), force) {
-        ed.commit_unheld_write(bid)?;
-    }
-    ed.report_finished_write_batches();
+    ed.state.park_write_all(fp.pid(), force);
     Ok(())
 }
 

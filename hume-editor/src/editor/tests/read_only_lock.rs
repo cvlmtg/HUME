@@ -74,6 +74,7 @@ fn write_all_leaves_a_locked_file_unwritten() {
     ed.handle_key(key('d'));
 
     ed.execute_typed("wa", None).unwrap();
+    ed.settle();
 
     assert_eq!(std::fs::read_to_string(&locked).unwrap(), "hello\n");
     assert_eq!(std::fs::read_to_string(&other).unwrap(), "orld\n");
@@ -88,6 +89,7 @@ fn write_all_names_a_locked_file_it_skips() {
     ed.execute_typed("ro", None).unwrap();
 
     ed.execute_typed("wa", None).unwrap();
+    ed.settle();
 
     assert_eq!(std::fs::read_to_string(&locked).unwrap(), "hello\n");
     let name = ed.doc().display_name();

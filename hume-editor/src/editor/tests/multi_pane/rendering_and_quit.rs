@@ -241,6 +241,7 @@ fn wq_with_multiple_panes_closes_focused_pane_not_editor() {
 
     let expected_content = ed.doc().text().to_string();
     let result = ed.execute_typed("wq", None);
+    ed.settle();
 
     assert!(
         result.is_ok(),

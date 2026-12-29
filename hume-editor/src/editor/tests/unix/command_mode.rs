@@ -125,6 +125,7 @@ fn command_error_severity_routes_transient_vs_logged() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("no-such-subdir").join("file.txt");
     submit(&mut ed, &format!("w {}", path.display()));
+    ed.settle();
     assert_eq!(
         ed.state.message_log.totals(),
         (1, 0),

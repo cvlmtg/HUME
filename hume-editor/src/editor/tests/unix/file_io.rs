@@ -164,6 +164,7 @@ fn edit_missing_file_then_write_creates_it() {
     }
     ed.handle_key(key_esc());
     ed.execute_typed("w", None).unwrap();
+    ed.settle();
 
     assert!(
         !ed.doc().is_new_file(),
@@ -177,6 +178,7 @@ fn edit_missing_file_then_write_creates_it() {
     ed.handle_key(key('!'));
     ed.handle_key(key_esc());
     ed.execute_typed("w", None).unwrap();
+    ed.settle();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello!\n");
 }
 
@@ -267,11 +269,12 @@ fn write_missing_parent_dir_errors_and_leaves_buffer_pending() {
     ed.handle_key(key('x'));
     ed.handle_key(key_esc());
 
-    let err = ed.execute_typed("w", None).unwrap_err();
+    ed.execute_typed("w", None).unwrap();
+    ed.settle();
+    let reported = status(&ed);
     assert!(
-        err.message().contains("No such file") || err.message().contains("os error"),
-        "missing parent dir must surface at write time, got: {}",
-        err.message()
+        reported.contains("No such file") || reported.contains("os error"),
+        "missing parent dir must surface at write time, got: {reported}"
     );
     assert!(
         ed.doc().is_new_file(),
@@ -298,12 +301,9 @@ fn write_new_file_buffer_refuses_when_file_appeared_externally() {
     // Simulate an external process creating the file after :e.
     std::fs::write(&path, "external content\n").unwrap();
 
-    let err = ed.execute_typed("w", None).unwrap_err();
-    assert!(
-        err.message().contains("changed on disk"),
-        "got: {}",
-        err.message()
-    );
+    ed.execute_typed("w", None).unwrap();
+    ed.settle();
+    assert!(status(&ed).contains("changed on disk"), "{}", status(&ed));
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
         "external content\n",
@@ -316,6 +316,7 @@ fn write_new_file_buffer_refuses_when_file_appeared_externally() {
 
     // :w! must override and preserve the external file's baseline correctly.
     ed.execute_typed("w!", None).unwrap();
+    ed.settle();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "x\n");
     assert!(!ed.doc().is_new_file());
 }
@@ -333,6 +334,7 @@ fn write_new_file_buffer_rekeys_path_to_resolved_target() {
     ed.handle_key(key('x'));
     ed.handle_key(key_esc());
     ed.execute_typed("w", None).unwrap();
+    ed.settle();
 
     assert!(
         !ed.doc().is_new_file(),
@@ -733,6 +735,7 @@ fn wa_saves_all_dirty_buffers() {
 
     ed.enter_buffer(FocusedPane::current(&ed.view), bid1);
     ed.execute_typed("wa", None).unwrap();
+    ed.settle();
 
     let msg = ed.state.status_msg.text().unwrap_or("");
     assert!(msg.starts_with("Written"), "got: {msg}");
@@ -762,6 +765,7 @@ fn wa_saves_new_file_buffers() {
     assert!(focused_unsaved(&ed));
 
     ed.execute_typed("wa", None).unwrap();
+    ed.settle();
 
     let msg = ed.state.status_msg.text().unwrap_or("");
     assert!(msg.starts_with("Written 2"), "got: {msg}");
@@ -787,6 +791,7 @@ fn wa_skips_clean_buffers() {
 
     ed.enter_buffer(FocusedPane::current(&ed.view), bid1);
     ed.execute_typed("wa", None).unwrap();
+    ed.settle();
 
     let msg = ed.state.status_msg.text().unwrap_or("");
     assert!(
@@ -815,6 +820,7 @@ fn wa_skips_pathless_buffers() {
     assert!(ed.state.buffers.get(scratch_bid).path().is_none());
 
     ed.execute_typed("wa", None).unwrap();
+    ed.settle();
 
     let msg = ed.state.status_msg.text().unwrap_or("");
     assert!(msg.starts_with("Written 1"), "expected 1 file, got: {msg}");
@@ -858,6 +864,7 @@ fn wa_preserves_focus_on_single_buffer() {
 
     let before = ed.focused_buffer_id();
     ed.execute_typed("wa", None).unwrap();
+    ed.settle();
     assert_eq!(ed.focused_buffer_id(), before);
     assert!(!ed.state.has_unsaved_changes(bid1));
 }
@@ -942,6 +949,7 @@ fn colon_w_bang_on_readonly_file_preserves_perms() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
 
     // On POSIX rename succeeds without triggering the chmod-retry path, so the
     // message has no "(forced)" suffix.

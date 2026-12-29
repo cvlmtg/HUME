@@ -533,6 +533,7 @@ fn a_plugin_the_startup_file_activates_edits_it_after_its_history_is_restored() 
     let mut first = editor_on(&disk, &disk.file, &["global undo-persist=true"]);
     type_text(&mut first, "a");
     type_cmd(&mut first, ":w");
+    first.settle();
 
     let fixture = ReloadFixture::new(
         r#"(define-language! "notes" '("txt") '() '())

@@ -14,6 +14,7 @@ fn saved_history_is_readable_by_its_owner_only() {
     let mut ed = editor_on(&disk, &disk.file, &["global undo-persist=true"]);
     type_text(&mut ed, "a");
     type_cmd(&mut ed, ":w");
+    ed.settle();
 
     let undo_file = disk.undo_file();
     assert_eq!(mode(&undo_file), 0o600);

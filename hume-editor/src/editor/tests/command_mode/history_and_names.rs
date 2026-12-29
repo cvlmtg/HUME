@@ -288,6 +288,7 @@ fn colon_capital_w_writes_file() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
 
     assert_eq!(ed.state.mode(), Mode::Normal);
     assert!(
@@ -308,6 +309,7 @@ fn colon_capital_wq_writes_and_quits() {
         ed.handle_key(key(ch));
     }
     ed.handle_key(key_enter());
+    ed.settle();
 
     assert!(ed.state.should_quit);
     assert_eq!(std::fs::read_to_string(&tmp).unwrap(), "hello\n");

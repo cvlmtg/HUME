@@ -51,6 +51,7 @@ fn reopening_a_saved_file_brings_back_its_undo_history() {
     type_text(&mut ed, "b");
     let second = text(&ed);
     type_cmd(&mut ed, ":w");
+    ed.settle();
 
     let mut again = editor_on(&disk, &disk.file, &[]);
     assert_eq!(text(&again), second);
@@ -115,6 +116,7 @@ fn a_damaged_undo_file_warns_and_the_file_opens_with_fresh_history() {
     let mut ed = editor_on(&disk, &disk.file, &["global undo-persist=true"]);
     type_text(&mut ed, "a");
     type_cmd(&mut ed, ":w");
+    ed.settle();
     let saved = std::fs::read(disk.undo_file()).unwrap();
     std::fs::write(disk.undo_file(), &saved[..saved.len() / 2]).unwrap();
 
@@ -133,6 +135,7 @@ fn a_damaged_undo_file_of_a_file_changed_elsewhere_opens_without_warning() {
     let mut ed = editor_on(&disk, &disk.file, &["global undo-persist=true"]);
     type_text(&mut ed, "a");
     type_cmd(&mut ed, ":w");
+    ed.settle();
     std::fs::write(&disk.file, "changed elsewhere\n").unwrap();
     let saved = std::fs::read(disk.undo_file()).unwrap();
     std::fs::write(disk.undo_file(), &saved[..saved.len() - 1]).unwrap();
@@ -186,6 +189,7 @@ fn saved_selection_walk(disk: &Disk) -> String {
     select(&mut ed, &[(4, 6)], 0);
     type_text(&mut ed, "X");
     type_cmd(&mut ed, ":w");
+    ed.settle();
     selection_undo(&mut ed);
     state(&ed)
 }
@@ -227,6 +231,7 @@ fn undo_directory_moves_where_history_is_saved() {
     let mut ed = editor_on(&disk, &disk.file, &["global undo-persist=true", &setting]);
     type_text(&mut ed, "a");
     type_cmd(&mut ed, ":w");
+    ed.settle();
 
     assert!(elsewhere.is_dir());
     assert!(!disk.state().join("undo").exists());
@@ -296,6 +301,7 @@ fn a_save_as_saves_the_history_under_the_new_file() {
     let edited = text(&ed);
     let other = disk.dir.path().join("other.txt");
     type_cmd(&mut ed, &format!(":w {}", other.display()));
+    ed.settle();
 
     let mut again = editor_on(&disk, &other, &[]);
     assert_eq!(text(&again), edited);
@@ -312,6 +318,7 @@ fn a_history_that_cannot_be_saved_leaves_its_warning_on_the_statusline() {
     let mut ed = editor_on(&disk, &disk.file, &["global undo-persist=true", &setting]);
     type_text(&mut ed, "a");
     type_cmd(&mut ed, ":w");
+    ed.settle();
 
     assert_eq!(std::fs::read_to_string(&disk.file).unwrap(), text(&ed));
     let status = ed.state.status_msg.text().unwrap_or_default();
