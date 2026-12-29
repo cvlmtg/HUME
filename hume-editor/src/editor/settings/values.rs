@@ -337,7 +337,7 @@ settings_enum!(WordJumpLabels, [
 ]);
 
 /// Which whitespace the word family (`w`/`W`/`b`/`B`, `mm`/`MM`,
-/// `maw`/`maW`) adds to the word it selects.
+/// `maw`/`maW`, `g w`/`g W`) adds to the word it selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WordSelectsWhitespace {
     /// The bare word.

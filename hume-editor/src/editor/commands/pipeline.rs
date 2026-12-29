@@ -661,7 +661,14 @@ pub(in crate::editor) fn run_body(
             no_paste(f(state, view, target.pane(), count, motion_mode, &text))
         }
         Bound::PaneWord(f, target, word) => {
-            apply_pane_motion(state, view, target.pane(), |st| f(st, word, motion_mode));
+            let t = target.pane();
+            let whitespace = state
+                .buffers
+                .get(t.bid(view))
+                .overrides
+                .word_selects_whitespace(&state.settings)
+                .side();
+            apply_pane_motion(state, view, t, |st| f(st, word, motion_mode, whitespace));
             Ok(PlannedPaste::NONE)
         }
     };

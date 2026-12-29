@@ -180,7 +180,7 @@ pub(super) fn apply_word_select(
 
 /// `range` grown by its whitespace bookend on `whitespace`'s side, bounded
 /// only by the text itself, or `range` unchanged when `whitespace` is `None`.
-fn expand_in_text(
+pub(super) fn expand_in_text(
     text: &BufferText,
     range: ClusterRange,
     whitespace: Option<WhitespaceSide>,

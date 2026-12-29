@@ -12,9 +12,10 @@ use hume_rope::cluster::{ClusterRange, ClusterStart};
 use hume_rope::line::ContentLine;
 
 use super::land_on_span;
-use crate::MotionMode;
+use super::word::expand_in_text;
 use crate::search::SearchDirection;
 use crate::word_unit::first_char;
+use crate::{MotionMode, WhitespaceSide};
 
 /// The letters a label is written in, in label order.
 const ALPHABET: &[u8; 26] = b"abcdefghijklmnopqrstuvwxyz";
@@ -253,26 +254,40 @@ impl KeyedWords {
 }
 
 /// The primary selection moved to `word`, the others left as they are. In
-/// Move mode it becomes the word. In Extend mode it keeps its anchor and
-/// its head goes to the word's far edge: the last cluster of a word
-/// starting at or after the head, the first cluster of one starting before.
+/// Move mode it becomes the word, with the whitespace `whitespace` names. In
+/// Extend mode it keeps its anchor and its head goes to the far edge of the
+/// word and that whitespace: the last cluster for a word starting at or
+/// after the head, the first for one starting before.
 #[must_use]
-pub fn goto_word(state: EditState, word: ClusterRange, mode: MotionMode) -> EditState {
+pub fn goto_word(
+    state: EditState,
+    word: ClusterRange,
+    mode: MotionMode,
+    whitespace: Option<WhitespaceSide>,
+) -> EditState {
     let primary = state.view().primary();
     let direction = if word.start() >= primary.head() {
         SearchDirection::Forward
     } else {
         SearchDirection::Backward
     };
-    let moved = land_on_span(primary, mode, word, direction);
+    let unit = expand_in_text(state.text(), word, whitespace);
+    let moved = land_on_span(primary, mode, unit, direction);
     state.replace_primary(moved)
 }
 
-/// `word` added to the selections as the primary one, in either mode.
+/// `word` added to the selections as the primary one, with the whitespace
+/// `whitespace` names, in either mode.
 #[must_use]
-pub fn add_selection_at_word(state: EditState, word: ClusterRange, _mode: MotionMode) -> EditState {
+pub fn add_selection_at_word(
+    state: EditState,
+    word: ClusterRange,
+    _mode: MotionMode,
+    whitespace: Option<WhitespaceSide>,
+) -> EditState {
     let mut selections: Vec<Selection> = state.view().iter().map(|sel| sel.selection()).collect();
     let primary = selections.len();
-    selections.push(Selection::covering(word, Facing::Forward));
+    let unit = expand_in_text(state.text(), word, whitespace);
+    selections.push(Selection::covering(unit, Facing::Forward));
     state.with_selections(selections, primary)
 }

@@ -109,7 +109,7 @@ For one buffer, a value you set by hand, with `:set buffer` or a command you run
 | `whitespace-space` | `none` \| `all` \| `trailing` | `none` | When to render space indicators. Also reveals invisible Unicode spaces (non-breaking and ideographic) with a distinct `⍽` marker |
 | `whitespace-tab` | `none` \| `all` \| `trailing` | `none` | When to render tab indicators |
 | `word-chars` | string | `""` | Extra characters counted as part of a word, e.g. `-` makes `foo-bar` one word instead of three. Set it per language in a [language script](../configuration.md#language-scripts). See [What `word-chars` affects](#what-word-chars-affects) |
-| `word-selects-whitespace` | `off` \| `before` \| `after` | `before` | Which whitespace `w`/`W`/`b`/`B`, `m m`/`M M` and `m a w`/`m a W` add to the word they select. See [What `word-selects-whitespace` selects](#what-word-selects-whitespace-selects) |
+| `word-selects-whitespace` | `off` \| `before` \| `after` | `before` | Which whitespace `w`/`W`/`b`/`B`, `m m`/`M M`, `m a w`/`m a W` and `g w`/`g W` add to the word they select. See [What `word-selects-whitespace` selects](#what-word-selects-whitespace-selects) |
 | `wrap-mode` | `none` \| `soft[:N]` \| `word[:N]` \| `indent[:N]` | `indent` | Line wrapping. `N` is the wrap column (`0` or omitted = pane content width). `:set pane wrap-mode=<value>` also pins one pane above the buffer/global setting; see [Text wrap](#text-wrap) |
 
 ### `gutter-signs` values

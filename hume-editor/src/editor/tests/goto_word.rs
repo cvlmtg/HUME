@@ -4,7 +4,7 @@
 //! and then a one-character label while several words are left.
 
 use super::*;
-use crate::editor::settings::WordJumpLabels;
+use crate::editor::settings::{WordJumpLabels, WordSelectsWhitespace};
 use hume_engine::providers::CellLabel;
 use pretty_assertions::assert_eq;
 
@@ -59,7 +59,7 @@ const PICKS_OF_TWO: [(WordJumpLabels, &str); 2] = [
 fn goto_word_selects_the_word_its_label_names() {
     let mut ed = two_letter_editor("-[o]>ne two three four\n");
     keys(&mut ed, "gwac");
-    assert_eq!(state(&ed), "one two -[three]> four\n");
+    assert_eq!(state(&ed), "one two-[ three]> four\n");
     assert!(!reading_key(&ed));
 }
 
@@ -67,7 +67,7 @@ fn goto_word_selects_the_word_its_label_names() {
 fn labels_alternate_after_and_before_the_cursor() {
     let mut ed = two_letter_editor("one two -[t]>hree four\n");
     keys(&mut ed, "gwab");
-    assert_eq!(state(&ed), "one -[two]> three four\n");
+    assert_eq!(state(&ed), "one-[ two]> three four\n");
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn goto_word_moves_the_primary_and_keeps_the_other_selections() {
     // From the head on `two`'s last letter: `three` is `aa`, `two` `ab`,
     // `four` `ac`, `one` `ad`.
     keys(&mut ed, "gwac");
-    assert_eq!(state(&ed), "-[one]> two three -{four}>\n");
+    assert_eq!(state(&ed), "-[one]> two three-{ four}>\n");
 }
 
 #[test]
@@ -93,14 +93,45 @@ fn add_selection_at_word_adds_the_word_as_the_primary() {
     // From the head on `one`'s last letter: `two` is `aa`, `one` `ab`,
     // `three` `ac`.
     keys(&mut ed, "gWac");
-    assert_eq!(state(&ed), "-[one]> two -{three}>\n");
+    assert_eq!(state(&ed), "-[one]> two-{ three}>\n");
 }
 
 #[test]
 fn a_word_on_another_line_is_reached() {
     let mut ed = two_letter_editor("-[o]>ne two\nthree four\n");
     keys(&mut ed, "gwad");
-    assert_eq!(state(&ed), "one two\nthree -[four]>\n");
+    assert_eq!(state(&ed), "one two\nthree-[ four]>\n");
+}
+
+#[test]
+fn a_picked_word_takes_the_whitespace_the_option_names() {
+    use WordSelectsWhitespace::{After, Before, Off};
+    // From the cursor on `one`: `one` is `aa`, `two` `ab`, `three` `ac`.
+    let cases = [
+        (Off, "gwac", "one two -[three]> four\n"),
+        (Before, "gwac", "one two-[ three]> four\n"),
+        (After, "gwac", "one two -[three ]>four\n"),
+        (Off, "gWac", "-[o]>ne two -{three}> four\n"),
+        (Before, "gWac", "-[o]>ne two-{ three}> four\n"),
+        (After, "gWac", "-[o]>ne two -{three }>four\n"),
+        (Off, "egwac", "-[one two three]> four\n"),
+        (Before, "egwac", "-[one two three]> four\n"),
+        (After, "egwac", "-[one two three ]>four\n"),
+    ];
+    for (whitespace, typed, expected) in cases {
+        let mut ed = two_letter_editor("-[o]>ne two three four\n");
+        ed.state.settings.word_selects_whitespace = whitespace;
+        keys(&mut ed, typed);
+        assert_eq!(state(&ed), expected, "{whitespace:?} {typed}");
+    }
+}
+
+#[test]
+fn a_picked_word_follows_the_buffer_s_own_value_of_the_option() {
+    let mut ed = two_letter_editor("-[o]>ne two three four\n");
+    type_cmd(&mut ed, ":set buffer word-selects-whitespace=after");
+    keys(&mut ed, "gwac");
+    assert_eq!(state(&ed), "one two -[three ]>four\n");
 }
 
 // ── Bookkeeping ──────────────────────────────────────────────────────────────
@@ -108,11 +139,11 @@ fn a_word_on_another_line_is_reached() {
 #[test]
 fn goto_word_records_a_jump_the_jump_list_returns_from() {
     let cases = [
-        (WordJumpLabels::TwoLetter, "ad", "one two\nthree -[four]>\n"),
+        (WordJumpLabels::TwoLetter, "ad", "one two\nthree-[ four]>\n"),
         (
             WordJumpLabels::FirstLetter,
             "tb",
-            "one two\n-[three]> four\n",
+            "one two\n-[three ]>four\n",
         ),
     ];
     for (labels, pick, picked) in cases {
@@ -180,11 +211,11 @@ fn an_added_selection_is_a_step_of_the_selection_history() {
 fn dot_repeat_does_not_jump_again() {
     let mut ed = two_letter_editor("-[o]>ne two three\n");
     keys(&mut ed, "gwab");
-    assert_eq!(state(&ed), "one -[two]> three\n");
+    assert_eq!(state(&ed), "one-[ two]> three\n");
     keys(&mut ed, "d");
-    assert_eq!(state(&ed), "one -[ ]>three\n");
+    assert_eq!(state(&ed), "one-[ ]>three\n");
     keys(&mut ed, ".");
-    assert_eq!(state(&ed), "one -[t]>hree\n");
+    assert_eq!(state(&ed), "one-[t]>hree\n");
 }
 
 #[test]
@@ -192,11 +223,11 @@ fn a_macro_replays_the_keys_of_a_pick() {
     for (labels, pick) in PICKS_OF_TWO {
         let mut ed = editor_labelling(labels, "-[o]>ne two three four\n");
         keys(&mut ed, &format!("QQgw{pick}Q"));
-        assert_eq!(state(&ed), "one -[two]> three four\n", "{pick}");
+        assert_eq!(state(&ed), "one-[ two]> three four\n", "{pick}");
         set_cursor(&mut ed, 0);
         keys(&mut ed, "qq");
         ed.drain_replay_queue();
-        assert_eq!(state(&ed), "one -[two]> three four\n", "{pick}");
+        assert_eq!(state(&ed), "one-[ two]> three four\n", "{pick}");
     }
 }
 
@@ -281,7 +312,7 @@ fn a_button_release_keeps_the_read() {
 
     assert!(reading_key(&ed));
     keys(&mut ed, "ab");
-    assert_eq!(state(&ed), "one -[two]> three\n");
+    assert_eq!(state(&ed), "one-[ two]> three\n");
 }
 
 /// A notch over the other pane scrolls that pane, not the one the labels
@@ -309,7 +340,7 @@ fn the_scroll_wheel_over_another_pane_keeps_the_read() {
     assert_eq!(drawn_labels(&mut ed), labels);
     keys(&mut ed, "ab");
     assert!(
-        state(&ed).starts_with("one -[two]>\n"),
+        state(&ed).starts_with("one-[ two]>\n"),
         "state: {:?}",
         state(&ed)
     );
@@ -342,7 +373,7 @@ fn a_sideways_wheel_notch_keeps_the_read() {
         ]
     );
     keys(&mut ed, "ab");
-    assert_eq!(state(&ed), "one -[two]> three\n");
+    assert_eq!(state(&ed), "one-[ two]> three\n");
 }
 
 /// The notch reaches the pane under the read it ends: the view moves, and
@@ -458,7 +489,7 @@ fn a_label_read_waits_for_the_character_read_made_before_it() {
     assert_eq!(drawn_labels(&mut ed).len(), 8, "four words");
 
     keys(&mut ed, "ac");
-    assert_eq!(state(&ed), "one two -[three]> four\n");
+    assert_eq!(state(&ed), "one two-[ three]> four\n");
 }
 
 /// A character read made while a label read is pending takes the key after
@@ -471,7 +502,7 @@ fn a_character_read_waits_for_the_label_read_made_before_it() {
         ed.execute_keymap_command("find-forward", Count::typed(1), false);
 
         keys(&mut ed, pick);
-        assert_eq!(state(&ed), "one -[two]> three four\n", "{pick}");
+        assert_eq!(state(&ed), "one-[ two]> three four\n", "{pick}");
         assert!(ed.state.last_find.is_none(), "no key has reached the find");
         assert!(reading_key(&ed), "the find waits for its character");
 
@@ -645,13 +676,13 @@ fn a_word_a_conceal_hides_gets_no_label() {
                 (1, 11, 'c'),
             ],
             "ac",
-            "one\ntwo three -[four]>\n",
+            "one\ntwo three-[ four]>\n",
         ),
         (
             WordJumpLabels::FirstLetter,
             vec![(0, 0, 'o'), (1, 0, 't'), (1, 10, 'f')],
             "t",
-            "one\n-[two]> three four\n",
+            "one\n-[two ]>three four\n",
         ),
     ];
     for (labels, drawn, pick, picked) in cases {
@@ -742,18 +773,21 @@ fn first_letter_editor(text: &str) -> Editor {
     editor_labelling(WordJumpLabels::FirstLetter, text)
 }
 
-/// `count` words `ab`, ten to a line. The one at `selected` is selected, or
-/// with `None` the cursor is on the first letter of the first.
+/// `count` words `ab`, ten to a line. The one at `selected`, which does not
+/// start a line, is selected with the space before it, or with `None` the
+/// cursor is on the first letter of the first.
 fn ab_words(count: usize, selected: Option<usize>) -> String {
     (0..count)
         .map(|n| {
             let word = match selected {
                 None if n == 0 => "-[a]>b",
-                Some(at) if at == n => "-[ab]>",
+                Some(at) if at == n => "ab]>",
                 _ => "ab",
             };
             let end = if n % 10 == 9 || n == count - 1 {
                 "\n"
+            } else if selected == Some(n + 1) {
+                "-[ "
             } else {
                 " "
             };
@@ -766,10 +800,10 @@ fn ab_words(count: usize, selected: Option<usize>) -> String {
 fn a_first_letter_one_word_starts_with_picks_it_at_once() {
     // (keys, selections after them)
     let cases = [
-        ("gwf", "one two three -[four]> 5x P\n"),
-        ("gw5", "one two three four -[5x]> P\n"),
-        ("gwP", "one two three four 5x -[P]>\n"),
-        ("gWf", "-[o]>ne two three -{four}> 5x P\n"),
+        ("gwf", "one two three-[ four]> 5x P\n"),
+        ("gw5", "one two three four-[ 5x]> P\n"),
+        ("gwP", "one two three four 5x-[ P]>\n"),
+        ("gWf", "-[o]>ne two three-{ four}> 5x P\n"),
         ("egwf", "-[one two three four]> 5x P\n"),
     ];
     for (typed, expected) in cases {
@@ -785,8 +819,8 @@ fn a_first_letter_one_word_starts_with_picks_it_at_once() {
 fn a_label_picks_one_of_the_words_a_first_letter_leaves() {
     // (keys, selections after them)
     let cases = [
-        ("gwtb", "one two -[three]> four\n"),
-        ("gWtb", "-[o]>ne two -{three}> four\n"),
+        ("gwtb", "one two-[ three]> four\n"),
+        ("gWtb", "-[o]>ne two-{ three}> four\n"),
         ("egwtb", "-[one two three]> four\n"),
     ];
     for (typed, expected) in cases {
@@ -835,7 +869,7 @@ fn a_first_letter_read_draws_first_characters_then_labels() {
     );
 
     keys(&mut ed, "c");
-    assert_eq!(state(&ed), "one two three\n-[t]> Four\n");
+    assert_eq!(state(&ed), "one two three\n-[t ]>Four\n");
     assert_eq!(drawn_labels(&mut ed), []);
 }
 
@@ -872,7 +906,7 @@ fn a_label_several_words_carry_takes_a_second_label() {
 #[test]
 fn an_open_read_keeps_the_labels_it_started_with() {
     let text = "-[o]>ne two three\n";
-    let picked = "one -[two]> three\n";
+    let picked = "one-[ two]> three\n";
     for (from, to, first, second) in [
         ("two-letter", "first-letter", "ab", "ta"),
         ("first-letter", "two-letter", "ta", "ab"),

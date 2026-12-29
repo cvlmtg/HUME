@@ -13,7 +13,7 @@ use hume_engine::types::EditorMode;
 use hume_ops::motion::ParsedElements;
 use hume_ops::pair::ParsedStrings;
 use hume_ops::search::SearchDirection;
-use hume_ops::{LineEnd, MotionMode, WordCtx};
+use hume_ops::{LineEnd, MotionMode, WhitespaceSide, WordCtx};
 use hume_rope::cluster::ClusterRange;
 use hume_treesitter::textobjects::{Direction, ObjectKind, ObjectSpan};
 
@@ -80,8 +80,10 @@ pub(in crate::editor) type PaneTextCmdFn = fn(
 ) -> Result<(), CommandError>;
 
 /// Function pointer for an [`EditorCmdBody::PaneWord`] body: the selections
-/// once the user picked a word of their text.
-pub(in crate::editor) type PickedWordFn = fn(EditState, ClusterRange, MotionMode) -> EditState;
+/// once the user picked a word of their text, which takes the whitespace
+/// the buffer's `word-selects-whitespace` names.
+pub(in crate::editor) type PickedWordFn =
+    fn(EditState, ClusterRange, MotionMode, Option<WhitespaceSide>) -> EditState;
 
 /// The prompt a [`EditorCmdBody::PaneText`] command opens to read its text
 /// operand when dispatched without one.

@@ -68,6 +68,8 @@ With the [`word-jump-labels`](reference/settings.md#global-options) option set t
 
 Either way, text a plugin hides from view is never marked. A key that doesn't lead to a word cancels, and so does scrolling that pane with the wheel: the selection stays as it was. When no word is on screen, HUME shows "no word in view".
 
+The word is selected with the same whitespace as when `w` lands on it, as [`word-selects-whitespace`](reference/settings.md#buffer-options) says.
+
 In [Extend mode](selections.md#extend-mode) the selection grows to the word instead. With several selections only the primary one moves. To add the word as one more selection, use `g W` (see [Multiple selections](selections.md#multiple-selections)).
 
 ## Line movement

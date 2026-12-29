@@ -54,8 +54,9 @@ exclude the delimiter characters. For word text objects, "around" requires a
 choice: which whitespace run to include?
 
 The `word-selects-whitespace` setting picks the side. It applies to
-`maw`/`maW`, `mm`/`MM`, and the word motions `w`/`W`/`b`/`B`, which is why
-`mm`, `maw` and `w` land on identical spans.
+`maw`/`maW`, `mm`/`MM`, the word motions `w`/`W`/`b`/`B`, and a word picked
+on screen with `g w`/`g W`, which is why `mm`, `maw`, `w` and `g w` land on
+identical spans.
 
 - **`before`** (the default): take the whitespace *before* the word. When
   there is none, because the word starts its line or punctuation sits

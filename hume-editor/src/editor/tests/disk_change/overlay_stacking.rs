@@ -396,7 +396,7 @@ fn confirm_does_not_open_over_a_label_read() {
     assert_ambient_change_only_warns(&mut ed, &tmp, bid);
 
     keys(&mut ed, "tb");
-    assert_eq!(state(&ed), "one two -[three]> four\n");
+    assert_eq!(state(&ed), "one two-[ three]> four\n");
 }
 
 /// A menu owns the next key, which picks or dismisses it.

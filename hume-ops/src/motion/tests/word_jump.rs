@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::WhitespaceSide;
 use hume_editing::selection::SelectionSet;
 use hume_editing::text::BufferText;
 use hume_editing::word::{CharClass, WordChars};
@@ -25,15 +26,20 @@ fn word(text: &BufferText, needle: &str) -> ClusterRange {
     word_at(text, whole[..byte].chars().count(), needle.chars().count())
 }
 
+/// `goto_word` on the bare word.
 fn goto(text: BufferText, sels: SelectionSet, needle: &str, mode: MotionMode) -> EditState {
     let target = word(&text, needle);
-    goto_word(state(text, sels), target, mode)
+    goto_word(state(text, sels), target, mode, None)
 }
 
+/// `add_selection_at_word` on the bare word.
 fn add(text: BufferText, sels: SelectionSet, needle: &str) -> EditState {
     let target = word(&text, needle);
-    add_selection_at_word(state(text, sels), target, MotionMode::Move)
+    add_selection_at_word(state(text, sels), target, MotionMode::Move, None)
 }
+
+const BEFORE: Option<WhitespaceSide> = Some(WhitespaceSide::Before);
+const AFTER: Option<WhitespaceSide> = Some(WhitespaceSide::After);
 
 /// Every line of `text`, whole, as the lines a pane shows.
 fn whole_lines(text: &BufferText) -> Vec<(ContentLine, ClusterRange)> {
@@ -139,6 +145,47 @@ fn goto_word_extends_over_the_word_the_head_starts() {
     );
 }
 
+#[test]
+fn goto_word_takes_the_whitespace_on_the_side_named() {
+    let cases = [
+        ("two", BEFORE, "one-[ two]> three\n"),
+        ("two", AFTER, "one -[two ]>three\n"),
+        // A line's first word has indentation before it, never a run to take.
+        ("one", BEFORE, "-[one ]>two three\n"),
+        ("three", AFTER, "one two-[ three]>\n"),
+    ];
+    for (needle, whitespace, expected) in cases {
+        assert_state!(
+            "one t-[w]>o three\n",
+            |(text, sels): (BufferText, SelectionSet)| {
+                let target = word(&text, needle);
+                goto_word(state(text, sels), target, MotionMode::Move, whitespace)
+            },
+            expected
+        );
+    }
+}
+
+#[test]
+fn goto_word_extends_the_head_over_the_whitespace_past_the_word() {
+    let cases = [
+        ("-[o]>ne two three\n", "two", BEFORE, "-[one two]> three\n"),
+        ("-[o]>ne two three\n", "two", AFTER, "-[one two ]>three\n"),
+        ("one two -[thr]>ee\n", "two", BEFORE, "one<[ two t]-hree\n"),
+        ("one two -[thr]>ee\n", "two", AFTER, "one <[two t]-hree\n"),
+    ];
+    for (initial, needle, whitespace, expected) in cases {
+        assert_state!(
+            initial,
+            |(text, sels): (BufferText, SelectionSet)| {
+                let target = word(&text, needle);
+                goto_word(state(text, sels), target, MotionMode::Extend, whitespace)
+            },
+            expected
+        );
+    }
+}
+
 // ── add_selection_at_word ────────────────────────────────────────────────────
 
 #[test]
@@ -166,6 +213,24 @@ fn add_selection_at_word_merges_with_a_selection_it_overlaps() {
         |(text, sels)| add(text, sels, "three"),
         "one -[two three]>\n"
     );
+}
+
+#[test]
+fn add_selection_at_word_takes_the_whitespace_on_the_side_named() {
+    let cases = [
+        (BEFORE, "-[o]>ne two-{ three}> four\n"),
+        (AFTER, "-[o]>ne two -{three }>four\n"),
+    ];
+    for (whitespace, expected) in cases {
+        assert_state!(
+            "-[o]>ne two three four\n",
+            |(text, sels): (BufferText, SelectionSet)| {
+                let target = word(&text, "three");
+                add_selection_at_word(state(text, sels), target, MotionMode::Move, whitespace)
+            },
+            expected
+        );
+    }
 }
 
 // ── Two-letter labels ────────────────────────────────────────────────────────

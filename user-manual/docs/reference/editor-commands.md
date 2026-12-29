@@ -64,7 +64,7 @@ Move the cursor or selection.
 | `goto-prev-tag` | `g X` | Select the previous tag pair (element). |
 | `goto-prev-test` | `g U` | Select the previous unit test. |
 | `goto-prev-value` | `g V` | Select the previous array/tuple/struct value. |
-| `goto-word` | `g w` + label | Select a word on screen, picked by its label or its first character, as [`word-jump-labels`](settings.md#global-options) says. In Extend mode the selection grows to the word. Only from a key: calling it from Scheme raises an error. |
+| `goto-word` | `g w` + label | Select a word on screen, picked by its label or its first character, as [`word-jump-labels`](settings.md#global-options) says. In Extend mode the selection grows to the word. The whitespace it adds follows [`word-selects-whitespace`](settings.md#buffer-options). Only from a key: calling it from Scheme raises an error. |
 | `jump-backward` | `Ctrl-o` | Navigate to the previous position in the jump list. |
 | `jump-forward` | `Ctrl-i` / `Tab` (without kitty) | Navigate to the next position in the jump list. |
 | `move-down` | `j` / `↓` | Move cursors down one visual line; with a count, that many buffer lines. |
@@ -88,7 +88,7 @@ Create, refine, or manipulate the selection set.
 
 | Command | Default key | Effect |
 |---------|-------------|--------|
-| `add-selection-at-word` | `g W` + label | Add a selection at a word on screen, picked as `goto-word` picks it, and make it the primary. Only from a key: calling it from Scheme raises an error. |
+| `add-selection-at-word` | `g W` + label | Add a selection at a word on screen, picked as `goto-word` picks it, and make it the primary. The whitespace it adds follows [`word-selects-whitespace`](settings.md#buffer-options). Only from a key: calling it from Scheme raises an error. |
 | `collapse-and-exit-extend` | `;` | Collapse each selection to its cursor and exit Extend mode. |
 | `collapse-selection` | — | Collapse each selection to a single cursor at the head. |
 | `collapse-to-anchor-and-exit-extend` | `Ctrl-;` *(kitty)* | Collapse each selection to its anchor and exit Extend mode. |
