@@ -36,29 +36,7 @@ use hume_engine::types::EditorMode;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::rc::Rc;
 
-use termina::event::Modifiers;
-
 use crate::editor::registry::{CommandRegistry, MappableCommand};
-
-/// The keymap mode a Normal-mode key press is looked up in with the editor
-/// in `mode`: Extend mode's overrides apply in Extend mode.
-pub(in crate::editor) fn bind_mode(mode: EditorMode) -> BindMode {
-    match mode {
-        EditorMode::Extend => BindMode::Extend,
-        _ => BindMode::Normal,
-    }
-}
-
-/// The keymap mode `key` is looked up in with the editor in `mode`:
-/// [`bind_mode`], except that a key looked up with Ctrl never takes an Extend
-/// override.
-pub(in crate::editor) fn follow_up_mode(mode: EditorMode, key: CanonicalKey) -> BindMode {
-    if key.modifiers().contains(Modifiers::CONTROL) {
-        BindMode::Normal
-    } else {
-        bind_mode(mode)
-    }
-}
 
 /// The order keys are listed in: by their `bind-key!` spelling with case
 /// ignored, then, for two spellings that differ only in case, the one with
@@ -104,19 +82,17 @@ pub(super) enum WalkResult {
 
 impl KeymapCommand {
     /// Whether pressing this binding's keys with the editor in `mode` runs
-    /// its command extending: in Extend mode, whichever of that mode's
-    /// keymaps holds the binding, as a one-shot Ctrl extend (`one_shot`), or
-    /// where the binding always extends, for a command that can extend.
+    /// `cmd`, the command it names, extending: in Extend mode, whichever of
+    /// that mode's keymaps holds the binding, as a one-shot Ctrl extend
+    /// (`one_shot`), or where the binding always extends, for a command that
+    /// can extend.
     pub(in crate::editor) fn extends(
         &self,
-        registry: &CommandRegistry,
+        cmd: &MappableCommand,
         mode: EditorMode,
         one_shot: bool,
     ) -> bool {
-        (mode == EditorMode::Extend || one_shot || self.force_extend)
-            && registry
-                .get_mappable(&self.name)
-                .is_some_and(MappableCommand::is_extendable)
+        (mode == EditorMode::Extend || one_shot || self.force_extend) && cmd.is_extendable()
     }
 }
 

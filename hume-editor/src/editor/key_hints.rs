@@ -49,7 +49,7 @@ impl Editor {
             .map(|(key, press)| KeyHint {
                 name: hume_scripting::key_name(key),
                 target: match press {
-                    Press::Run { binding, .. } => HintTarget::Command(binding.name),
+                    Press::Run { name, .. } => HintTarget::Command(name),
                     Press::Group(_) => HintTarget::Group,
                 },
             })

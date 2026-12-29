@@ -271,10 +271,10 @@ fn handle_normal(ed: &mut Editor, key: CanonicalKey) {
         key,
     );
     match press {
-        Some(Press::Run { binding, extend }) => {
+        Some(Press::Run { name, extend }) => {
             let prefix = ed.state.pending.finish();
             ed.run_keymap_command(
-                &binding.name,
+                &name,
                 CmdCtx {
                     count: prefix.count,
                     register: prefix.register,

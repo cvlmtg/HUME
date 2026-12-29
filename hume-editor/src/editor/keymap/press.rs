@@ -11,12 +11,14 @@
 //!   Ctrl is ignored on the keys after it too, and the command the sequence
 //!   reaches runs extending, or not at all when it cannot extend.
 
+use std::rc::Rc;
+
 use hume_core::{BindMode, BufferId};
 use hume_engine::types::EditorMode;
 use hume_scripting::{CanonicalKey, ctrl_ignored_after};
 use termina::event::Modifiers;
 
-use super::{KeymapCommand, WalkResult, bind_mode, follow_up_mode};
+use super::WalkResult;
 use crate::editor::ConfigState;
 
 /// The keys pressed toward a command, as the keymaps bind them.
@@ -37,11 +39,8 @@ pub(in crate::editor) struct GroupKey {
 
 /// What a key press does, for a key that does something.
 pub(in crate::editor) enum Press {
-    /// Run the binding's command, extending or not.
-    Run {
-        binding: KeymapCommand,
-        extend: bool,
-    },
+    /// Run the command `name`, extending or not.
+    Run { name: Rc<str>, extend: bool },
     /// The key opens a group: more keys are needed.
     Group(GroupKey),
 }
@@ -50,8 +49,28 @@ pub(in crate::editor) enum Press {
 /// runs the command extending.
 pub(in crate::editor) struct BoundSequence {
     pub(in crate::editor) keys: Vec<CanonicalKey>,
-    pub(in crate::editor) binding: KeymapCommand,
+    pub(in crate::editor) name: Rc<str>,
     pub(in crate::editor) extend: bool,
+}
+
+/// The keymap mode a Normal-mode key press is looked up in with the editor
+/// in `mode`: Extend mode's overrides apply in Extend mode.
+fn bind_mode(mode: EditorMode) -> BindMode {
+    match mode {
+        EditorMode::Extend => BindMode::Extend,
+        _ => BindMode::Normal,
+    }
+}
+
+/// The keymap mode `key` is looked up in with the editor in `mode`:
+/// [`bind_mode`], except that a key looked up with Ctrl never takes an Extend
+/// override.
+fn lookup_mode(mode: EditorMode, key: CanonicalKey) -> BindMode {
+    if key.modifiers().contains(Modifiers::CONTROL) {
+        BindMode::Normal
+    } else {
+        bind_mode(mode)
+    }
 }
 
 impl KeySequence {
@@ -97,18 +116,23 @@ impl ConfigState {
         key: CanonicalKey,
     ) -> Option<Press> {
         let mut sequence = pending.cloned().unwrap_or_default();
-        let (key, resolved) = self.look_up(buffer, mode, &mut sequence, key);
+        let key = if sequence.ignores_ctrl() {
+            key.without(Modifiers::CONTROL)
+        } else {
+            key
+        };
+        let bind = lookup_mode(mode, key);
+        let resolved = self.look_up(buffer, bind, &mut sequence, key);
         // Without the protocol a terminal sends some Ctrl keys as Tab, Enter
         // or Backspace, so a plain key's binding must not answer to them.
+        // The plain key is looked up in the Ctrl key's keymap mode.
         if kitty
             && sequence.keys.is_empty()
             && key.modifiers().contains(Modifiers::CONTROL)
             && matches!(resolved, WalkResult::NoMatch)
         {
             let plain = key.without(Modifiers::all());
-            let resolved =
-                self.local_keymaps
-                    .resolve(&self.keymap, buffer, BindMode::Normal, &[plain]);
+            let resolved = self.look_up(buffer, bind, &mut sequence, plain);
             return self.read(resolved, plain, mode, true);
         }
         self.read(resolved, key, mode, sequence.one_shot)
@@ -131,7 +155,7 @@ impl ConfigState {
             // No press reaches a key bound with a Ctrl the sequence ignores.
             .filter(|key| !(ignores_ctrl && key.modifiers().contains(Modifiers::CONTROL)))
             .filter_map(|key| {
-                let (key, resolved) = self.look_up(buffer, mode, &mut sequence, key);
+                let resolved = self.look_up(buffer, lookup_mode(mode, key), &mut sequence, key);
                 let press = self.read(resolved, key, mode, pending.one_shot)?;
                 Some((key, press))
             })
@@ -160,14 +184,10 @@ impl ConfigState {
     ) {
         for (key, press) in self.following(buffer, mode, prefix) {
             match press {
-                Press::Run { binding, extend } => {
+                Press::Run { name, extend } => {
                     let mut keys = prefix.keys.clone();
                     keys.push(key);
-                    bound.push(BoundSequence {
-                        keys,
-                        binding,
-                        extend,
-                    });
+                    bound.push(BoundSequence { keys, name, extend });
                 }
                 Press::Group(group) => {
                     let mut group_keys = prefix.clone();
@@ -178,34 +198,26 @@ impl ConfigState {
         }
     }
 
-    /// `key` as it is looked up after `sequence`, without a Ctrl the
-    /// sequence ignores, and what the keymaps answer for it. `sequence` holds
-    /// the key for the lookup and comes back unchanged.
+    /// What the keymaps answer in `bind` for `key` after `sequence`.
+    /// `sequence` holds the key for the lookup and comes back unchanged.
     fn look_up(
         &self,
         buffer: BufferId,
-        mode: EditorMode,
+        bind: BindMode,
         sequence: &mut KeySequence,
         key: CanonicalKey,
-    ) -> (CanonicalKey, WalkResult) {
-        let key = if sequence.ignores_ctrl() {
-            key.without(Modifiers::CONTROL)
-        } else {
-            key
-        };
+    ) -> WalkResult {
         sequence.keys.push(key);
-        let resolved = self.local_keymaps.resolve(
-            &self.keymap,
-            buffer,
-            follow_up_mode(mode, key),
-            &sequence.keys,
-        );
+        let resolved = self
+            .local_keymaps
+            .resolve(&self.keymap, buffer, bind, &sequence.keys);
         sequence.keys.pop();
-        (key, resolved)
+        resolved
     }
 
     /// What `key` does where the keymaps answer `resolved` for it, in a
-    /// sequence that is a one-shot extend or not.
+    /// sequence that is a one-shot extend or not. A one-shot extend runs a
+    /// command extending, and runs no command that cannot extend.
     fn read(
         &self,
         resolved: WalkResult,
@@ -214,21 +226,23 @@ impl ConfigState {
         one_shot: bool,
     ) -> Option<Press> {
         match resolved {
-            WalkResult::Leaf(binding) => self.run(binding, mode, one_shot),
+            WalkResult::Leaf(binding) => {
+                // A name that is no command runs, so that running it reports
+                // the name.
+                let Some(cmd) = self.registry.get_mappable(&binding.name) else {
+                    return Some(Press::Run {
+                        name: binding.name,
+                        extend: false,
+                    });
+                };
+                let extend = binding.extends(cmd, mode, one_shot);
+                (extend || !one_shot).then_some(Press::Run {
+                    name: binding.name,
+                    extend,
+                })
+            }
             WalkResult::Interior => Some(Press::Group(GroupKey { key, one_shot })),
             WalkResult::NoMatch => None,
-        }
-    }
-
-    /// Run `binding`'s command. A one-shot extend runs it extending, and
-    /// runs no command that cannot extend. A name that is no command runs
-    /// either way, so that running it reports the name.
-    fn run(&self, binding: KeymapCommand, mode: EditorMode, one_shot: bool) -> Option<Press> {
-        let extend = binding.extends(&self.registry, mode, one_shot);
-        if one_shot && !extend && self.registry.get_mappable(&binding.name).is_some() {
-            None
-        } else {
-            Some(Press::Run { binding, extend })
         }
     }
 }

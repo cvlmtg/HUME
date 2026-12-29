@@ -108,20 +108,24 @@ fn a_locally_unbound_key_is_not_listed() {
     assert!(listed.iter().any(|(key, _)| key == "U"), "{listed:?}");
 }
 
+/// `Ctrl-M` opens the `M` group as a one-shot extend.
 #[test]
 fn a_key_bound_to_an_unknown_name_is_listed_by_that_name() {
-    let mut ed = editor_from("-[a]>bc\n");
-    bind_global(
-        &mut ed,
-        BindMode::Normal,
-        &[key('M'), key('q')],
-        "no-such-command",
-    );
-    ed.feed_key(key('M'));
-    assert_eq!(
-        listed(&ed),
-        pairs(&[("M", "select-uppercase-word"), ("q", "no-such-command")])
-    );
+    for first in [key('M'), key_ctrl('M')] {
+        let mut ed = editor_from_kitty("-[a]>bc\n");
+        bind_global(
+            &mut ed,
+            BindMode::Normal,
+            &[key('M'), key('q')],
+            "no-such-command",
+        );
+        ed.feed_key(first);
+        assert_eq!(
+            listed(&ed),
+            pairs(&[("M", "select-uppercase-word"), ("q", "no-such-command")]),
+            "{first:?}"
+        );
+    }
 }
 
 #[test]
@@ -248,22 +252,6 @@ fn a_one_shot_ctrl_prefix_lists_only_the_keys_that_run() {
     assert_eq!(
         listed(&ed),
         pairs(&[("l", "move-right"), ("M", "select-uppercase-word")])
-    );
-}
-
-#[test]
-fn a_one_shot_ctrl_prefix_lists_a_key_bound_to_an_unknown_name() {
-    let mut ed = editor_from_kitty("-[a]>bc\n");
-    bind_global(
-        &mut ed,
-        BindMode::Normal,
-        &[key('M'), key('q')],
-        "no-such-command",
-    );
-    ed.feed_key(key_ctrl('M'));
-    assert_eq!(
-        listed(&ed),
-        pairs(&[("M", "select-uppercase-word"), ("q", "no-such-command")])
     );
 }
 

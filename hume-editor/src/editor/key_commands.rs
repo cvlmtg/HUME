@@ -74,7 +74,7 @@ impl ConfigState {
                 name: cmd.name().clone(),
                 force_extend: false,
             }
-            .extends(&self.registry, mode, false),
+            .extends(cmd, mode, false),
         }
     }
 
@@ -88,7 +88,7 @@ impl ConfigState {
     ) -> impl Iterator<Item = (&MappableCommand, BoundSequence)> {
         self.bound_sequences(buffer, mode)
             .into_iter()
-            .filter_map(|bound| Some((self.registry.get_mappable(&bound.binding.name)?, bound)))
+            .filter_map(|bound| Some((self.registry.get_mappable(&bound.name)?, bound)))
     }
 }
 

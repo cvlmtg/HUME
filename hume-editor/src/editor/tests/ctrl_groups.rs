@@ -159,7 +159,7 @@ fn a_one_shot_extend_reports_a_key_bound_to_an_unknown_name() {
             "no-such-command",
         );
         ed.feed_keys([key_ctrl('M'), second]);
-        let warnings = log_at(&ed, Severity::Warning);
+        let warnings = warning_log(&ed);
         assert!(
             warnings
                 .iter()
