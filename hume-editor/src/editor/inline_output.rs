@@ -30,9 +30,6 @@ struct Frame {
     /// Captured rather than re-read because the host that later enters may
     /// be a different `Editor`/`EditorHostImpl` whose `tui` disagrees.
     tui: Option<ActiveTui>,
-    /// `Editor::kitty_enabled` at push time, captured for the same reason as
-    /// `tui`.
-    kitty: bool,
 }
 
 /// The alt-screen was left. The screen carries the terminal state captured
@@ -41,7 +38,7 @@ struct Frame {
 pub(in crate::editor) enum Entered {
     Screen(InlineOutputScreen),
     /// Test-only twin of [`ActiveTui::Headless`], keeping the kitty state the
-    /// frame entered under for tests to read.
+    /// bracket entered under for tests to read.
     #[cfg(test)]
     Headless {
         kitty: bool,
@@ -62,16 +59,10 @@ pub(in crate::editor) struct InlineOutput {
 }
 
 impl InlineOutput {
-    /// Push a frame for `name` with active handle `tui` and kitty state
-    /// `kitty`, marking `ran` when `tui` is `Some`. Returns this frame's
-    /// index, the depth to [`Self::truncate`] back to at the matching
-    /// restore.
-    pub(in crate::editor) fn push(
-        &mut self,
-        name: &str,
-        tui: Option<ActiveTui>,
-        kitty: bool,
-    ) -> usize {
+    /// Push a frame for `name` with active handle `tui`, marking `ran` when
+    /// `tui` is `Some`. Returns this frame's index, the depth to
+    /// [`Self::truncate`] back to at the matching restore.
+    pub(in crate::editor) fn push(&mut self, name: &str, tui: Option<ActiveTui>) -> usize {
         let depth = self.frames.len();
         if tui.is_some() {
             self.ran = true;
@@ -79,7 +70,6 @@ impl InlineOutput {
         self.frames.push(Frame {
             name: name.to_string(),
             tui,
-            kitty,
         });
         depth
     }
@@ -100,16 +90,15 @@ impl InlineOutput {
         !self.frames.is_empty()
     }
 
-    /// The innermost frame's name, active handle, and kitty state if it owns
-    /// the terminal and the alt-screen has not been left this session;
-    /// `None` otherwise, so nesting deeper after the first print never
-    /// re-enters.
-    pub(in crate::editor) fn needs_enter(&self) -> Option<(&str, &ActiveTui, bool)> {
+    /// The innermost frame's name and active handle if it owns the terminal
+    /// and the alt-screen has not been left this session; `None` otherwise,
+    /// so nesting deeper after the first print never re-enters.
+    pub(in crate::editor) fn needs_enter(&self) -> Option<(&str, &ActiveTui)> {
         if self.entered.is_some() {
             return None;
         }
         let frame = self.frames.last()?;
-        Some((frame.name.as_str(), frame.tui.as_ref()?, frame.kitty))
+        Some((frame.name.as_str(), frame.tui.as_ref()?))
     }
 
     /// Record the screen entered for this session, which

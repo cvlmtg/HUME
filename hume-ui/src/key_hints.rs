@@ -1,7 +1,8 @@
 //! The key-hint box: after a key that starts a sequence, the keys that can
 //! follow and what each does, in the bottom-right corner above the
 //! statusline. It lays out its own rows: the key column, then each doc
-//! left-aligned and cut to [`KEY_HINT_DOC_CELLS`].
+//! left-aligned and cut to [`KEY_HINT_DOC_CELLS`]. With no key to list it
+//! holds one line, [`NO_KEY_HINTS`].
 
 use hume_core::TruncateEnd;
 use hume_engine::lock::SharedSlot;
@@ -21,6 +22,9 @@ pub const KEY_HINT_DOC_CELLS: usize = 50;
 /// The blank cells between the key column and the docs.
 const KEY_DOC_GAP: usize = 2;
 
+/// The line of a box with no key to list.
+pub const NO_KEY_HINTS: &str = "no commands available";
+
 /// One key that can follow, and the line shown beside it.
 pub struct KeyHintRow {
     pub key: String,
@@ -29,7 +33,8 @@ pub struct KeyHintRow {
 
 /// The box's rows, laid out to its inner width, and where it sits.
 pub struct KeyHintsState {
-    /// The rows that fit, each already padded and cut to the inner width.
+    /// The rows that fit, each already padded and cut to the inner width:
+    /// one per key, or [`NO_KEY_HINTS`] alone.
     pub rows: Vec<String>,
     /// Outer footprint, frame included.
     pub rect: Rect,
@@ -46,13 +51,24 @@ pub struct KeyHintsState {
 /// screen above the statusline. The box is as tall as its rows, up to
 /// `area`'s height, and the rows past that are cut. It is as wide as the
 /// keys, the gap and the widest doc (at most [`KEY_HINT_DOC_CELLS`]) need,
-/// at least as wide as the title, and at most as wide as `area`.
+/// at least as wide as the title, and at most as wide as `area`. With no
+/// `rows` its one row is [`NO_KEY_HINTS`].
 pub fn resolve_key_hints(
     title: &str,
     rows: &[KeyHintRow],
     area: Rect,
     border: bool,
 ) -> KeyHintsState {
+    let message;
+    let rows = if rows.is_empty() {
+        message = [KeyHintRow {
+            key: NO_KEY_HINTS.to_owned(),
+            doc: String::new(),
+        }];
+        &message
+    } else {
+        rows
+    };
     let frame = usize::from(FRAME_CELLS);
     let max_inner = usize::from(area.width).saturating_sub(frame);
     let key_col = usize::from(widest(rows.iter().map(|row| &row.key)));

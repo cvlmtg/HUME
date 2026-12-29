@@ -11,12 +11,10 @@ use hume_engine::pipeline::EngineView;
 use self::history::{HistoryKind, HistoryStore, HistoryWalk};
 use super::error::CommandError;
 use super::input_stack::{InputEvent, LayerRef, PastedText};
-use super::keymap::WalkResult;
 use super::line_input::{LineEdit, LineInput};
 use super::paste_plan::PlannedPaste;
 use super::replay::dispatch_command_line_key;
 use super::{Editor, EditorState};
-use hume_core::BindMode;
 
 /// The one-line input on the statusline, active while the user types a
 /// command, a search or sift pattern, a shell command for `|`, or the
@@ -298,9 +296,9 @@ pub(in crate::editor) fn command_line_input(
     ev: InputEvent,
 ) -> Option<MiniBufferEvent> {
     if let InputEvent::Key(key) = ev
-        && let WalkResult::Leaf(binding) = ed.resolve_keys(BindMode::Command, &[key])
+        && let Some(name) = ed.bound_command_line_key(key)
     {
-        if let Some(cmd) = ed.resolve_mappable(binding.name.as_ref()) {
+        if let Some(cmd) = ed.resolve_mappable(name.as_ref()) {
             dispatch_command_line_key(ed, cmd);
         }
         return None;

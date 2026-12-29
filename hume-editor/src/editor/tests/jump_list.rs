@@ -230,7 +230,7 @@ fn ctrl_i_works_when_current_is_same_line_as_last_jump() {
     let sels = sels_at(&text, &[(0, 0)], 0);
     let doc = test_fixtures::testing::state(text, sels);
     let mut ed = Editor::for_testing_with(doc);
-    ed.kitty_enabled = true;
+    ed.state.kitty_enabled = true;
 
     // Search "editor": lands on first match.
     ed.handle_key(key('/'));

@@ -65,7 +65,7 @@ fn an_unbound_ctrl_key_drops_the_typed_count_without_kitty() {
     uncounted.handle_key(key('w'));
 
     let mut ed = editor_from("-[o]>ne two three four\n");
-    assert!(!ed.kitty_enabled);
+    assert!(!ed.state.kitty_enabled());
     ed.handle_key(key('3'));
     ed.handle_key(key_ctrl('z'));
     ed.handle_key(key('w'));

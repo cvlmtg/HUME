@@ -382,9 +382,7 @@ impl Editor {
         // host can run the session that drains the frame. Pushing before that
         // return would leak the frame.
         if inline_output {
-            self.state
-                .inline_output
-                .push(name, self.tui.as_active(), self.kitty_enabled);
+            self.state.inline_output.push(name, self.tui.as_active());
         }
 
         let result = {

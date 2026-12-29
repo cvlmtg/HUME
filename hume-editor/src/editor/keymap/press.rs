@@ -1,15 +1,17 @@
 //! What a key press does in Normal and Extend mode. [`ConfigState::press`]
-//! is the one place that decides it, for the key handler, for the key-hint
-//! box and for the list of the sequences that run a command.
+//! answers it for a key pressed, and [`ConfigState::following`] lists the
+//! keys bound after a sequence with what `press` answers for each, for the
+//! key-hint box and the list of the sequences that run a command. Both read
+//! a binding through the same private `look_up` and `read`.
 //!
 //! A key runs what the keymaps bind its sequence to. Ctrl adds two rules:
 //!
 //! - Once a sequence has a key bound with Ctrl, Ctrl is ignored on the keys
 //!   after it, so it can stay held.
-//! - A first key pressed with Ctrl and not bound with it is the plain key
-//!   as a one-shot extend, on a terminal with the kitty keyboard protocol.
-//!   Ctrl is ignored on the keys after it too, and the command the sequence
-//!   reaches runs extending, or not at all when it cannot extend.
+//! - A first key pressed with Ctrl and not bound with it is the key without
+//!   Ctrl as a one-shot extend, on a terminal with the kitty keyboard
+//!   protocol. Ctrl is ignored on the keys after it too, and the command the
+//!   sequence reaches runs extending, or not at all when it cannot extend.
 
 use std::rc::Rc;
 
@@ -113,22 +115,24 @@ impl ConfigState {
         let bind = bind_mode(mode);
         let resolved = self.look_up(buffer, bind, &mut sequence, key);
         // Without the protocol a terminal sends some Ctrl keys as Tab, Enter
-        // or Backspace, so a plain key's binding must not answer to them.
+        // or Backspace, so the binding of a key without Ctrl must not answer
+        // to them.
         if kitty
             && sequence.keys.is_empty()
             && key.modifiers().contains(Modifiers::CONTROL)
             && matches!(resolved, WalkResult::NoMatch)
         {
-            let plain = key.without(Modifiers::all());
-            let resolved = self.look_up(buffer, bind, &mut sequence, plain);
-            return self.read(resolved, plain, mode, true);
+            let key = key.without(Modifiers::CONTROL);
+            let resolved = self.look_up(buffer, bind, &mut sequence, key);
+            return self.read(resolved, key, mode, true);
         }
         self.read(resolved, key, mode, sequence.one_shot)
     }
 
     /// Each key the keymaps bind after the `pending` keys that does
-    /// something, with what [`Self::press`] says it does. A one-shot Ctrl
-    /// key is no binding, so an empty `pending` lists none.
+    /// something, with what [`Self::press`] answers for it. A key bound with
+    /// a Ctrl the sequence ignores is left out, since no press reaches it.
+    /// A one-shot Ctrl key is no binding, so an empty `pending` lists none.
     pub(in crate::editor) fn following(
         &self,
         buffer: BufferId,
@@ -141,7 +145,6 @@ impl ConfigState {
         self.local_keymaps
             .child_keys(&self.keymap, buffer, bind, &pending.keys)
             .into_iter()
-            // No press reaches a key bound with a Ctrl the sequence ignores.
             .filter(|key| !(ignores_ctrl && key.modifiers().contains(Modifiers::CONTROL)))
             .filter_map(|key| {
                 let resolved = self.look_up(buffer, bind, &mut sequence, key);

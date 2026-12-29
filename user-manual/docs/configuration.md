@@ -332,7 +332,7 @@ Examples: `"ctrl-j"`, `"shift-tab"`, `"ctrl-shift-left"`, and multi-key sequence
 You don't have to release `Ctrl` at the right moment in a key sequence. After a `Ctrl` key in a sequence, `Ctrl` is ignored on the later keys:
 
 - With `"ctrl-p h"` bound, `Ctrl-p Ctrl-h` runs it too. Write the later keys without `ctrl-`: `"ctrl-p ctrl-h"` is an error.
-- A `Ctrl` key with no binding of its own takes the plain key's binding and extends the selection: with `"g e"` bound, `Ctrl-g e` and `Ctrl-g Ctrl-e` both extend to the end of the file. If the command can't extend the selection, nothing runs.
+- A `Ctrl` key with no binding of its own takes the binding the key has without `Ctrl` and extends the selection: with `"g e"` bound, `Ctrl-g e` and `Ctrl-g Ctrl-e` both extend to the end of the file. If the command can't extend the selection, nothing runs.
 
 The second needs the kitty keyboard protocol. Other terminals can't tell some `Ctrl` keys from `Tab` or `Enter`, so there only a `Ctrl` key with a binding of its own does anything.
 :::

@@ -341,16 +341,10 @@ impl Editor {
         // Split explicitly rather than leaning on closure-capture precision:
         // `view` is borrowed mutably below, so everything else the call needs
         // has to come from a provably disjoint field.
-        let Editor {
-            state,
-            view,
-            kitty_enabled,
-            ..
-        } = self;
+        let Editor { state, view, .. } = self;
         let focused_state = state.panes.entries.shown(&view.panes, focused_pid);
         let statusline = crate::statusline::HumeStatusline {
             state,
-            kitty_enabled: *kitty_enabled,
             focused_bid,
             focused_view: focused_state.view(state.buffers.get(focused_bid).text()),
             focused_search_cursor: &focused_state.search_cursor,
@@ -390,7 +384,6 @@ impl Editor {
             .shown(&self.view.panes, self.view.focused_pane());
         crate::statusline::HumeStatusline {
             state: &self.state,
-            kitty_enabled: self.kitty_enabled,
             focused_bid,
             focused_view: focused_state.view(self.state.buffers.get(focused_bid).text()),
             focused_search_cursor: &focused_state.search_cursor,

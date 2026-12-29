@@ -68,3 +68,10 @@ fn the_box_is_wide_enough_for_its_title() {
         chrome_width(title) + 2 + usize::from(FRAME_CELLS)
     );
 }
+
+#[test]
+fn a_box_with_no_rows_holds_a_message() {
+    let state = resolve_key_hints("ctrl-z", &[], area(80, 24), true);
+    insta::assert_snapshot!(state.rows.join("\n"), @"no commands available");
+    assert_eq!(state.total_rows, 1);
+}

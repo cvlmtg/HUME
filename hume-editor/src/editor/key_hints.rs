@@ -26,19 +26,19 @@ pub(in crate::editor) enum HintTarget {
 
 impl Editor {
     /// What each key that can follow the pending keys does, sorted by key
-    /// with a lowercase letter before its uppercase one. Empty with no
+    /// with a lowercase letter before its uppercase one. `None` with no
     /// sequence pending, with the `key-hints` setting off, or once another
     /// buffer has focus, where the next key drops the sequence.
     ///
     /// Each key resolves as the next key press would, so a key an unbinding,
-    /// a shorter binding or a higher keymap hides is left out.
-    pub(in crate::editor) fn key_hints(&self) -> Vec<KeyHint> {
+    /// a shorter binding or a higher keymap hides is left out. The list is
+    /// empty when no key does anything: after a one-shot Ctrl key whose
+    /// group holds no command that can extend.
+    pub(in crate::editor) fn key_hints(&self) -> Option<Vec<KeyHint>> {
         let buffer = self.focused_buffer_id();
-        let Some(pending) = self.state.pending.live_in(buffer) else {
-            return Vec::new();
-        };
+        let pending = self.state.pending.live_in(buffer)?;
         if !self.state.settings.key_hints {
-            return Vec::new();
+            return None;
         }
         let following = self
             .state
@@ -55,18 +55,17 @@ impl Editor {
             })
             .collect();
         hints.sort_by_cached_key(|hint| key_order(&hint.name));
-        hints
+        Some(hints)
     }
 
     /// Lay out [`Self::key_hints`] in the key-hint box, or clear it. Each
     /// row shows its command's [summary](MappableCommand::summary), the
     /// plugin of one not loaded yet, or why a key can't run the name; a
-    /// further group shows `+…`. The title is the keys
-    /// [pressed so far](super::keymap::KeySequence::pressed).
+    /// further group shows `+…`, and a box with no row says so. The title
+    /// is the keys [pressed so far](super::keymap::KeySequence::pressed).
     pub(in crate::editor) fn sync_key_hints_view(&self, screen: &ScreenLayout) {
-        let hints = self.key_hints();
         let pending = self.state.pending.live_in(self.focused_buffer_id());
-        let view = pending.filter(|_| !hints.is_empty()).map(|pending| {
+        let view = pending.zip(self.key_hints()).map(|(pending, hints)| {
             let registry = &self.state.config.registry;
             let rows: Vec<KeyHintRow> = hints
                 .into_iter()

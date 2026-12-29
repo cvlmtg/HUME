@@ -56,9 +56,13 @@ fn editor_state_fields_are_classified() {
             should_quit: _,         // preserved
             terminate_exit_code: _, // preserved
             headless: _,            // preserved
-            worker_panics: _,       // preserved
-            status_msg: _,          // preserved
-            summary_ttl: _,         // preserved
+            // preserved: the probe result reset_config_state itself
+            // reads to rebuild ConfigState's keymap with the same
+            // kitty defaults
+            kitty_enabled: _,
+            worker_panics: _, // preserved
+            status_msg: _,    // preserved
+            summary_ttl: _,   // preserved
             // accounting: typed_reload_config diffs this before/after
             // the reset to decide whether to report success;
             // resetting it would defeat that
@@ -136,10 +140,6 @@ fn editor_fields_are_classified() {
         let Editor {
             state: _, // exempt; see editor_state_fields_are_classified
             view: _,  // exempt; see this test's own doc
-            // preserved: the probe result reset_config_state itself
-            // reads to rebuild ConfigState's keymap with the same
-            // kitty defaults
-            kitty_enabled: _,
             // config: typed_reload_config drops this to None directly
             // (not via reset_config_state) right before
             // init_scripting rebuilds it

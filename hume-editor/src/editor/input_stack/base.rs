@@ -266,7 +266,7 @@ fn handle_normal(ed: &mut Editor, key: CanonicalKey) {
     let press = ed.state.config.press(
         buffer,
         ed.state.mode(),
-        ed.kitty_enabled,
+        ed.state.kitty_enabled(),
         ed.state.pending.live_in(buffer),
         key,
     );

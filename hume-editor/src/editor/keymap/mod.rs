@@ -7,10 +7,11 @@
 //! a sequence decides it. The global [`Keymap`] holds the editor-wide
 //! bindings, and [`LocalKeymaps`] the named keymaps attached to buffers. The
 //! Insert and command-line handlers look a key up through
-//! `Editor::resolve_keys`. The Normal-mode handler in `input_stack/base.rs`
-//! accumulates a count prefix and asks `ConfigState::press` (`press.rs`)
-//! what each key does, then runs commands through
-//! [`crate::editor::registry::CommandRegistry`]. A command that takes a
+//! `Editor::bound_insert_key` and `Editor::bound_command_line_key`. The
+//! Normal-mode handler in `input_stack/base.rs` accumulates a count prefix
+//! and asks `ConfigState::press` (`press.rs`) what each key does, then runs
+//! commands through [`crate::editor::registry::CommandRegistry`]. Nothing
+//! outside this module walks a keymap itself. A command that takes a
 //! character (f/t/F/T/r) reads it from the next key itself.
 //!
 //! Only base command names are stored; Extend mode is a `MotionMode` parameter
@@ -55,7 +56,7 @@ pub(in crate::editor) fn key_order(name: &str) -> (String, Vec<bool>) {
 ///
 /// [`CommandRegistry`]: super::registry::CommandRegistry
 #[derive(Debug, Clone)]
-pub(in crate::editor) struct KeymapCommand {
+struct KeymapCommand {
     /// The command name to look up in the registry.
     pub name: Rc<str>,
     /// When `true`, the dispatcher always dispatches this command with
@@ -68,7 +69,7 @@ pub(in crate::editor) struct KeymapCommand {
 /// The outcome of walking a key sequence through a keymap's layers, or
 /// through one layer's [`KeyTrie`]: either answers `None` when it knows
 /// nothing of the sequence, and [`WalkResult::NoMatch`] when it hides it.
-pub(super) enum WalkResult {
+enum WalkResult {
     /// The sequence matches a leaf command: execute it.
     Leaf(KeymapCommand),
     /// At an interior trie node: more keys are needed.

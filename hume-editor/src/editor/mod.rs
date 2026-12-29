@@ -276,6 +276,10 @@ pub(crate) struct EditorState {
     /// answer a prompt: a confirm never opens, so scripted keys are not taken
     /// as answers.
     pub(super) headless: bool,
+    /// Whether the terminal speaks the kitty keyboard protocol, as the
+    /// startup probe found. Written only by `Editor::set_kitty_support`,
+    /// which installs the kitty-only default binds with it.
+    kitty_enabled: bool,
     /// Panics on background threads, queued by the panic hook
     /// `hume_editor::run` installs. The run loop reports each new one as an
     /// Error; empty (and never filled) when no hook is installed.
@@ -459,6 +463,7 @@ impl EditorState {
             should_quit: false,
             terminate_exit_code: Arc::new(AtomicI32::new(0)),
             headless: false,
+            kitty_enabled: false,
             worker_panics: hume_platform::worker_panic::WorkerPanics::default(),
             status_msg: StatusMsg::default(),
             summary_ttl: 0,
@@ -504,6 +509,11 @@ impl EditorState {
 }
 
 impl EditorState {
+    /// Whether the terminal speaks the kitty keyboard protocol.
+    pub(crate) fn kitty_enabled(&self) -> bool {
+        self.kitty_enabled
+    }
+
     /// Whether a signal asked the editor to terminate
     /// (`terminate_exit_code` is non-zero).
     pub(super) fn terminate_requested(&self) -> bool {
@@ -568,8 +578,6 @@ pub(crate) struct Editor {
     pub(crate) state: EditorState,
     /// Engine rendering state: layout, panes, buffers, theme.
     pub(in crate::editor) view: EngineView,
-    /// Whether the kitty keyboard protocol was successfully activated at startup.
-    pub(in crate::editor) kitty_enabled: bool,
     /// The script host.
     pub(super) scripting: Option<hume_scripting::SchemeHost>,
     /// Where this session's config comes from: `--config FILE`,

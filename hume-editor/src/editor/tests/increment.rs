@@ -125,7 +125,7 @@ fn a_read_only_buffer_refuses_the_increment() {
 fn ctrl_a_increments_and_ctrl_s_decrements_with_and_without_kitty() {
     for kitty in [false, true] {
         let mut ed = editor_from("-[x]> 5\n");
-        ed.kitty_enabled = kitty;
+        ed.state.kitty_enabled = kitty;
 
         ed.feed_key(key_ctrl('a'));
         assert_eq!(state(&ed), "x -[6]>\n", "kitty: {kitty}");

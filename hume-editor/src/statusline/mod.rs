@@ -345,7 +345,6 @@ fn draw_section(
 /// once up front.
 pub(crate) struct HumeStatusline<'a> {
     pub(crate) state: &'a EditorState,
-    pub(crate) kitty_enabled: bool,
     pub(crate) focused_bid: BufferId,
     pub(crate) focused_view: hume_editing::selection::EditView<'a>,
     pub(crate) focused_search_cursor: &'a crate::editor::search::SearchCursor,

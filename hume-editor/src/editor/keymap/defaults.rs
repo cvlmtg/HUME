@@ -298,7 +298,7 @@ pub(super) fn default_normal_keymap() -> KeyTrie {
     //
     // NOTE: Ctrl-h/j/k/l/w/b (kitty one-shot extend) are NOT bound in the trie.
     // `ConfigState::press` (`press.rs`) reads a Ctrl key with no binding as
-    // the plain key, extending, on a terminal with the kitty protocol.
+    // the key without Ctrl, extending, on a terminal with the kitty protocol.
     // Ctrl-w is a kitty one-shot extend for `select-next-word`. The pane prefix is Ctrl-p.
 
     // ── Word motion ───────────────────────────────────────────────────────────

@@ -469,12 +469,8 @@ fn editor_host_impl_init_threads_live_tui_into_arm() {
     // `claim_terminal` must never enter the (nonexistent)
     // alt-screen for it.
     {
-        let mut host = crate::editor::host_impl::EditorHostImpl::init(
-            &mut ed.state,
-            &mut ed.view,
-            Tui::Off,
-            false,
-        );
+        let mut host =
+            crate::editor::host_impl::EditorHostImpl::init(&mut ed.state, &mut ed.view, Tui::Off);
         let output = host
             .output()
             .expect("EditorHostImpl always implements OutputHost");
@@ -500,7 +496,6 @@ fn editor_host_impl_init_threads_live_tui_into_arm() {
             &mut ed.state,
             &mut ed.view,
             Tui::OnHeadless,
-            false,
         );
         let output = host
             .output()
@@ -565,8 +560,7 @@ fn an_armed_frame_is_open_whether_or_not_a_screen_is_up() {
         frame_open_before_and_after_arming(&mut ed, |state, view| EditorHostImpl::init(
             state,
             view,
-            Tui::Off,
-            false
+            Tui::Off
         )),
         (false, Some(true)),
         "no screen up"
@@ -575,8 +569,7 @@ fn an_armed_frame_is_open_whether_or_not_a_screen_is_up() {
         frame_open_before_and_after_arming(&mut ed, |state, view| EditorHostImpl::init(
             state,
             view,
-            Tui::OnHeadless,
-            false
+            Tui::OnHeadless
         )),
         (false, Some(true)),
         "the editor's screen up"
@@ -631,11 +624,11 @@ fn new_host_has_no_inline_output_authority() {
 /// A frame armed by a real host must be completed correctly by *any* later
 /// host that reaches it (including one with no inline-output authority of
 /// its own, `EditorHostImpl::new`), because entry is a property of what the
-/// frame itself captured (`Tui::as_active`'s result, and `kitty_enabled`, both
-/// at push time), not of whichever host happens to be asking.
-/// `claim_terminal` reads both from the frame, never from the
-/// completing host's own `tui`/`kitty_enabled`, which on an
-/// `EditorHostImpl::new` host are absent and a hardcoded `false`.
+/// frame itself captured (`Tui::as_active`'s result at push time), not of
+/// whichever host happens to be asking. `claim_terminal` reads the handle
+/// from the frame, never from the completing host's own `tui`, which an
+/// `EditorHostImpl::new` host lacks, and the kitty state from the editor
+/// state every host shares.
 #[test]
 fn a_later_host_with_no_authority_still_completes_a_frame_armed_by_an_earlier_one() {
     use hume_scripting::host::EditorHost;
@@ -648,15 +641,15 @@ fn a_later_host_with_no_authority_still_completes_a_frame_armed_by_an_earlier_on
         r#"(define-command! "relay-probe" "" (lambda () #t) #:inline-output #t)"#,
     );
 
-    // A real host, with kitty active, arms the frame: the same shape a
-    // top-level dispatch or a `call!`-armed nested command would leave
-    // behind.
+    // A real host, on a terminal with kitty active, arms the frame: the
+    // same shape a top-level dispatch or a `call!`-armed nested command
+    // would leave behind.
+    ed.state.kitty_enabled = true;
     {
         let mut host = crate::editor::host_impl::EditorHostImpl::init(
             &mut ed.state,
             &mut ed.view,
             Tui::OnHeadless,
-            true,
         );
         host.output()
             .expect("EditorHostImpl always implements OutputHost")
@@ -664,11 +657,10 @@ fn a_later_host_with_no_authority_still_completes_a_frame_armed_by_an_earlier_on
             .expect("declared #:inline-output");
     }
 
-    // A different host, with no inline-output authority at all and kitty
-    // hardcoded `false`, is the one that ends up completing the entry, e.g.
-    // a hook fire built its own `EditorHostImpl` between the arm and the
-    // first print. The bracket must still open under the kitty state the
-    // arming host captured, not this host's own (stale) `kitty_enabled`.
+    // A different host, with no inline-output authority at all, is the one
+    // that ends up completing the entry, e.g. a hook fire built its own
+    // `EditorHostImpl` between the arm and the first print. The bracket must
+    // still open, under the terminal's kitty state.
     {
         let mut host = crate::editor::host_impl::EditorHostImpl::new(&mut ed.state, &mut ed.view);
         host.output()
@@ -687,8 +679,7 @@ fn a_later_host_with_no_authority_still_completes_a_frame_armed_by_an_earlier_on
             ed.state.inline_output.take_entered(),
             Some(crate::editor::inline_output::Entered::Headless { kitty: true })
         ),
-        "the frame's own captured kitty must drive entry, not the \
-         completing host's own (possibly stale) kitty_enabled"
+        "the terminal's kitty state must drive entry, whichever host asks"
     );
 }
 

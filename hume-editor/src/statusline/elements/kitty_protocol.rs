@@ -11,7 +11,7 @@ impl StatuslineElement for KittyProtocolElement {
     type Data<'a> = bool;
 
     fn read<'a>(editor: &'a HumeStatusline<'_>) -> Self::Data<'a> {
-        editor.kitty_enabled
+        editor.state.kitty_enabled()
     }
 
     fn format<'a>(enabled: Self::Data<'a>, colors: &EditorColors) -> (Cow<'a, str>, ResolvedStyle) {

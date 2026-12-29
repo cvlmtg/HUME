@@ -1,6 +1,7 @@
 //! Ctrl held inside a group opened with a Ctrl key: one bound with it, such
-//! as `Ctrl-p`, or the plain key's group as a one-shot extend, such as
-//! `Ctrl-g`. The keys after the Ctrl key run what they run without Ctrl.
+//! as `Ctrl-p`, or the group of the key without Ctrl as a one-shot extend,
+//! such as `Ctrl-g`. The keys after the Ctrl key run what they run without
+//! Ctrl.
 
 use super::*;
 use hume_core::BindMode;
@@ -8,6 +9,10 @@ use pretty_assertions::assert_eq;
 
 fn key_ctrl_shift(ch: char) -> CanonicalKey {
     CanonicalKey::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::SHIFT)
+}
+
+fn key_alt(ch: char) -> CanonicalKey {
+    CanonicalKey::new(KeyCode::Char(ch), Modifiers::ALT)
 }
 
 #[test]
@@ -100,6 +105,23 @@ fn a_ctrl_key_bound_in_extend_runs_in_extend_mode() {
             ed.feed_keys(keys.iter().copied());
             assert_eq!(state(&ed), "<[ab]-c\n", "{keys:?}, kitty: {kitty}");
         }
+    }
+}
+
+/// `Ctrl-M` opens the `M` group as a one-shot extend, and its keys take
+/// their `'extend` bindings in Extend mode.
+#[test]
+fn a_one_shot_group_takes_an_extend_binding_in_extend_mode() {
+    for second in [key('x'), key_ctrl('x')] {
+        let mut ed = editor_from_kitty("a-[b]>c\n");
+        bind_global(
+            &mut ed,
+            BindMode::Extend,
+            &[key('M'), key('x')],
+            "move-left",
+        );
+        ed.feed_keys([key('e'), key_ctrl('M'), second]);
+        assert_eq!(state(&ed), "<[ab]-c\n", "{second:?}");
     }
 }
 
@@ -207,4 +229,17 @@ fn an_unbound_ctrl_key_opens_no_group_without_kitty() {
     let mut ed = editor_from("-[a]>bc\n");
     ed.feed_keys([key_ctrl('g'), key('l')]);
     assert_eq!(state(&ed), "a-[b]>c\n");
+}
+
+/// The one-shot extend looks up the key without Ctrl: Alt stays on it, so
+/// `Ctrl-Alt-l` is not `l`.
+#[test]
+fn a_one_shot_extend_keeps_the_other_modifiers_of_its_key() {
+    let ctrl_alt_l = key_alt('l').with(Modifiers::CONTROL);
+    let mut ed = editor_from_kitty("a-[b]>c\n");
+    ed.feed_key(ctrl_alt_l);
+    assert_eq!(state(&ed), "a-[b]>c\n");
+    bind_global(&mut ed, BindMode::Normal, &[key_alt('l')], "move-left");
+    ed.feed_key(ctrl_alt_l);
+    assert_eq!(state(&ed), "<[ab]-c\n");
 }

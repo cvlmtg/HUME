@@ -7,10 +7,11 @@ use hume_core::{BindMode, ConfigOrigin};
 use hume_grid::Rect;
 use pretty_assertions::assert_eq;
 
-/// The listed keys as `(key, command)`, `"+"` for a key that opens a
-/// further group.
+/// The listed keys of the pending sequence as `(key, command)`, `"+"` for a
+/// key that opens a further group.
 fn listed(ed: &Editor) -> Vec<(String, String)> {
     ed.key_hints()
+        .expect("a sequence is pending")
         .into_iter()
         .map(|hint| {
             let target = match hint.target {
@@ -162,10 +163,10 @@ fn extend_mode_lists_a_ctrl_key_bound_there() {
 #[test]
 fn nothing_is_listed_without_a_pending_prefix() {
     let mut ed = editor_from("-[a]>bc\n");
-    assert_eq!(listed(&ed), []);
+    assert!(ed.key_hints().is_none());
     ed.feed_key(key('M'));
     ed.feed_key(key('M'));
-    assert_eq!(listed(&ed), []);
+    assert!(ed.key_hints().is_none());
 }
 
 #[test]
@@ -173,7 +174,7 @@ fn nothing_is_listed_with_key_hints_off() {
     let mut ed = editor_from("-[a]>bc\n");
     ed.state.settings.key_hints = false;
     ed.feed_key(key('m'));
-    assert_eq!(listed(&ed), []);
+    assert!(ed.key_hints().is_none());
 }
 
 #[test]
@@ -185,7 +186,7 @@ fn nothing_is_listed_once_another_buffer_has_focus() {
         !ed.state.pending.keys().is_empty(),
         "the sequence is still pending"
     );
-    assert_eq!(listed(&ed), []);
+    assert!(ed.key_hints().is_none());
 }
 
 #[test]
@@ -224,7 +225,7 @@ fn a_picker_opened_over_a_prefix_ends_it() {
     let mut ed = editor_from("-[a]>bc\n");
     ed.feed_key(key('m'));
     open_test_picker(&mut ed, &["x"]);
-    assert_eq!(listed(&ed), []);
+    assert!(ed.key_hints().is_none());
     assert!(ed.state.pending.keys().is_empty());
 }
 
@@ -240,12 +241,40 @@ fn a_drawer_opened_over_a_prefix_keeps_it() {
 #[test]
 fn a_one_shot_ctrl_prefix_is_titled_as_pressed() {
     let mut ed = open_headless(None);
-    ed.kitty_enabled = true;
+    ed.state.kitty_enabled = true;
     ed.feed_key(key_ctrl('g'));
     frame(&mut ed, 80, 24);
     let view = ed.state.views.key_hints.read();
     let title = &view.as_ref().expect("g is a prefix").title;
     insta::assert_snapshot!(title, @" ctrl-g ");
+}
+
+#[test]
+fn a_one_shot_ctrl_prefix_keeps_its_other_modifiers_in_the_title() {
+    let alt_m = CanonicalKey::new(KeyCode::Char('M'), Modifiers::ALT);
+    let mut ed = open_headless(None);
+    ed.state.kitty_enabled = true;
+    bind_global(&mut ed, BindMode::Normal, &[alt_m, key('l')], "move-right");
+    ed.feed_key(alt_m.with(Modifiers::CONTROL));
+    frame(&mut ed, 80, 24);
+    let view = ed.state.views.key_hints.read();
+    let title = &view.as_ref().expect("alt-M is a prefix").title;
+    insta::assert_snapshot!(title, @" ctrl-alt-M ");
+}
+
+/// `Ctrl-z` opens the `z` group as a one-shot extend, and no command in it
+/// can extend.
+#[test]
+fn a_group_with_nothing_to_run_shows_its_title_over_a_message() {
+    let mut ed = open_headless(None);
+    ed.state.kitty_enabled = true;
+    ed.feed_key(key_ctrl('z'));
+    assert_eq!(listed(&ed), []);
+    frame(&mut ed, 80, 24);
+    let view = ed.state.views.key_hints.read();
+    let view = view.as_ref().expect("the z group is pending");
+    insta::assert_snapshot!(view.title, @" ctrl-z ");
+    insta::assert_snapshot!(view.rows.join("\n"), @"no commands available");
 }
 
 /// `M q` cannot extend and `M ctrl-f` takes a Ctrl the sequence ignores.

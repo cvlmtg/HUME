@@ -396,7 +396,7 @@ fn the_key_hint_box_lists_what_the_listing_lists_under_its_prefix() {
     );
     let rows = listing(&ed);
     ed.feed_key(key('m'));
-    let hints = ed.key_hints();
+    let hints = ed.key_hints().expect("m is pending");
     assert!(!hints.is_empty());
     for hint in hints {
         let sequence = format!("m {}", hint.name);

@@ -54,7 +54,6 @@ impl Editor {
             &mut self.view,
             &mut self.timers,
             self.tui.clone(),
-            self.kitty_enabled,
         );
         Some((scripting, host))
     }

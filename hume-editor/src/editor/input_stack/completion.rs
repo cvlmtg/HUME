@@ -11,7 +11,7 @@
 
 use termina::event::KeyCode;
 
-use hume_core::{BindMode, BufferId, PaneId, Severity};
+use hume_core::{BufferId, PaneId, Severity};
 use hume_engine::pipeline::{EngineView, ScreenLayout};
 use hume_engine::theme::Theme;
 use hume_engine::types::EditorMode;
@@ -22,7 +22,6 @@ use super::super::completion::{
     BufferSession, CompletionItem, Documentation, ItemKey, MinibufSession,
 };
 use super::super::error::CommandError;
-use super::super::keymap::WalkResult;
 use super::super::paste_plan::PlannedPaste;
 use super::super::popup_syntax::Markup;
 use super::super::syntax::GrammarLoads;
@@ -507,10 +506,7 @@ fn completion_input_buffer(ed: &mut Editor, r: LayerRef, ev: InputEvent) {
     // or an edit command, neither of which can keep the session's
     // tokens correctly tracked. Walked before delegating, since the
     // command itself may reload the keymap.
-    let is_command = matches!(
-        ed.resolve_keys(BindMode::Insert, &[key]),
-        WalkResult::Leaf(_)
-    );
+    let is_command = ed.bound_insert_key(key).is_some();
     ed.fall_through(r, InputEvent::Key(key));
     // The callee may have taken this layer with it (a `completion-trigger`
     // re-pushing the session as a fresh layer, or Insert itself exiting and

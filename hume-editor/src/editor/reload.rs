@@ -127,8 +127,11 @@ impl Editor {
         self.state.buffers.clear_overrides_all();
         self.state.buffers.reset_plugin_views_all();
         let prior_clock = self.state.config.decorations.clock();
-        self.state.config =
-            super::ConfigState::new(self.kitty_enabled, prior_clock, &self.state.library_wait);
+        self.state.config = super::ConfigState::new(
+            self.state.kitty_enabled(),
+            prior_clock,
+            &self.state.library_wait,
+        );
         // The scripts that held these tokens went with the outgoing script host.
         self.state.panes.tracked.clear();
         // Re-baseline so the hooks `init_scripting` registers never see a

@@ -11,8 +11,9 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use hume_core::{BindMode, BufferId, PaneId, Severity};
+use hume_core::{BufferId, PaneId, Severity};
 use hume_editing::selection::SelectionSet;
+use hume_engine::types::EditorMode;
 use hume_platform::process::batch::{BatchProgress, Captured, ShellBatch, ShellFailure};
 use hume_platform::wake::WakeCallback;
 use hume_scripting::CanonicalKey;
@@ -22,7 +23,7 @@ use termina::event::{Event as TerminalEvent, KeyCode, Modifiers};
 use super::buffer::TextHold;
 use super::commands;
 use super::frame::{FramePacer, InputBacklog};
-use super::keymap::WalkResult;
+use super::keymap::Press;
 use super::replay::{DeferredChange, DeferredOutcome};
 use super::{Editor, EditorState};
 
@@ -569,17 +570,19 @@ impl EditorState {
         (!launch.foreground).then(|| self.buffers.get(launch.buffer).display_name())
     }
 
-    /// Whether [`STOP_KEY`] runs `cancel-pipe` in `bid`'s Normal keymap, so
-    /// a message may offer it as the way to stop `bid`'s run.
+    /// Whether pressing [`STOP_KEY`] in `bid` in Normal mode runs
+    /// `cancel-pipe`, so a message may offer it as the way to stop `bid`'s
+    /// run.
     pub(in crate::editor) fn stop_key_cancels_pipe(&self, bid: BufferId) -> bool {
         let (code, modifiers) = STOP_KEY;
-        let resolved = self.config.local_keymaps.resolve(
-            &self.config.keymap,
+        let press = self.config.press(
             bid,
-            BindMode::Normal,
-            &[CanonicalKey::new(code, modifiers)],
+            EditorMode::Normal,
+            self.kitty_enabled,
+            None,
+            CanonicalKey::new(code, modifiers),
         );
-        matches!(resolved, WalkResult::Leaf(binding) if &*binding.name == "cancel-pipe")
+        matches!(press, Some(Press::Run { name, .. }) if &*name == "cancel-pipe")
     }
 
     /// Cancel `bid`'s run, if one is in flight: kill its processes, change

@@ -120,7 +120,7 @@ impl LocalKeymaps {
     /// as Extend mode does: each keymap's extend overrides, then its normal
     /// bindings. Keys unbound among the overrides skip the overrides of later
     /// keymaps, and still run a normal binding.
-    pub(in crate::editor) fn resolve(
+    pub(super) fn resolve(
         &self,
         global: &Keymap,
         buffer: BufferId,
@@ -180,17 +180,29 @@ impl LocalKeymaps {
 }
 
 impl crate::editor::Editor {
-    /// Resolve `keys` in the focused buffer, for the Insert and command-line
-    /// key handlers.
-    pub(in crate::editor) fn resolve_keys(
-        &self,
-        mode: BindMode,
-        keys: &[CanonicalKey],
-    ) -> WalkResult {
+    /// The command `key` is bound to in the focused buffer's Insert keymap.
+    pub(in crate::editor) fn bound_insert_key(&self, key: CanonicalKey) -> Option<Rc<str>> {
+        self.single_key(BindMode::Insert, key)
+    }
+
+    /// The command `key` is bound to in the focused buffer's command-line
+    /// keymap.
+    pub(in crate::editor) fn bound_command_line_key(&self, key: CanonicalKey) -> Option<Rc<str>> {
+        self.single_key(BindMode::Command, key)
+    }
+
+    /// The command `key` is bound to in the focused buffer in `mode`, a mode
+    /// whose bindings are single keys.
+    fn single_key(&self, mode: BindMode, key: CanonicalKey) -> Option<Rc<str>> {
         let config = &self.state.config;
-        config
-            .local_keymaps
-            .resolve(&config.keymap, self.focused_buffer_id(), mode, keys)
+        let resolved =
+            config
+                .local_keymaps
+                .resolve(&config.keymap, self.focused_buffer_id(), mode, &[key]);
+        match resolved {
+            WalkResult::Leaf(binding) => Some(binding.name),
+            WalkResult::Interior | WalkResult::NoMatch => None,
+        }
     }
 }
 

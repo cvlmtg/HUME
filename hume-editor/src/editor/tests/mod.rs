@@ -1532,7 +1532,6 @@ macro_rules! live_host {
             &mut $ed.view,
             &mut $ed.timers,
             $ed.tui.clone(),
-            $ed.kitty_enabled,
         )
     }};
 }
@@ -1598,14 +1597,13 @@ pub(super) fn close_pane_leaving_slot_vacant(ed: &mut Editor) -> (PaneId, Buffer
 /// [`live_host!`]'s twin for the three init/activation call sites
 /// (`EditorHostImpl::init`, no LSP/timer access): the test-harness mirror
 /// of `init_scripting`'s own construction, so a test driving `eval_init`
-/// directly gets the same `tui`/`kitty_enabled` shape production init does.
+/// directly gets the same `tui` shape production init does.
 macro_rules! init_host {
     ($ed:ident) => {{
         crate::editor::host_impl::EditorHostImpl::init(
             &mut $ed.state,
             &mut $ed.view,
             $ed.tui.clone(),
-            $ed.kitty_enabled,
         )
     }};
 }
@@ -1737,7 +1735,6 @@ impl Editor {
                 )
             },
             view: engine_view,
-            kitty_enabled: false,
             scripting: None,
             config_source: crate::cli::ConfigSource::Default,
             timers: super::timer_bridge::Timers::new(),

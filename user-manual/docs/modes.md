@@ -87,7 +87,7 @@ See [Sift within](selections.md#sift-within-s).
 
 Some Normal-mode keys wait for a second key before doing anything. Either they open a family of related commands, or they take a single character as their argument.
 
-After a key that starts a sequence, a box in the bottom-right corner lists the keys that can follow, with a description of each. A key that starts a further sequence shows `+…`. Set the `key-hints` option to `false` to hide the box (see [Global options](reference/settings.md#global-options)).
+After a key that starts a sequence, a box in the bottom-right corner lists the keys that can follow, with a description of each. A key that starts a further sequence shows `+…`, and the box says so when none of the keys can run. Set the `key-hints` option to `false` to hide the box (see [Global options](reference/settings.md#global-options)).
 
 ### Prefixes
 

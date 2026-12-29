@@ -69,13 +69,6 @@ pub(in crate::editor) struct EditorHostImpl<'a> {
     /// correctly even on a host built after the frame it's completing was
     /// pushed by a different one.
     tui: Option<Tui>,
-    /// Whether the kitty keyboard protocol is active, read by
-    /// `arm_inline_output`, alongside `tui`, to decide what a *new* frame
-    /// captures. Like `tui`,
-    /// [`TerminalWrites::claim_terminal`](hume_scripting::host::TerminalWrites::claim_terminal)
-    /// never reads this field directly; it reads the already-armed frame's
-    /// own captured kitty state instead, for the same cross-host reason.
-    kitty_enabled: bool,
     /// The parsed text a text formatter's call is lent, and the token
     /// its `parsed` argument names it by: what `parsed-text-captures` reads.
     /// `None` outside that call.
@@ -88,16 +81,15 @@ impl<'a> EditorHostImpl<'a> {
     /// `full`, holds no timer wheel, which these evals never reach: the
     /// session's live gate refuses `after!` and `cancel-timer!` during init.
     ///
-    /// Takes `tui`/`kitty_enabled` explicitly rather than hardcoding them:
-    /// `:reload-config` runs these evals while `Editor::run` owns the
-    /// terminal, so a hardcoded `Tui::Off` would misdescribe a live screen.
+    /// Takes `tui` explicitly rather than hardcoding it: `:reload-config`
+    /// runs these evals while `Editor::run` owns the terminal, so a
+    /// hardcoded `Tui::Off` would misdescribe a live screen.
     pub(in crate::editor) fn init(
         state: &'a mut EditorState,
         view: &'a mut EngineView,
         tui: Tui,
-        kitty_enabled: bool,
     ) -> Self {
-        Self::with_tui(state, view, Some(tui), kitty_enabled)
+        Self::with_tui(state, view, Some(tui))
     }
 
     /// Convenience constructor for callers with no terminal/`OutputHost`
@@ -109,24 +101,18 @@ impl<'a> EditorHostImpl<'a> {
     /// risk of it entering or mis-reading a bracket armed by whichever host
     /// actually owns the current dispatch.
     pub(in crate::editor) fn new(state: &'a mut EditorState, view: &'a mut EngineView) -> Self {
-        Self::with_tui(state, view, None, false)
+        Self::with_tui(state, view, None)
     }
 
     /// Shared body for [`Self::init`] and [`Self::new`]. The only
     /// difference between them is whether this host has inline-output
     /// authority at all (see the `tui` field's own doc).
-    fn with_tui(
-        state: &'a mut EditorState,
-        view: &'a mut EngineView,
-        tui: Option<Tui>,
-        kitty_enabled: bool,
-    ) -> Self {
+    fn with_tui(state: &'a mut EditorState, view: &'a mut EngineView, tui: Option<Tui>) -> Self {
         Self {
             state,
             view,
             timers: None,
             tui,
-            kitty_enabled,
             lent: None,
         }
     }
@@ -140,14 +126,12 @@ impl<'a> EditorHostImpl<'a> {
         view: &'a mut EngineView,
         timers: &'a mut Timers,
         tui: Tui,
-        kitty_enabled: bool,
     ) -> Self {
         Self {
             state,
             view,
             timers: Some(timers),
             tui: Some(tui),
-            kitty_enabled,
             lent: None,
         }
     }

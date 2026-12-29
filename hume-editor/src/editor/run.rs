@@ -106,7 +106,7 @@ impl Editor {
     /// so calling it after `init.scm` has evaluated would discard any user
     /// `bind-key!` on top of it.
     pub(in crate::editor) fn set_kitty_support(&mut self, kitty_enabled: bool) {
-        self.kitty_enabled = kitty_enabled;
+        self.state.kitty_enabled = kitty_enabled;
         self.state.config.keymap = super::keymap::Keymap::with_defaults(kitty_enabled);
     }
 
@@ -196,7 +196,6 @@ impl Editor {
                 )
             },
             view: engine_view,
-            kitty_enabled: false,
             scripting: None,
             config_source: ConfigSource::Default,
             timers: super::timer_bridge::Timers::new(),

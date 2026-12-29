@@ -198,8 +198,11 @@ extends like any other. Acting destructively on the selection (delete,
 paste, replace) leaves Extend mode; yank and motions keep it.
 
 **2. Ctrl-key one-shot extend.** On a terminal with the kitty keyboard
-protocol, `Ctrl-l` strips the Control modifier, looks up `l` in the normal
-trie (`"move-right"`), and dispatches it in extend mode. On a terminal
+protocol, an unbound `Ctrl-l` drops the Control modifier and is looked up
+as `l` pressed without it would be (`"move-right"`, or what Extend mode
+binds `l` to while that mode is on), then runs in extend mode. When the key
+opens a group, as `Ctrl-g` does, the extend carries to the command the
+sequence reaches. A command that cannot extend does not run. On a terminal
 without the protocol, an unbound Ctrl-letter does nothing.
 
 **3. Force-extend bindings.** A built-in binding can be declared to always

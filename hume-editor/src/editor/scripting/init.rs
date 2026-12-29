@@ -115,12 +115,8 @@ impl Editor {
                 );
                 let init_budget = self.state.settings.script_init_budget_ms as u64;
                 let evaluated = {
-                    let mut ih = EditorHostImpl::init(
-                        &mut self.state,
-                        &mut self.view,
-                        self.tui.clone(),
-                        self.kitty_enabled,
-                    );
+                    let mut ih =
+                        EditorHostImpl::init(&mut self.state, &mut self.view, self.tui.clone());
                     host.eval_init(&path, source.as_deref(), init_budget, &mut ih)
                 };
                 self.apply_init_result(&mut host, evaluated);
@@ -295,12 +291,7 @@ impl Editor {
     ) {
         let init_budget = self.state.settings.script_init_budget_ms as u64;
         let result = {
-            let mut ih = EditorHostImpl::init(
-                &mut self.state,
-                &mut self.view,
-                self.tui.clone(),
-                self.kitty_enabled,
-            );
+            let mut ih = EditorHostImpl::init(&mut self.state, &mut self.view, self.tui.clone());
             host.eval_runtime(file, init_budget, &mut ih)
         };
         self.apply_init_result(host, result);

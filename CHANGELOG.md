@@ -6,6 +6,7 @@
 - Renamed commands: `goto-first-line` → `goto-buffer-start`, `goto-last-line` → `goto-buffer-end`. Rename them in your key bindings and `call!`s.
 - `g e` goes to the end of the file instead of the start of its last line, so extending with it selects up to the end. For the start of the last line, press `g e` then `g h`.
 - A `Ctrl` key with no binding of its own, followed by keys whose command can't extend the selection, such as `Ctrl-z z`, does nothing instead of running the command. Press the keys without `Ctrl`.
+- A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the key without them. Bind the key with its other modifier, such as `shift-left`.
 
 ### Editing
 - `g w` jumps to a word on screen: type its first character, then a one-character label when several words start with it. `g W` adds that word as a new selection.

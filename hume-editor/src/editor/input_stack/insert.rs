@@ -10,13 +10,12 @@
 
 use hume_scripting::CanonicalKey;
 
-use hume_core::{BindMode, BufferId, PaneId};
+use hume_core::{BufferId, PaneId};
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
 
 use super::super::edit_session::InsertSession;
 use super::super::error::CommandError;
-use super::super::keymap::WalkResult;
 use super::super::paste_plan::PlannedPaste;
 use super::super::replay::{Input, dispatch_insert_key};
 use super::super::{Editor, EditorState, commands};
@@ -149,41 +148,36 @@ fn handle_insert(ed: &mut Editor, key: CanonicalKey) {
     // Only Esc, Ctrl-c, arrows, and user bindings live in the insert trie;
     // plain chars, Tab, Enter, Backspace, and Delete fall through to their
     // default behaviour below.
-    let trie_result = ed.resolve_keys(BindMode::Insert, &[key]);
-    match trie_result {
-        WalkResult::Leaf(cmd) => {
-            // A bound command edits through `commands::run_body`, never
-            // `insert_default_key`, so it hands no `ChangeSet` back to an
-            // open completion session. Dismissing that session is
-            // `completion_input`'s job: it peeks this same trie walk before
-            // falling through here, and retires its layer once this call
-            // returns (see its own doc).
-            let Some(reg_cmd) = ed.resolve_mappable(cmd.name.as_ref()) else {
-                return;
-            };
-            // Recorded before it runs: replay re-runs this binding, so it
-            // decides again at the new cursor. A repeatable command's inputs
-            // record their answers in that entry; an input a
-            // non-repeatable one opens ends the change and drops the entry
-            // (`EditorState::waiting_input`). Wrapped in a dot-capture, so a
-            // completion accept it makes replaces that entry with its own net
-            // edit.
-            // Through the full pipeline like any keypress: an edit composes
-            // into the open insert-session group (`run_body` routes through
-            // `apply_doc_edit_grouped`), a motion clears a pinned typed run
-            // (`with_jump`), and `repeat_slot_owned` keeps a repeatable
-            // command it dispatches from starting a change of its own.
-            let (binding, scope) = ed
-                .state
-                .record_binding(cmd.name, reg_cmd.meta().repeatable)
-                .unzip();
-            ed.with_dot_capture(binding, |ed| {
-                dispatch_insert_key(ed, scope, reg_cmd);
-            });
+    if let Some(name) = ed.bound_insert_key(key) {
+        // A bound command edits through `commands::run_body`, never
+        // `insert_default_key`, so it hands no `ChangeSet` back to an
+        // open completion session. Dismissing that session is
+        // `completion_input`'s job: it peeks this same trie walk before
+        // falling through here, and retires its layer once this call
+        // returns (see its own doc).
+        let Some(reg_cmd) = ed.resolve_mappable(name.as_ref()) else {
             return;
-        }
-        // Interior can't arise: `bind-key!` refuses a sequence in Insert mode.
-        WalkResult::NoMatch | WalkResult::Interior => {}
+        };
+        // Recorded before it runs: replay re-runs this binding, so it
+        // decides again at the new cursor. A repeatable command's inputs
+        // record their answers in that entry; an input a
+        // non-repeatable one opens ends the change and drops the entry
+        // (`EditorState::waiting_input`). Wrapped in a dot-capture, so a
+        // completion accept it makes replaces that entry with its own net
+        // edit.
+        // Through the full pipeline like any keypress: an edit composes
+        // into the open insert-session group (`run_body` routes through
+        // `apply_doc_edit_grouped`), a motion clears a pinned typed run
+        // (`with_jump`), and `repeat_slot_owned` keeps a repeatable
+        // command it dispatches from starting a change of its own.
+        let (binding, scope) = ed
+            .state
+            .record_binding(name, reg_cmd.meta().repeatable)
+            .unzip();
+        ed.with_dot_capture(binding, |ed| {
+            dispatch_insert_key(ed, scope, reg_cmd);
+        });
+        return;
     }
 
     // Recorded only when the key has default behaviour: an unbound key with

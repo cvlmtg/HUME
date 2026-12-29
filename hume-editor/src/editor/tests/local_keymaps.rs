@@ -53,6 +53,28 @@ fn kitty_ctrl_extends_through_a_local_binding() {
     assert_eq!(state(&ed), state(&global));
 }
 
+/// A Ctrl key unbound in an attached keymap has no binding of its own
+/// there: with kitty it is `l` as a one-shot extend, and without it nothing.
+#[test]
+fn a_locally_unbound_ctrl_key_is_a_one_shot_extend_with_kitty() {
+    for (kitty, expected) in [(true, "a-[bc]>\n"), (false, "a-[b]>c\n")] {
+        let mut ed = editor_from("a-[b]>c\n");
+        ed.set_kitty_support(kitty);
+        bind_global(&mut ed, BindMode::Normal, &[key_ctrl('l')], "move-left");
+        let bid = ed.focused_buffer_id();
+        let local = &mut ed.state.config.local_keymaps;
+        local.unbind(
+            "test".into(),
+            BindMode::Normal,
+            &[key_ctrl('l')],
+            ConfigOrigin::User,
+        );
+        local.attach(bid, "test").expect("unbound into above");
+        ed.feed_key(key_ctrl('l'));
+        assert_eq!(state(&ed), expected, "kitty: {kitty}");
+    }
+}
+
 #[test]
 fn a_local_insert_key_runs_its_command() {
     let mut ed = editor_from("-[\n]>");
