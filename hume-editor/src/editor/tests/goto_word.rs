@@ -777,23 +777,22 @@ fn first_letter_editor(text: &str) -> Editor {
 /// start a line, is selected with the space before it, or with `None` the
 /// cursor is on the first letter of the first.
 fn ab_words(count: usize, selected: Option<usize>) -> String {
-    (0..count)
+    let mut words: String = (0..count)
         .map(|n| {
-            let word = match selected {
-                None if n == 0 => "-[a]>b",
-                Some(at) if at == n => "ab]>",
-                _ => "ab",
+            let gap = match n {
+                0 => "",
+                n if n % 10 == 0 => "\n",
+                _ => " ",
             };
-            let end = if n % 10 == 9 || n == count - 1 {
-                "\n"
-            } else if selected == Some(n + 1) {
-                "-[ "
-            } else {
-                " "
-            };
-            format!("{word}{end}")
+            match selected {
+                None if n == 0 => "-[a]>b".to_owned(),
+                Some(at) if at == n => format!("-[{gap}ab]>"),
+                _ => format!("{gap}ab"),
+            }
         })
-        .collect()
+        .collect();
+    words.push('\n');
+    words
 }
 
 #[test]

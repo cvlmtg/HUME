@@ -31,8 +31,8 @@ use super::pipe_run::{PipeRunning, STOP_KEY_NAME};
 use super::register_ops;
 use crate::editor::error::CommandError;
 use crate::editor::settings::EditorSettings;
-use hume_ops::LineEnd;
 use hume_ops::register::{KILL_RING_REGISTER, Piece, Pieces};
+use hume_ops::{LineEnd, WhitespaceSide};
 
 // ── EditorState helpers ───────────────────────────────────────────────────────
 
@@ -308,6 +308,16 @@ pub(super) fn effective_word_chars<'a>(
 /// that call.
 pub(super) fn word_chars_owned(doc: &Buffer, settings: &EditorSettings) -> String {
     doc.overrides.word_chars(settings).to_owned()
+}
+
+/// The whitespace side `doc`'s effective `word-selects-whitespace` names:
+/// buffer override → global default. Every command that selects a word with
+/// its whitespace reads through this.
+pub(super) fn effective_word_whitespace(
+    doc: &Buffer,
+    settings: &EditorSettings,
+) -> Option<WhitespaceSide> {
+    doc.overrides.word_selects_whitespace(settings).side()
 }
 
 /// Where a motion that stops at the end of a line lands in `pid` viewing

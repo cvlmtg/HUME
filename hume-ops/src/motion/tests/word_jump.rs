@@ -26,16 +26,25 @@ fn word(text: &BufferText, needle: &str) -> ClusterRange {
     word_at(text, whole[..byte].chars().count(), needle.chars().count())
 }
 
-/// `goto_word` on the bare word.
-fn goto(text: BufferText, sels: SelectionSet, needle: &str, mode: MotionMode) -> EditState {
+fn goto(
+    text: BufferText,
+    sels: SelectionSet,
+    needle: &str,
+    mode: MotionMode,
+    whitespace: Option<WhitespaceSide>,
+) -> EditState {
     let target = word(&text, needle);
-    goto_word(state(text, sels), target, mode, None)
+    goto_word(state(text, sels), target, mode, whitespace)
 }
 
-/// `add_selection_at_word` on the bare word.
-fn add(text: BufferText, sels: SelectionSet, needle: &str) -> EditState {
+fn add(
+    text: BufferText,
+    sels: SelectionSet,
+    needle: &str,
+    whitespace: Option<WhitespaceSide>,
+) -> EditState {
     let target = word(&text, needle);
-    add_selection_at_word(state(text, sels), target, MotionMode::Move, None)
+    add_selection_at_word(state(text, sels), target, MotionMode::Move, whitespace)
 }
 
 const BEFORE: Option<WhitespaceSide> = Some(WhitespaceSide::Before);
@@ -95,7 +104,7 @@ fn typed(pick: &WordPick, keys: &str) -> Option<PickStep> {
 fn goto_word_selects_the_word_forward() {
     assert_state!(
         "-[o]>ne two three\n",
-        |(text, sels)| goto(text, sels, "three", MotionMode::Move),
+        |(text, sels)| goto(text, sels, "three", MotionMode::Move, None),
         "one two -[three]>\n"
     );
 }
@@ -104,7 +113,7 @@ fn goto_word_selects_the_word_forward() {
 fn goto_word_replaces_the_primary_and_keeps_the_others() {
     assert_state!(
         "-[one]> -{two}> three four\n",
-        |(text, sels)| goto(text, sels, "four", MotionMode::Move),
+        |(text, sels)| goto(text, sels, "four", MotionMode::Move, None),
         "-[one]> two three -{four}>\n"
     );
 }
@@ -113,7 +122,7 @@ fn goto_word_replaces_the_primary_and_keeps_the_others() {
 fn goto_word_extends_the_head_to_the_end_of_a_word_after_it() {
     assert_state!(
         "o-[ne t]>wo three\n",
-        |(text, sels)| goto(text, sels, "three", MotionMode::Extend),
+        |(text, sels)| goto(text, sels, "three", MotionMode::Extend, None),
         "o-[ne two three]>\n"
     );
 }
@@ -122,7 +131,7 @@ fn goto_word_extends_the_head_to_the_end_of_a_word_after_it() {
 fn goto_word_extends_the_head_to_the_start_of_a_word_before_it() {
     assert_state!(
         "one two -[thr]>ee\n",
-        |(text, sels)| goto(text, sels, "one", MotionMode::Extend),
+        |(text, sels)| goto(text, sels, "one", MotionMode::Extend, None),
         "<[one two t]-hree\n"
     );
 }
@@ -131,7 +140,7 @@ fn goto_word_extends_the_head_to_the_start_of_a_word_before_it() {
 fn goto_word_extends_back_to_a_word_inside_the_selection() {
     assert_state!(
         "-[one two three]>\n",
-        |(text, sels)| goto(text, sels, "two", MotionMode::Extend),
+        |(text, sels)| goto(text, sels, "two", MotionMode::Extend, None),
         "-[one t]>wo three\n"
     );
 }
@@ -140,7 +149,7 @@ fn goto_word_extends_back_to_a_word_inside_the_selection() {
 fn goto_word_extends_over_the_word_the_head_starts() {
     assert_state!(
         "-[one t]>wo three\n",
-        |(text, sels)| goto(text, sels, "two", MotionMode::Extend),
+        |(text, sels)| goto(text, sels, "two", MotionMode::Extend, None),
         "-[one two]> three\n"
     );
 }
@@ -150,17 +159,14 @@ fn goto_word_takes_the_whitespace_on_the_side_named() {
     let cases = [
         ("two", BEFORE, "one-[ two]> three\n"),
         ("two", AFTER, "one -[two ]>three\n"),
-        // A line's first word has indentation before it, never a run to take.
+        // With no run on the side named, the word takes the run on the other.
         ("one", BEFORE, "-[one ]>two three\n"),
         ("three", AFTER, "one two-[ three]>\n"),
     ];
     for (needle, whitespace, expected) in cases {
         assert_state!(
             "one t-[w]>o three\n",
-            |(text, sels): (BufferText, SelectionSet)| {
-                let target = word(&text, needle);
-                goto_word(state(text, sels), target, MotionMode::Move, whitespace)
-            },
+            |(text, sels)| goto(text, sels, needle, MotionMode::Move, whitespace),
             expected
         );
     }
@@ -177,10 +183,7 @@ fn goto_word_extends_the_head_over_the_whitespace_past_the_word() {
     for (initial, needle, whitespace, expected) in cases {
         assert_state!(
             initial,
-            |(text, sels): (BufferText, SelectionSet)| {
-                let target = word(&text, needle);
-                goto_word(state(text, sels), target, MotionMode::Extend, whitespace)
-            },
+            |(text, sels)| goto(text, sels, needle, MotionMode::Extend, whitespace),
             expected
         );
     }
@@ -192,7 +195,7 @@ fn goto_word_extends_the_head_over_the_whitespace_past_the_word() {
 fn add_selection_at_word_adds_the_word_as_the_primary() {
     assert_state!(
         "-[one]> two three\n",
-        |(text, sels)| add(text, sels, "three"),
+        |(text, sels)| add(text, sels, "three", None),
         "-[one]> two -{three}>\n"
     );
 }
@@ -201,7 +204,7 @@ fn add_selection_at_word_adds_the_word_as_the_primary() {
 fn add_selection_at_word_keeps_every_selection_it_starts_from() {
     assert_state!(
         "-{one}> -[two]> three four\n",
-        |(text, sels)| add(text, sels, "four"),
+        |(text, sels)| add(text, sels, "four", None),
         "-[one]> -[two]> three -{four}>\n"
     );
 }
@@ -210,7 +213,7 @@ fn add_selection_at_word_keeps_every_selection_it_starts_from() {
 fn add_selection_at_word_merges_with_a_selection_it_overlaps() {
     assert_state!(
         "one -[two th]>ree\n",
-        |(text, sels)| add(text, sels, "three"),
+        |(text, sels)| add(text, sels, "three", None),
         "one -[two three]>\n"
     );
 }
@@ -224,10 +227,7 @@ fn add_selection_at_word_takes_the_whitespace_on_the_side_named() {
     for (whitespace, expected) in cases {
         assert_state!(
             "-[o]>ne two three four\n",
-            |(text, sels): (BufferText, SelectionSet)| {
-                let target = word(&text, "three");
-                add_selection_at_word(state(text, sels), target, MotionMode::Move, whitespace)
-            },
+            |(text, sels)| add(text, sels, "three", whitespace),
             expected
         );
     }

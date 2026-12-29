@@ -23,7 +23,8 @@ use hume_rope::column::{BufferLineCol, DisplayLineCol};
 use hume_rope::line::ContentLine;
 
 use super::commands::{
-    CommandPane, apply_pane_motion, effective_wrap_mode, sticky_landing, word_chars_owned,
+    CommandPane, apply_pane_motion, effective_word_whitespace, effective_wrap_mode, sticky_landing,
+    word_chars_owned,
 };
 use super::{EditorState, doc_ops};
 use crate::editor::error::CommandError;
@@ -565,10 +566,7 @@ pub(super) fn cmd_visual_select_word_nearest_on_line(
 ) -> Result<(), CommandError> {
     let buf_id = t.bid(view);
     let doc = state.buffers.get(buf_id);
-    let whitespace = doc
-        .overrides
-        .word_selects_whitespace(&state.settings)
-        .side();
+    let whitespace = effective_word_whitespace(doc, &state.settings);
     // Owned, not borrowed: the no-wrap branch below calls
     // `apply_pane_motion(state, ...)`, which takes `&mut EditorState` as
     // one opaque argument. A live borrow into `state.buffers`/`state.settings`

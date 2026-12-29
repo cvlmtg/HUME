@@ -80,7 +80,7 @@ pub(in crate::editor) type PaneTextCmdFn = fn(
 ) -> Result<(), CommandError>;
 
 /// Function pointer for an [`EditorCmdBody::PaneWord`] body: the selections
-/// once the user picked a word of their text, which takes the whitespace
+/// once the user picked a word of their text. The word takes the whitespace
 /// the buffer's `word-selects-whitespace` names.
 pub(in crate::editor) type PickedWordFn =
     fn(EditState, ClusterRange, MotionMode, Option<WhitespaceSide>) -> EditState;

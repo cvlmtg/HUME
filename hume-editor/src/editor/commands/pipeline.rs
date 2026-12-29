@@ -27,7 +27,8 @@ use super::quote::seek_quote_pair;
 use super::structural::{seek_elements, seek_structural};
 use super::target::{CommandPane, FocusedPane, TargetError};
 use super::{
-    apply_pane_edit, apply_pane_motion, effective_word_chars, line_end_for, seek_pane_motion,
+    apply_pane_edit, apply_pane_motion, effective_word_chars, effective_word_whitespace,
+    line_end_for, seek_pane_motion,
 };
 
 /// A native command's target: the pane its body acts through, typed by
@@ -605,10 +606,7 @@ pub(in crate::editor) fn run_body(
                     let doc = state.buffers.get(buf);
                     let ctx = WordCtx {
                         mode: motion_mode,
-                        whitespace: doc
-                            .overrides
-                            .word_selects_whitespace(&state.settings)
-                            .side(),
+                        whitespace: effective_word_whitespace(doc, &state.settings),
                         chars: effective_word_chars(doc, &state.settings),
                     };
                     // Can't route through `apply_pane_motion` (takes `&mut
@@ -662,12 +660,8 @@ pub(in crate::editor) fn run_body(
         }
         Bound::PaneWord(f, target, word) => {
             let t = target.pane();
-            let whitespace = state
-                .buffers
-                .get(t.bid(view))
-                .overrides
-                .word_selects_whitespace(&state.settings)
-                .side();
+            let whitespace =
+                effective_word_whitespace(state.buffers.get(t.bid(view)), &state.settings);
             apply_pane_motion(state, view, t, |st| f(st, word, motion_mode, whitespace));
             Ok(PlannedPaste::NONE)
         }
