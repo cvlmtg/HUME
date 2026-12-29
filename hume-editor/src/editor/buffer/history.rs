@@ -214,9 +214,7 @@ impl EditorState {
         let buf = self.buffers.get(bid);
         buf.revision_dirty()
             || buf.line_ending_changed()
-            || self
-                .open_session()
-                .is_some_and(|s| s.buffer() == bid && s.has_edits())
+            || self.open_session().is_some_and(|s| s.has_edits_on(bid))
     }
 
     /// Whether `bid` has no file and no unsaved changes, as a view or an
@@ -304,7 +302,9 @@ impl Buffer {
         self.saved_revision != Some(self.history.current_id())
     }
 
-    /// Record the current revision as the saved state.
+    /// Record the current revision as the saved state. Its text must be the
+    /// one written: the caller records an open session's edits first
+    /// (`edit_session::record_open_edits`).
     ///
     /// Call this immediately after a successful file write.
     pub(in crate::editor::buffer) fn mark_saved(&mut self) {

@@ -26,6 +26,7 @@ use crate::editor::buffer::store::BufferStore;
 use crate::editor::error::CommandError;
 use crate::editor::pane_state::PaneEntries;
 use crate::editor::paste_plan::Replaced;
+use crate::editor::position_stores::PositionStores;
 use crate::editor::replay::DotCapture;
 use crate::editor::replay::{AnswerPlace, SourceTicket};
 
@@ -139,6 +140,12 @@ impl<'a> OpenSession<'a> {
     /// `true` when committing this session now would record a revision.
     pub(in crate::editor) fn has_edits(self) -> bool {
         self.group().edits().is_some()
+    }
+
+    /// `true` when this session holds edits of `buffer`, which its text has
+    /// and its history's current revision does not.
+    pub(in crate::editor) fn has_edits_on(self, buffer: BufferId) -> bool {
+        self.buffer() == buffer && self.has_edits()
     }
 
     /// The changeset that maps the live text back to the text the session
@@ -311,6 +318,39 @@ fn commit_group(
         .commit_edit_group(group, post_sels, pane);
 }
 
+/// Record the edits the open session holds on `buffer` as an undo step, so
+/// that the history's current revision holds the buffer's text: what a save
+/// point is. An Insert session goes on from that text, and what it edits
+/// next is a step of its own. A Paste session ends, since a `[`/`]` pastes
+/// again from the text the session opened on. A session with no edits, or
+/// one on another buffer, is left as it is.
+pub(in crate::editor) fn record_open_edits(
+    buffers: &mut BufferStore,
+    stores: &mut PositionStores<'_>,
+    buffer: BufferId,
+) {
+    let Some(pane) = stores
+        .open_session()
+        .filter(|open| open.has_edits_on(buffer))
+        .map(OpenSession::pane)
+    else {
+        return;
+    };
+    let sels = stores.panes.seeded(pane, buffer).selections().clone();
+    match stores.insert_at_mut(pane, buffer) {
+        Some(insert) => {
+            let fresh = buffers
+                .get(buffer)
+                .begin_edit_group(sels.clone(), sels.clone());
+            let recorded = std::mem::replace(insert.group_mut(), fresh);
+            buffers
+                .get_mut(buffer)
+                .commit_edit_group(recorded, sels, pane);
+        }
+        None => commit_paste_group(buffers, stores.panes, stores.session),
+    }
+}
+
 /// The whitespace an insert session auto-inserted for each selection
 /// (`o`/`O`/Enter's auto-indent): the range it occupies, carried through
 /// every text change, and the text that was inserted there. Index-paired
@@ -357,7 +397,9 @@ pub(crate) struct TypedRun {
 }
 
 /// The open Insert session: every keystroke since entry composes into its
-/// `group` until Esc/Ctrl-c/a mode change commits it as one undo step.
+/// `group` until Esc/Ctrl-c/a mode change commits it as one undo step. A
+/// save of its buffer records the group so far as a step and starts a new
+/// one ([`record_open_edits`]).
 /// Built only by [`open_insert`], so a fresh session starts with none of a
 /// previous one's records.
 pub(in crate::editor) struct InsertSession {
@@ -508,7 +550,8 @@ impl InsertSession {
 pub(in crate::editor) struct EditGroup {
     /// The text and selections at `begin_edit_group`: the text is inverted
     /// at commit to record a single history revision, and a paste cycle
-    /// re-applies from this whole state.
+    /// re-applies from this whole state. Its text is the one the history's
+    /// current revision holds.
     pub(in crate::editor) snapshot: EditState,
     /// The selections undo restores: the ones the command that opened the
     /// group was made from. Usually `snapshot`'s own; a smart paste repeat

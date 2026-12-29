@@ -51,11 +51,17 @@ impl Editor {
     /// reload: `file` becomes its file, the buffer reads as saved, and its
     /// undo history is saved under `file` when its `undo-persist` is on.
     ///
+    /// The saved state is a revision, so the edits an open Insert or Paste
+    /// session holds on `bid` are recorded as one first
+    /// (`edit_session::record_open_edits`).
+    ///
     /// A buffer whose resolved path changes is a different document to its
     /// language servers: the reconcile closes it under the old URI and
     /// reopens it under the new one, keeping each instance, so `didSave`
     /// afterwards names a document every attached server has open.
     pub(in crate::editor) fn mark_synced(&mut self, bid: BufferId, file: BufferFile) {
+        let (buffers, mut stores) = self.state.edit_parts();
+        crate::editor::edit_session::record_open_edits(buffers, &mut stores, bid);
         let buf = self.state.buffers.get_mut(bid);
         let changed = buf.path() != Some(file.resolved());
         buf.set_file(file);

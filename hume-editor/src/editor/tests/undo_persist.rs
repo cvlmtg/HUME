@@ -317,3 +317,30 @@ fn a_history_that_cannot_be_saved_leaves_its_warning_on_the_statusline() {
     let status = ed.state.status_msg.text().unwrap_or_default();
     assert!(status.starts_with("undo history not saved: "), "{status:?}");
 }
+
+#[test]
+fn a_save_made_in_insert_mode_persists_a_history_ending_on_the_saved_text() {
+    let disk = Disk::new("one\n");
+    let mut ed = editor_on(&disk, &disk.file, &["global undo-persist=true"]);
+    bind_global(
+        &mut ed,
+        hume_core::BindMode::Insert,
+        &[key_ctrl('s')],
+        "buffer-write",
+    );
+    type_text(&mut ed, "a");
+    let before = text(&ed);
+    ed.feed_events([key('i'), key('b'), key_ctrl('s')]);
+    let saved = text(&ed);
+    assert_ne!(saved, before, "setup");
+
+    let mut again = editor_on(&disk, &disk.file, &[]);
+    assert_eq!(text(&again), saved);
+    again.feed_key(key('u'));
+    assert_eq!(text(&again), before);
+    assert!(
+        warning_texts(&again).is_empty(),
+        "{:?}",
+        warning_texts(&again)
+    );
+}

@@ -29,6 +29,7 @@
 - The hint that a language server is available to install goes away at the next key, and no longer counts as a warning in `:messages`.
 - The prompt to reload a file changed on disk no longer opens over the `|` line.
 - In Extend mode, `'extend` bindings apply to `Ctrl` keys too: a key bound with `ctrl-` in `'extend` runs, and a one-shot `Ctrl-w` runs what `w` is bound to there.
+- A save made while you are in Insert mode leaves the buffer unmodified, and `u` stops at the text that was saved.
 
 ## [0.25.0] - 2026-12-26
 

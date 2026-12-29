@@ -70,7 +70,7 @@ The [`clipboard-joins-ring`](reference/settings.md) option sets when copied text
 
 ### Cycling with `[` and `]`
 
-`[` and `]` only work inside a paste session, opened by a preceding `p` or `P`. Each cycle replaces the previous paste, as many times over as the paste's count, and the whole session is a single undo step. The entry the session ends on becomes the newest in the kill ring, so the next `p` pastes it again.
+`[` and `]` only work inside a paste session, opened by a preceding `p` or `P`. Each cycle replaces the previous paste, as many times over as the paste's count, and the whole session is a single undo step. A save of the buffer ends the session. The entry the session ends on becomes the newest in the kill ring, so the next `p` pastes it again.
 
 ## Register prefix (`"`)
 
