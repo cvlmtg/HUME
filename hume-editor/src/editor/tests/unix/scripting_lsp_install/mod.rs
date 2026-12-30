@@ -188,19 +188,21 @@ fn runtime_with_sources(sources: &[SourceFixture]) -> tempfile::TempDir {
 }
 
 /// Write an executable fake `tool` shim into a fresh tempdir and return that
-/// dir. The shim records its argv (one token per line) to `args_file`, then
-/// runs `layout`, a shell fragment that creates what the real tool would
-/// leave behind. It resets its own `$PATH` first so `mkdir`/`chmod` can still
-/// be found, even though the *test*'s `$PATH` is pinned to the shim directory
-/// alone.
+/// dir. The shim records its argv (one token per line) to `args_file` and the
+/// folder it runs in to [`cwd_file`] of it, then runs `layout`, a shell
+/// fragment that creates what the real tool would leave behind. It resets its
+/// own `$PATH` first so `mkdir`/`chmod` can still be found, even though the
+/// *test*'s `$PATH` is pinned to the shim directory alone.
 fn write_fake_tool_shim(tool: &str, args_file: &Path, layout: &str) -> tempfile::TempDir {
     let shim_dir = tempfile::tempdir().unwrap();
     let body = format!(
         "#!/bin/sh\n\
          PATH=/usr/bin:/bin\n\
          printf '%s\\n' \"$@\" > {args_file}\n\
+         pwd -P > {cwd_file}\n\
          {layout}\n",
         args_file = args_file.display(),
+        cwd_file = cwd_file(args_file).display(),
     );
     let shim_path = shim_dir.path().join(tool);
     std::fs::write(&shim_path, body).unwrap();
@@ -209,6 +211,20 @@ fn write_fake_tool_shim(tool: &str, args_file: &Path, layout: &str) -> tempfile:
         std::fs::set_permissions(&shim_path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     shim_dir
+}
+
+/// Where a fake tool recording its argv to `args_file` records the folder it
+/// runs in.
+fn cwd_file(args_file: &Path) -> PathBuf {
+    let mut name = args_file.as_os_str().to_owned();
+    name.push(".cwd");
+    PathBuf::from(name)
+}
+
+/// The folder the fake tool recording its argv to `args_file` ran in.
+fn ran_in(args_file: &Path) -> PathBuf {
+    let recorded = std::fs::read_to_string(cwd_file(args_file)).expect("the tool ran");
+    PathBuf::from(recorded.trim_end())
 }
 
 fn load_lsp_with_sources(
@@ -244,9 +260,11 @@ fn venv_layout(pip_args_file: &Path, bin_name: &str, create_binary: bool) -> Str
          #!/bin/sh\n\
          PATH=/usr/bin:/bin\n\
          printf '%s\\n' \"$@\" > {pip_args_file}\n\
+         pwd -P > {pip_cwd_file}\n\
          {create}EOS\n\
          chmod +x \"$3/bin/python\"",
         pip_args_file = pip_args_file.display(),
+        pip_cwd_file = cwd_file(pip_args_file).display(),
     )
 }
 
@@ -264,6 +282,17 @@ fn go_layout(bin_name: &str) -> String {
         "mkdir -p \"$GOBIN\"\n\
          printf '#!/bin/sh\\n' > \"$GOBIN/{bin_name}\"\n\
          chmod +x \"$GOBIN/{bin_name}\""
+    )
+}
+
+/// Layout of a real `cargo install --root <dir>`: `<dir>/bin/<bin_name>`.
+fn cargo_layout(bin_name: &str) -> String {
+    format!(
+        "root=\"\"; prev=\"\"\n\
+         for a in \"$@\"; do [ \"$prev\" = \"--root\" ] && root=\"$a\"; prev=\"$a\"; done\n\
+         mkdir -p \"$root/bin\"\n\
+         printf '#!/bin/sh\\n' > \"$root/bin/{bin_name}\"\n\
+         chmod +x \"$root/bin/{bin_name}\""
     )
 }
 

@@ -108,6 +108,12 @@ is what governs it.
 
 ### Toolchain installs
 
+Every package manager starts through `lsp-install/run-tool!`, in the install folder, never
+in HUME's working directory. A package manager reads settings from the folder it starts in,
+and some run code from it: `python -m venv` imports a `venv.py` there, `cargo` runs the
+toolchain a `rust-toolchain.toml` names, `dotnet` takes package sources from a
+`nuget.config`. The working directory is often a project the user has only just opened.
+
 After the package manager runs, the binary must exist under the kind's bin directory
 (relative to the install folder), or the install fails. Every kind shares one check,
 `lsp-install/managed-bin!`, which takes the bin directory and the suffix the expected file

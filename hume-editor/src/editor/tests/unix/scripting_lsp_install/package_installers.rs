@@ -466,3 +466,80 @@ fn lsp_install_nuget_requires_dotnet_on_path() {
         "a nuget-kind install must name the missing toolchain: {log}"
     );
 }
+
+// ── where a package manager runs ────────────────────────────────────────────────
+
+/// Layout of a real `npm install --prefix <dir>`: `<dir>/node_modules/.bin/<bin_name>`.
+fn npm_layout(bin_name: &str) -> String {
+    format!(
+        "prefix=\"\"; prev=\"\"\n\
+         for a in \"$@\"; do [ \"$prev\" = \"--prefix\" ] && prefix=\"$a\"; prev=\"$a\"; done\n\
+         mkdir -p \"$prefix/node_modules/.bin\"\n\
+         printf '#!/bin/sh\\n' > \"$prefix/node_modules/.bin/{bin_name}\"\n\
+         chmod +x \"$prefix/node_modules/.bin/{bin_name}\""
+    )
+}
+
+/// A fake tool's layout for a server's binary, given where the venv's own
+/// `python` records its argv.
+type Layout = fn(&Path, &str) -> String;
+
+/// A package manager reads settings, and some run code, from the folder it
+/// starts in, so each runs in the install's own folder, never in the
+/// editor's working directory. `runs` counts the programs an install
+/// starts: a pypi install runs `python3`, then the venv's `python`.
+#[test]
+fn every_package_manager_runs_in_the_install_folder() {
+    let cases: [(&str, &str, &str, Layout, usize); 6] = [
+        (
+            "npm",
+            "bash",
+            "bash-language-server",
+            |_, bin| npm_layout(bin),
+            1,
+        ),
+        (
+            "cargo",
+            "pest",
+            "pest-language-server",
+            |_, bin| cargo_layout(bin),
+            1,
+        ),
+        ("go", "go", "gopls", |_, bin| go_layout(bin), 1),
+        (
+            "python3",
+            "python",
+            "ty",
+            |pip, bin| venv_layout(pip, bin, true),
+            2,
+        ),
+        ("gem", "ruby", "ruby-lsp", |_, bin| gem_layout(bin), 1),
+        (
+            "dotnet",
+            "c-sharp",
+            "roslyn-language-server",
+            |_, bin| dotnet_layout(bin),
+            1,
+        ),
+    ];
+    for (tool, language, server, layout, runs) in cases {
+        let data_tmp = tempfile::tempdir().unwrap();
+        let mut ed = editor_from("-[x]>\n");
+        load_lsp_install(&mut ed, data_tmp.path());
+        let args_tmp = tempfile::tempdir().unwrap();
+        let args_file = args_tmp.path().join("argv.txt");
+        let pip_args = args_tmp.path().join("pip-argv.txt");
+        let shim_dir = write_fake_tool_shim(tool, &args_file, &layout(&pip_args, server));
+        ed.state.dirs.search_path = Some(shim_dir.path().into());
+
+        type_cmd(&mut ed, &format!(":lsp-install {language}"));
+
+        let folder = std::fs::canonicalize(install_dir(data_tmp.path(), server)).unwrap();
+        let ran: Vec<PathBuf> = [&args_file, &pip_args]
+            .into_iter()
+            .filter(|file| cwd_file(file).exists())
+            .map(|file| ran_in(file))
+            .collect();
+        assert_eq!(ran, vec![folder; runs], "{tool}");
+    }
+}

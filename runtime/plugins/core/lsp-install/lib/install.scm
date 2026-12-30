@@ -33,26 +33,30 @@
                             ": expected binary not found after " who " install: " bin-rel)))
     bin-rel))
 
+;;; See docs/install.md's "Toolchain installs".
+(define (lsp-install/run-tool! dir cmd args #:env [env '()])
+  (run-inline-output! cmd args #:cwd dir #:env env))
+
 (define (lsp-install/install-npm! name fields row dir)
-  (run-inline-output! (if lsp-install/windows? "npm.cmd" "npm")
-                      (append (list "install" "--ignore-scripts" "--prefix" dir "--")
-                              (lsp-install/ref fields 'packages)))
+  (lsp-install/run-tool! dir (if lsp-install/windows? "npm.cmd" "npm")
+                         (append (list "install" "--ignore-scripts" "--prefix" dir "--")
+                                 (lsp-install/ref fields 'packages)))
   (lsp-install/managed-bin! "npm" name dir "node_modules/.bin" (lsp-install/ref fields 'bin) ".cmd"))
 
 (define (lsp-install/install-cargo! name fields row dir)
   (let ((crate   (lsp-install/ref fields 'crate))
         (version (lsp-install/ref fields 'version)))
-    (run-inline-output! "cargo"
-                        (list "install" "--locked" "--root" dir "--"
-                              (string-append crate "@" version)))
+    (lsp-install/run-tool! dir "cargo"
+                           (list "install" "--locked" "--root" dir "--"
+                                 (string-append crate "@" version)))
     (lsp-install/managed-bin! "cargo" name dir "bin" (lsp-install/ref fields 'bin) ".exe")))
 
 (define (lsp-install/install-golang! name fields row dir)
   (let ((module  (lsp-install/ref fields 'module))
         (version (lsp-install/ref fields 'version)))
-    (run-inline-output! "go"
-                        (list "install" "--" (string-append module "@" version))
-                        #:env (list (cons "GOBIN" (path-join dir "bin"))))
+    (lsp-install/run-tool! dir "go"
+                           (list "install" "--" (string-append module "@" version))
+                           #:env (list (cons "GOBIN" (path-join dir "bin"))))
     (lsp-install/managed-bin! "go" name dir "bin" (lsp-install/ref fields 'bin) ".exe")))
 
 (define (lsp-install/install-pypi! name fields row dir)
@@ -68,24 +72,24 @@
                                          ""
                                          (string-append "[" (string-join extras ",") "]"))
                                      "==" version)))
-    (run-inline-output! python (list "-m" "venv" venv))
-    (run-inline-output! (path-join dir venv-bin (if windows? "python.exe" "python"))
-                        (list "-m" "pip" "install" "--disable-pip-version-check"
-                              "--" requirement))
+    (lsp-install/run-tool! dir python (list "-m" "venv" venv))
+    (lsp-install/run-tool! dir (path-join dir venv-bin (if windows? "python.exe" "python"))
+                           (list "-m" "pip" "install" "--disable-pip-version-check"
+                                 "--" requirement))
     (lsp-install/managed-bin! "pip" name dir venv-bin (lsp-install/ref fields 'bin) ".exe")))
 
 (define (lsp-install/install-nuget! name fields row dir)
-  (run-inline-output! "dotnet"
-                      (list "tool" "install" (lsp-install/ref fields 'package)
-                            "--tool-path" (path-join dir "bin")
-                            "--version" (lsp-install/ref fields 'version)))
+  (lsp-install/run-tool! dir "dotnet"
+                         (list "tool" "install" (lsp-install/ref fields 'package)
+                               "--tool-path" (path-join dir "bin")
+                               "--version" (lsp-install/ref fields 'version)))
   (lsp-install/managed-bin! "dotnet" name dir "bin" (lsp-install/ref fields 'bin) ".exe"))
 
 (define (lsp-install/install-gem! name fields row dir)
-  (run-inline-output! (if lsp-install/windows? "gem.cmd" "gem")
-                      (append (list "install" "--no-document" "--install-dir" dir
-                                    "--bindir" (path-join dir "bin"))
-                              (lsp-install/ref fields 'packages)))
+  (lsp-install/run-tool! dir (if lsp-install/windows? "gem.cmd" "gem")
+                         (append (list "install" "--no-document" "--install-dir" dir
+                                       "--bindir" (path-join dir "bin"))
+                                 (lsp-install/ref fields 'packages)))
   (lsp-install/managed-bin! "gem" name dir "bin" (lsp-install/ref fields 'bin) ".bat"))
 
 ;; ── Running an install ────────────────────────────────────────────────────────

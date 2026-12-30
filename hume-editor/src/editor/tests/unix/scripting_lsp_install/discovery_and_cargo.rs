@@ -227,17 +227,6 @@ fn discovery_hint_does_not_fire_when_a_later_default_server_is_installed() {
 // layout, receipt, registration, and the failure path) against a fake
 // `cargo` executable that does no real work.
 
-/// Layout of a real `cargo install --root <dir>`: `<dir>/bin/<bin_name>`.
-fn cargo_layout(bin_name: &str) -> String {
-    format!(
-        "root=\"\"; prev=\"\"\n\
-         for a in \"$@\"; do [ \"$prev\" = \"--root\" ] && root=\"$a\"; prev=\"$a\"; done\n\
-         mkdir -p \"$root/bin\"\n\
-         printf '#!/bin/sh\\n' > \"$root/bin/{bin_name}\"\n\
-         chmod +x \"$root/bin/{bin_name}\""
-    )
-}
-
 #[test]
 fn lsp_install_cargo_runs_cargo_install_with_locked_root_and_registers() {
     let data_tmp = tempfile::tempdir().unwrap();
