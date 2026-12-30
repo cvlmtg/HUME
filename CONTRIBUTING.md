@@ -32,8 +32,8 @@ cargo build
 cargo run -- README.md
 ```
 
-Run from the workspace root — HUME finds its bundled `runtime/` relative to the current
-directory in a dev build. From anywhere else, point `HUME_RUNTIME` at `runtime/`.
+A dev build finds the bundled `runtime/` beside the `target/` directory it was built in. With
+`CARGO_TARGET_DIR` elsewhere, set `HUME_RUNTIME` to the absolute path of `runtime/`.
 
 The build compiles `user-manual/docs` into `runtime/manual/` for `:help`, and again
 whenever a page changes.

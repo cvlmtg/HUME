@@ -135,7 +135,7 @@ cargo build --release
 ./target/release/hume
 ```
 
-Run it from the repository root, as above, and HUME picks up the `runtime/` directory there.
+The binary finds the `runtime/` directory of the repository it was built in, from whichever directory you start it. If you build with a custom `CARGO_TARGET_DIR`, set `HUME_RUNTIME` as below.
 
 ::: warning `cargo install` needs one extra step
 `cargo install --git https://github.com/cvlmtg/HUME hume-editor` installs the binary but not the runtime files, so themes, plugins, `:tutor`, and syntax highlighting won't work. Point HUME at a copy of the `runtime/` directory to fix it:

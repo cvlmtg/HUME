@@ -15,24 +15,32 @@ fn config_dir_respects_xdg_config_home() {
 }
 
 #[test]
-fn resolve_joins_relative_xdg_dirs_onto_the_startup_cwd() {
+fn resolve_rejects_a_relative_xdg_dir() {
     let cwd = tempfile::tempdir().unwrap();
-    let dirs = Dirs::resolve(
-        |k| match k {
-            "XDG_CONFIG_HOME" => Some("cfg".to_string()),
-            "XDG_DATA_HOME" => Some("data".to_string()),
-            "XDG_STATE_HOME" => Some("state".to_string()),
-            _ => None,
-        },
-        None,
-        Some(cwd.path().to_path_buf()),
-        PathBuf::from("/tmp"),
-        None,
-    )
-    .unwrap();
-    assert_eq!(dirs.config, Some(cwd.path().join("cfg").join("hume")));
-    assert_eq!(dirs.data, Some(cwd.path().join("data").join("hume")));
-    assert_eq!(dirs.state, Some(cwd.path().join("state").join("hume")));
+    for var in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"] {
+        let result = Dirs::resolve(
+            |k| (k == var).then(|| "rel".to_owned()),
+            None,
+            Some(cwd.path().to_path_buf()),
+            PathBuf::from("/tmp"),
+            None,
+        );
+        assert_eq!(
+            result,
+            Err(DirsError::Relative(PathBuf::from("rel/hume"))),
+            "{var}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_xdg_dir_reads_as_unset() {
+    let result = state_dir_with(|k| match k {
+        "XDG_STATE_HOME" => Some(String::new()),
+        "HOME" => Some("/home/alice".to_owned()),
+        _ => None,
+    });
+    assert_eq!(result, Some(PathBuf::from("/home/alice/.local/state/hume")));
 }
 
 #[test]
@@ -101,7 +109,7 @@ fn runtime_dir_prefers_installed_share_layout_over_exe_relative_runtime() {
     let share_runtime = prefix.path().join("share").join("hume").join("runtime");
     std::fs::create_dir_all(&share_runtime).unwrap();
 
-    let result = runtime_dir_with(|_| None, Some(&bin_dir.join("hume")), None);
+    let result = runtime_dir_with(|_| None, Some(&bin_dir.join("hume")));
     assert_eq!(result, Some(canonical(&share_runtime)));
 }
 
@@ -118,7 +126,7 @@ fn runtime_dir_follows_a_symlinked_binary_to_its_share_layout() {
     std::fs::create_dir(&links).unwrap();
     std::os::unix::fs::symlink(bin_dir.join("hume"), links.join("hume")).unwrap();
 
-    let result = runtime_dir_with(|_| None, Some(&links.join("hume")), None);
+    let result = runtime_dir_with(|_| None, Some(&links.join("hume")));
     assert_eq!(result, Some(canonical(&share_runtime)));
 }
 
@@ -132,7 +140,7 @@ fn runtime_dir_follows_a_symlinked_binary_to_its_archive_runtime() {
     std::fs::create_dir(&links).unwrap();
     std::os::unix::fs::symlink(pkg.join("hume"), links.join("hume")).unwrap();
 
-    let result = runtime_dir_with(|_| None, Some(&links.join("hume")), None);
+    let result = runtime_dir_with(|_| None, Some(&links.join("hume")));
     assert_eq!(result, Some(canonical(&pkg.join("runtime"))));
 }
 
@@ -145,7 +153,7 @@ fn runtime_dir_skips_a_share_hume_without_a_runtime_subdir() {
     std::fs::write(bin_dir.join("hume"), "").unwrap();
     std::fs::create_dir_all(prefix.path().join("share").join("hume").join("plugins")).unwrap();
 
-    let result = runtime_dir_with(|_| None, Some(&bin_dir.join("hume")), None);
+    let result = runtime_dir_with(|_| None, Some(&bin_dir.join("hume")));
     assert_eq!(result, None);
 }
 

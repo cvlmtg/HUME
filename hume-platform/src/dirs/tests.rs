@@ -18,17 +18,15 @@ fn runtime_dir_respects_hume_runtime() {
             _ => None,
         },
         None,
-        None,
     );
     assert_eq!(result, Some(tmp.path().to_path_buf()));
 }
 
 #[test]
-fn runtime_dir_hume_runtime_wins_over_exe_and_cwd() {
+fn runtime_dir_hume_runtime_wins_over_exe() {
     let exe_tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir(exe_tmp.path().join("runtime")).unwrap();
-    let cwd_tmp = tempfile::tempdir().unwrap();
-    std::fs::create_dir(cwd_tmp.path().join("runtime")).unwrap();
+    std::fs::write(exe_tmp.path().join("hume"), "").unwrap();
     let override_tmp = tempfile::tempdir().unwrap();
     let override_str = override_tmp.path().to_string_lossy().into_owned();
 
@@ -38,7 +36,6 @@ fn runtime_dir_hume_runtime_wins_over_exe_and_cwd() {
             _ => None,
         },
         Some(&exe_tmp.path().join("hume")),
-        Some(cwd_tmp.path()),
     );
     assert_eq!(result, Some(override_tmp.path().to_path_buf()));
 }
@@ -50,43 +47,64 @@ fn runtime_dir_falls_back_to_exe_relative_runtime() {
     std::fs::create_dir(tmp.path().join("runtime")).unwrap();
     std::fs::write(tmp.path().join("hume"), "").unwrap();
 
-    let result = runtime_dir_with(|_| None, Some(&tmp.path().join("hume")), None);
+    let result = runtime_dir_with(|_| None, Some(&tmp.path().join("hume")));
     assert_eq!(result, Some(canonical(&tmp.path().join("runtime"))));
 }
 
 #[test]
-fn runtime_dir_falls_back_to_cwd_relative_runtime() {
-    // Dev layout: cargo run produces target/…/hume; runtime/ sits at the cwd
-    // (workspace root), unrelated to the exe path.
-    let exe_tmp = tempfile::tempdir().unwrap(); // no runtime/ next to the exe
-    let cwd_tmp = tempfile::tempdir().unwrap();
-    std::fs::create_dir(cwd_tmp.path().join("runtime")).unwrap();
+fn runtime_dir_of_a_cargo_build_is_its_checkouts() {
+    for build in ["target/debug", "target/x86_64-unknown-linux-gnu/release"] {
+        let checkout = tempfile::tempdir().unwrap();
+        std::fs::create_dir(checkout.path().join("runtime")).unwrap();
+        let exe_dir = checkout.path().join(build);
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        std::fs::write(exe_dir.join("hume"), "").unwrap();
 
-    let result = runtime_dir_with(
-        |_| None,
-        Some(&exe_tmp.path().join("hume")),
-        Some(cwd_tmp.path()),
-    );
-    assert_eq!(result, Some(cwd_tmp.path().join("runtime")));
+        let result = runtime_dir_with(|_| None, Some(&exe_dir.join("hume")));
+        assert_eq!(
+            result,
+            Some(canonical(&checkout.path().join("runtime"))),
+            "{build}"
+        );
+    }
 }
 
 #[test]
-fn runtime_dir_none_when_no_candidate_exists() {
+fn a_runtime_in_the_startup_cwd_is_not_the_runtime_dir() {
     let exe_tmp = tempfile::tempdir().unwrap();
-    let cwd_tmp = tempfile::tempdir().unwrap();
+    std::fs::write(exe_tmp.path().join("hume"), "").unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    std::fs::create_dir(cwd.path().join("runtime")).unwrap();
 
-    let result = runtime_dir_with(
+    let dirs = Dirs::resolve(
         |_| None,
-        Some(&exe_tmp.path().join("hume")),
-        Some(cwd_tmp.path()),
-    );
-    assert_eq!(result, None);
+        Some(exe_tmp.path().join("hume")),
+        Some(cwd.path().to_path_buf()),
+        PathBuf::from("scratch"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(dirs.runtime, None);
 }
 
 #[test]
-fn resolve_joins_a_relative_runtime_and_tmp_onto_the_startup_cwd() {
+fn resolve_joins_a_relative_tmp_onto_the_startup_cwd() {
     let cwd = tempfile::tempdir().unwrap();
     let dirs = Dirs::resolve(
+        |_| None,
+        None,
+        Some(cwd.path().to_path_buf()),
+        PathBuf::from("scratch"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(dirs.tmp, Some(cwd.path().join("scratch")));
+}
+
+#[test]
+fn resolve_rejects_a_relative_runtime() {
+    let cwd = tempfile::tempdir().unwrap();
+    let result = Dirs::resolve(
         |k| match k {
             "HUME_RUNTIME" => Some("rt".to_string()),
             _ => None,
@@ -95,10 +113,8 @@ fn resolve_joins_a_relative_runtime_and_tmp_onto_the_startup_cwd() {
         Some(cwd.path().to_path_buf()),
         PathBuf::from("scratch"),
         None,
-    )
-    .unwrap();
-    assert_eq!(dirs.runtime, Some(cwd.path().join("rt")));
-    assert_eq!(dirs.tmp, Some(cwd.path().join("scratch")));
+    );
+    assert_eq!(result, Err(DirsError::Relative(PathBuf::from("rt"))));
 }
 
 #[test]
@@ -123,19 +139,8 @@ fn resolve_keeps_absolute_runtime_and_tmp_as_they_are() {
 }
 
 #[test]
-fn resolve_without_a_cwd_leaves_relative_values_as_given() {
-    let dirs = Dirs::resolve(
-        |k| match k {
-            "HUME_RUNTIME" => Some("rt".to_string()),
-            _ => None,
-        },
-        None,
-        None,
-        PathBuf::from("scratch"),
-        None,
-    )
-    .unwrap();
-    assert_eq!(dirs.runtime, Some(PathBuf::from("rt")));
+fn resolve_without_a_cwd_leaves_a_relative_tmp_as_given() {
+    let dirs = Dirs::resolve(|_| None, None, None, PathBuf::from("scratch"), None).unwrap();
     assert_eq!(dirs.tmp, Some(PathBuf::from("scratch")));
 }
 

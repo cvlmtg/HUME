@@ -6,6 +6,8 @@
 - Renamed commands: `goto-first-line` → `goto-buffer-start`, `goto-last-line` → `goto-buffer-end`. Rename them in your key bindings and `call!`s.
 - `g e` goes to the end of the file instead of the start of its last line, so extending with it selects up to the end. For the start of the last line, press `g e` then `g h`.
 - A `Ctrl` key with no binding of its own, followed by keys whose command can't extend the selection, such as `Ctrl-z z`, does nothing instead of running the command. Press the keys without `Ctrl`.
+- HUME no longer uses a `runtime/` folder in the directory it is started in. If it reports no runtime directory, set `HUME_RUNTIME`.
+- A relative `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` or `HUME_RUNTIME` is a startup error. Set an absolute path.
 - A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the key without them. Bind the key with its other modifier, such as `shift-left`.
 
 ### Installation

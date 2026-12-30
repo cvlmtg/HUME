@@ -60,6 +60,9 @@ pub enum DirsError {
     /// The runtime dir is the data dir, so the bundled `plugins/core/` and
     /// `themes/` would read as user-installed ones.
     RuntimeIsDataDir(PathBuf),
+    /// The config, data, state or runtime dir is not absolute, so the folder
+    /// HUME was started in would decide which Scheme it runs.
+    Relative(PathBuf),
     /// A directory could not be made absolute against the startup working
     /// directory (see [`crate::path::absolute()`]).
     Unresolvable {
@@ -75,6 +78,12 @@ impl std::fmt::Display for DirsError {
                 f,
                 "the runtime directory {} is also the data directory; \
                  set HUME_RUNTIME to a separate copy of runtime/",
+                dir.display()
+            ),
+            Self::Relative(dir) => write!(
+                f,
+                "the directory {} is relative; set the variable it comes from \
+                 (such as XDG_CONFIG_HOME or HUME_RUNTIME) to an absolute path",
                 dir.display()
             ),
             Self::Unresolvable { dir, kind } => write!(f, "{}: {kind}", dir.display()),
@@ -98,14 +107,13 @@ impl Dirs {
         )
     }
 
-    /// The pure form of [`Self::from_env`]. A relative directory (a relative
-    /// `XDG_DATA_HOME`, `HUME_RUNTIME=runtime`, a relative `TMPDIR`) is made
-    /// absolute against `cwd` here, once, so it keeps naming the same place after the
-    /// working directory moves. Without a `cwd` there is nothing to join onto
-    /// and values stay as given.
+    /// The pure form of [`Self::from_env`]. A relative `TMPDIR` is made
+    /// absolute against `cwd` here, once, so it keeps naming the same place
+    /// after the working directory moves. Without a `cwd` there is nothing to
+    /// join onto and it stays as given.
     ///
-    /// A runtime dir that is the data dir, spelled alike or through a
-    /// symlink, is an error.
+    /// A relative config, data, state or runtime dir is an error, and so is a
+    /// runtime dir that is the data dir, spelled alike or through a symlink.
     fn resolve(
         env: impl Fn(&str) -> Option<String>,
         exe: Option<PathBuf>,
@@ -120,12 +128,19 @@ impl Dirs {
             }),
             None => Ok(dir),
         };
+        let absolute = |dir: PathBuf| {
+            if dir.is_absolute() {
+                Ok(dir)
+            } else {
+                Err(DirsError::Relative(dir))
+            }
+        };
         let dirs = Self {
-            config: config_dir_with(&env).map(pin).transpose()?,
-            data: data_dir_with(&env).map(pin).transpose()?,
-            state: state_dir_with(&env).map(pin).transpose()?,
-            runtime: runtime_dir_with(&env, exe.as_deref(), cwd.as_deref())
-                .map(pin)
+            config: config_dir_with(&env).map(absolute).transpose()?,
+            data: data_dir_with(&env).map(absolute).transpose()?,
+            state: state_dir_with(&env).map(absolute).transpose()?,
+            runtime: runtime_dir_with(&env, exe.as_deref())
+                .map(absolute)
                 .transpose()?,
             tmp: Some(pin(tmp)?),
             search_path,
@@ -192,7 +207,8 @@ fn state_dir_with(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     xdg_dir_with(env, "XDG_STATE_HOME", ".local/state")
 }
 
-/// `$<xdg_var>/hume`, or `$HOME/<home_default>/hume` when `xdg_var` is unset.
+/// `$<xdg_var>/hume`, or `$HOME/<home_default>/hume` when `xdg_var` is unset
+/// or empty.
 #[cfg(not(windows))]
 fn xdg_dir_with(
     env: impl Fn(&str) -> Option<String>,
@@ -200,6 +216,7 @@ fn xdg_dir_with(
     home_default: &str,
 ) -> Option<PathBuf> {
     env(xdg_var)
+        .filter(|base| !base.is_empty())
         .map(PathBuf::from)
         .or_else(|| env("HOME").map(|home| PathBuf::from(home).join(home_default)))
         .map(|base| base.join("hume"))
@@ -238,26 +255,25 @@ fn home_dir_with(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
 /// Returns the runtime directory for HUME, if one can be found.
 ///
 /// Search order:
-/// 1. `HUME_RUNTIME` environment variable (dev escape hatch; not existence-checked).
+/// 1. `HUME_RUNTIME` environment variable (dev escape hatch; not existence-checked,
+///    and returned as given: [`Dirs::resolve`] refuses a relative one).
 /// 2. `../share/hume/runtime/` relative to the binary, Unix / macOS installed (FHS)
 ///    layout. Not `../share/hume/` itself: with the binary in `~/.local/bin` that
 ///    is the data dir, whose `plugins/` and `themes/` would alias the runtime's.
 /// 3. `runtime/` relative to the binary: portable/archive layout (nightly zips/tarballs
 ///    ship `hume(.exe)` next to a `runtime/` directory; this covers Windows, where there
 ///    is no `share/` layout, and any unpacked archive run in place on Unix).
-/// 4. `./runtime` relative to cwd: dev fallback when running with `cargo run` from the
-///    workspace root.
+/// 4. `runtime/` beside the `target` directory the binary was built in: a source checkout.
 ///
-/// Candidates 2 and 3 are relative to the binary's canonical path, so a
+/// The working directory is never a candidate: the runtime holds Scheme HUME runs, and
+/// the folder it is started in may hold anything.
+///
+/// Candidates 2 to 4 are relative to the binary's canonical path, so a
 /// symlink to it (a package manager's link directory, `~/.local/bin/hume`)
 /// finds the runtime its target was installed with.
 ///
 /// Every candidate except (1) is existence-checked; returns `None` if none exist.
-fn runtime_dir_with(
-    env: impl Fn(&str) -> Option<String>,
-    exe: Option<&Path>,
-    cwd: Option<&Path>,
-) -> Option<PathBuf> {
+fn runtime_dir_with(env: impl Fn(&str) -> Option<String>, exe: Option<&Path>) -> Option<PathBuf> {
     if let Some(rt) = env("HUME_RUNTIME") {
         return Some(PathBuf::from(rt));
     }
@@ -276,12 +292,14 @@ fn runtime_dir_with(
         if exe_runtime.exists() {
             return Some(exe_runtime);
         }
-    }
-
-    if let Some(cwd_runtime) = cwd.map(|c| c.join("runtime"))
-        && cwd_runtime.exists()
-    {
-        return Some(cwd_runtime);
+        if let Some(checkout_runtime) = exe_dir
+            .ancestors()
+            .find(|dir| dir.file_name().is_some_and(|name| name == "target"))
+            .map(|target| target.with_file_name("runtime"))
+            && checkout_runtime.exists()
+        {
+            return Some(checkout_runtime);
+        }
     }
 
     None

@@ -231,14 +231,14 @@ HUME resolves its directories per OS:
 
 HUME looks for its runtime directory in this order:
 
-1. `$HUME_RUNTIME`, if set, used as given. HUME refuses to start when it names the data dir.
+1. `$HUME_RUNTIME`, if set, used as given. HUME refuses to start when it is a relative path or names the data dir.
 2. `../share/hume/runtime/` relative to the binary (macOS and Linux only; this is the layout you get from the release archive)
 3. `runtime/` next to the binary (the Windows archive layout)
-4. `runtime/` in the current working directory (a source checkout)
+4. `runtime/` in the source checkout the binary was built in
 
 Without `$HUME_RUNTIME`, HUME takes the first of the others that exists.
 
-A relative value in `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`, `$HUME_RUNTIME` or `$TMPDIR` is resolved once, at startup, against the directory HUME was started in. A later `:cd` does not change where these point.
+`$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`, `$XDG_STATE_HOME` and `$HUME_RUNTIME` must be absolute paths: HUME refuses to start on a relative one. A relative `$TMPDIR` is resolved once, at startup, against the directory HUME was started in. A later `:cd` does not change where it points.
 
 Notable subpaths inside the data dir:
 
