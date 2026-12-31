@@ -26,10 +26,8 @@ use super::tutor::LessonFolder;
 use super::{Editor, EditorState};
 use hume_core::{BufferId, Severity};
 use hume_engine::pipeline::EngineView;
-use hume_platform::dirs::Dirs;
-use hume_platform::path::{
-    AbsolutePath, display_form, holds_repository, mirrored_under, repository_reach,
-};
+use hume_platform::dirs::{CodeAt, Dirs};
+use hume_platform::path::{AbsolutePath, Reach, display_form, mirrored_under};
 use hume_scripting::host::{RunSubject, UntrustedFolder};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -406,9 +404,9 @@ pub(in crate::editor) fn save_unreadable(state: &Path, folder: &AbsolutePath) {
 }
 
 /// The folder to ask about for `place`, a canonical path: the first whose
-/// answer counts for it ([`Reach::answering`]).
+/// answer counts for it ([`HomeDir::answering`]).
 fn project_of(home: &HomeDir, place: &AbsolutePath) -> AbsolutePath {
-    Reach::above(place.clone()).answering(home)[0].clone()
+    home.answering(&Reach::above(place.clone()))[0].clone()
 }
 
 /// The home directory with its symlinks resolved, as the folders it is
@@ -443,53 +441,16 @@ impl<'a> HomeDir<'a> {
     pub(in crate::editor) fn takes_no_answer(&self, folder: &AbsolutePath) -> bool {
         self.is_in(folder) || folder.as_path().parent().is_none()
     }
-}
 
-/// A folder and the folders above it up to the root of the git repository
-/// it is in, nearest first: the folders that are one author's code with it.
-struct Reach(Vec<AbsolutePath>);
-
-impl Reach {
-    /// The reach of `folder` with its symlinks resolved. `Err`, naming it,
-    /// when it does not resolve.
-    fn of(folder: &AbsolutePath) -> Result<Self, String> {
-        let resolved = folder.resolve().map_err(|e| named(folder, e))?;
-        Ok(Self::above(resolved))
-    }
-
-    /// The reach of `folder`, a canonical path.
-    fn above(folder: AbsolutePath) -> Self {
-        Self(repository_reach(folder).collect())
-    }
-
-    /// The folder the reach starts at.
-    fn folder(&self) -> &AbsolutePath {
-        &self.0[0]
-    }
-
-    fn folders(&self) -> &[AbsolutePath] {
-        &self.0
-    }
-
-    /// The folders above the one the reach starts at.
-    fn above_first(&self) -> &[AbsolutePath] {
-        &self.0[1..]
-    }
-
-    /// The root of the repository the reach ends at, `None` outside one.
-    fn repository(&self) -> Option<&AbsolutePath> {
-        self.0.last().filter(|top| holds_repository(top))
-    }
-
-    /// The folders whose answer counts for the reach, never none: the
+    /// The folders whose answer counts for `reach`, never none: the
     /// repository's root alone, so its servers and git share one answer,
     /// and every folder of the reach outside one. A repository that holds
     /// the home directory counts as none: trusting it would trust
     /// everything the user has.
-    fn answering(&self, home: &HomeDir) -> &[AbsolutePath] {
-        match self.repository() {
-            Some(root) if !home.is_in(root) => std::slice::from_ref(root),
-            _ => &self.0,
+    fn answering<'r>(&self, reach: &'r Reach) -> &'r [AbsolutePath] {
+        match reach.repository() {
+            Some(root) if !self.is_in(root) => std::slice::from_ref(root),
+            _ => reach.folders(),
         }
     }
 }
@@ -564,11 +525,10 @@ impl EditorState {
     }
 
     /// Whether code may run from `folder`: it is one HUME runs its own code
-    /// from ([`Dirs::holds_own_code`](hume_platform::dirs::Dirs::holds_own_code)),
-    /// or the user trusts its project: the repository around it, whose
-    /// configuration can name programs too, else the folder. A repository
-    /// that holds the home directory is the user's own and is not asked
-    /// about.
+    /// from ([`Dirs::code_at`]), or the user trusts its project: the
+    /// repository around it, whose configuration can name programs too, else
+    /// the folder. A repository that holds the home directory is the user's
+    /// own and is not asked about.
     pub(in crate::editor) fn runs_code_from(&self, folder: &AbsolutePath) -> bool {
         self.untrusted_around(folder).is_none()
     }
@@ -591,19 +551,16 @@ impl EditorState {
     /// not resolve is its own untrusted folder, and an answer that cannot be
     /// read leaves its folder untrusted. The user is told of either.
     fn judge(&self, folder: &AbsolutePath) -> Option<UntrustedFolder> {
-        let reach = match Reach::of(folder) {
-            Ok(reach) => reach,
+        let reach = match self.dirs.code_at(|at| self.trust.owns(at), folder) {
+            Ok(CodeAt::Own) => return None,
+            Ok(CodeAt::Elsewhere(reach)) => reach,
             Err(error) => {
-                self.trust.found_unreadable(error);
+                self.trust.found_unreadable(named(folder, error));
                 return Some(UntrustedFolder::new(folder.clone()));
             }
         };
-        let own =
-            self.dirs.holds(reach.folder()) || reach.folders().iter().any(|at| self.trust.owns(at));
-        if own {
-            return None;
-        }
-        let answering = reach.answering(&self.home());
+        let home = self.home();
+        let answering = home.answering(&reach);
         let state = self.dirs.state.as_deref();
         let trusted = self.trust.trusts(state, answering).unwrap_or_else(|error| {
             self.trust.found_unreadable(error);

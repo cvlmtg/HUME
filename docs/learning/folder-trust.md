@@ -119,7 +119,9 @@ around it are trusted, because the repository's configuration applies to
 every folder inside it.
 
 HUME's own folders always count as trusted: its configuration, data and
-runtime directories hold the code it runs anyway.
+runtime directories hold the code it runs anyway. Here a link does lend
+its trust: a plugin linked into the data directory runs like any other, so
+its folder counts as HUME's own when it is reached through that link.
 
 ## The editor enforces it, not the plugin
 

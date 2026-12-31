@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hume_core::Severity;
-use hume_platform::dirs::Dirs;
+use hume_platform::dirs::{CodeAt, Dirs};
 use hume_platform::path::AbsolutePath;
 use hume_scheme::Host;
 
@@ -371,7 +371,8 @@ pub(super) fn permit_load(
     dirs: &Dirs,
     file: &AbsolutePath,
 ) -> Result<(), String> {
-    if !outside.restricted() || dirs.holds_own_code(|at| outside.owns(at), file) {
+    let own = || matches!(dirs.code_at(|at| outside.owns(at), file), Ok(CodeAt::Own));
+    if !outside.restricted() || own() {
         return Ok(());
     }
     refuse_outside(outside, output, "load")

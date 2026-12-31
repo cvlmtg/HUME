@@ -18,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::path::{AbsolutePath, repository_reach};
+use crate::path::{AbsolutePath, Reach};
 
 fn env_var(key: &str) -> Option<String> {
     env::var(key).ok()
@@ -177,55 +177,52 @@ impl Dirs {
         }
     }
 
-    /// Whether `place`, a folder or a file, is in a folder HUME runs its own
-    /// code from: the config, data and runtime directories with all they
-    /// hold ([`Self::holds`]), and each canonical folder `also_own` holds
-    /// for, down to a git repository. The folder of a config file in use is
-    /// one: `--config` can put that file in a folder that holds other
-    /// people's code. `place` counts as given and with its symlinks
-    /// resolved.
-    pub fn holds_own_code(
+    /// Whose code `place`, a folder or a file, holds. HUME's own is what the
+    /// config, data and runtime directories hold, and what each canonical
+    /// folder `also_own` holds for does, down to a git repository. The
+    /// folder of a config file in use is one: `--config` can put that file
+    /// in a folder that holds other people's code.
+    ///
+    /// A place in one of the three directories is in it as given, before its
+    /// symlinks are resolved, and as resolved: HUME runs a plugin linked
+    /// into the data directory, wherever the link leads.
+    ///
+    /// Fails for a place that does not resolve, outside those directories.
+    pub fn code_at(
         &self,
         also_own: impl Fn(&AbsolutePath) -> bool,
         place: &AbsolutePath,
-    ) -> bool {
-        if self.holds_as_given(place) {
-            return true;
+    ) -> std::io::Result<CodeAt> {
+        let dedicated = || {
+            [&self.config, &self.data, &self.runtime]
+                .into_iter()
+                .flatten()
+        };
+        // Reads nothing from disk, and answers for most of HUME's own files.
+        if dedicated().any(|dir| place.starts_with(dir)) {
+            return Ok(CodeAt::Own);
         }
-        let resolved = place.resolve().ok();
-        self.holds_resolved(place, resolved.as_ref())
-            || resolved.is_some_and(|at| repository_reach(at).any(|at| also_own(&at)))
-    }
-
-    /// Whether `place`, a folder or a file, is in the config, data or
-    /// runtime directory, each as given and with its symlinks resolved.
-    pub fn holds(&self, place: &AbsolutePath) -> bool {
-        self.holds_as_given(place) || self.holds_resolved(place, None)
-    }
-
-    /// The directories that hold only HUME's own code.
-    fn dedicated(&self) -> impl Iterator<Item = &PathBuf> {
-        [&self.config, &self.data, &self.runtime]
-            .into_iter()
-            .flatten()
-    }
-
-    /// Whether `place` is in one of [`Self::dedicated`] as written, which
-    /// reads nothing from disk.
-    fn holds_as_given(&self, place: &AbsolutePath) -> bool {
-        self.dedicated().any(|dir| place.starts_with(dir))
-    }
-
-    /// Whether `resolved`, `place` with its symlinks resolved, is in one of
-    /// [`Self::dedicated`], or either is in one with its symlinks resolved.
-    fn holds_resolved(&self, place: &AbsolutePath, resolved: Option<&AbsolutePath>) -> bool {
-        let resolved_in = |dir: &Path| resolved.is_some_and(|at| at.starts_with(dir));
-        self.dedicated().any(|dir| {
-            resolved_in(dir)
+        let reach = Reach::of(place)?;
+        let own = dedicated().any(|dir| {
+            reach.place().starts_with(dir)
                 || AbsolutePath::canonicalize(dir)
-                    .is_ok_and(|dir| place.starts_with(&dir) || resolved_in(&dir))
+                    .is_ok_and(|dir| place.starts_with(&dir) || reach.place().starts_with(&dir))
+        }) || reach.folders().iter().any(also_own);
+        Ok(if own {
+            CodeAt::Own
+        } else {
+            CodeAt::Elsewhere(reach)
         })
     }
+}
+
+/// Whose code a place holds, as [`Dirs::code_at`] finds it.
+#[derive(Debug)]
+pub enum CodeAt {
+    /// HUME's own, which runs whatever the user trusts.
+    Own,
+    /// Anyone's, with the folders that are one author's with it.
+    Elsewhere(Reach),
 }
 
 #[cfg(windows)]

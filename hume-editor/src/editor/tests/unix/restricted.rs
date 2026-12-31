@@ -64,6 +64,33 @@ fn no_program_starts_in_an_untrusted_working_directory_whatever_is_in_view() {
     assert!(s.marked("write"), "a file change follows what is in view");
 }
 
+/// A plugin linked into the data directory is code HUME runs, so a program
+/// starts in its folder with no answer. The folder the link names takes one
+/// when it is reached by its own path.
+#[test]
+fn a_program_starts_in_a_plugin_folder_linked_into_the_data_directory() {
+    let mut s = scene_with_program();
+    let plugin = made_folder(s.tmp.path(), "plugin");
+    make_repository(&plugin);
+    let link = s.path("own/data/linked");
+    std::os::unix::fs::symlink(&plugin, &link).unwrap();
+    let commands = [("through-link", &link), ("by-own-path", &plugin)].map(|(name, cwd)| {
+        format!(
+            "(define-command! \"scene/{name}\" \"Run a program there.\"
+               (lambda (pane) (run-capture! {bin} '(\"{name}\") #:cwd {cwd})))\n",
+            bin = script_path(&s.path("bin/mark")),
+            cwd = script_path(cwd),
+        )
+    });
+    run(&mut s.ed, &s.tmp.path().join("config"), &commands.concat());
+    s.view("trusted/a.txt");
+
+    s.call("through-link");
+    assert!(s.marked("through-link"), "{:?}", s.refusals());
+    s.call("by-own-path");
+    assert!(!s.marked("by-own-path"));
+}
+
 impl Scene {
     /// Makes `untrusted/` the working directory.
     fn work_in_the_untrusted_folder(&mut self) {

@@ -15,7 +15,8 @@ fn covers(
     state: Option<&Path>,
     folder: &AbsolutePath,
 ) -> Result<bool, String> {
-    trust.trusts(state, Reach::of(folder)?.folders())
+    let reach = Reach::of(folder).map_err(|e| named(folder, e))?;
+    trust.trusts(state, reach.folders())
 }
 
 fn disk() -> Disk {
