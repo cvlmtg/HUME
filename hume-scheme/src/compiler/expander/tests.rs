@@ -1,8 +1,10 @@
+use super::derived::Expansion;
 use super::*;
 use crate::compiler::IncludeResolver;
 use crate::error::Source;
 use crate::interpreter::Interpreter;
 use crate::printer::PrintMode;
+use crate::symbol::Symbol;
 use crate::testing::{
     SOURCE_NAME, add1, as_pair, assert_values, at, compile_source, eval, eval_error,
     irritant_texts, nth, printed, read_sole, span_of, top_level,

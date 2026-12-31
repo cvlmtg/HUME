@@ -208,7 +208,7 @@ impl Forest {
     fn new(lambdas: usize) -> Self {
         Self {
             above: (0..lambdas)
-                .map(|index| LambdaId(super::index(index)))
+                .map(|index| LambdaId(crate::compiler::index(index)))
                 .collect(),
             #[cfg(test)]
             hops: 0,
@@ -453,7 +453,7 @@ fn candidates(ast: &Ast<Variable>) -> FxHashMap<BindingId, Candidate> {
                 lambda,
                 argc,
                 host,
-                definition: NodeId(super::index(index)),
+                definition: NodeId(crate::compiler::index(index)),
                 value,
             };
             (!ast.binding(binding).set).then_some((binding, candidate))
