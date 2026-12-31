@@ -556,8 +556,28 @@ pub(in crate::editor) fn conceals_by_line<'e>(
 ) -> rustc_hash::FxHashMap<ContentLine, Vec<Conceal>> {
     let mut by_line: rustc_hash::FxHashMap<ContentLine, Vec<Conceal>> =
         rustc_hash::FxHashMap::default();
+    // The conceals of one table all carry its whole range, so the lines of
+    // the last range looked up serve the next one.
+    let mut last_reveal = None;
     for entry in entries {
-        let (line, conceal) = line_conceal(text, entry);
+        let reveal = entry
+            .reveal
+            .filter(|r| r.end > r.start)
+            .map(|chars| match last_reveal {
+                Some((last, lines)) if last == chars => lines,
+                _ => {
+                    // The range's last char is the one before its exclusive
+                    // end: a range that ends where a line starts stops at
+                    // the previous line.
+                    let lines = InclusiveRange::new(
+                        text.char_to_line(chars.start),
+                        text.char_to_line(chars.end.retreat(1)),
+                    );
+                    last_reveal = Some((chars, lines));
+                    lines
+                }
+            });
+        let (line, conceal) = line_conceal(text, entry, reveal);
         let kept = by_line.entry(line).or_default();
         if !kept
             .iter()
@@ -598,12 +618,14 @@ where
     flatten_priority_overlaps(raw)
 }
 
-/// `entry` as the engine's per-line [`Conceal`], with the line it sits on.
-/// A `\n` char resolves to its own line, so a span ending at or an insert
-/// drawn before a line's `\n` stays on that line.
+/// `entry` as the engine's per-line [`Conceal`], revealed as one with
+/// `reveal`'s lines, and the line it sits on. A `\n` char resolves to its own
+/// line, so a span ending at or an insert drawn before a line's `\n` stays on
+/// that line.
 fn line_conceal(
     text: &hume_editing::text::BufferText,
     entry: &ConcealEntry,
+    reveal: Option<InclusiveRange<ContentLine>>,
 ) -> (ContentLine, Conceal) {
     let columns = text.columns();
     let (line, span) = match &entry.span {
@@ -618,14 +640,6 @@ fn line_conceal(
             (line, ConcealSpan::Inserted { at, text })
         }
     };
-    // The span's last char is the one before its exclusive end: a span that
-    // ends where a line starts stops at the previous line.
-    let reveal = entry.reveal.filter(|r| r.end > r.start).map(|r| {
-        InclusiveRange::new(
-            text.char_to_line(r.start),
-            text.char_to_line(r.end.retreat(1)),
-        )
-    });
     // Trusted narrow: a conceal sits on a real line, never the phantom one.
     (ContentLine::new(line.index()), Conceal { span, reveal })
 }

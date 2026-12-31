@@ -143,6 +143,34 @@ fn two_sources_inserted_conceals_at_one_position_keep_the_first_source_only() {
     assert_eq!(mirrored(&ed, 1), vec![(span(0, 0), "A".into(), None)]);
 }
 
+/// The first two ranges start together and end on different lines.
+#[test]
+fn each_conceal_is_revealed_by_the_lines_of_its_own_range() {
+    let mut ed = editor_from("-[|]>a|\n|b|\nx*\n|c|\n");
+    set(
+        &mut ed,
+        "md",
+        vec![
+            revealing(hidden(0, 1, "["), 0, 4),
+            revealing(hidden(4, 5, "["), 0, 8),
+            hidden(9, 10, ""),
+            revealing(hidden(11, 12, "["), 11, 15),
+        ],
+    );
+    draw(&mut ed);
+
+    let lines = |first, last| {
+        Some(InclusiveRange::new(
+            ContentLine::new(first),
+            ContentLine::new(last),
+        ))
+    };
+    assert_eq!(mirrored(&ed, 0), [(span(0, 1), "[".into(), lines(0, 0))]);
+    assert_eq!(mirrored(&ed, 1), [(span(0, 1), "[".into(), lines(0, 1))]);
+    assert_eq!(mirrored(&ed, 2), [(span(1, 2), "".into(), None)]);
+    assert_eq!(mirrored(&ed, 3), [(span(0, 1), "[".into(), lines(3, 3))]);
+}
+
 #[test]
 fn line_joined_after_a_table_keeps_its_last_row_in_the_reveal_span() {
     // "|a|\n|b|\nx\n": the table is lines 0 and 1, the reveal span runs from
