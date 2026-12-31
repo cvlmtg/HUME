@@ -18,8 +18,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hume_core::{DiagSeverity, OptionValue};
-use hume_decorations::{ConcealEntry, ConcealEntrySpan};
+use hume_core::{DiagSeverity, OptionValue, Side};
+use hume_decorations::{ConcealEntry, ConcealEntrySpan, EolTextEntry, InlayHintEntry};
 use hume_engine::pipeline::RenderContext;
 use hume_engine::providers::ConcealText;
 use hume_lsp::backend::ServerId;
@@ -355,14 +355,53 @@ impl ConcealBench {
         self.editor.current_view().len()
     }
 
-    /// Rebuilds the pane's mirror of the conceals, as the next frame does
-    /// after an edit bumps the decoration generation.
+    /// Sets an inlay hint at the start of every line and EOL text at its
+    /// end, and draws a frame with them.
+    ///
+    /// # Panics
+    /// Panics if the frame leaves the pane's mirrors as they were.
+    pub fn add_inline_text_on_every_line(&mut self) {
+        let bid = self.editor.focused_buffer_id();
+        let scope = self.editor.view.registry.intern("diagnostic.error");
+        let text = self.editor.state.buffers.get(bid).text();
+        let lines = || (0..text.content_line_count().get()).map(ContentLine::new);
+        let hints = lines()
+            .map(|line| InlayHintEntry {
+                pos: text.line_to_char(line.into()),
+                text: ": usize".into(),
+                side: Side::Before,
+            })
+            .collect();
+        let eol_text = lines()
+            .map(|line| EolTextEntry {
+                line,
+                text: "mismatched types".into(),
+                scope,
+                hide_on_insert_line: true,
+            })
+            .collect();
+        let decorations = &mut self.editor.state.config.decorations;
+        decorations.set_inlay_hints(SOURCE.into(), bid, hints);
+        decorations.set_eol_text(SOURCE.into(), bid, eol_text);
+        let pid = self.editor.view.focused_pane();
+        let version = |bench: &Self| {
+            bench.editor.state.panes.entries[pid]
+                .render
+                .layout_version()
+        };
+        let before = version(self);
+        self.draw();
+        assert_ne!(version(self), before, "the pane mirrors the new text");
+    }
+
+    /// Rebuilds the pane's mirrors of its buffer's decorations, as the next
+    /// frame does after an edit bumps the decoration generation.
     pub fn mirror_rebuild(&mut self) {
         let pid = self.editor.view.focused_pane();
         self.editor.state.panes.entries[pid].mirrored = None;
         self.editor
             .state
-            .sync_buffer_mirrors(&self.editor.view, pid);
+            .sync_layout_mirrors(&mut self.editor.view, pid);
     }
 
     /// The focused pane's layout key, which reads every selection.

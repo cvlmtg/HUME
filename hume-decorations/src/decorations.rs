@@ -14,12 +14,12 @@
 //! script-facing scope string once, at the boundary, so render bridges never
 //! resolve a name themselves. Every `text` field is `Arc<str>`: the render
 //! bridges in `hume-editor`'s `decoration_providers.rs` clone it into the
-//! engine's per-frame providers for every visible line, a refcount bump
-//! instead of an allocation per entry per frame. Every render provider reads
-//! these fresh every frame; `virtual_lines` is the exception: the
-//! whole-buffer rebuild (not viewport-filtered, since it also runs in
-//! scroll/cursor math) gates on `generation` instead (see that field's doc),
-//! and `conceals` follows it.
+//! engine's providers, a refcount bump instead of an allocation per entry.
+//! The kinds a line is laid out with (inlay hints, EOL text, virtual lines,
+//! conceals) are mirrored for the whole buffer when `generation` changes
+//! (see that field's doc), so scroll and cursor math knows every line's
+//! layout, in view or not. The kinds that only paint are read fresh every
+//! frame for the lines in view.
 
 use std::sync::Arc;
 
@@ -304,14 +304,11 @@ pub struct DecorationStores {
     /// by their `set_*` and by `clear_entries` for that buffer, and by
     /// `remap_through` when a remap actually moved one of their entries.
     /// Extra highlights and line backgrounds only paint, and the frame reads
-    /// them fresh, so they never touch it. The editor mirrors
-    /// `virtual_lines` and the conceals into per-pane maps only when
-    /// *its buffer's* stamp changed since its last sync, rather than
-    /// every frame (unlike inlay hints/EOL text, that sync runs in
-    /// scroll/cursor math too, not just render, so avoiding needless
-    /// per-frame rebuild work matters more there). A conceal changes how
-    /// every line, a pinned header row included, lays out, so the editor's
-    /// layout key carries the stamp as well.
+    /// them fresh, so they never touch it. The editor mirrors the inlay
+    /// hints, EOL text, virtual lines and conceals into per-pane maps only
+    /// when *its buffer's* stamp changed since its last sync, rather than
+    /// every frame: that sync runs before every scroll and cursor
+    /// computation, not just before a render.
     ///
     /// Per-buffer, not one store-wide counter: `remap_through` runs once per
     /// queued edit for *every* LSP-attached buffer, decorated or not
@@ -382,22 +379,10 @@ impl DecorationStores {
         self.touch(bid);
     }
 
-    /// All inlay hints for `bid`, across every source: an assertion helper for
-    /// tests that check what a server published rather than what a viewport
-    /// shows. Production reads go through [`Self::inlay_hints_in_range`].
-    #[cfg(any(test, feature = "test-util"))]
+    /// All inlay hints for `bid`, across every source in ascending
+    /// source-name order. The pane mirror groups them per line in that order.
     pub fn inlay_hints_for_buffer(&self, bid: BufferId) -> impl Iterator<Item = &InlayHintEntry> {
         self.inlay_hints.for_buffer(bid).map(|(_, e)| e)
-    }
-
-    /// Inlay hints for `bid` anchored inside `range`: the per-frame render
-    /// bridge's view, which only ever wants the viewport's worth.
-    pub fn inlay_hints_in_range(
-        &self,
-        bid: BufferId,
-        range: ExclusiveRange<CharOffset>,
-    ) -> impl Iterator<Item = &InlayHintEntry> {
-        self.inlay_hints.in_range(bid, range)
     }
 
     /// Replaces `source`'s signs for `bid` wholesale, one per line
@@ -413,10 +398,9 @@ impl DecorationStores {
     }
 
     /// Signs for `bid` on a line in `lines`, paired with their source's
-    /// resolved gutter slot: the sign bridge's view, which only ever wants
-    /// the viewport's worth and never needs the source name itself (unlike
-    /// EOL text/line backgrounds, signs never contend for one line's cell
-    /// across sources; see [`Self::sign_slot`]'s doc). Resolves
+    /// resolved gutter slot. The sign bridge never needs the source name
+    /// itself (unlike EOL text/line backgrounds, signs never contend for one
+    /// line's cell across sources; see [`Self::sign_slot`]'s doc). Resolves
     /// [`Self::sign_slot`] once per source group via
     /// `SourceStore::groups_in_range`, not once per entry. `set-signs!`
     /// already rejects a source unregistered for `bid` at write time, and a
@@ -538,28 +522,14 @@ impl DecorationStores {
     }
 
     /// All EOL text entries for `bid`, across every source, paired with
-    /// their source name: an assertion helper for tests. Production reads go
-    /// through [`Self::eol_text_in_range`].
-    #[cfg(any(test, feature = "test-util"))]
+    /// their source name, sources in ascending name order. The pane mirror
+    /// reads that order as the tie-break when two sources write the same
+    /// line.
     pub fn eol_text_for_buffer(
         &self,
         bid: BufferId,
     ) -> impl Iterator<Item = (&str, &EolTextEntry)> {
         self.eol_text.for_buffer(bid).map(|(s, e)| (s.as_str(), e))
-    }
-
-    /// EOL text entries for `bid` on a line in `lines`, paired with their
-    /// source name, sources in ascending name order. The render write side
-    /// reads that order as the tie-break when two sources write the same
-    /// line.
-    pub fn eol_text_in_range(
-        &self,
-        bid: BufferId,
-        lines: ExclusiveRange<ContentLine>,
-    ) -> impl Iterator<Item = (&str, &EolTextEntry)> {
-        self.eol_text
-            .groups_in_range(bid, lines)
-            .flat_map(|(s, es)| es.iter().map(move |e| (s.as_str(), e)))
     }
 
     /// Replaces `source`'s line backgrounds for `bid` wholesale, one per
@@ -698,8 +668,7 @@ impl DecorationStores {
     ///
     /// The buffer keeps its `BufferId`, so clearing `virtual_lines` without
     /// touching `bid`'s stamp would leave a pane's `PaneEntry::mirrored`
-    /// stamp looking current, mirroring the replaced text's virtual lines and
-    /// conceals.
+    /// stamp looking current, mirroring the replaced text's decorations.
     /// Touching unconditionally, not only when a kind had entries, forces
     /// every pane on `bid` to resync.
     ///
@@ -746,7 +715,7 @@ impl DecorationStores {
     /// zero-decoration buffer on every keystroke, defeating the pane
     /// mirror sync's whole reason to check the stamp in the first place. A
     /// remap that *did* touch something still moved positions, so cached
-    /// consumers (`hume-editor`'s `sync_buffer_mirrors`) must resync even
+    /// consumers (`hume-editor`'s `sync_layout_mirrors`) must resync even
     /// though nothing called a `set_*` method.
     ///
     /// Exhaustive destructuring, no `..`: a new decoration kind fails to

@@ -128,11 +128,6 @@ impl PaneDecorationHandles {
         self.signs.set(by_line);
     }
 
-    /// Whether the last [`Self::set_signs`] placed any sign.
-    pub fn has_signs(&self) -> bool {
-        !self.signs.read().is_empty()
-    }
-
     /// Whether the last [`TextDecorationHandles::set_conceals`] held any conceal.
     pub fn has_conceals(&self) -> bool {
         !self.text.conceals.read().is_empty()
@@ -142,7 +137,7 @@ impl PaneDecorationHandles {
     /// lays out with: its inlay hints, EOL text, virtual lines or conceals.
     /// The editor's layout key carries it, so a layout is always of the
     /// decorations the key names. A write of what is already held leaves it
-    /// alone, as most syncs of the inlay hints and EOL text in view are.
+    /// alone.
     pub fn layout_version(&self) -> u64 {
         self.text.layout_writes.get()
     }

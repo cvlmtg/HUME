@@ -216,16 +216,12 @@ fn line_background_shows_through_when_cursorline_has_no_bg() {
 }
 
 /// `update_line_bg_providers` runs in `prepare_frame`'s post-scroll highlight sync, *after* the
-/// scroll step, and must read that step's viewport, not the snapshot step 3
-/// takes before scrolling (which the sign/inlay-hint/virtual-line/EOL-text
-/// bridges do read; see `decoration_providers.rs`'s
-/// `laid_out_pane` doc). A ten-line buffer with the cursor on the last
+/// scroll step, and must read that step's viewport. A ten-line buffer with the cursor on the last
 /// line, `scroll-margin` 0, and a viewport four content rows tall forces a real
 /// scroll during this frame: cursor line 9 minus the scroll target's 3 rows
 /// of look-ahead (`Viewport::reveal`) lands `top().line` at 6.
 /// Line 8 sits inside that post-scroll viewport (lines 6..11) but well
-/// outside the pre-scroll one (0..5), reachable only if this bridge reads
-/// the post-scroll snapshot.
+/// outside the one the frame starts from (0..5).
 #[test]
 fn line_background_reflects_the_post_scroll_viewport_not_the_pre_scroll_one() {
     let tmp = tempfile::tempdir().unwrap();

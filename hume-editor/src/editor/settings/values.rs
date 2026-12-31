@@ -23,9 +23,10 @@ pub enum SignColumnMode {
     /// Always visible, regardless of whether any signs exist.
     #[default]
     Always,
-    /// Collapses to zero width when no signs are visible in the current
-    /// viewport (a sign elsewhere in the buffer, scrolled out of view,
-    /// does not keep the column open).
+    /// Collapses to zero width when the buffer has no sign the column could
+    /// draw. A sign out of view keeps the column open, since a width that
+    /// changed by scrolling would re-wrap the lines; one on a line a closed
+    /// fold hides does not.
     Auto,
 }
 

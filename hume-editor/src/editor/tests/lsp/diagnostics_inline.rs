@@ -244,3 +244,45 @@ fn eol_text_reappears_after_leaving_insert() {
     ed.feed_key(key_esc());
     assert_eq!(eol_lines(&mut ed, pid), vec![0]);
 }
+
+#[test]
+fn moving_the_insert_cursor_moves_the_line_that_hides_its_eol_text() {
+    let (mut ed, pid) =
+        two_line_editor_with_eol(&[("lsp", 0, "e0", true), ("lsp2", 1, "e1", true)]);
+    ed.feed_key(key('i'));
+    assert_eq!(eol_lines(&mut ed, pid), vec![1]);
+    ed.feed_key(key_down());
+    assert_eq!(eol_lines(&mut ed, pid), vec![0]);
+}
+
+/// A line's cells are laid out with its EOL text, so the text must be there
+/// before the jump's frame lays out the lines it shows.
+#[test]
+fn the_frame_of_a_jump_draws_the_eol_text_of_the_lines_it_shows() {
+    let mut ed = open_headless(None);
+    type_text(&mut ed, &numbered_lines(80));
+    seek_to_line(&mut ed, 0);
+    let bid = ed.focused_buffer_id();
+    let scope = ed.view.registry.intern("diagnostic.error");
+    ed.state.config.decorations.set_eol_text(
+        "lsp".to_string(),
+        bid,
+        vec![EolTextEntry {
+            line: hume_rope::line::ContentLine::new(60),
+            text: "MESSAGE".into(),
+            scope,
+            hide_on_insert_line: false,
+        }],
+    );
+    let area = hume_grid::Rect::new(0, 0, 40, 10);
+    ed.render_to_buf(area);
+
+    seek_to_line(&mut ed, 60);
+    let grid = ed.render_to_buf(area);
+
+    let rows: Vec<String> = (0..area.height)
+        .map(|y| (0..area.width).map(|x| cell(&grid, x, y)).collect())
+        .collect();
+    let row = rows.iter().find(|row| row.contains("MESSAGE"));
+    assert!(row.is_some_and(|row| row.contains("60")), "{rows:#?}");
+}

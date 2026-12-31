@@ -292,8 +292,7 @@ fn remove_buffer_drops_its_sign_source_registrations() {
 }
 
 /// `signs_in_range` resolves each entry's source to its registered slot
-/// itself, once per source group, and prunes to the given lines the same
-/// way `in_range` does.
+/// itself, once per source group, and prunes to the given lines.
 #[test]
 fn signs_in_range_yields_each_entrys_resolved_slot_filtered_to_the_range() {
     let mut store = DecorationStores::default();
@@ -697,7 +696,7 @@ fn extra(start: usize, end: usize) -> ExtraHighlightEntry {
 }
 
 #[test]
-fn eol_text_in_range_keeps_in_range_entries_in_source_order() {
+fn eol_text_for_buffer_yields_its_entries_in_source_order() {
     let mut store = DecorationStores::default();
     let (a, b) = make_two_bids();
     store.set_eol_text(
@@ -709,10 +708,19 @@ fn eol_text_in_range_keeps_in_range_entries_in_source_order() {
     store.set_eol_text("alpha".to_string(), b, vec![eol(4, "b4")]);
 
     let got: Vec<(&str, &str)> = store
-        .eol_text_in_range(a, lines(4, 10))
+        .eol_text_for_buffer(a)
         .map(|(s, e)| (s, &*e.text))
         .collect();
-    assert_eq!(got, vec![("alpha", "a8"), ("zeta", "z4")]);
+    assert_eq!(
+        got,
+        vec![
+            ("alpha", "a8"),
+            ("alpha", "a10"),
+            ("zeta", "z0"),
+            ("zeta", "z4"),
+            ("zeta", "z12")
+        ]
+    );
 }
 
 #[test]

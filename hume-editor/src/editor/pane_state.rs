@@ -397,6 +397,18 @@ pub(in crate::editor) fn park_cursor_at(
     write_cursor(pane_state, buffers, panes, pid, bid, pos);
 }
 
+/// What a pane's layout decorations are mirrored from. Two equal stamps
+/// name the same mirrors.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::editor) struct MirrorStamp {
+    /// A buffer switch bumps no generation.
+    pub(in crate::editor) buffer: BufferId,
+    /// `DecorationStores::generation` of `buffer`.
+    pub(in crate::editor) generation: u64,
+    /// The line whose EOL text hides while the pane types on it.
+    pub(in crate::editor) insert_line: Option<ContentLine>,
+}
+
 /// One pane's editor-side state.
 pub(in crate::editor) struct PaneEntry {
     /// The pane's state for each buffer it has shown. Read through
@@ -411,10 +423,14 @@ pub(in crate::editor) struct PaneEntry {
     /// The handles feeding the pane's highlight, sign, inlay-hint and
     /// virtual-line providers (see `build_pane`).
     pub(in crate::editor) render: PaneDecorationHandles,
-    /// The buffer and decoration generation `render`'s virtual lines and
-    /// conceals were mirrored from, `None` before the first sync. The buffer
-    /// makes a buffer switch rebuild them, which bumps no generation.
-    pub(in crate::editor) mirrored: Option<(BufferId, u64)>,
+    /// What `render`'s inlay hints, EOL text, virtual lines and conceals were
+    /// mirrored from, `None` before the first sync.
+    pub(in crate::editor) mirrored: Option<MirrorStamp>,
+    /// Whether the last sync found a sign the pane's gutter can show anywhere
+    /// in its buffer, which opens an `auto` sign column. Not whether one is
+    /// in view: the column's width decides where lines wrap, so it must not
+    /// depend on which lines the view shows.
+    pub(in crate::editor) has_signs: bool,
     /// The pane's fold column, which a press on a caret toggles through.
     /// `None` for a pane drawing no gutter.
     pub(in crate::editor) fold_lane: Option<ProviderId>,
@@ -604,6 +620,7 @@ impl PaneView {
                 jumps: JumpList::new(jump_list_capacity),
                 render,
                 mirrored: None,
+                has_signs: false,
                 fold_lane,
             },
         );

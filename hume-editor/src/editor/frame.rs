@@ -520,9 +520,9 @@ impl Editor {
     /// Syncing earlier would pair a stale selection head with the pane's new
     /// rope.
     ///
-    /// Order matters twice. Providers that change display-line counts
-    /// (signs, inlay hints, virtual lines, conceals, EOL text) sync before
-    /// each pane's reveal (`settle::sync_and_reveal`), so the cursor is
+    /// Order matters twice. Providers that lines are laid out with (inlay
+    /// hints, virtual lines, conceals, EOL text) sync before each pane's
+    /// reveal (`settle::sync_and_reveal`), so the cursor is
     /// positioned against the layout render will draw. Cursor-anchored
     /// overlays sync after it, because they need the cursor's final screen
     /// cell.
@@ -626,13 +626,14 @@ impl Editor {
                 self.debounce_viewport_change(pid);
             }
         }
-        // Highlights, labels and line tints only affect painting, so they
-        // sync after the scroll from a fresh snapshot of the final viewport
-        // and its header rows.
+        // Highlights, labels, line tints and signs only affect painting, so
+        // they sync after the scroll from a fresh snapshot of the final
+        // viewport and its header rows.
         let panes = self.painted_panes(&sizes, &pane_rows);
         self.update_highlight_providers(&panes);
         self.update_label_providers(&panes);
         self.update_line_bg_providers(&panes);
+        self.update_sign_providers(&panes);
         drop(panes);
         // Render draws the rows this pass settled, so it walks no scope
         // header again.

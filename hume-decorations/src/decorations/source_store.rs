@@ -111,10 +111,10 @@ impl<K, T> SourceStore<K, T> {
 impl<K, T: Anchored> SourceStore<K, T> {
     /// Every source's entries for `bid` whose anchor falls in `range`,
     /// grouped (not flattened): the anchored counterpart to
-    /// [`Self::groups_for_buffer`], and [`Self::in_range`]'s primitive.
-    /// [`DecorationStores::signs_in_range`] builds directly on this instead
-    /// of `in_range`: it needs each source's *name* once per group (to
-    /// resolve that source's registered slot), not once per entry.
+    /// [`Self::groups_for_buffer`]. Grouped because
+    /// [`DecorationStores::signs_in_range`] needs each source's *name* once
+    /// per group (to resolve that source's registered slot), not once per
+    /// entry.
     ///
     /// Each source's slice is anchor-sorted (`set`), so both bounds come
     /// from a binary search, so a caller filtering a viewport out of a
@@ -133,20 +133,6 @@ impl<K, T: Anchored> SourceStore<K, T> {
             let hi = es.partition_point(|e| e.anchor() < range.end);
             (source, &es[lo..hi])
         })
-    }
-
-    /// Every source's entries for `bid` whose anchor falls in `range`,
-    /// flattened, source discarded. [`Self::groups_in_range`] is the one to
-    /// build on instead when a caller needs the source name (e.g.
-    /// [`DecorationStores::signs_in_range`], to resolve a group's registered
-    /// slot once rather than once per entry).
-    pub(in crate::decorations) fn in_range(
-        &self,
-        bid: BufferId,
-        range: ExclusiveRange<T::Anchor>,
-    ) -> impl Iterator<Item = &T> {
-        self.groups_in_range(bid, range)
-            .flat_map(|(_, es)| es.iter())
     }
 }
 

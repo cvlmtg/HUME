@@ -3,7 +3,8 @@
 //! formatter, on a 5,000-line sample with soft wrap. Each runs with the
 //! conceals of the first viewport and with those of every line; the layout
 //! key, `j` and the formatter run once more with no conceals, so the
-//! difference is what the conceals cost.
+//! difference is what the conceals cost. The mirror rebuild also runs with an
+//! inlay hint and end-of-line text on every line in place of the conceals.
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use hume_editor::testing::{ConcealBench, StoreSize};
@@ -33,6 +34,12 @@ fn bench_conceal(c: &mut Criterion) {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut group = c.benchmark_group("conceal");
     group.sample_size(10);
+
+    let mut bench = fixture(&dir, None);
+    bench.add_inline_text_on_every_line();
+    group.bench_function("mirror_rebuild/hint_and_eol_text_on_all_lines", |b| {
+        b.iter(|| bench.mirror_rebuild());
+    });
 
     for (name, size) in SIZES {
         if size.is_some() {

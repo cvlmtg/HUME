@@ -19,6 +19,7 @@
 
 ### Panes & interface
 - The statusline shows how many selections there are and which one is the primary, as in `⌶ 2/5`. If you call `configure-statusline!`, add `"Selections"` to get it.
+- `gutter-signs=auto` keeps the sign column open while the buffer has a sign, in view or not, so scrolling doesn't change the width of the text.
 - The statusline's search count reads `/ 1/4` instead of `[1/4]`, and `⟳ 1/4` when the search wrapped around.
 
 ### Plugins & scripting
@@ -31,7 +32,8 @@
 - In Extend mode, `'extend` bindings apply to `Ctrl` keys too: a key bound with `ctrl-` in `'extend` runs, and a one-shot `Ctrl-w` runs what `w` is bound to there.
 - A save made while you are in Insert mode leaves the buffer unmodified, and `u` stops at the text that was saved.
 - The view follows the cursor when a plugin redraws the lines above it, as the Markdown preview does with a wrapped table after a jump.
-- The view follows the cursor when inlay hints wrap the lines above it in the frame after a jump.
+- Jumps, `z j` and `z z` put the cursor on the right row when inlay hints wrap the lines they bring into view. It could end up off screen.
+- Diagnostic messages, inlay hints and gutter signs show at once on the lines a jump brings into view.
 
 ## [0.25.0] - 2026-12-26
 

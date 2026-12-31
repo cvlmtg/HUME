@@ -1,9 +1,14 @@
-//! Per-frame sync of highlight/sign/inlay-hint/virtual-line/EOL-text/
-//! conceal/line-background/label decoration data from editor-authoritative stores
-//! to the shared `Arc` buffers the engine's providers read during rendering.
-//! The providers that change layout sync before every reveal
-//! ([`EditorState::sync_layout_providers`], from `settle::sync_and_reveal`);
-//! the ones that only paint sync once per frame, from `prepare_frame`.
+//! Sync of highlight/sign/inlay-hint/virtual-line/EOL-text/conceal/
+//! line-background/label decoration data from editor-authoritative stores
+//! to the shared `Arc` buffers the engine's providers read.
+//!
+//! What a line is laid out with (inlay hints, EOL text, virtual lines,
+//! conceals, and whether an `auto` sign column is open) syncs before every
+//! layout ([`EditorState::sync_layout_mirrors`]) and covers the whole buffer.
+//! A view move is computed on the layout of lines not yet in view, so a
+//! mirror of the lines in view alone would place it by the wrong rows. What
+//! only paints syncs once per frame for the lines the reveal settled on,
+//! from `prepare_frame`.
 
 use std::cmp::Reverse;
 
@@ -14,34 +19,13 @@ use hume_engine::scope_headers::PaintedText;
 use hume_engine::theme::{CURSOR_MATCH, CURSOR_MATCH_SEARCH, diagnostic_scopes, ui_scopes};
 use hume_engine::types::EditorMode;
 
+use super::pane_state::MirrorStamp;
 use super::{Editor, EditorState};
 use hume_decorations::{ConcealEntry, ConcealEntrySpan, ExtraHighlightEntry, LineHighlight};
 use hume_engine::providers::{CellLabel, Conceal, ConcealSpan, conceal_ranges_overlap};
 use hume_ops::pair::{matching_bracket, matching_bracket_beside};
 use hume_rope::line::ContentLine;
 use hume_rope::offset::{CharOffset, ExclusiveRange, InclusiveRange};
-
-/// One pane's identity and the lines it shows, as of the moment
-/// [`EditorState::laid_out_pane`] was called, before a reveal. The bridges
-/// that shape layout read `lines`/`chars` instead of asking the viewport
-/// directly, so a bridge can only ever see the viewport its group was
-/// handed (see `laid_out_pane`'s doc for why that matters across the
-/// scroll step).
-pub(super) struct LaidOutPane {
-    pub(super) pid: PaneId,
-    pub(super) bid: BufferId,
-    /// Line range, end-exclusive, used by line-anchored stores (gutter
-    /// signs, EOL text) instead of `chars`. Content-domain, clamped to
-    /// `bid`'s content lines: no decoration starts on the phantom trailing
-    /// line.
-    pub(super) lines: ExclusiveRange<hume_rope::line::ContentLine>,
-    /// The chars of `lines`, whole: an inlay hint moves every column to its
-    /// right, so one left of what the pane paints still shapes it.
-    pub(super) chars: ExclusiveRange<CharOffset>,
-    /// The primary cursor's line while this pane owns the Insert session,
-    /// `None` otherwise. EOL text that hides on the Insert line reads it.
-    pub(super) insert_line: Option<hume_rope::line::ContentLine>,
-}
 
 /// One pane's identity and what its settled rows paint, as of the moment
 /// [`Editor::painted_panes`] was called, after the frame's reveal. The
@@ -51,8 +35,10 @@ pub(super) struct LaidOutPane {
 pub(super) struct PaintedPane<'r> {
     pub(super) pid: PaneId,
     pub(super) bid: BufferId,
-    /// The lines shown, as [`LaidOutPane::lines`], for line backgrounds:
-    /// a row is tinted whether or not it paints any of its line's text.
+    /// The lines shown, end-exclusive, for signs and line backgrounds: a row
+    /// has both whether or not it paints any of its line's text. One buffer
+    /// line per row from the top plus one more row, skipping the lines a
+    /// closed fold hides, clamped to `bid`'s content lines.
     pub(super) lines: ExclusiveRange<hume_rope::line::ContentLine>,
     pub(super) painted: &'r PaintedText,
     /// The primary cursor's line while this pane owns the Insert session,
@@ -62,103 +48,88 @@ pub(super) struct PaintedPane<'r> {
 }
 
 impl EditorState {
-    /// Sync everything that changes pane `pid`'s display-line counts or
-    /// columns, before a reveal lays it out at `size`. Signs set the gutter
-    /// width and so the wrap column; the others are `DisplayLineMap`
-    /// providers. The snapshot is of the view before the reveal moves it, so
-    /// a line the reveal exposes gets its hints one pass late. Syncing after
-    /// the reveal would instead let reveal and render disagree on layout.
-    pub(in crate::editor) fn sync_layout_providers(
-        &mut self,
-        view: &mut EngineView,
-        pid: PaneId,
-        size: PaneSize,
-    ) {
-        let pane = self.laid_out_pane(view, pid, size);
-        self.update_sign_providers(view, &pane);
-        self.update_inlay_hint_providers(view, &pane);
-        self.sync_buffer_mirrors(view, pid);
-        self.update_eol_text_providers(&pane);
-    }
-
-    /// Whether pane `pid`'s virtual lines and conceals are mirrored from the
-    /// buffer it shows as the decoration store has it now.
-    pub(in crate::editor) fn buffer_mirrors_current(&self, view: &EngineView, pid: PaneId) -> bool {
-        self.panes.entries[pid].mirrored == Some(self.buffer_mirror_stamp(view, pid))
-    }
-
-    /// What [`PaneEntry::mirrored`](super::pane_state::PaneEntry) holds once
-    /// pane `pid`'s virtual lines and conceals are mirrored from the store
-    /// as it stands.
-    fn buffer_mirror_stamp(&self, view: &EngineView, pid: PaneId) -> (BufferId, u64) {
-        let bid = view.panes[pid].buffer_id();
-        (bid, self.config.decorations.generation(bid))
-    }
-
-    /// Snapshot of pane `pid`'s identity and the lines it shows, before a
-    /// reveal: the entry point of the bridges that shape layout, so a
-    /// bridge's `lines`/`chars` can never drift from what every other bridge
-    /// in the same sync sees.
+    /// Bring everything pane `pid`'s layout reads from the decoration store
+    /// up to date: whether its sign column has a sign to show, and its
+    /// mirrors of the inlay hints, EOL text, virtual lines and conceals of
+    /// the buffer it shows.
     ///
-    /// The sign/inlay-hint/virtual-line/EOL-text bridges read the viewport
-    /// before the reveal moves it: their output decides display-line
-    /// counts/columns the reveal's `DisplayLineMap` resolves against, so it
-    /// must already be visible before that math runs. The paint-only
-    /// bridges want the view the reveal settled, and take theirs from
-    /// [`Editor::painted_panes`]. Two snapshots of two types make that
-    /// straddle a property of *where* each is taken, not something each of
-    /// the six bridges has to individually get right.
+    /// The mirrors cover the whole buffer and clone every entry, so they are
+    /// rebuilt only when the pane's [`MirrorStamp`] changed. The stamp is
+    /// per-buffer (not a single store-wide counter): an edit only bumps the
+    /// buffer it edited, so typing in one buffer does not force every pane on
+    /// every *other* buffer to resync too. A cursor moving between lines in
+    /// Insert mode changes the EOL text alone.
     ///
-    /// `lines` counts one buffer line per row from the top plus one more row,
-    /// skipping the lines a closed fold hides, and `chars` spans the same
-    /// lines. The stores these fill are what lays the pane out, so the exact
-    /// range `geometry::ShownLines::read` reads from that layout is not
-    /// known yet. Both are end-exclusive.
-    fn laid_out_pane(&self, view: &EngineView, pid: PaneId, size: PaneSize) -> LaidOutPane {
-        let (bid, lines, insert_line) = self.pane_lines(view, pid, size);
-        let text = self.buffers.get(bid).text();
-        LaidOutPane {
-            pid,
-            bid,
-            lines,
-            chars: ExclusiveRange::new(
-                text.line_to_char(lines.start.into()),
-                text.line_to_char(lines.end.into()),
-            ),
-            insert_line,
+    /// A mirror changing above the cursor can move its display line without
+    /// the selection itself moving. A rebuild that changes a mirror moves the
+    /// pane's `PaneDecorationHandles::layout_version`, which
+    /// `EditorState::format_key` carries, so the pane's layout key changes
+    /// with it.
+    pub(in crate::editor) fn sync_layout_mirrors(&mut self, view: &mut EngineView, pid: PaneId) {
+        let has_signs = self.has_sign_to_show(view, pid);
+        let stamp = self.mirror_stamp(view, pid);
+        let entry = &mut self.panes.entries[pid];
+        entry.has_signs = has_signs;
+        let mirrored = entry.mirrored.replace(stamp);
+        if mirrored == Some(stamp) {
+            return;
+        }
+        let bid = stamp.buffer;
+        let store_unchanged =
+            mirrored.is_some_and(|m| (m.buffer, m.generation) == (bid, stamp.generation));
+        if !store_unchanged {
+            self.update_inlay_hint_providers(view, pid, bid);
+            self.update_virtual_line_providers(pid, bid);
+            self.update_conceal_providers(pid, bid);
+        }
+        self.update_eol_text_providers(pid, bid, stamp.insert_line);
+    }
+
+    /// What pane `pid`'s mirrors are of once synced from the store as it
+    /// stands.
+    fn mirror_stamp(&self, view: &EngineView, pid: PaneId) -> MirrorStamp {
+        let buffer = view.panes[pid].buffer_id();
+        MirrorStamp {
+            buffer,
+            generation: self.config.decorations.generation(buffer),
+            insert_line: self.insert_line(view, pid),
         }
     }
 
-    /// Pane `pid`'s buffer, the lines it shows at `size` as its viewport
-    /// stands, and its Insert line.
-    fn pane_lines(
-        &self,
-        view: &EngineView,
-        pid: PaneId,
-        size: PaneSize,
-    ) -> (BufferId, ExclusiveRange<ContentLine>, Option<ContentLine>) {
-        let pane = &view.panes[pid];
-        let bid = pane.buffer_id();
-        #[allow(clippy::disallowed_methods)]
-        // the view as it stands, on either side of a reveal
-        let vp = pane.viewport();
-        let text = self.buffers.get(bid).text();
-        let content_end = text.content_line_count().end_exclusive();
-        let lines = ExclusiveRange::new(
-            vp.top().line.min(content_end),
-            self.hidden_lines(view, pid)
-                .line_after_shown(vp.top().line, usize::from(size.height()) + 1)
-                .min(content_end),
-        );
-        let insert_line = self.input.inserting_into(pid, bid).then(|| {
+    /// The primary cursor's line while pane `pid` owns the Insert session,
+    /// `None` otherwise.
+    fn insert_line(&self, view: &EngineView, pid: PaneId) -> Option<ContentLine> {
+        let bid = view.panes[pid].buffer_id();
+        self.input.inserting_into(pid, bid).then(|| {
             self.panes
                 .entries
                 .shown(&view.panes, pid)
-                .view(text)
+                .view(self.buffers.get(bid).text())
                 .primary()
                 .head_line()
-        });
-        (bid, lines, insert_line)
+        })
+    }
+
+    /// Whether the buffer pane `pid` shows has a sign its gutter can draw, in
+    /// view or not: one whose source has a slot, on a line no closed fold
+    /// hides.
+    fn has_sign_to_show(&self, view: &EngineView, pid: PaneId) -> bool {
+        let bid = view.panes[pid].buffer_id();
+        let slots = usize::from(self.sign_slots(bid));
+        let hidden = self.hidden_lines(view, pid);
+        let content_end = self
+            .buffers
+            .get(bid)
+            .text()
+            .content_line_count()
+            .end_exclusive();
+        self.config
+            .decorations
+            .signs_in_range(
+                bid,
+                ExclusiveRange::new(ContentLine::default(), content_end),
+            )
+            .any(|(slot, sign)| slot < slots && !hidden.is_hidden(sign.line))
     }
 }
 
@@ -176,13 +147,27 @@ impl Editor {
             .iter()
             .filter_map(|&(pid, size)| {
                 let (_, settled) = rows.iter().find(|(row_pid, _)| *row_pid == pid)?;
-                let (bid, lines, insert_line) = self.state.pane_lines(&self.view, pid, size);
+                let pane = &self.view.panes[pid];
+                let bid = pane.buffer_id();
+                #[allow(clippy::disallowed_methods)] // the view the reveal settled
+                let top = pane.viewport().top().line;
+                let content_end = self
+                    .state
+                    .buffers
+                    .get(bid)
+                    .text()
+                    .content_line_count()
+                    .end_exclusive();
+                let end = self
+                    .state
+                    .hidden_lines(&self.view, pid)
+                    .line_after_shown(top, usize::from(size.height()) + 1);
                 Some(PaintedPane {
                     pid,
                     bid,
-                    lines,
+                    lines: ExclusiveRange::new(top.min(content_end), end.min(content_end)),
                     painted: &settled.painted,
-                    insert_line,
+                    insert_line: self.state.insert_line(&self.view, pid),
                 })
             })
             .collect()
@@ -385,79 +370,21 @@ impl Editor {
 }
 
 impl EditorState {
-    /// Write per-frame gutter sign data (`set-signs!`, all sources
-    /// pre-merged at write time, diagnostics included via `core:lsp`'s own
-    /// `"lsp-diagnostics"` source) to pane `p`'s own decoration handle,
-    /// read by that pane's `SignColumn`. Stays visible in Insert mode:
-    /// the gutter doesn't crowd the text being typed. Called before each
-    /// reveal ([`Self::sync_layout_providers`]), against the pre-scroll
-    /// snapshot (see [`Self::laid_out_pane`]), because whether it placed
-    /// any sign sizes an `auto` sign column (`EditorState::gutter_inputs`), whose width
-    /// feeds `EditorState::pane_geometry`, which decides the wrap column the scroll step's
-    /// `DisplayLineMap` resolves against.
-    fn update_sign_providers(&mut self, view: &EngineView, p: &LaidOutPane) {
-        use hume_engine::builtins::sign_column::Sign;
-
-        let (pid, bid) = (p.pid, p.bid);
-        let slots = self.sign_slots(bid);
-
-        // `signs_in_range` filters to the visible lines so this pass
-        // never touches a sign the viewport can't show, and already
-        // resolves each entry's source to its registered slot
-        // (`DecorationStores::signs_in_range`). This loop places, it
-        // never looks a source up.
-        // A sign on a line a closed fold hides is not drawn, so an `auto`
-        // sign column does not open for it.
-        let hidden = self.hidden_lines(view, pid);
-        let mut by_line: rustc_hash::FxHashMap<hume_rope::line::ContentLine, Vec<Sign>> =
-            rustc_hash::FxHashMap::default();
-        for (slot, e) in self.config.decorations.signs_in_range(bid, p.lines) {
-            if slot >= slots as usize || hidden.is_hidden(e.line) {
-                continue;
-            }
-            let slot = slot as u8;
-            let entries = by_line.entry(e.line).or_default();
-            // A slot is a source's fixed registry rank, and the store
-            // holds one sign per line per source.
-            let i = entries
-                .binary_search_by_key(&slot, |s| s.slot)
-                .expect_err("a source holds one sign per line");
-            entries.insert(
-                i,
-                Sign {
-                    text: std::sync::Arc::clone(&e.text),
-                    scope: e.scope,
-                    slot,
-                },
-            );
-        }
-
-        self.panes.entries[pid].render.set_signs(by_line);
-    }
-
-    /// Sync inlay-hint decorations from the `decorations.inlay_hints` store
-    /// to pane `p`'s inlay-hint decoration handle. Ungated: the store is per
-    /// source, so a plugin turning its hints off clears its own source
-    /// (`core:lsp`'s `inlay.scm`). An
-    /// inlay hint appearing or changing shape can shift a line's wrap
-    /// column, moving the cursor's own display line without the selection
-    /// itself moving. A write that changes the pane's hints moves its
-    /// `PaneDecorationHandles::layout_version`, which
-    /// `EditorState::format_key` carries, so the pane's layout key changes
-    /// with it.
-    fn update_inlay_hint_providers(&mut self, view: &mut EngineView, p: &LaidOutPane) {
+    /// Mirror `decorations.inlay_hints` into pane `pid`'s inlay-hint
+    /// decoration handle. Ungated: the store is per source, so a plugin
+    /// turning its hints off clears its own source (`core:lsp`'s
+    /// `inlay.scm`).
+    fn update_inlay_hint_providers(&mut self, view: &mut EngineView, pid: PaneId, bid: BufferId) {
         use hume_engine::providers::InlineInsert;
 
         // Every inlay hint shares this one scope: hints have no per-hint
         // styling.
         let scope = view.registry.intern(ui_scopes::VIRTUAL_INLAY_HINT);
-        let (pid, bid) = (p.pid, p.bid);
-        let visible = p.chars;
         let text = self.buffers.get(bid).text();
 
         let mut by_line: rustc_hash::FxHashMap<hume_rope::line::ContentLine, Vec<InlineInsert>> =
             rustc_hash::FxHashMap::default();
-        for entry in self.config.decorations.inlay_hints_in_range(bid, visible) {
+        for entry in self.config.decorations.inlay_hints_for_buffer(bid) {
             // `Side::Before`: byte offset of the char at `pos` itself, so
             // the hint text is spliced in immediately before it.
             // `Side::After`: the next char boundary, so it's spliced in
@@ -483,36 +410,26 @@ impl EditorState {
         self.panes.entries[pid].render.set_inlay_hints(by_line);
     }
 
-    /// Sync EOL-text decorations from the `decorations.eol_text`
-    /// store to pane `p`'s second inline-decoration handle
-    /// (`PaneDecorationHandles::set_eol_text`). Unconditional per-frame
-    /// rebuild, same as `update_inlay_hint_providers`, cheap enough that,
-    /// unlike `virtual_lines`, it doesn't need a dirty-tracking generation
-    /// gate to skip needless work; filtered to the viewport before any
-    /// per-entry clone or scope resolution runs, same as the sign/line-bg
-    /// bridges above, so the per-frame cost is one entry per *visible* EOL
-    /// line, not per EOL line in the whole buffer. Both write into a pane's
-    /// inline-decoration providers, which `DisplayLineMap::ensure_formatted`
-    /// reads, so this feeds wrap display-line counts and columns exactly
-    /// like inlay hints do. Called before each reveal
-    /// ([`Self::sync_layout_providers`]), against the pre-scroll snapshot (see
-    /// [`Self::laid_out_pane`]). EOL text appearing can push a line onto a
-    /// further wrapped display line, moving the cursor's own row without the
-    /// selection itself moving.
-    /// A write that changes the pane's EOL text moves its
-    /// `PaneDecorationHandles::layout_version`, which
-    /// `EditorState::format_key` carries, so the pane's layout key changes
-    /// with it.
-    fn update_eol_text_providers(&mut self, p: &LaidOutPane) {
+    /// Mirror `decorations.eol_text` into pane `pid`'s second
+    /// inline-decoration handle (`PaneDecorationHandles::set_eol_text`),
+    /// without the entries that hide on `insert_line`. EOL text draws past
+    /// its line's last cell and never wraps the line, but its cells are part
+    /// of the line's cached format, so it must be there before anything lays
+    /// the line out.
+    fn update_eol_text_providers(
+        &mut self,
+        pid: PaneId,
+        bid: BufferId,
+        insert_line: Option<ContentLine>,
+    ) {
         use hume_engine::providers::InlineInsert;
 
-        let (pid, bid) = (p.pid, p.bid);
         let text = self.buffers.get(bid).text();
         let per_line = self
             .config
             .decorations
-            .eol_text_in_range(bid, p.lines)
-            .filter(|&(_, e)| !(e.hide_on_insert_line && Some(e.line) == p.insert_line))
+            .eol_text_for_buffer(bid)
+            .filter(|&(_, e)| !(e.hide_on_insert_line && Some(e.line) == insert_line))
             .map(|(_, e)| {
                 let line = e.line;
                 // End-of-line placement: the line's own trailing '\n'
@@ -540,38 +457,9 @@ impl EditorState {
         self.panes.entries[pid].render.set_eol_text(by_line);
     }
 
-    /// Rebuild pane `pid`'s whole-buffer mirrors (virtual lines and conceals)
-    /// of the buffer it shows, when that buffer's `decorations.generation`
-    /// changed since the pane's last sync, or the pane's buffer changed. They
-    /// are whole-buffer rebuilds (not viewport-filtered, since
-    /// `DisplayLineMap::block` needs every anchor regardless of scroll
-    /// position, and a conceal's reveal span can reach any line) that clone
-    /// every entry, so redoing them at every sync costs more than the other
-    /// bridges' viewport-filtered passes. The stamp is per-buffer (not a
-    /// single store-wide counter): an edit only bumps the buffer it edited,
-    /// so typing in one buffer does not force every pane on every *other*
-    /// buffer to resync too. One stamp covers both mirrors, so this is the
-    /// only place that stamps it.
-    ///
-    /// A mirror appearing or changing shape above the cursor can move its
-    /// own display line relative to the viewport without the selection
-    /// itself moving. A rebuild that changes either mirror moves the pane's
-    /// `PaneDecorationHandles::layout_version`, which
-    /// `EditorState::format_key` carries, so the pane's layout key changes
-    /// with it.
-    pub(in crate::editor) fn sync_buffer_mirrors(&mut self, view: &EngineView, pid: PaneId) {
-        if self.buffer_mirrors_current(view, pid) {
-            return;
-        }
-        let stamp = self.buffer_mirror_stamp(view, pid);
-        self.update_virtual_line_providers(pid, stamp.0);
-        self.update_conceal_providers(pid, stamp.0);
-        self.panes.entries[pid].mirrored = Some(stamp);
-    }
-
     /// Mirror `decorations.virtual_lines` into pane `pid`'s virtual-line
     /// decoration handle, a `DisplayLineMap::block` provider, so this feeds
-    /// row *counts* the same way inlay hints/EOL text feed wrap columns. Two
+    /// row *counts* the same way inlay hints feed wrap columns. Two
     /// sources anchored to the same line stack rather than collapse (unlike
     /// EOL text and line backgrounds, which `first_per_line` folds):
     /// `virtual_lines_for_buffer` (`SourceStore::for_buffer`) yields sources
@@ -619,6 +507,51 @@ impl EditorState {
 }
 
 impl Editor {
+    /// Write per-frame gutter sign data (`set-signs!`, all sources
+    /// pre-merged at write time, diagnostics included via `core:lsp`'s own
+    /// `"lsp-diagnostics"` source) to every pane's own decoration handle,
+    /// read by that pane's `SignColumn`. Stays visible in Insert mode:
+    /// the gutter doesn't crowd the text being typed. Which signs are drawn
+    /// has no say in the column's width (`PaneEntry::has_signs`).
+    pub(super) fn update_sign_providers(&mut self, panes: &[PaintedPane<'_>]) {
+        use hume_engine::builtins::sign_column::Sign;
+
+        for p in panes {
+            let (pid, bid) = (p.pid, p.bid);
+            let slots = self.state.sign_slots(bid);
+
+            // `signs_in_range` filters to the visible lines so this pass
+            // never touches a sign the viewport can't show, and already
+            // resolves each entry's source to its registered slot
+            // (`DecorationStores::signs_in_range`). This loop places, it
+            // never looks a source up.
+            let mut by_line: rustc_hash::FxHashMap<ContentLine, Vec<Sign>> =
+                rustc_hash::FxHashMap::default();
+            for (slot, e) in self.state.config.decorations.signs_in_range(bid, p.lines) {
+                if slot >= slots as usize {
+                    continue;
+                }
+                let slot = slot as u8;
+                let entries = by_line.entry(e.line).or_default();
+                // A slot is a source's fixed registry rank, and the store
+                // holds one sign per line per source.
+                let i = entries
+                    .binary_search_by_key(&slot, |s| s.slot)
+                    .expect_err("a source holds one sign per line");
+                entries.insert(
+                    i,
+                    Sign {
+                        text: std::sync::Arc::clone(&e.text),
+                        scope: e.scope,
+                        slot,
+                    },
+                );
+            }
+
+            self.state.panes.entries[pid].render.set_signs(by_line);
+        }
+    }
+
     /// Write per-frame line-background data to every pane's own
     /// line-background decoration handle, read by that pane's
     /// `TextLineBackgrounds` provider. Rebuilds unconditionally each frame:

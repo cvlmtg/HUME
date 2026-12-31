@@ -228,7 +228,7 @@ fn default_gutter_signs_auto_sizes_to_show_every_channel_present() {
 
 /// Bare `auto` (no `:N`) auto-sizes to the registered sources exactly like
 /// bare `always`. `auto`'s only distinct behavior is collapsing to zero
-/// width when no signs are visible at all (see
+/// width when the buffer has no signs at all (see
 /// `gutter_width_collapses_under_auto_mode_with_no_signs`), which this test
 /// doesn't exercise since both channels here have live signs.
 #[test]
@@ -404,6 +404,67 @@ fn a_source_ranked_past_the_resolved_slot_count_is_hidden_not_miscast_into_slot_
         line_signs.iter().all(|s| &*s.text != "1"),
         "\"c\" (rank 2, past the always:2 cutoff) must not appear anywhere, \
          not wrapped into slot 0"
+    );
+}
+
+// ── Signs outside the view ────────────────────────────────────────────────────
+
+/// 80 numbered lines, the cursor on line 0 and the view on it, with one sign
+/// on line 60.
+fn sign_below_the_view() -> (Editor, PaneId) {
+    let mut ed = open_headless(None);
+    type_text(&mut ed, &numbered_lines(80));
+    seek_to_line(&mut ed, 0);
+    let bid = ed.focused_buffer_id();
+    let scope = ed.view.registry.intern("error");
+    let decorations = &mut ed.state.config.decorations;
+    decorations.register_sign_source("linter".to_owned(), bid, 0);
+    decorations.set_signs(
+        "linter".to_owned(),
+        bid,
+        vec![hume_decorations::SignEntry {
+            line: hume_rope::line::ContentLine::new(60),
+            text: "!".into(),
+            scope,
+        }],
+    );
+    let pid = ed.view.focused_pane();
+    render(&mut ed);
+    (ed, pid)
+}
+
+/// The column's width decides where lines wrap, so scrolling must not
+/// change it.
+#[test]
+fn an_auto_sign_column_keeps_its_width_as_the_sign_scrolls_into_view() {
+    let (mut ed, pid) = sign_below_the_view();
+    let bid = ed.focused_buffer_id();
+    ed.state.buffers.get_mut(bid).overrides.gutter_signs =
+        Some(SignColumnConfig::parse("auto").unwrap());
+
+    render(&mut ed);
+    let above = sign_column_width(&ed, pid);
+    seek_to_line(&mut ed, 60);
+    render(&mut ed);
+
+    // One slot and its padding cell.
+    assert_eq!((above, sign_column_width(&ed, pid)), (2, 2));
+}
+
+#[test]
+fn the_frame_of_a_jump_draws_the_signs_of_the_lines_it_shows() {
+    let (mut ed, pid) = sign_below_the_view();
+
+    seek_to_line(&mut ed, 60);
+    render(&mut ed);
+
+    let signs = pane_signs(&ed, pid);
+    let line = hume_rope::line::ContentLine::new(60);
+    assert_eq!(
+        signs
+            .get(&line)
+            .map(|signs| signs.iter().map(|sign| &*sign.text).collect::<Vec<_>>()),
+        Some(vec!["!"])
     );
 }
 

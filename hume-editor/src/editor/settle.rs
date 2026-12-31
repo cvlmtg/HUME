@@ -2,7 +2,7 @@
 //! settled view a read between frames sees.
 //!
 //! A reveal runs only through [`sync_and_reveal`] and [`sync_after_move`].
-//! They sync the pane's layout providers first, so a reveal lays the pane
+//! The pane's layout mirrors are synced before it, so a reveal lays the pane
 //! out by the decorations the next frame draws and the [`LayoutKey`] it
 //! records names that layout.
 
@@ -29,7 +29,7 @@ impl std::ops::Deref for SettledKey {
     }
 }
 
-/// Sync pane `pid`'s layout providers, then scroll it onto its primary
+/// Sync pane `pid`'s layout mirrors, then scroll it onto its primary
 /// cursor unless it is parked, laid out at `size`. Returns the key it is
 /// laid out by and the view that leaves, `None` for a pane with no rows.
 ///
@@ -74,9 +74,31 @@ fn sync_and_settle(
     size: PaneSize,
     pass: Pass,
 ) -> (SettledKey, Option<SettledPane>) {
-    state.sync_layout_providers(view, pid, size);
-    // After the sync: a sign sync can change the gutter's width.
-    let key = state.layout_key(view, pid, size);
+    let key = synced_key(state, view, pid, size);
+    settle_at_key(state, view, pid, key, pass)
+}
+
+/// Sync pane `pid`'s layout mirrors and return its key at `size`, built
+/// after the sync because the key names the mirrors and the gutter's width.
+fn synced_key(
+    state: &mut EditorState,
+    view: &mut EngineView,
+    pid: PaneId,
+    size: PaneSize,
+) -> LayoutKey {
+    state.sync_layout_mirrors(view, pid);
+    state.layout_key(view, pid, size)
+}
+
+/// Run [`reveal_due_cursor`] on pane `pid`, laid out by `key`, its
+/// [`synced_key`].
+fn settle_at_key(
+    state: &mut EditorState,
+    view: &mut EngineView,
+    pid: PaneId,
+    key: LayoutKey,
+    pass: Pass,
+) -> (SettledKey, Option<SettledPane>) {
     let settled = reveal_due_cursor(
         &state.buffers,
         &mut state.panes.entries,
@@ -89,9 +111,8 @@ fn sync_and_settle(
 }
 
 /// Run on pane `pid`, laid out at `size`, the sync and reveal the next frame
-/// would run, unless its view is already settled: its virtual lines and
-/// conceals are mirrored from the store as it stands, no reveal is pending
-/// and its [`LayoutKey`] is the one its last reveal recorded. Returns the
+/// would run, skipping the reveal when its view is already settled: none is
+/// pending and its [`LayoutKey`] is the one its last reveal recorded. Returns the
 /// key the view is settled under, and the view when a reveal ran and the
 /// pane has rows.
 ///
@@ -106,13 +127,11 @@ pub(in crate::editor) fn settle_pane_at(
     pid: PaneId,
     size: PaneSize,
 ) -> (SettledKey, Option<SettledPane>) {
-    let key = state.layout_key(view, pid, size);
-    if state.buffer_mirrors_current(view, pid)
-        && view_settled(&state.panes.entries, &view.panes, pid, &key)
-    {
+    let key = synced_key(state, view, pid, size);
+    if view_settled(&state.panes.entries, &view.panes, pid, &key) {
         return (SettledKey(key), None);
     }
-    sync_and_reveal(state, view, pid, size)
+    settle_at_key(state, view, pid, key, Pass::Follow)
 }
 
 /// [`settle_pane_at`] for a reader that wants no layout back: settle pane
@@ -190,7 +209,7 @@ pub(in crate::editor) fn settled_view_layouts<'a>(
 /// Scroll pane `pid` onto its primary cursor when a reveal is due, laid out
 /// as `layout_key`, and return the view it leaves, `None` for a pane with no
 /// rows. Private to this module, so every reveal comes through
-/// [`sync_and_settle`] and lays the pane out by synced providers.
+/// [`settle_at_key`] and lays the pane out by synced mirrors.
 ///
 /// A reveal is due when the pane's own action raised
 /// `PaneBufferState::reveal_pending`, and in a [`Pass::Follow`] whenever the

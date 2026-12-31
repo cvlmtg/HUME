@@ -152,7 +152,7 @@ impl EditorState {
     /// The gutter settings pane `pid` draws by: its buffer's line-number
     /// style, its sign column's width from the buffer's `gutter-signs`
     /// setting, its registered sign sources and, for `auto`, whether the
-    /// last sign sync placed a sign in the pane, and whether its fold column
+    /// last sync found a sign in the buffer, and whether its fold column
     /// shows. Every gutter width, the frame's and a between-frame reader's
     /// alike, comes from here.
     pub(in crate::editor) fn gutter_inputs(&self, view: &EngineView, pid: PaneId) -> GutterInputs {
@@ -163,7 +163,7 @@ impl EditorState {
             || !self.hidden_lines(view, pid).is_empty();
         let collapsed = overrides.gutter_signs(&self.settings).mode
             == crate::editor::settings::SignColumnMode::Auto
-            && !self.panes.entries[pid].render.has_signs();
+            && !self.panes.entries[pid].has_signs;
         GutterInputs {
             line_numbers: overrides.gutter_line_numbers(&self.settings),
             sign_width: if collapsed {

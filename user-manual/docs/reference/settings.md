@@ -116,7 +116,7 @@ For one buffer, a value you set by hand, with `:set buffer` or a command you run
 
 - Bare `always`/`auto` gives one column per registered sign source. A source claims its column when the plugin registers it, so the width doesn't change as signs come and go.
 - `:N` fixes the width at N columns (1–127) instead, hiding lower-priority sources that don't fit.
-- `auto` also collapses to zero width when no signs are visible.
+- `auto` also collapses to zero width when the buffer has no signs. Signs inside a closed fold don't count.
 
 ### What `word-selects-whitespace` selects
 
