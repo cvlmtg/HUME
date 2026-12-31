@@ -188,7 +188,7 @@ impl<'a> BufferWrites for EditorHostImpl<'a> {
             self.state,
             path.clone(),
         )
-        .map_err(|e| named(&path, e))?;
+        .map_err(|e| named(path, e))?;
         Ok(bid)
     }
     fn close_buffer(&mut self, id: BufferId, on_unsaved: OnUnsaved) -> Result<(), String> {

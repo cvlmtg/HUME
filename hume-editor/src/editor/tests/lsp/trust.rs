@@ -19,7 +19,7 @@ fn unanswered(tmp: &Path) -> LspRig {
 
 /// [`unanswered`], for a user who has answered `trust` about other folders.
 fn unanswered_by(tmp: &Path, trust: FolderTrust) -> LspRig {
-    make_repository(&tmp);
+    make_repository(tmp);
     let spec = RigSpec {
         trust,
         ..RigSpec::rust("-[f]>n main() {}\n")
@@ -60,7 +60,7 @@ fn opening_a_file_starts_no_server_and_names_its_folder_and_the_command() {
 #[test]
 fn the_warning_names_the_repository_around_a_nested_project() {
     let tmp = tempfile::tempdir().unwrap();
-    make_repository(&tmp.path());
+    make_repository(tmp.path());
     std::fs::create_dir_all(tmp.path().join("crates/a")).unwrap();
     std::fs::write(tmp.path().join("crates/a/Cargo.toml"), "").unwrap();
     let spec = RigSpec {
@@ -80,7 +80,7 @@ fn the_warning_names_the_repository_around_a_nested_project() {
 #[test]
 fn a_file_in_the_config_directory_gets_its_server_with_no_answer() {
     let tmp = tempfile::tempdir().unwrap();
-    make_repository(&tmp.path());
+    make_repository(tmp.path());
     let spec = RigSpec {
         trust: FolderTrust::default(),
         dirs: Dirs {

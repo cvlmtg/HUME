@@ -413,7 +413,7 @@ impl From<ArgError> for Unbound {
 /// operand and is to read one, or it did not bind for `why`.
 pub(in crate::editor) enum FocusedBindError {
     NeedsOperand(Missing),
-    Unbound { name: Rc<str>, why: Unbound },
+    Unbound { name: Rc<str>, why: Box<Unbound> },
 }
 
 /// Bind `cmd`'s body to its target, then to its operand `arg`: `any`
@@ -591,7 +591,10 @@ impl BoundCommand {
             asker,
         ) {
             Ok(Ok(body)) => Ok(Self { name, meta, body }),
-            Ok(Err(why)) => Err(FocusedBindError::Unbound { name, why }),
+            Ok(Err(why)) => Err(FocusedBindError::Unbound {
+                name,
+                why: Box::new(why),
+            }),
             Err(missing) => Err(FocusedBindError::NeedsOperand(missing)),
         }
     }
