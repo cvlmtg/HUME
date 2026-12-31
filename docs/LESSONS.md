@@ -160,7 +160,7 @@ Cursor/text assertions passed.  Nine bookkeeping regressions shipped.
    arms in different files is a SSOT violation.  Collapse to one funnel.
 
 **Files:** `hume-editor/src/editor/commands/pipeline.rs` (funnel + `NativeBody`),
-`hume-editor/src/editor/tests/mod.rs` (snapshot helper),
+`hume-editor/src/editor/tests/support/bookkeeping.rs` (snapshot helper),
 `hume-editor/src/editor/tests/sync_dispatch.rs` (parity tests).
 
 ---
