@@ -1,4 +1,8 @@
+use std::path::PathBuf;
+
+use super::answers::{STAMP, answer_path, save};
 use super::*;
+use crate::editor::error::named;
 use crate::editor::tests::{made_folder, make_repository};
 
 /// A state directory and a `work` folder to answer about, both canonical.
@@ -16,7 +20,7 @@ fn covers(
     folder: &AbsolutePath,
 ) -> Result<bool, String> {
     let reach = Reach::of(folder).map_err(|e| named(folder, e))?;
-    trust.trusts(state, reach.folders())
+    trust.answers.trusts(state, reach.folders())
 }
 
 fn disk() -> Disk {
@@ -63,7 +67,8 @@ impl Disk {
 /// Every trusted folder `trust` and the state directory hold, by path.
 fn trusted(trust: &FolderTrust, disk: &Disk) -> Vec<AbsolutePath> {
     trust
-        .answers(Some(&disk.state))
+        .answers
+        .list(Some(&disk.state))
         .unwrap()
         .into_iter()
         .map(|listed| listed.folder)
@@ -137,7 +142,7 @@ fn an_answer_saved_in_another_format_trusts_nothing() {
 fn a_session_answer_covers_the_folders_below_it() {
     let disk = disk();
     let mut trust = FolderTrust::default();
-    trust.trust_for_session(disk.work.clone());
+    trust.answers.trust_for_session(disk.work.clone());
     assert_eq!(
         covers(&trust, Some(&disk.state), &disk.folder("below")),
         Ok(true)
@@ -168,7 +173,7 @@ fn an_answer_is_saved_unless_another_user_can_write_to_the_folder() {
         None => {
             assert_eq!(kept, Ok(Kept::Saved));
             assert_eq!(disk.read(&disk.work), Ok(true));
-            let listed = trust.answers(Some(&disk.state)).unwrap();
+            let listed = trust.answers.list(Some(&disk.state)).unwrap();
             assert_eq!(
                 listed,
                 [Listed {
@@ -191,11 +196,11 @@ fn every_trusted_folder_is_listed_by_path_with_whether_it_is_saved() {
     let (a, b) = (disk.folder("a"), disk.folder("b"));
     disk.save(&b);
     let mut trust = FolderTrust::default();
-    trust.trust_for_session(a.clone());
+    trust.answers.trust_for_session(a.clone());
 
     let listed = |folder, saved| Listed { folder, saved };
     assert_eq!(
-        trust.answers(Some(&disk.state)),
+        trust.answers.list(Some(&disk.state)),
         Ok(vec![listed(a, false), listed(b, true)])
     );
 }
@@ -204,10 +209,10 @@ fn every_trusted_folder_is_listed_by_path_with_whether_it_is_saved() {
 fn with_no_answer_nothing_is_listed() {
     let disk = disk();
     assert_eq!(
-        FolderTrust::default().answers(Some(&disk.state)),
+        FolderTrust::default().answers.list(Some(&disk.state)),
         Ok(vec![])
     );
-    assert_eq!(FolderTrust::default().answers(None), Ok(vec![]));
+    assert_eq!(FolderTrust::default().answers.list(None), Ok(vec![]));
 }
 
 #[test]
@@ -221,7 +226,7 @@ fn untrusting_a_folder_removes_its_answer_and_those_below() {
     disk.save(&a);
     disk.save(&deep);
     let mut trust = FolderTrust::default();
-    trust.trust_for_session(sub.clone());
+    trust.answers.trust_for_session(sub.clone());
 
     trust.untrust(Some(&disk.state), &a).unwrap();
 

@@ -21,7 +21,7 @@ use rustc_hash::FxHashMap;
 ///
 /// A folder `never_a_root` holds for is no project: the walk stops below
 /// it and it is not taken as `cwd`. The home directory is one, where a
-/// server could never start (see `trust::HomeDir::takes_no_answer`).
+/// server could never start (see `HomeDir::takes_no_answer`).
 /// `file`'s own directory is still the root when nothing else is.
 pub(in crate::editor::lsp::registry) fn resolve_root(
     file: &AbsolutePath,

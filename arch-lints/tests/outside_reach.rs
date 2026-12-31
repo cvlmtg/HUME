@@ -273,7 +273,7 @@ const HOMES: &[(&str, &[(&str, &str)])] = &[
                 "undo history, in the state directory",
             ),
             (
-                "editor/trust.rs",
+                "editor/trust/answers.rs",
                 "the trust answers, in the state directory",
             ),
             (
