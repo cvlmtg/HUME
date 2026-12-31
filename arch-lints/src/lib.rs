@@ -233,7 +233,8 @@ pub fn listed<'a>(violations: impl IntoIterator<Item = &'a Violation>) -> String
 /// The lines of `src` a lint checks, as `(0-based line index, line)`:
 /// everything outside `#[cfg(test)] mod tests { … }` blocks, except whole-
 /// line comments and lines a `marker` opt-out exempts. A lint with no
-/// opt-out passes `None`.
+/// opt-out passes `None`. Braces are counted on code with comments stripped
+/// and string and char literal contents blanked.
 ///
 /// **Opt-out**: a comment containing `marker` (e.g. `"// test-global-safe:"`)
 /// exempts the line it is on; on the line *above*, only when the marker
@@ -260,14 +261,15 @@ fn eligible_lines<'a>(src: &'a str, marker: Option<&str>) -> Vec<(usize, &'a str
         if trimmed == "#[cfg(test)]" {
             saw_cfg_test = true;
         }
-        if saw_cfg_test && trimmed.starts_with("mod tests") {
+        let code = blank_literals(strip_line_comment(line));
+        if saw_cfg_test && code.trim() == "mod tests {" {
             in_test_block = true;
             test_entry_depth = brace_depth;
             saw_cfg_test = false;
         }
 
-        let opens = line.chars().filter(|&c| c == '{').count() as i64;
-        let closes = line.chars().filter(|&c| c == '}').count() as i64;
+        let opens = code.chars().filter(|&c| c == '{').count() as i64;
+        let closes = code.chars().filter(|&c| c == '}').count() as i64;
         brace_depth += opens - closes;
         if in_test_block && brace_depth <= test_entry_depth {
             in_test_block = false;
@@ -544,4 +546,32 @@ fn word_qualifiers_gives_the_segment_before_each_whole_word() {
         [None]
     );
     assert_eq!(word_qualifiers("no such word", "Value"), []);
+}
+
+/// The 0-based indexes of the lines of `src` a lint with no opt-out checks.
+#[cfg(test)]
+fn eligible_indexes(src: &str) -> Vec<usize> {
+    eligible_lines(src, None)
+        .into_iter()
+        .map(|(index, _)| index)
+        .collect()
+}
+
+#[test]
+fn eligible_lines_resume_after_a_test_module_that_quotes_a_brace() {
+    let src = r#"#[cfg(test)]
+mod tests {
+    const CHAR: char = '{';
+    const TEXT: &str = "{"; // {
+}
+fn after() {}
+"#;
+    // The attribute, the module's closing brace and the function after it.
+    assert_eq!(eligible_indexes(src), [0, 4, 5]);
+}
+
+#[test]
+fn eligible_lines_keep_a_module_whose_name_only_starts_with_tests() {
+    let src = "#[cfg(test)]\nmod tests_support {\n    fn helper() {}\n}\n";
+    assert_eq!(eligible_indexes(src), [0, 1, 2, 3]);
 }
