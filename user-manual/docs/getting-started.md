@@ -22,7 +22,7 @@ When HUME asks you to run `:trust`, type it if you trust the project the file is
 4. **Look things up:** three tools tell you what a key or a command does.
    - After a key that starts a sequence, such as `g`, `m`, `z` or `Ctrl-p`, a box in the bottom-right corner lists the keys that can follow, with a description of each.
    - With the [starter configuration](#configuration), `H` lists every command with the keys that run it. Type part of a name or a description to narrow the list, and press `Enter` to run the command. See [Running commands](pickers.md#running-commands).
-   - With the [starter configuration](#configuration), `:help` shows this manual inside HUME. `:help write` shows a command's entry and `:help g l` a key's. The Contents link at the top of every help page lists the whole manual. See [core:help](core-plugins/help.md).
+   - The [starter configuration](#configuration) also adds `:help`, which shows this manual inside HUME. `:help write` shows a command's entry and `:help g l` a key's. The Contents link at the top of every help page lists the whole manual. See [core:help](core-plugins/help.md).
 
 ## Configuration
 
@@ -45,8 +45,6 @@ In a conventional editor every letter you type lands in the document, so actions
 Modal editors invert that. In Normal mode letters are *commands*: `d` deletes, `w` selects the next word, `x` selects a line, and nothing you type reaches the buffer. To write text, switch to Insert mode, type, and press `Esc` to come back. The payoff: almost every edit is a plain keystroke, with no modifiers and no mouse.
 
 ## The three main modes
-
-The modes you'll use most:
 
 | Mode | How to enter | What it does |
 |------|-------------|--------------|
@@ -101,8 +99,8 @@ cherries were red
 
 - [Modes](modes.md): full description of each mode
 - [Moving Around](moving-around.md): navigating your file
-- [Selections](selections.md): selecting the text
-- [Editing](editing.md): edit your file
+- [Selections](selections.md): building and shaping selections
+- [Editing](editing.md): changing the text
 - [Copy & Paste](copy-and-paste.md): yank, paste, and the kill ring
 - [Files & Buffers](files-and-buffers.md): opening, saving, and quitting
 - [Default Keys](reference/default-keys.md): every key by mode

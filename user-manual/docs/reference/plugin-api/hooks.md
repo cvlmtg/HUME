@@ -24,7 +24,7 @@ Each hook calls its handlers with the arguments listed here:
 | `on-diagnostics-changed` | `(buffer)` | A buffer's LSP diagnostics change. Pull details with `buffer-diagnostics` |
 | `on-lsp-attach` | `(buffer server)` | A language server is ready for a buffer, once per server on that buffer. `server` is the server value, the same one each time for one running server |
 | `on-inlay-hints-refresh` | `(buffer server)` | A language server asks for fresh inlay hints, once per buffer it gives hints to. `server` is the asking server's value |
-| `on-lsp-detach` | `(buffer server)` | A language server stops serving a buffer that stays open: it was stopped or restarted, or the server list or the buffer's language changed so it doesn't include it |
+| `on-lsp-detach` | `(buffer server)` | A language server stops serving a buffer that stays open: the server was stopped or restarted, or a change to the server list or to the buffer's language left it out |
 | `on-lsp-notification` | `(server method params)` | A language server sends a notification HUME doesn't handle itself. The arguments are the sending server, the method name, and `params` as a JSON handle |
 | `on-viewport-changed` | `(pane range headers)` | The lines a pane shows change, the lines its scope headers show included. `range` is the value `pane-viewport-range` returns; `headers` lists the lines the pane's scope headers show |
 | `on-trigger-char` | `(pane char source)` | A registered trigger character is typed. `char` is a Scheme char, like `#\.`, and `source` the string `set-hook-triggers!` registered it under |
@@ -40,12 +40,12 @@ A `buffer` argument is a buffer value and a `pane` argument a pane value (see [B
 - `on-buffer-enter`, `on-viewport-changed`, `on-trigger-char` and `on-completion-accept` get the pane the event happened in.
 - `on-paste` gets the pane the text is pasted into.
 - `on-before-buffer-save` gets the pane the save was asked from, as a pane value, while that pane still shows the buffer, and the buffer value otherwise.
-- Every other hook is about a buffer, whatever pane shows it, and gets its buffer value. To act through a pane from one, pick it with `(buffer-panes buffer)`.
+- Every other hook is about a buffer, whatever pane shows it, and gets its buffer value. To act through a pane from such a hook, pick the pane with `(buffer-panes buffer)`.
 
 More on three of them:
 
 - `on-lsp-notification`: HUME handles `window/logMessage`, `window/showMessage`, `$/progress`, and `publishDiagnostics` itself. To handle only some methods, use [`register-lsp-notification-hook!`](../lsp-api.md#requests).
-- `on-viewport-changed`: `range` is 0-based and end-exclusive. `headers` holds one range of the same shape per header row, top row first, `'()` with none.
+- `on-viewport-changed`: `range` is 0-based and end-exclusive. `headers` holds one range of the same shape per header row, top row first, or `'()` when there are none.
 - `on-syntax-changed`: after a parse or reparse, `syntax-captures` answers from the new tree. A buffer loses its tree when its language is cleared or it grows past `syntax-highlight-max-bytes`, and `syntax-captures` then returns an empty list.
 
 [Hooks](../../writing-plugins/hooks.md) shows handlers at work: before a save, on opening and closing buffers, on text and undo changes, and rewriting a paste.
@@ -54,7 +54,7 @@ More on three of them:
 
 | Call | Effect |
 |------|--------|
-| `after!` | `(after! ms thunk)`{.sig} Call `thunk` with no args once `ms` milliseconds pass. Returns a timer for `cancel-timer!`, an opaque value: compare two with `equal?` |
+| `after!` | `(after! ms thunk)`{.sig} Call `thunk` with no args once `ms` milliseconds pass. Returns a timer for `cancel-timer!`, an opaque value you compare with `equal?` |
 | `cancel-timer!` | `(cancel-timer! timer)`{.sig} Cancel a timer `after!` made: its thunk never runs, even when already due. A no-op once the thunk has run or after an earlier cancel. Raises for anything but a timer, a job included |
 | `debounce` | `(debounce ms proc)`{.sig} Wrap `proc` so each call reschedules it `ms` out, cancelling any call still pending from an earlier invocation |
-| `debounce-by` | `(debounce-by ms proc [#:key proc])`{.sig} Same, but calls are grouped by the value `#:key` returns for their arguments: a call cancels only a pending call of its own group. `#:key` defaults to the first argument itself, so calls that pass a buffer value first are grouped by buffer. To group by buffer when a call may pass a pane value, give `#:key (lambda (pane . _) (pane-buffer pane))` |
+| `debounce-by` | `(debounce-by ms proc [#:key proc])`{.sig} Same, but calls are grouped by the value `#:key` returns for their arguments: a call cancels only a pending call of its own group. `#:key` defaults to the first argument, so calls that pass a buffer value first are grouped by buffer. To group by buffer when a call may pass a pane value, give `#:key (lambda (pane . _) (pane-buffer pane))` |

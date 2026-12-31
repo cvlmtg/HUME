@@ -35,7 +35,7 @@ What each step shows:
 - **`Esc` keeps what you typed selected.** After the change, `play` is still selected instead of reduced to a cursor, ready to act on again.
   - `i` re-enters *before* that selection, so use `a` to keep typing after it.
   - Disable this with the `insert-select-on-exit` option (see [Buffer options](reference/settings.md#buffer-options)).
-- **`y` reaches the system clipboard.** It copies to the clipboard as well as HUME's own kill ring, with no wiring. `p` pastes your last yank or delete, or text you have since copied in another application. See [Copy & Paste](copy-and-paste.md).
+- **`y` reaches the system clipboard.** It copies to the clipboard as well as HUME's kill ring, with no wiring. `p` pastes your last yank or delete, or text you have since copied in another application. See [Copy & Paste](copy-and-paste.md).
 
 Shift does not extend a selection: `W`, `H`, `J`, `K`, `L` do something else here or nothing, so read [Extending selections](#extending-selections) before reaching for them.
 
@@ -199,7 +199,7 @@ The search keys overlap heavily in spelling and barely at all in meaning.
 Two traps:
 
 - `?` opens a backward search in HUME, not an extend.
-- In place of `N`, select every match with `m /`, then narrow with `(`/`)` and `Ctrl-,` (`,` keeps only the primary). `Ctrl-,` needs kitty; on other terminals, bind `remove-primary-selection` to a key of your own, e.g. `(bind-key! 'normal "alt-," "remove-primary-selection")` for Kakoune's own `<a-,>`.
+- In place of `N`, select every match with `m /`, then narrow with `(`/`)` and `Ctrl-,` (`,` keeps only the primary). `Ctrl-,` needs kitty; on other terminals, bind `remove-primary-selection` to another key, e.g. `(bind-key! 'normal "alt-," "remove-primary-selection")` for Kakoune's `<a-,>`.
 :::
 
 ### Text objects

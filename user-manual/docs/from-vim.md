@@ -51,7 +51,7 @@ What each step shows:
 - **`Esc` keeps what you typed selected.** After the change, `play` is still highlighted, rather than the cursor parking on its last character.
   - Pressing `i` now inserts *before* it; use `a` to carry on after it.
   - Turn this off with the `insert-select-on-exit` option (see [Buffer options](reference/settings.md#buffer-options)).
-- **`y` reaches the system clipboard.** It copies to the clipboard as well as HUME's own kill ring, with no `"+` prefix. `p` pastes your last yank or delete, or text you have since copied in another application. See [Copy & Paste](copy-and-paste.md).
+- **`y` reaches the system clipboard.** It copies to the clipboard as well as HUME's kill ring, with no `"+` prefix. `p` pastes your last yank or delete, or text you have since copied in another application. See [Copy & Paste](copy-and-paste.md).
 
 A few more keys you'll want early:
 
@@ -152,7 +152,7 @@ Most `:` commands carry over:
 
 ### Extend mode vs Visual mode
 
-Vim's Visual mode is entered once and stays until you act. HUME's Extend mode is similar: press `e` to enter it, and every motion extends the selection until you act or press `Esc`. Moving back toward where you started shrinks the selection, as moving back does in Vim's Visual mode.
+Vim's Visual mode is entered once and stays until you act. HUME's Extend mode is similar: press `e` to enter it, and every motion extends the selection until you act or press `Esc`. Moving back toward where you started shrinks the selection, as it does in Vim's Visual mode.
 
 ### Muscle-memory traps
 
@@ -174,7 +174,7 @@ These keys exist in both editors but do different things, so they are the most l
 | `K` | Look up keyword (external `keywordprg`, e.g. `man`) | Show hover docs for the symbol under the cursor (with `core:lsp`) | *(none)*: this is the closest equivalent; no external program |
 | `gt`&nbsp;/&nbsp;`gT` | Next / previous tab | Next / previous class or type | `Ctrl-p t` / `Ctrl-p T` |
 
-`>` and `<` indent and unindent directly, select-then-act style, with no operator-pending step and no doubled key: `>` alone does what Vim's `>>` does. A count indents by that many levels (`3>`), not that many lines: select the lines first to indent several. See [Lines and alignment](editing.md#lines-and-alignment) for how the new indent is written.
+`>` and `<` indent and unindent directly, select-then-act style, with no operator-pending step and no doubled key: `>` alone does what Vim's `>>` does. A count indents by that many levels (`3>`), not that many lines. To indent several lines, select them first. See [Lines and alignment](editing.md#lines-and-alignment) for how the new indent is written.
 
 ### Text objects
 
@@ -216,7 +216,7 @@ To replace only some matches, drop the unwanted ones before pressing `c`:
 - `Ctrl-,` removes the primary
 - `,` keeps only the primary
 
-`Ctrl-,` needs kitty; on other terminals, bind `remove-primary-selection` to a key of your own, e.g. `(bind-key! 'normal "alt-," "remove-primary-selection")`.
+`Ctrl-,` needs kitty; on other terminals, bind `remove-primary-selection` to another key, e.g. `(bind-key! 'normal "alt-," "remove-primary-selection")`.
 
 `m /` is the other route: search with `/pattern` first, then `m /` turns every match in the buffer into a selection.
 
@@ -240,7 +240,7 @@ Yanks and deletes go to the kill ring. See [Register prefix](copy-and-paste.md#r
 
 The default paste (`p`) reads the kill ring. Text copied in another application joins the kill ring at your next `p`, `d`, `c` or `y`, so `p` pastes it until you delete or yank something else.
 
-Yanking to a named register (`"0y`) leaves both untouched, so `p` behaves as if the `"0y` never happened; use `"0p` to paste from that register.
+Yanking to a named register (`"0y`) leaves the clipboard and the kill ring untouched, so `p` behaves as if the `"0y` never happened; use `"0p` to paste from that register.
 
 The search register (the last pattern, Vim's `"/`) exists but can't be typed after `"`. `/`, `?`, `*` and `Ctrl-/` write it.
 

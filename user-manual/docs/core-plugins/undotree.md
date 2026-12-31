@@ -25,7 +25,7 @@ The plugin ships no key. Bind one in your `init.scm`:
 
 ## Reading the tree
 
-Each row is one revision: the graph, a marker column, and how long ago it was made. Newer revisions are on top, a branch is a column of its own, and `o-'` is a branch joining the revision it grew from.
+Each row is one revision: the graph, a marker column, and how long ago it was made. Newer revisions are on top, each branch has its own column, and `o-'` is a branch joining the revision it grew from.
 
 In the marker column, `@` is the revision the buffer is on and `S` the revision your file was last saved at:
 
@@ -61,7 +61,7 @@ With `core:git-diff` loaded, the buffer also shows what the revision you are on 
 - the changed words highlighted
 - a tint on the changed lines
 
-The diff follows every jump and edit while the drawer is open. The root revision shows nothing, and closing the drawer clears it. The diff does not depend on whether `core:git-diff`'s own inline diff is switched on.
+The diff follows every jump and edit while the drawer is open, and closing the drawer clears it. The root revision shows nothing. The diff is drawn whether or not `core:git-diff`'s inline diff is switched on.
 
 Without `core:git-diff` the drawer works the same, and opening it shows a message saying to load the plugin.
 

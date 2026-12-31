@@ -11,11 +11,11 @@ Installing, listing, and cleaning up grammars need [PLUM](core-plugins/plum.md) 
 (load-plugin! "core:plum")
 ```
 
-Once a grammar is installed, PLUM is out of the picture. HUME registers every installed grammar itself at startup, so highlighting keeps working even if you later remove PLUM from `init.scm`. Each grammar loads the first time a file or an embedded block needs it, so installed grammars you don't use cost nothing at startup.
+Once a grammar is installed, it no longer needs PLUM. HUME registers every installed grammar at startup, so highlighting keeps working even if you later remove PLUM from `init.scm`. Each grammar loads the first time a file or an embedded block needs it, so installed grammars you don't use cost nothing at startup.
 
 ## Prerequisites
 
-Installing a grammar downloads it with `curl` and unpacks it with `tar`. Both come with macOS, with Windows 10 and later, and with most Linux distributions. If one is missing, the install fails with an error naming it.
+Installing a grammar downloads it with `curl` and unpacks it with `tar`. Both come with macOS, with Windows 10 and later, and with most Linux distributions. If one is missing, the install fails with an error that says which.
 
 Prebuilt grammars exist for Linux on x86-64, macOS on Apple silicon, and Windows on x86-64. On any other platform, [install them from a local folder](#install-from-a-local-folder).
 
@@ -27,11 +27,11 @@ Open a file in the language you want highlighted, then run:
 :plum-install-grammar
 ```
 
-When it finishes, the current buffer is highlighted immediately, and other open buffers in the same language pick it up right away.
+When it finishes, the current buffer and the other open buffers in the same language are highlighted right away.
 
 While you view a file in a folder you haven't [trusted](trusted-folders.md), the install is refused: run `:trust` first.
 
-You don't need to open a file in that language first: name the language directly. Tab completes the languages that have a grammar:
+You can also name the language instead of opening a file in it. Tab completes the languages that have a grammar:
 
 ```
 :plum-install-grammar python
@@ -41,7 +41,7 @@ This is how to get a grammar for a language you only use inside a fenced code bl
 
 `:plum-install-grammar` always downloads the grammar again, and replaces the installed copy only once the new one is complete. Running it again is also how you repair a broken install or update a grammar after updating HUME.
 
-When a grammar fails to install, the grammars that need it are skipped and the others still install. Each one that didn't install is listed in `:messages` with the reason.
+When a grammar fails to install, the grammars that need it are skipped and the others still install. Each grammar that didn't install is listed in `:messages` with the reason.
 
 To install several grammars at startup, skipping any already installed, add this to your `init.scm`:
 
@@ -53,13 +53,13 @@ To install several grammars at startup, skipping any already installed, add this
 
 Some languages embed others: a fenced code block in Markdown, or Markdown's own bold, italic, and inline-code spans. HUME resolves these automatically once the grammars involved are installed, with no extra configuration.
 
-For Markdown, `:plum-install-grammar` installs Markdown itself and the grammar its emphasis and inline-code spans need. A fenced ` ```rust ` block then highlights as Rust once the Rust grammar is installed too, with `:plum-install-grammar rust`. Install one for each language you use in fences.
+For Markdown, `:plum-install-grammar` installs the Markdown grammar and the one its emphasis and inline-code spans need. A fenced ` ```rust ` block then highlights as Rust once the Rust grammar is installed too, with `:plum-install-grammar rust`. Install a grammar for each language you use in fences.
 
 ## Scope headers
 
 While the top of a pane is inside a function, class, or Markdown section whose first line has scrolled off, that line stays at the top of the pane, painted over the text beneath it. Outer scopes come first, up to three rows: inside a method in a class, you see the class line, then the method line.
 
-- A header row shows its line's own number and starts at the pane's left edge, whatever the horizontal scroll. A line too long for the pane is cut at its right edge, whatever the wrap mode.
+- A header row shows its line's number and starts at the pane's left edge, whatever the horizontal scroll. A line too long for the pane is cut at its right edge, whatever the wrap mode.
   - It shows the line's text in its syntax colors, with search matches, diagnostics and plugin highlights on it.
   - Plugins can draw it differently, as the [Markdown preview](core-plugins/markdown.md) does for a heading.
   - It has no cursor or selection, inlay hints, end-of-line messages, gutter signs, virtual lines or line backgrounds.
@@ -106,7 +106,7 @@ Use the exact language name; press `Tab` after `language=` to complete from the 
 :plum-list-grammars
 ```
 
-Opens a read-only buffer listing the installed grammars. A second section lists everything else in the grammars folder: grammars installed under a name HUME doesn't know, older or broken copies that couldn't be deleted yet, and leftover files. A third lists the files that stopped installs left behind.
+Opens a read-only buffer listing the installed grammars. A second section lists everything else in the grammars folder: grammars installed under a name HUME doesn't know, older or broken copies that couldn't be deleted yet, and leftover files. A third section lists the files left behind by installs that were stopped.
 
 ```
 :plum-cleanup-grammars
@@ -130,7 +130,7 @@ See [Settings](reference/settings.md) for the full settings reference.
 
 If the install says there is no grammar for the language, HUME has none to install for it. Check the language name on the statusline and fix a wrong detection with `:set buffer language=<name>`. For a language HUME ships no grammar for, [register one by hand](#registering-a-grammar-by-hand).
 
-**`:plum-install-grammar` fails.** The message names the cause, usually no network connection or a tool missing from your `PATH`. Check the [prerequisites](#prerequisites). On a platform with no prebuilt grammars, [install from a local folder](#install-from-a-local-folder). A failed install leaves the installed copy of the grammar, if any, working.
+**`:plum-install-grammar` fails.** The message gives the cause, usually no network connection or a tool missing from your `PATH`. Check the [prerequisites](#prerequisites). On a platform with no prebuilt grammars, [install from a local folder](#install-from-a-local-folder). A failed install leaves the installed copy of the grammar, if any, working.
 
 **Detection picks the wrong language.** Override with `:set buffer language=<name>`, or add the file pattern to your `init.scm` with `define-language!`.
 
@@ -177,15 +177,15 @@ The arguments, in order, are:
 
 You can drop trailing arguments you don't need: `(define-language! "my-lang" '("myl"))` is fine. Now `my-lang` is detected like any built-in.
 
-Redefining a language with `define-language!` replaces only its extensions, globs and shebangs; its [settings](#language-settings) stay. A definition in your `init.scm` beats a plugin's, whichever runs first. A second one in your `init.scm` replaces the first.
+Redefining a language with `define-language!` replaces only its extensions, globs and shebangs; its [settings](#language-settings) stay. A definition in your `init.scm` beats a plugin's, whichever runs first. A second definition in your `init.scm` replaces the first.
 
 ::: details When several languages claim the same file
 Several languages can list the same extension or interpreter, or have globs that match the same file. When they do:
 
-- A language you define in your `init.scm` gets the file over a plugin's, and a plugin's over HUME's own, so defining one there is how you choose.
+- A language you define in your `init.scm` gets the file over a plugin's, and a plugin's over HUME's own, so define the language there to choose.
 - That ranking only decides between languages listing the same extension or interpreter name. A longer extension, or an interpreter name with a version, wins over a shorter one whoever defined it.
 - Between languages of the same rank, a glob or an interpreter goes to the one defined last.
-- Between languages of the same rank, a file with a shared extension is one its first line's interpreter is listed for, when there is one. Otherwise which of them it is isn't specified.
+- Between languages of the same rank that share an extension, the file goes to the language that lists its first line's interpreter, when there is one. Otherwise which language gets the file isn't specified.
 :::
 
 ### Language settings
@@ -270,7 +270,7 @@ Six optional keyword arguments can follow, in any order, each the path to one mo
   - A use sees the definitions before it in its own scope and the scopes around it, the nearest one winning. A scope with `(#set! local.scope-inherits false)` doesn't see the scopes around it.
   - A node any pattern captures under another name, such as `@_`, is never a use, so `(lifetime (identifier) @_)` keeps a lifetime from taking a variable's color.
 
-Every query file can use `#eq?`, `#match?`, `#any-of?` and their `#not-` and `#any-` forms. Each optional one can also use what its entry above names.
+Every query file can use `#eq?`, `#match?`, `#any-of?` and their `#not-` and `#any-` forms. Each optional file can also use what its entry above lists.
 
 `highlights.scm` can also use `(#is? local)` and `(#is-not? local)`. A node is local when `locals.scm` captures it as a definition, or as a use of a definition it sees. Without a `locals.scm`, no node is local.
 
@@ -279,7 +279,7 @@ These are left out:
 - a pattern using any other predicate or directive;
 - an optional query file that can't be read, doesn't compile or captures nothing its entry above reads.
 
-The rest of the grammar still loads, and `:messages` warns, naming the file and the line of the pattern. Only a `highlights.scm` that can't be read or doesn't compile keeps the grammar from loading.
+The rest of the grammar still loads, and `:messages` warns with the file and the line of the pattern. Only a `highlights.scm` that can't be read or doesn't compile keeps the grammar from loading.
 
 Registered from `init.scm`, a grammar loads the first time a file or an embedded block needs it, and `:messages` reports then if it can't be loaded or left part of its queries out. Registered from a command, it loads right away, and the command fails with the reason.
 

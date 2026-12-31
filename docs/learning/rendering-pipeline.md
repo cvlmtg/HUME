@@ -30,7 +30,8 @@ and output, and each is the natural extension point for one class of
 feature:
 
 - **Gutter columns** (line numbers, git signs, diagnostic icons, fold
-  carets: ▾ beside an open fold, ▸ beside a closed one) plug into Stage 4: they draw in the gutter laid out by Stage 1.
+  carets: ▾ beside an open fold, ▸ beside a closed one) plug into Stage 4:
+  they draw in the gutter laid out by Stage 1.
 - **Syntax highlighting, search matches, bracket highlighting** plug into
   Stage 3: they add or override style on individual graphemes.
 - **Virtual lines** (display lines any plugin can inject, such as the deleted
@@ -67,12 +68,12 @@ a small set:
   the user has asked to see them;
 - a **tab fill**: the blank cells a tab expands to when its indicator is
   off;
-- a **placeholder**: a stand-in for a character the terminal must never be
-  shown as itself, either a control character it would act on or an
-  invisible one that would vanish. It is drawn as its codepoint in angle
-  brackets, so nothing hides in a line that looks empty. A bidi override is
-  the dangerous case: rendered as itself, it can look like a harmless space.
-  Unlike the indicator, the placeholder is always on;
+- a **placeholder**: a stand-in for a character that must never reach the
+  terminal as itself, either a control character the terminal would act on
+  or an invisible one that would vanish. It is drawn as its codepoint in
+  angle brackets and, unlike the indicator, is always on, so nothing hides
+  in a line that looks empty. A bidi override is the dangerous case:
+  rendered as itself, it can look like a harmless space;
 - a **width continuation**: the empty second cell of a 2-wide character,
   which inherits its neighbour's style;
 - a **virtual** cell: text injected by a provider that is not backed by
@@ -109,25 +110,27 @@ layered sources:
 - the selection background
 - the cursor head itself
 
-Inline decorations and conceal text carry their own colour, above every highlight layer but
-below the selection. Layers are applied in priority order, each compositing
-*over* the previous one: a later layer overrides only the fields it sets.
-So a search match's background wins over syntax highlighting's, but on a
-selection, the selection's background wins over the match's. The primary
-selection and cursor are styled differently from the others, so a
-multi-cursor view always shows which cursor is focused.
+Layers are applied in priority order, each compositing *over* the previous
+one: a later layer overrides only the fields it sets. A search match's
+background wins over syntax highlighting's, but on a selection, the
+selection's background wins over the match's. Inline decorations and conceal
+text carry their own colour, above every highlight layer but below the
+selection.
+
+The primary selection and cursor are styled differently from the others, so
+a multi-cursor view always shows which cursor is focused.
 
 **Stage 4 (Compose)** writes styled text into the terminal's screen buffer:
 the gutter on the left, the content area to its right. On the first display
 line of each buffer line, indent guides (thin vertical rules at each inner
 tab stop of the leading whitespace) keep nested blocks visually aligned.
+
 Overlays such as the completion popup are drawn last, on top of everything.
 A popup's text still goes through Stages 2 and 3 first, laid out and styled
 the way a pane line is, so a Markdown popup gets the same highlighting and
-conceals as a Markdown buffer.
-The status line, a tab bar and the bottom drawer (used for list output such
-as diagnostics) each reserve rows above or below the content instead of
-covering it.
+conceals as a Markdown buffer. The status line, a tab bar and the bottom
+drawer (used for list output such as diagnostics) each reserve rows above or
+below the content instead of covering it.
 
 ## The fused loop
 
@@ -154,11 +157,11 @@ Because the walk itself decides what is visible, no separate estimate of
 
 The scope headers are the first lines of the functions, classes or sections
 the top of the pane is inside, pinned over its top rows (at most three) so
-you can see where you are in a long block. Each is laid out on its own with
-wrapping off: a long header is cut at the pane's edge. A header row shows the
-line's highlights and conceals, but no inlay hints, virtual lines, tint or
-selection. The top scroll margin grows by the header rows, so the cursor
-never sits under one.
+you can see where you are in a long block. Each header is laid out
+separately with wrapping off, so a long header is cut at the pane's edge. A
+header row shows the line's highlights and conceals, but no inlay hints,
+virtual lines, tint or selection. The top scroll margin grows by the header
+rows, so the cursor never sits under a header.
 
 Work is measured and kept one buffer line at a time, so what a frame holds
 is proportional to what is on screen, not to the size of the file.

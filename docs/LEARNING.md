@@ -55,8 +55,8 @@ boundary are structured.
 ### Languages & syntax
 
 How buffers learn their language, how tree-sitter grammars produce syntax
-highlighting — including embedded languages via injections — and how
-language servers add semantic features like diagnostics and completion.
+highlighting, with injections for embedded languages, and how language
+servers add semantic features like diagnostics and completion.
 
 | Topic | File |
 |-------|------|
@@ -94,7 +94,8 @@ and macros, and the decisions behind its data representations.
 
 ### Vimgolf
 
-How HUME's editing model compares on real challenges, and what the idioms look like in practice.
+How HUME's editing model compares on real challenges, and what the idioms
+look like in practice.
 
 | Topic | File |
 |-------|------|

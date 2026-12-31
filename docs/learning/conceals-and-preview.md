@@ -39,10 +39,10 @@ take the hidden `**` around it with it. So every line a selection touches
 shows its source. Move onto a heading and its `## ` comes back; move away and
 it hides again.
 
-A conceal can also name further lines that reveal with its own. A table or a
-fenced code block uses this to show its source as a whole while any of its
-lines holds a selection, since half a table drawn and half raw reads as
-neither.
+A conceal can also list further lines that reveal together with its line. A
+table or a fenced code block uses this to show its source as a whole while
+any of its lines holds a selection, since half a table drawn and half raw
+reads as neither.
 
 A popup has no selection, so nothing in it reveals: a Markdown hover or
 completion documentation box is always drawn as a preview.
@@ -84,7 +84,7 @@ or not drawn at all.
 The Markdown preview is a plugin, and it uses only what any plugin can:
 
 1. It asks the syntax tree for the Markdown nodes on the visible lines, with
-   a query of its own (see [Tree-sitter](tree-sitter-pipeline.md#plugins-reading-the-tree)).
+   its own query (see [Tree-sitter](tree-sitter-pipeline.md#plugins-reading-the-tree)).
    The visible lines are widened to whole nodes, so a table that starts
    above the screen is still drawn as a table.
 2. It turns those nodes into conceals: heading markers hidden, emphasis

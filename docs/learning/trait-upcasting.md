@@ -63,8 +63,8 @@ fn read_gate(whole: &mut dyn Notes) -> &mut dyn NoteReads {
 
 ## Why it is worth the extra traits
 
-An editor function that tries to write through the read gate does not compile:
-`set_note` is simply not a method of `dyn NoteReads`. The rule "a read-only
+An editor function that tries to write through the read gate does not compile,
+because `set_note` is not a method of `dyn NoteReads`. The rule "a read-only
 script cannot write" stops being something every call has to remember and
 becomes something the compiler checks for every call. Adding a new call means
 putting it in the right half once, and every gate treats it correctly from

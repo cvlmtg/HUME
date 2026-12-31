@@ -35,7 +35,7 @@ loads lazily without being a full plugin.
 ## Passing configuration
 
 The load call accepts an optional config, a hashmap with symbol keys, which
-the plugin's own code reads back. It is the only way to pass configuration:
+the plugin's code reads back. It is the only way to pass configuration:
 
 ```scheme
 (load-plugin! "alice/my-theme" #:config (hash 'variant "dark"))
@@ -132,9 +132,9 @@ The name `"*"` matches any language: the body runs the first time a buffer's
 language is set to anything, and the plugin then works in every buffer.
 
 A plugin limited to some languages cannot also list an event about a buffer,
-such as `on-buffer-open`, in `#:events`: setting one of its languages already
-loads it before any such event could reach it, so the event would never be
-the one that loads it. `declare-plugin!` refuses that combination. `"*"`
+such as `on-buffer-open`, in `#:events`, and `declare-plugin!` refuses that
+combination. Setting one of its languages loads the plugin before any such
+event could reach it, so the event would never be what loads it. `"*"`
 limits nothing, so it does not count.
 
 Prefer `#:languages` to `#:events '(on-language-set)` when you care about
@@ -161,10 +161,10 @@ pass, so a cascade never waits for another keypress.
 
 ### A language a plugin defines for itself
 
-The named language must already exist when a buffer is opened. If a plugin is
-the only definer of its own activation language, registering it inside its
-body with `define-language!`, detection can never pick that language, so no
-buffer ever gets it and the body never runs. Only an explicit
+The named language must already exist when a buffer is opened. If a plugin's
+body is the only place its activation language is defined (with
+`define-language!`), detection can never pick that language, so no buffer
+ever gets it and the body never runs. Only an explicit
 `:set buffer language=` breaks the cycle, and HUME warns about such a
 declaration at startup in `:messages`.
 
@@ -178,11 +178,14 @@ in `init.scm`, then declare the tooling lazily.
 (load-plugin! "alice/mylang-tools")
 ```
 
+### Languages as a filter
+
 `#:languages` is also a filter. Once its body has run, the plugin works
 only in buffers of the listed languages, and every other buffer looks closed
-to it: its hooks never fire for one, its completion sources are never asked
-about one, and `(buffers)` and `(panes)` leave it out. Its commands still
-run anywhere, since running one is something the user asked for.
+to it. Its hooks never fire for such a buffer, its completion sources are
+never asked about it, and `(buffers)` and `(panes)` leave it out. Its
+commands still run anywhere, since running a command is something the user
+asked for.
 
 A buffer that changes language moves into or out of the plugin's view. A
 Rust plugin sees a buffer switched from Rust to Markdown close, and sees it
@@ -207,9 +210,8 @@ the plugin rather than tracking who drew what:
 
 ## Environments
 
-Each plugin runs in an environment of its own, and so does `init.scm`. A
-plain `define` inside it is private: another plugin cannot reach it by
-name.
+Each plugin runs in its own environment, and so does `init.scm`. A plain
+`define` inside it is private, so another plugin cannot reach it by name.
 
 The only surface a plugin exposes is what it registers through HUME: commands
 (`define-command!`), script functions (`define-function!`), hooks
@@ -219,12 +221,11 @@ Shared logic is exposed as a script function that other plugins call by
 name. Unlike a command, a script function is never run by a key, so it can
 take whatever arguments it needs.
 
-A plugin can split its own body across several files with `include`. The
-main file pulls in the others, which run in the plugin's environment, so
-their helpers stay private to the plugin.
-`plum` is built this way: its grammar, plugin and theme management are
-separate entries that each load on their own commands, sharing helpers from
-one common file.
+A plugin can split its body across several files with `include`. The main
+file pulls in the others, which run in the plugin's environment, so their
+helpers stay private to the plugin. `plum` is built this way: its grammar,
+plugin and theme management are separate entries that each load on their own
+commands, sharing helpers from one common file.
 
 ## Cross-plugin reuse
 
@@ -243,16 +244,16 @@ One plugin calls another's script function by name:
 If the function belongs to a lazy plugin that hasn't loaded yet, `call!` loads
 it first and then makes the call. A command is reached the same way.
 
-A key binding has no activation entry of its own: a plugin's `bind-key!`
-calls take effect only once its body has run. Until then, a lazy plugin's
-commands must be reachable some other way, and a key the plugin rebinds keeps
-its old meaning. A plugin whose own bindings are the only way to reach its
-commands ships no manifest and loads eagerly (see
+Key bindings are not an activation entry: a plugin's `bind-key!` calls take
+effect only once its body has run. Until then, a lazy plugin's commands must
+be reachable some other way, and a key the plugin rebinds keeps its old
+meaning. A plugin whose bindings are the only way to reach its commands
+ships no manifest and loads eagerly (see
 [Lazy and eager plugins](#lazy-and-eager-plugins)).
 
 ## Declaring dependencies
 
-A plugin cannot load another plugin from its own body. Every plugin needed,
+A plugin cannot load another plugin from its body. Every plugin needed,
 including one that exists only to provide commands for others, is named at
 the top level of `init.scm`. Order matters: load a dependency before the
 plugin that calls its commands, so the names exist by the time the dependent

@@ -2,8 +2,9 @@
 
 Downloads, verifies and registers language servers from a catalog generated from Helix's
 language data and Mason's registry. It registers what it installs with
-`register-lsp-server!` and removes it with `unregister-lsp-server!`, the editor registry
-`core:lsp` reads, so neither plugin needs anything from the other.
+`register-lsp-server!` and removes it with `unregister-lsp-server!`. Both act on the
+editor's server registry, which `core:lsp` reads, so neither plugin needs anything from the
+other.
 
 Any plugin that makes those two calls is a complete installer as far as `core:lsp` is
 concerned. Fork this directory to keep its pipeline, receipts and catalogs; neither

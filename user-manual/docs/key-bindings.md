@@ -8,10 +8,10 @@ Keys are bound in [`init.scm`](configuration.md), with `bind-key!` and `unbind-k
 (unbind-key! 'normal "ctrl-j")
 ```
 
-`bind-key!` takes an editor command's name (as listed in [Editor Commands](reference/editor-commands.md)), never a typed command. There's no way to bind a typed command to a key.
+`bind-key!` takes an editor command's name (as listed in [Editor Commands](reference/editor-commands.md)). A typed command can't be bound to a key.
 
 - `bind-key!` binds a key in the given mode (`'normal`, `'insert`, `'extend`, `'command`). An `'insert` or `'command` binding is a single key.
-- A `'normal` binding also runs in Extend mode, extending. An `'extend` binding takes the key's place there, and its command extends too.
+- A `'normal` binding also runs in Extend mode, where it extends the selection. An `'extend` binding takes the key's place there, and its command extends too.
 - `unbind-key!` unbinds a key.
 
 To make a key extend the selection in Normal mode too, as the one-shot `Ctrl-` motions do, bind it to a command of your own that asks for it:
@@ -40,11 +40,11 @@ To set several bindings at once, use the plural forms:
 (unbind-keys! 'normal "ctrl-j" "ctrl-k")
 ```
 
-Each plural form batches its singular one, taking one or more `(key cmd)` pairs (bare keys, for `unbind-keys!`) instead of a single one.
+Each plural form does what its singular form does, for one or more `(key cmd)` pairs (bare keys, for `unbind-keys!`).
 
 ## Keys for one buffer
 
-Add `#:keymap` and a name to put a binding in a keymap of its own instead of the global bindings. The first binding or unbinding in a name creates that keymap.
+Add `#:keymap` and a name to put a binding in a named keymap instead of the global bindings. The first binding or unbinding under a name creates that keymap.
 
 A keymap does nothing until you attach it to a buffer with `attach-keymap!`. `detach-keymap!` turns it off again. This makes `Ctrl-j` and `Ctrl-k` jump between paragraphs in Markdown buffers only:
 
@@ -71,9 +71,9 @@ Unbinding a key in a keymap turns the key off in the buffers the keymap is attac
 ```
 
 - Unbinding the start of a sequence turns off every sequence under it, except those the same keymap binds.
-- A key unbound in `'normal` is off in Extend mode too, unless an `'extend` binding in the same keymap, or in one attached later, takes it. Unbinding in `'extend` turns off only `'extend` bindings: the key then runs its `'normal` one, extending.
+- A key unbound in `'normal` is off in Extend mode too, unless an `'extend` binding in the same keymap, or in one attached later, takes it. Unbinding in `'extend` turns off only `'extend` bindings, so the key then runs its `'normal` binding, extending.
 - A key unbound in `'insert` does what it does with no binding at all: `Tab` indents, a letter types itself.
-- An unbound `Ctrl` key, such as `Ctrl-j`, is a `Ctrl` key with no binding of its own: see [Keybind ergonomics](#key-string-grammar).
+- An unbound `Ctrl` key, such as `Ctrl-j`, is treated as a `Ctrl` key with no binding (see [Keybind ergonomics](#key-string-grammar)).
 
 How HUME looks up keys in a buffer:
 
@@ -83,9 +83,9 @@ How HUME looks up keys in a buffer:
 
 Other rules:
 
-- Bind or unbind a key in a name before you attach it. Attaching or detaching a name with no keys bound or unbound in it does nothing and logs a warning in `:messages`.
+- Bind or unbind a key in a keymap before you attach it. Attaching or detaching a name with no keys bound or unbound in it does nothing and logs a warning in `:messages`.
 - Global bindings belong in `init.scm` or a plugin body, but `#:keymap` bindings and attaching work from commands and hooks too.
-- Keymap names are shared by every plugin, so a plugin's keymap names start with the plugin's own, like `"my-plugin/keys"`.
+- Keymap names are shared by every plugin, so a plugin's keymap names start with the plugin's name, like `"my-plugin/keys"`.
 - `:reload-config` clears every keymap along with the other bindings. A hook like the one above attaches its keymap again when it runs.
 
 ## Falling back to a key's normal Insert-mode behaviour
@@ -150,7 +150,7 @@ You don't have to release `Ctrl` at the right moment in a key sequence. After a 
 - With `"ctrl-p h"` bound, `Ctrl-p Ctrl-h` runs it too. Write the later keys without `ctrl-`: `"ctrl-p ctrl-h"` is an error.
 - A `Ctrl` key with no binding of its own takes the binding the key has without `Ctrl` and extends the selection: with `"g e"` bound, `Ctrl-g e` and `Ctrl-g Ctrl-e` both extend to the end of the file. If the command can't extend the selection, nothing runs.
 
-The second needs the kitty keyboard protocol. Other terminals can't tell some `Ctrl` keys from `Tab` or `Enter`, so there only a `Ctrl` key with a binding of its own does anything.
+The second rule needs the kitty keyboard protocol. Other terminals can't tell some `Ctrl` keys from `Tab` or `Enter`, so in them only a `Ctrl` key with its own binding does anything.
 :::
 
 ::: tip Binding the backslash key

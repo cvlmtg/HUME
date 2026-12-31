@@ -5,20 +5,20 @@
 ### Breaking changes
 - Renamed commands: `goto-first-line` → `goto-buffer-start`, `goto-last-line` → `goto-buffer-end`. Rename them in your key bindings and `call!`s.
 - `g e` goes to the end of the file instead of the start of its last line, so extending with it selects up to the end. For the start of the last line, press `g e` then `g h`.
-- A `Ctrl` key with no binding of its own, followed by keys whose command can't extend the selection, such as `Ctrl-z z`, does nothing instead of running the command. Press the keys without `Ctrl`.
+- A `Ctrl` key with no binding of its own, followed by keys whose command can't extend the selection, such as `Ctrl-z z`, no longer runs that command. Press the keys without `Ctrl`.
 - HUME no longer uses a `runtime/` folder in the directory it is started in. If it reports no runtime directory, set `HUME_RUNTIME`.
 - A relative `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` or `HUME_RUNTIME` is a startup error. Set an absolute path.
-- HUME runs nothing from a folder you haven't trusted: language servers, the git diff, the fuzzy file finder, web links and installs wait for `:trust`. Run `:trust` in each project: every git repository is trusted on its own. See [Trusted Folders](user-manual/docs/trusted-folders.md).
-- A plugin never starts a program in an untrusted working directory. A plugin that runs a program which has nothing to do with the project passes `#:cwd`, for example its own `(plugin-dir)`.
+- HUME runs nothing from a folder you haven't trusted. Language servers, the git diff, the fuzzy file finder, web links and installs wait for `:trust`. Run `:trust` in each project, because every git repository is trusted separately. See [Trusted Folders](user-manual/docs/trusted-folders.md).
+- A plugin can't start a program in an untrusted working directory. If your plugin runs a program that has nothing to do with the project, pass `#:cwd`, for example `(plugin-dir)`.
 - While the file in view is in an untrusted folder, `set-option!`, `configure-statusline!`, `set-cwd!`, `register-lsp-server!`, `set-language-servers!`, `set-default-language-servers!`, `lsp-restart!`, `register-grammar!` and `check-grammar!` raise in a command, a hook or a callback. Call them from `init.scm` or the top level of a plugin, or check `(trust-code?)` first.
 - A file with no project root, opened from a folder that doesn't contain it, gets its own folder as the language server's workspace instead of the folder HUME was started in.
-- A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the key without them. Bind the key with its other modifier, such as `shift-left`.
+- A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the plain key would. Bind the key with its other modifier, such as `shift-left`.
 
 ### Installation
 - Install with winget on Windows: `winget install cvlmtg.HUME`.
 
 ### Editing
-- `g w` jumps to a word on screen: type its first character, then a one-character label when several words start with it. `g W` adds that word as a new selection.
+- `g w` jumps to a word on screen, picked by its first character. `g W` adds that word as a new selection.
 - `word-jump-labels=two-letter` makes `g w` and `g W` show a two-letter label over every word on screen instead.
 - `Ctrl` can stay held through a one-shot extend: `Ctrl-g Ctrl-e` extends to the end of the file, as `Ctrl-g e` does.
 
@@ -45,7 +45,7 @@
 - Jumps, `z j` and `z z` put the cursor on the right row when inlay hints wrap the lines they bring into view. It could end up off screen.
 - Diagnostic messages, inlay hints and gutter signs show at once on the lines a jump brings into view.
 - A plugin command that adds inlay hints or other decorations and then moves the cursor up or down moves it over the lines as they are now drawn.
-- `:lsp-install` no longer runs its package managers in the working directory, where a project's own files could take over the install.
+- `:lsp-install` no longer runs its package managers in the working directory, where a project's files could take over the install.
 
 ## [0.25.0] - 2026-12-26
 

@@ -54,17 +54,17 @@ number in the handle catches the other mistake, a handle from one heap used on
 another. A handle has no order, and its debug form prints `..` instead of its
 number, so nothing can depend on the number.
 
-A slot the collector has given back, as the section on giving memory back
-tells, takes the generations with it. So each arena remembers the highest
-generation a released slot held, and a slot that grows back at the end starts
-above it. No handle to an object a released slot held can match the slot's next
-object.
+A slot the collector releases, as "Giving memory back" below describes, takes
+its generation count with it. So each arena remembers the highest generation a
+released slot held, and a slot that grows back at the end starts above it. A
+handle to an object that lived in a released slot then never matches the slot's
+next object.
 
 Each slot keeps its generation beside its object: a free slot remembers the
 count of the object it last held, and an occupied slot stores the count with
 the object. It costs 4 more bytes per slot, and the check and the read that
-follows it touch the same memory. Against a vector of slots with a separate
-vector of generations beside it:
+follows it touch the same memory. Compared with keeping the generations in a
+separate vector beside the slots:
 
 - building and walking a list takes 8% less time;
 - a countdown loop takes 7% less;
@@ -109,8 +109,9 @@ program has allocated 4 MiB since the last one.
 
 Most collections are young. An object that survived a collection is old, and a
 young collection takes every old object as alive and sweeps only the slots
-filled since the last collection. A young object that only an old one reaches
-must survive too, so a young collection starts from more than the roots:
+filled since the last collection. A young object that only an old object
+reaches must survive too, so a young collection starts from more than the
+roots:
 
 - every global variable's value;
 - whatever the program stored into an old object since the last collection,
@@ -122,9 +123,9 @@ live heap.
 
 An old object the program drops stays until a full collection, which marks
 every live object and sweeps every slot. A full collection runs once the young
-collections since the last full one have kept as many bytes as that one kept, or
-4 MiB if that is more. So the heap peaks near twice its live size, and a full
-pause grows with the live heap. The next section adds one more condition.
+collections since the last full collection have kept as many bytes as it kept,
+or 4 MiB if that is more. So the heap peaks near twice its live size, and a
+full pause grows with the live heap. The next section adds one more condition.
 
 A fixed allocation budget suits an editor, whose scripts make small objects that
 die at once and where a pause the user sees matters more than total time. In a
@@ -138,10 +139,11 @@ freed only by a full one. Mapping and reversing a 300,000-element list runs
 about a quarter more instructions this way.
 
 A program that embeds the interpreter can also ask for a collection when it has
-nothing else to do, as an editor between keystrokes. That runs a full collection
-once the young collections have kept 4 MiB since the last full one, and a young
-one when anything was allocated. The collections a later evaluation would have
-run then come during the pause, as Emacs's gcmh package does for Emacs Lisp.
+nothing else to do, as an editor does between keystrokes. The request runs a
+full collection once the young collections have kept 4 MiB since the last full
+one, and a young collection when anything was allocated. The collections a
+later evaluation would have run then happen while the program is idle, which is
+what Emacs's gcmh package arranges for Emacs Lisp.
 
 ## Giving memory back
 
@@ -160,8 +162,9 @@ rules make the end free:
 The storage behind released slots goes back to the system allocator only after
 several full collections have not needed it. Each arena keeps a high-water
 mark: the most slots any full collection found, shrinking by an eighth at each
-one that finds fewer. Storage beyond twice the larger of that mark and what the
-allocation before the next full collection could add is given back.
+full collection that finds fewer. The arena gives back the storage beyond twice
+the larger of two figures: that mark, and what allocation could add before the
+next full collection.
 
 Giving it back at the first collection that needs less would cost more than it
 saves. A program whose live data rises and falls between collections would
@@ -181,12 +184,12 @@ The rules cost no measurable time. Building and walking lists, a countdown
 loop, a recursive Fibonacci and a boxed counter all run within the run-to-run
 spread, between 2% faster and 1% slower.
 
-Such an object also makes full collections dearer while it lasts. A full sweep
-visits every slot, free or not, so a full collection would sweep all the slots
-below the object after every few megabytes kept. So a full collection also
-waits until the young collections have kept at least an eighth of the bytes of
-the slots the last one swept. Sweeping then costs a bounded amount per byte
-they keep.
+An object stranded above a dead spike also makes full collections dearer while
+it lasts. A full sweep visits every slot, free or not, so a full collection
+would sweep all the slots below the object after every few megabytes kept. A
+full collection therefore also waits until the young collections have kept at
+least an eighth of the bytes of the slots the last one swept. Sweeping then
+costs a bounded amount per byte they keep.
 
 ## Reusing payload storage
 

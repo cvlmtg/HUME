@@ -4,10 +4,10 @@ Every function in this file is a pure `hunks → decoration records` view over t
 shape `diff-buffer-lines` returns (see [One hunk set](architecture.md#one-hunk-set)), or the
 setter call that draws such records.
 
-The signs and the plugin's own inline rendering share a feature-scoped source name,
-`"git-diff"`, not the `core:git-diff` plugin id, matching `core:lsp`'s own decoration
-sources (`"lsp-diagnostics"`, `"lsp-inlay-hints"`). The inline renderers take the source
-name as a parameter, so another plugin's hunks draw under that plugin's own source (see
+The signs and the plugin's inline rendering share a feature-scoped source name,
+`"git-diff"`, not the `core:git-diff` plugin id, as `core:lsp`'s decoration sources do
+(`"lsp-diagnostics"`, `"lsp-inlay-hints"`). The inline renderers take the source name as a
+parameter, so another plugin's hunks draw under that plugin's source (see
 [Rendering another plugin's hunks](#rendering-another-plugins-hunks)).
 
 ## Flag → renderer dispatch
@@ -32,8 +32,8 @@ script function when it adds a cover (see [Applying hunks](pipeline.md#applying-
 | `diff.plus.line`, `diff.minus.line`, `diff.delta.line` | HUME's row and virtual-line tint |
 | `diff.plus.word`, `diff.minus.word` | Word-level highlights inside a changed line pair |
 
-The bare names are Helix's own, so HUME's tint, which a Helix theme does not define, uses
-the `.line` suffix.
+A Helix theme defines the bare names and not HUME's tint, so the tint uses the `.line`
+suffix.
 
 ## Signs
 
@@ -70,52 +70,52 @@ addressing a line past the end. The bottom-aligned glyph reads as a mark on the 
 below that line. A deletion at line 0 has no line above, so it gets the top-aligned glyph.
 
 The per-hunk sign lists are joined with `append-map`. An empty `hunks` clears the gutter,
-since `set-signs!` replaces a source's signs wholesale, so the same function clears.
+since `set-signs!` replaces a source's signs wholesale.
 
 ## Line background tint
 
 `render-line-bgs!` turns one hunk into one entry, a hashmap of `'line`, `'end-line` and
-`'scope`, covering
-its new-side lines: `diff.plus.line` for a pure addition and `diff.delta.line` for a
-change. A pure deletion adds nothing, since the inline pass's virtual lines cover the
-removed content and carry `diff.minus.line` on their own scope. `set-line-backgrounds!` has
-no priority argument; this plugin is the only producer of these scopes.
+`'scope`, covering its new-side lines: `diff.plus.line` for a pure addition and
+`diff.delta.line` for a change. A pure deletion adds nothing, since the inline pass's
+virtual lines cover the removed content and carry `diff.minus.line` on their own scope.
+`set-line-backgrounds!` has no priority argument, and this plugin is the only producer of
+these scopes.
 
 ## Rendering another plugin's hunks
 
 `render-diff!` is `render-inline!` followed by `render-line-bgs!`, both under a `source`
-argument. The `git-diff/render-diff` script function wraps it as the one entry point a plugin
-outside this one reaches through `call!`, since a plugin cannot read another's
-definitions:
+argument. The `git-diff/render-diff` script function wraps it as the entry point another
+plugin reaches through `call!`, since a plugin cannot read another's definitions:
 
 ```scheme
 (call! "git-diff/render-diff" pane "my-source" hunks)
 ```
 
-`hunks` is the list `diff-buffer-lines` and `buffer-revision-diff` return.
-Each call replaces everything that `source` drew for the buffer, so an empty list draws
-nothing. Signs are not part of it.
+`hunks` is the list `diff-buffer-lines` and `buffer-revision-diff` return. Each call
+replaces everything that `source` drew for the buffer, so an empty list draws nothing.
+Signs are not part of it.
 
 Two inline diffs of the same lines would draw every changed line twice, so a drawing from
-another source covers the buffer's own inline rendering; the gutter signs stay. The function
-adds `source` to the entry's `covered-by` list, and the inline rendering draws the
+another source covers the buffer's own inline rendering, while the gutter signs stay. The
+function adds `source` to the entry's `covered-by` list, and the inline rendering draws the
 `"git-diff"` source with no hunks while that list is not empty. Every refresh and toggle
 goes through the [flag → renderer dispatch](#flag--renderer-dispatch), so an edit, such as
-the one a caller's own revision jump makes, cannot paint the own diff back over the
+the one a caller's revision jump makes, cannot paint the buffer's own diff back over the
 caller's.
 
 The caller hands the buffer back with `git-diff/release-diff`, which clears what `source`
-drew, removes it from the list and refreshes at once, so the own diff comes back for the
-buffer's current text:
+drew, removes it from the list and refreshes at once, so the buffer's own diff comes back
+for its current text:
 
 ```scheme
 (call! "git-diff/release-diff" pane "my-source")
 ```
 
-Covering follows the drawing and releasing is its own call, so an empty list stays covered.
-A caller with nothing to show for one state, like `core:undotree` on the root revision,
-keeps the own diff hidden instead of showing a diff against git that reads as its own. A
-caller passing `"git-diff"` as `source` raises, since it would cover itself.
+Covering follows the drawing and releasing is a separate call, so an empty list stays
+covered. A caller with nothing to show for one state, like `core:undotree` on the root
+revision, keeps the buffer's own diff hidden instead of showing a diff against git that
+reads as the caller's. A caller passing `"git-diff"` as `source` raises, since it would
+cover itself.
 
 Both functions are in this plugin's manifest, so calling either wakes the plugin even before
 its first buffer-open event.
@@ -126,21 +126,23 @@ its first buffer-open event.
 A hunk's `'words` produce two decoration kinds, old-side virtual lines and new-side
 highlight spans.
 
-A pure addition (no old-side lines) contributes nothing to this pass: there is nothing removed
-to show. The line-background pass alone tints its new-side lines.
+A pure addition (no old-side lines) contributes nothing to this pass, since there is
+nothing removed to show. The line-background pass alone tints its new-side lines.
 
 ### Anchors
 
 A hunk's removed old-side lines attach at a `(kind . line)` anchor pair: `'after
 (- new-start-line 1)` when `'new-start-line` is above 0, and `'before 0` for a deletion at
 the very start. `'after (- new-start-line 1)` renders where `'before new-start-line` would,
-and stays valid when `'new-start-line` is the buffer's content line count, a deletion at end
-of file, where `'before new-start-line` would address the phantom trailing line and raise.
+and stays valid for a deletion at end of file. There `'new-start-line` is the buffer's
+content line count, so `'before new-start-line` would address the phantom trailing line and
+raise.
 
 ### Word spans
 
 Every hunk carries `'words`, a hashmap of `'old` and `'new` holding each side's spans, or
-`#f` when the hunk was too large to word-diff, which renders it with no word spans. Spans are in ascending order.
+`#f` when the hunk was too large to word-diff, which renders it with no word spans. Spans
+are in ascending order.
 
 | Side | Span | Addresses |
 |---|---|---|
@@ -152,8 +154,8 @@ new side, so a span marks the edit itself whatever the line counts are. Hunks fr
 `buffer-revision-diff` carry the ranges the edit changed.
 
 Each old-side line becomes one virtual line, passing the old line through as `'text` with
-the `'old` spans that name its line as `'segments` (the key is omitted when empty, not set
-to `'()`). `set-virtual-lines!` accepts a literal tab and expands it. The engine wraps each
+the `'old` spans for its line as `'segments` (the key is omitted when empty, not set to
+`'()`). `set-virtual-lines!` accepts a literal tab and expands it. The engine wraps each
 virtual line under the pane's wrap mode, as it does the buffer line it sits beside, so a
 long old-side line occupies as many rows as its new-side twin.
 

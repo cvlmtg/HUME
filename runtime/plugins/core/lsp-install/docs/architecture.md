@@ -1,9 +1,9 @@
 # core:lsp-install — Architecture
 
-Two entries share one set of `lib/` files, which each includes. `plugin.scm` registers what is installed and gives
-the discovery hint; `commands.scm` adds the install pipeline and the commands. They meet at
-the install folders under `<data>/servers/`, which an install writes under the install lock
-and the registration scan reads.
+Two entries share one set of `lib/` files, which each includes. `plugin.scm` registers
+what is installed and gives the discovery hint; `commands.scm` adds the install pipeline
+and the commands. They meet at the install folders under `<data>/servers/`, which an
+install writes under the install lock and the registration scan reads.
 
 ## File layout
 
@@ -41,9 +41,9 @@ number is not an install. The new install is built at its final path rather than
 from elsewhere, because a `pip` venv records absolute paths.
 
 The receipt inside the folder, `receipt.scm`, is the commit point. A server's current
-install is its newest folder with a readable receipt, so an install that failed or was
-stopped before its receipt is never current, whatever its number, and the installed server
-stays current until a new install commits.
+install is its newest folder with a readable receipt. An install that failed or was
+stopped before its receipt is therefore never current, whatever its number, and the
+installed server stays current until a new install commits.
 
 The receipt is pure data:
 
@@ -53,10 +53,11 @@ The receipt is pure data:
 
 `bin` and the `env-dirs` values are relative to the install folder. Registration joins them
 with it and passes the `env-dirs` as `register-lsp-server!`'s `#:env`. Only gem installs
-write any, since their binstub resolves gems through `GEM_HOME` and `GEM_PATH`. The receipt
-writer escapes `\` and `"` in its strings, the same rule `scripts/sync_common.py`'s
-`scheme_str` uses for the `data/` files, because `read-data-file` reads receipts back as it
-reads those.
+write any, since their binstub resolves gems through `GEM_HOME` and `GEM_PATH`.
+
+The receipt writer escapes `\` and `"` in its strings. It follows the rule
+`scripts/sync_common.py`'s `scheme_str` uses for the `data/` files, because
+`read-data-file` reads receipts back the same way it reads those.
 
 ## Registration scan
 
@@ -74,11 +75,10 @@ logged as warnings and skipped: a directory with no current install (an interrup
 install) and a directory whose name has no `registrations/` file (an orphan, removed with
 `:lsp-uninstall`).
 
-A name that already has a registration is skipped, which lets a rescan leave a user's own
+A name that already has a registration is skipped, which lets a rescan leave a user's
 `register-lsp-server!` under that name alone. `lsp-server-registered?` reads through the
-same eval's pending queue, so the check holds in queue order whatever the load order: the
-rescan after an install sees the install's own queued unregister and registers the name
-again.
+same eval's pending queue, so the check holds in queue order whatever the load order. The
+rescan after an install sees the install's queued unregister and registers the name again.
 
 A `registrations/` record's `config` field is decoded from its JSON string each time the
 server registers, and delivered as both `#:init-options` and `#:settings`. A record with no
@@ -106,12 +106,12 @@ the same server directory at once.
 
 - The lock is the OS lock `try-lock-file!` takes on that file, not the file itself, which
   stays on disk. Taking it is atomic: while one HUME holds it, another's attempt fails.
-- Nothing has to recover a lock left behind: the OS releases it when the HUME holding it
+- Nothing has to recover a lock left behind. The OS releases it when the HUME holding it
   exits, and the eval that took it releases it when it ends. An install the script budget
   stopped runs no cleanup, so the second rule is what frees its lock.
-- The thunk's error is not re-raised: every failure path ends in a plain log line. The
-  function answers `#t` on success and `#f` on any failure, so a lock that could not be
-  taken and a thunk that raised look the same to the caller.
+- The thunk's error is logged, not re-raised, so every failure path ends in a plain log
+  line. The function answers `#t` on success and `#f` on any failure, so a lock that could
+  not be taken and a thunk that raised look the same to the caller.
 
 ## Implementation notes
 

@@ -81,8 +81,8 @@ The same mapping serves every position the editor stores between edits, not
 only selections:
 
 - the selections of every pane that has ever shown the buffer, whether or not
-  it shows it now, with the selections each built since its last edit (what
-  selection undo steps back through) and its closed folds;
+  it shows it now, along with each pane's closed folds and the selections it
+  built since its last edit (what selection undo steps back through);
 - jump lists, and positions a script is tracking;
 - the snapshots of open prompts and the open completion session;
 - diagnostics and decoration anchors, so a diagnostic keeps pointing at the
@@ -106,11 +106,10 @@ selections land in one of two ways:
 Indent shows the second case. Rewriting a line's indent replaces the old
 whitespace with new, and a selection at the line's start is ambiguous: it
 could stay pinned to the line start or land past the new indent. The edit
-writes the new indent before removing the old one, so a
-position at the line start meets the insertion first and the answer becomes a
-plain choice of side. The start of a whole-line selection sticks before and
-stays put; every other position there sticks after and rides past the new
-indent.
+writes the new indent before removing the old one, so a position at the line
+start meets the insertion first and the answer becomes a plain choice of
+side. The start of a whole-line selection sticks before and stays put. Every
+other position there sticks after and rides past the new indent.
 
 ## The builder pattern
 
@@ -141,12 +140,13 @@ intermediate buffer clones.
 
 Commands do not drive that builder directly. They record operations against
 the old text with an edit builder, and the edit builder produces the
-changeset. Each operation names a position or a range of the old text, and
-none depends on what was recorded before it. The builder sorts the operations
-by position and then writes the changeset front to back, so the order a
-command records them in does not change the result. The one exception is
-operations at the same position, which take effect in the order they were
-recorded.
+changeset. Each operation refers to a position or a range of the old text,
+and none depends on what was recorded before it.
+
+The builder sorts the operations by position and then writes the changeset
+front to back, so the order a command records them in does not change the
+result. The one exception is operations at the same position, which take
+effect in the order they were recorded.
 
 With several cursors, ranges can overlap. Two deletions that overlap are
 merged into their union, so a character covered by both is removed once. A
@@ -167,7 +167,7 @@ to say where a selection lands, and the handles are resolved once, against the
 new text, when the edit finishes. A handle belongs to the one edit that made
 it, so a position from one edit cannot be resolved against another.
 
-Operations only name whole character clusters, so an edit cannot split an
+Operations only cover whole character clusters, so an edit cannot split an
 accented letter or an emoji sequence. The structural trailing newline
 survives every edit by one rule; see
 [Buffer Invariants](buffer-invariants.md#one-rule-for-the-final-newline).

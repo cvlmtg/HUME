@@ -51,7 +51,7 @@ Every node except the root, which is the state before any edit, stores:
 - Which pane made the edit, if any.
 - A timestamp, which `:earlier` and `:later` read to travel by age
   (`:earlier 5m` goes back to how the buffer looked five minutes ago). Both
-  also take a step count, and each walk is the same one `u` and `Ctrl-r` take.
+  also take a step count, and both walk the same path as `u` and `Ctrl-r`.
 
 The transactions, not the buffer content, are what's stored. At any point the
 editor holds one live buffer. Undoing applies the inverse transaction to it;
@@ -64,7 +64,7 @@ The cursor positions are worth a second look: each node holds the selections
 the edit was made with and the ones it left. Selection undo (`mu`, `mU`)
 reads them. It first steps back through the selections a pane built since
 its last edit, then continues into the tree, walking the selections of that
-pane's own edits, newest first. So after `d` and `u`, `mu` brings back the
+pane's edits, newest first. So after `d` and `u`, `mu` brings back the
 selection the text was deleted from, even after the cursor has collapsed.
 Each pane walks only the edits it made, which is why a node records its
 pane.
@@ -129,11 +129,11 @@ exist anywhere in the tree.
 
 A reload from disk (`:e!`) does not throw the history away. It derives a
 forward transaction from a line-level diff between the buffer and the new file
-content, and records it as a normal revision, branching
-from wherever the buffer currently sits. Undo after `:e!` brings the
-pre-reload text back with its whole undo tree intact beneath it. When the disk
-content matches the buffer, no revision is recorded. Either way the save marker
-moves to the current revision, since the buffer now matches the file.
+content, and records it as a normal revision, branching from wherever the
+buffer currently sits. Undo after `:e!` brings the pre-reload text back with
+its whole undo tree intact beneath it. When the disk content matches the
+buffer, no revision is recorded. Either way the save marker moves to the
+current revision, since the buffer now matches the file.
 
 ## Jumping to an arbitrary revision
 
@@ -170,9 +170,9 @@ selections.
 Texts are also ordered by a generation number that only increases, and
 language servers and syntax parsing rely on that order. An undo walk that
 changes the text gets the next generation. A walk whose changes cancel out,
-such as undoing an insertion and its own later deletion, keeps the same text
-and the same generation and only relabels it, so nothing downstream sees a
-change that did not happen.
+such as undoing an insertion and its later deletion, keeps the same text and
+the same generation and only relabels it, so nothing downstream sees a change
+that did not happen.
 
 ## Saving the tree
 
@@ -184,22 +184,27 @@ editor runs, so a saved label could match a different text in the next run.
 The saved tree stores what can't be recomputed. Each node keeps both of its
 selection sets, as plain char offsets, and whether the pane that made the
 newest edit made this one too, so that pane's selection undo still reaches
-it in the next run. Of its two changesets it keeps one, whichever a walk
-starting at the current node crosses its edge with: the current node and its
-ancestors keep the inverse, since the walk steps up from each of them to its
-parent, and every other node keeps the forward one, since the walk steps down
-into it. A checksum of the text the current node holds comes before the tree.
+it in the next run.
 
-Opening the file checks that checksum first, before reading the tree: a file
-changed elsewhere since the save makes the tree useless, so it is dropped.
+Of its two changesets a node keeps one, whichever a walk starting at the
+current node crosses the node's edge with:
+
+- the current node and its ancestors keep the inverse, since the walk steps
+  up from each of them to its parent;
+- every other node keeps the forward changeset, since the walk steps down
+  into it.
+
+A checksum of the text the current node holds comes before the tree.
+
+Opening the file checks that checksum before reading the tree. A file changed
+elsewhere since the save makes the tree useless, so the tree is dropped.
 Otherwise loading walks outward from the current node. Each step applies the
 stored changeset to the text it already holds, computes the opposite
 changeset from that text, and rebuilds the node's selections against the
-texts they belong to. Every
-text the walk makes gets a fresh label, so the loaded tree is the one
-recording those edits in this run would have built. A stored change that
-doesn't fit its text, or a selection that splits a character, means the saved
-tree is damaged, and it is dropped whole.
+texts they belong to. Every text the walk makes gets a fresh label, so the
+loaded tree is the one recording those edits in this run would have built. A
+stored change that doesn't fit its text, or a selection that splits a
+character, means the saved tree is damaged, and it is dropped whole.
 
 ---
 

@@ -1,6 +1,6 @@
 # Language Servers
 
-`core:lsp` connects HUME to language servers for hover docs, go-to-definition, references, symbol search, diagnostics, rename, formatting, code actions, signature help, completions and inlay hints. The companion core plugin `core:lsp-install` installs the servers themselves, so getting a language working is usually one command.
+`core:lsp` connects HUME to language servers for hover docs, go-to-definition, references, symbol search, diagnostics, rename, formatting, code actions, signature help, completions and inlay hints. The companion core plugin `core:lsp-install` installs the servers, so getting a language working is usually one command.
 
 ## Setup
 
@@ -22,7 +22,7 @@ Neither plugin loads at startup. Each loads the first time a buffer gets a langu
 
 ## Trusting a folder
 
-A language server can run code from the project you open: Rust's, for example, runs build scripts. So no server starts for a file until you trust its folder with `:trust`, and `:lsp-install` installs nothing while you view a file in a folder you haven't trusted. [Trusted Folders](trusted-folders.md) says what else waits for `:trust`.
+A language server can run code from the project you open. Rust's, for example, runs build scripts. So no server starts for a file until you trust its folder with `:trust`, and `:lsp-install` installs nothing while you view a file in a folder you haven't trusted. [Trusted Folders](trusted-folders.md) says what else waits for `:trust`.
 
 ## Installing servers
 
@@ -30,7 +30,7 @@ A language server can run code from the project you open: Rust's, for example, r
 
 ### Prerequisites
 
-Installing a server runs a few external tools. If one is missing, the install names it before downloading anything. Depending on the server:
+Installing a server runs a few external tools. If one is missing, the install says which before downloading anything. The tools depend on the server:
 
 - `curl`: for servers downloaded as a release asset
 - `gzip`: for servers distributed as a single gzip-compressed binary
@@ -72,11 +72,11 @@ Already-open buffers of that language attach immediately, with no restart. Runni
 :lsp-install ruff
 ```
 
-Naming a server HUME can't install tells you why ([Troubleshooting](#troubleshooting)).
+If HUME can't install the server you name, it tells you why (see [Troubleshooting](#troubleshooting)).
 
-Installed servers for one language run together on a buffer, in the order HUME's catalog lists them, with any limits the catalog puts on what each is used for. To choose the order or the limits yourself, see [Choosing which server a language uses](#choosing-which-server-a-language-uses).
+The servers installed for one language run together on a buffer, in the order HUME's catalog lists them and with any limits the catalog puts on what each is used for. To choose the order or the limits yourself, see [Choosing which server a language uses](#choosing-which-server-a-language-uses).
 
-You don't need to run this ahead of time. Opening a file whose language has an installable, uninstalled server shows a one-line `run :lsp-install` hint, once per language per session.
+You don't need to run this ahead of time. When you open a file whose language has a server HUME can install and hasn't, a one-line `run :lsp-install` hint appears, once per language per session.
 
 ### See what's available
 
@@ -84,7 +84,7 @@ You don't need to run this ahead of time. Opening a file whose language has an i
 :lsp-catalog
 ```
 
-Opens a read-only `[lsp-catalog]` buffer listing every server HUME knows about, by name. Each entry shows its languages and whether it's installed, out of date, or why it can't be installed here. A language a server only backs second to another is marked `(secondary)`. Many entries are listed so you can point HUME at a copy you install yourself, with [`register-lsp-server!`](#registering-a-language-server).
+Opens a read-only `[lsp-catalog]` buffer listing every server HUME knows about, by name. Each entry shows its languages and whether it's installed, out of date, or why it can't be installed here. A language is marked `(secondary)` when the server is not the first one HUME knows for it. Many entries are listed so you can point HUME at a copy you install yourself, with [`register-lsp-server!`](#registering-a-language-server).
 
 ### Manage installed servers
 
@@ -92,7 +92,7 @@ Opens a read-only `[lsp-catalog]` buffer listing every server HUME knows about, 
 :lsp-uninstall <name>
 ```
 
-Stops the server, unregisters it, and removes it from disk. Use the server's name from `:lsp-catalog`, not the language name: `:lsp-uninstall rust-analyzer`, not `:lsp-uninstall rust`. Tab completes every server installed on disk, including one HUME's catalog doesn't list.
+Stops the server, unregisters it, and removes it from disk. Use the server's name from `:lsp-catalog`, not the language name: `:lsp-uninstall rust-analyzer`, not `:lsp-uninstall rust`. Tab completes every server installed on disk, including those HUME's catalog doesn't list.
 
 Reinstalling a server that's running (to pick up an update, say) stops it first. If the reinstall fails, or HUME stops in the middle of it, the installed version stays and starts again.
 
@@ -105,7 +105,7 @@ Reinstalling a server that's running (to pick up an update, say) stops it first.
 | `requires '<tool>' on $PATH, which was not found` | A tool the install runs is missing; see [Prerequisites](#prerequisites) |
 | `requires a program that extracts <format> archives, which was not found` | No `tar` or `unzip` for the server's archive; see [Prerequisites](#prerequisites) |
 | `unsupported platform` | HUME installs servers on macOS (Apple silicon and Intel), Linux x86-64 and Windows x86-64 only |
-| `no prebuilt asset for this platform`, `not supported on this platform` | The server's own releases don't cover your system |
+| `no prebuilt asset for this platform`, `not supported on this platform` | The server's releases don't cover your system |
 | `no install source` | HUME knows the server but has no way to install it |
 | `not installable (kind …)` | The server has to be built from source, or comes from a package manager `:lsp-install` doesn't use (such as opam or luarocks) |
 
@@ -159,7 +159,7 @@ The list follows your edits. HUME asks the language server again about the same 
 
 If nothing is found any more, the drawer closes with a message.
 
-A column from a file that is not open is the language server's own count, which can differ from HUME's when non-ASCII text comes before it on the line. The list shows such a column in the `comment` scope, to set it apart from the others.
+For a file that is not open, the list shows each column as the language server counts it, which can differ from HUME's count when non-ASCII text comes before it on the line. Such a column is drawn in the `comment` scope, to set it apart from the others.
 
 ### Completion and hints
 
@@ -177,7 +177,7 @@ After `g n` or `g p` jumps, a popup shows the full diagnostic message. `Ctrl-u`/
 
 Each line with a problem also gets a short summary at its end. While you type in Insert mode, the underline and summary are hidden on the cursor's line, and return when you leave Insert mode or move to another line. Set `lsp-diagnostics-on-insert-line` to `#t` to keep them showing.
 
-A server that reports diagnostics only when asked is asked when the file opens, after its text changes, and when you save.
+If a server reports diagnostics only on request, HUME asks it when the file opens, after its text changes, and when you save.
 
 ## Settings
 
@@ -215,7 +215,7 @@ If there is no server, or it fails or doesn't answer within `hook-before-save-ti
 
 ## Managing servers
 
-Commands for a server that's already running. To install, browse the catalog, or remove a server from disk, see [Installing servers](#installing-servers).
+These commands act on a server that's already running. To install, browse the catalog, or remove a server from disk, see [Installing servers](#installing-servers).
 
 | Command | Effect |
 |---------|--------|
@@ -223,13 +223,13 @@ Commands for a server that's already running. To install, browse the catalog, or
 | `:lsp-stop [name]` | Stop a server (default: every server on the focused buffer). With a name, every running copy of that server |
 | `:lsp-restart [name]` | Stop and restart a server, or start one that was stopped (default: every server on the focused buffer). Run it with a file of a [trusted folder](trusted-folders.md) in view |
 
-A server you stop with `:lsp-stop` stays stopped, even for new buffers and server-list changes, until `:lsp-restart`, `:reload-config` or a new `register-lsp-server!` of its name.
+A server you stop with `:lsp-stop` stays stopped, even for new buffers and server-list changes, until you run `:lsp-restart` or `:reload-config`, or register its name again with `register-lsp-server!`.
 
 A server stops by itself once no open buffer uses it: after you close its last buffer, or when a change to a server list or a buffer's language leaves it out. Opening a matching file starts it again. A server that crashed stays down for its buffers until you run `:lsp-restart`.
 
 A server's errors and warnings show in `:messages`. The rest of its output is logged at trace level, which `:messages` shows when `messages-min-severity` is `trace`.
 
-A plugin can also send a server requests of its own, such as a server extension `core:lsp` doesn't use. See [Sending a custom request](reference/lsp-api.md#sending-a-custom-request).
+A plugin can also send a server its own requests, such as a server extension `core:lsp` doesn't use. See [Sending a custom request](reference/lsp-api.md#sending-a-custom-request).
 
 ## Registering a language server
 
@@ -237,14 +237,18 @@ A language uses the servers its [server list](#choosing-which-server-a-language-
 
 Register a server by hand when you don't install it with [`:lsp-install`](#installing-servers). That covers a locally built server, a version HUME's catalog doesn't carry, or a `$PATH` copy you want instead of a managed install.
 
-`register-lsp-server!` itself doesn't need `core:lsp`, but the [commands that inspect, stop or restart servers](#managing-servers) come from `core:lsp`.
+`register-lsp-server!` works without `core:lsp`, but the [commands that inspect, stop or restart servers](#managing-servers) come from that plugin.
 
-A registration says how to start a server. A language uses it once the language's [server list](#choosing-which-server-a-language-uses) names it. The project root comes from the language's own root markers (`Cargo.toml` for Rust, `go.mod` for Go, and so on), which the bundled languages already carry. With no marker found, the root is HUME's working directory when the file is inside it, else the file's own folder. Your home directory and the folders above it are never a project root: a marker there is ignored, and a file with no nearer marker gets its own folder.
+A registration says how to start a server, and a language uses it once the language's [server list](#choosing-which-server-a-language-uses) names it:
 
 ```scheme
 (register-lsp-server! "pyright" #:command "pyright-langserver" #:args '("--stdio"))
 (set-language-servers! "python" '("pyright"))
 ```
+
+The project root comes from the language's root markers (`Cargo.toml` for Rust, `go.mod` for Go, and so on), which the bundled languages already carry. When no marker is found, the root is HUME's working directory if the file is inside it, and the file's folder otherwise.
+
+Your home directory and the folders above it are never a project root. A marker there is ignored, and a file with no nearer marker gets its own folder.
 
 `register-lsp-server!` takes:
 
@@ -257,11 +261,13 @@ A registration says how to start a server. A language uses it once the language'
 | `#:settings` | Server configuration, available to the server while it runs; see [Server configuration](#server-configuration-init-options-and-settings) |
 | `#:env` | Extra environment variables for the server process, as a list of `("NAME" . "value")` pairs, added to HUME's own environment |
 
-A server you register under the same name as one installed with `:lsp-install` takes its place, wherever the call sits in your `init.scm`. `core:lsp-install` registers only names nobody has registered. Installing or reinstalling that name with `:lsp-install` replaces your registration until the next start, when yours applies again. When the installed copy is already up to date, `:lsp-install` leaves yours in place. To keep both, register yours under a name of its own.
+A server you register under the same name as one installed with `:lsp-install` takes its place, wherever the call sits in your `init.scm`: `core:lsp-install` registers only names nobody has registered.
+
+Installing or reinstalling that name with `:lsp-install` replaces your registration until the next start, when yours applies again. When the installed copy is already up to date, `:lsp-install` leaves yours in place. To keep both, register yours under a different name.
 
 ### Choosing which server a language uses
 
-A language uses the servers its list names, and a buffer attaches to all of them, in list order. With `core:lsp-install` loaded, every language it knows starts with a list of its own. Any other language has no list until you set one, so a server you register yourself serves nothing until a list names it.
+A buffer attaches to every server on its language's list, in list order. With `core:lsp-install` loaded, every language it knows starts with a list. Any other language has no list until you set one, so a server you register yourself serves nothing until a list names it.
 
 With several servers attached:
 
@@ -279,7 +285,7 @@ Give the names in the order you want:
 (set-language-servers! "python" '("pyright" "ruff"))
 ```
 
-A list names the only servers a language uses, so adding a server means restating the whole list. `:lsp-status` shows which languages each running server serves. A name that isn't registered yet takes its place in the list once it registers.
+A language uses only the servers on its list, so to add a server, give the whole list again. `:lsp-status` shows which languages each running server serves. A name that isn't registered yet takes its place in the list once it is registered.
 
 An entry can also limit a server to some features, with `only-features` or `except-features` (give one, not both):
 
@@ -295,11 +301,11 @@ A server limited this way contributes only those features: here, ruff's diagnost
 - editing: `completion`, `code-action`, `rename-symbol`, `format`, `workspace-command`
 - diagnostics: `diagnostics`, `pull-diagnostics`
 
-A list you set, in your `init.scm` or from a command you run, beats one a plugin sets, whichever comes first. Plugins ship their own with `set-default-language-servers!`, which takes the same arguments and applies only while no `set-language-servers!` list is set. Passing `#f` instead of a list clears what you set, and the plugin's list applies again.
+A list you set, in your `init.scm` or from a command you run, takes precedence over a list a plugin sets, whichever comes first. Plugins ship their lists with `set-default-language-servers!`, which takes the same arguments and applies only while no `set-language-servers!` list is set. Passing `#f` instead of a list clears what you set, and the plugin's list applies again.
 
 ### Server configuration (`#:init-options` and `#:settings`)
 
-Each language server has its own configuration options, named and shaped by its own documentation. Check your server's docs for the option names.
+Each language server has its own configuration options. Check your server's documentation for their names and shape.
 
 `#:init-options` is sent once, when the server starts. Most servers read their configuration this way:
 

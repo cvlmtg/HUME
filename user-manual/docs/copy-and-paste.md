@@ -15,7 +15,7 @@ On a bare cursor, `p` pastes after it and `P` before it. A real selection (more 
 A count pastes the text that many times: `3p` puts three copies after the cursor, and copies of whole lines stay whole lines. With several cursors, each one gets its text that many times.
 
 ::: details Pasting the text that is already selected
-When the text a bare `p` or `P` is about to paste at each selection matches that selection's text, once or several times over, it goes after or before the selection instead of replacing it. Pressing `p` again after a paste, `3p` included, therefore adds another copy, each its own undo step, rather than overwriting the first. With a register prefix (`"cp`, `"kp`, `"5p`), a selection is always replaced.
+When the text a bare `p` or `P` is about to paste at each selection matches that selection's text, once or several times over, it goes after or before the selection instead of replacing it. So pressing `p` again after a paste, `3p` included, adds another copy rather than overwriting the first, and each press is its own undo step. With a register prefix (`"cp`, `"kp`, `"5p`), a selection is always replaced.
 :::
 
 A plugin can change what a paste puts in: [`core:markdown`](core-plugins/markdown.md) turns a URL or a file's path pasted over selected text into a link.
@@ -29,7 +29,7 @@ A paste remembers how its text was taken. A selection that starts at the beginni
 | Whole lines | `p` puts the lines below the cursor's line, `P` above it | The lines replace the selection |
 | Inline text | `p` puts the text after the cursor without crossing the line break, `P` before the cursor | The text replaces the selection |
 
-When whole lines replace a selection that does not start its line, the pasted lines begin on a new line of their own, and the text after the selection continues on the line below them.
+When whole lines replace a selection that does not start its line, the pasted lines begin on a new line, and the text after the selection continues on the line below them.
 
 Text from outside HUME, such as the system clipboard after another program wrote to it, or text a plugin supplies, has no remembered shape. It pastes as whole lines when it ends with a line break, and as inline text otherwise.
 
@@ -60,7 +60,7 @@ When the system clipboard holds text copied in another application, HUME adds it
 - `p` first adds it as the newest entry, so that is what it pastes.
 - A `d`, `c`, or `y` adds it just below what it takes, so `d` then `p` still pastes what you deleted, and `[` reaches the copied text.
 
-Text is added once. After you cycle past it, `p` keeps pasting the entry you chose until you copy something new. What HUME itself writes to the clipboard when you yank is never added this way.
+Text is added once. After you cycle past it, `p` keeps pasting the entry you chose until you copy something new. What HUME writes to the clipboard when you yank is never added this way.
 
 The [`clipboard-joins-ring`](reference/settings.md) option sets when copied text is added:
 
@@ -70,7 +70,7 @@ The [`clipboard-joins-ring`](reference/settings.md) option sets when copied text
 
 ### Cycling with `[` and `]`
 
-`[` and `]` only work inside a paste session, opened by a preceding `p` or `P`. Each cycle replaces the previous paste, as many times over as the paste's count, and the whole session is a single undo step. A save of the buffer ends the session. The entry the session ends on becomes the newest in the kill ring, so the next `p` pastes it again.
+`[` and `]` only work inside a paste session, opened by a preceding `p` or `P`. Each cycle replaces the previous paste, as many times over as the paste's count, and the whole session is a single undo step. Saving the buffer ends the session. The entry the session ends on becomes the newest in the kill ring, so the next `p` pastes it again.
 
 ## Register prefix (`"`)
 
@@ -99,9 +99,9 @@ These registers are addressable via `"`:
 `"3y` and `Q 3` write to the same slot, and the last write wins: recording a macro into `3` overwrites text you stored there, and yanking into `3` replaces the macro. Keep the two uses on separate registers.
 :::
 
-Whatever the `clipboard-joins-ring` option says, `y` writes both the kill ring and the clipboard, and `"cy` the clipboard alone.
+`y` always writes both the kill ring and the clipboard, and `"cy` the clipboard alone, whatever `clipboard-joins-ring` is set to.
 
-Yanking to an explicit register (`"0y`) leaves the clipboard and the kill ring untouched: a following bare `p` behaves as if the `"0y` hadn't happened. Use `"0p` to read the register back.
+Yanking to an explicit register (`"0y`) leaves the clipboard and the kill ring untouched, so a following bare `p` behaves as if the `"0y` hadn't happened. Use `"0p` to read the register back.
 
 After a paste from `"c` or a numbered register, the first `[` starts at the newest kill-ring entry. When the newest entry holds the pasted text (as after a `y`, which writes both), it starts at the one after it.
 
@@ -111,7 +111,7 @@ One further register exists but can't be named through the `"` prefix: `s`, the 
 
 When the kill-ring head is pure whitespace, the next delete, change, yank, or copied text added to the ring overwrites that slot instead of taking a fresh one. Pure whitespace means any whitespace characters, such as spaces, tabs and line breaks, and nothing else. To keep whitespace for later, yank it into a numbered register (`"0`–`"9`).
 
-The ring never holds two identical entries, meaning the same text with the same shape (whole lines or inline). Deleting, changing, yanking, or copying elsewhere text already in the ring moves that entry back to the front instead of adding a duplicate, so cycling with `[`/`]` never shows the same entry twice.
+The ring never holds two identical entries, meaning the same text with the same shape (whole lines or inline). When you delete, change or yank text that is already in the ring, or copy it in another application, that entry moves back to the front instead of being added again, so cycling with `[`/`]` never shows the same entry twice.
 
 ## Clipboard over SSH
 
@@ -135,17 +135,17 @@ A macro records a sequence of keys into a register and replays it: `Q` starts an
 
 A recorded macro is text in its register, one line of the keys you pressed, so you can edit it like any other text:
 
-- A character you type is itself, and any other key is its name in angle brackets, as in `wbc<esc>` or `<ctrl-x>`, with `<lt>` for `<`. The names are those of the [key-string grammar](key-bindings.md#key-string-grammar).
+- A character you type appears as that character. Any other key appears as its name in angle brackets, as in `wbc<esc>` or `<ctrl-x>`, with `<lt>` for `<`. The names are those of the [key-string grammar](key-bindings.md#key-string-grammar).
 - `"qp` pastes the macro in `q` as text, and after you edit it, `"qy` puts it back for `q q` to replay.
 - Any text in `q` or `0`–`9` replays as the keys it spells, a line break as Enter and a tab as Tab.
-- Text yanked from several selections replays as one, the pieces joined as a paste into one cursor joins them.
+- Text yanked from several selections replays as one macro, its pieces joined the way a paste at a single cursor joins them.
 - Text that doesn't spell keys, such as an unknown name in angle brackets, replays nothing, and the status line says why.
 
 ## Inserting a register while typing
 
 In Insert mode and on the `:` prompt, `Ctrl-r` followed by a register name inserts that register's text.
 
-- A register yanked from several selections gives each cursor its own selection's text when there are as many cursors as selections, as `p` does, and all of it joined otherwise. The `:` prompt gets all of it joined.
+- When a register was yanked from several selections and there are as many cursors as selections, each cursor gets its own selection's text, as with `p`. Otherwise every cursor gets all of it joined, and so does the `:` prompt.
 - Two other keys insert paths relative to the working directory. A file outside the working directory gets its full path.
   - `f` inserts the current file's path.
   - `p` inserts its directory's path. It ends in a separator so you can type a file name after it (`./` for a file directly in the working directory).
@@ -159,4 +159,4 @@ To keep the clipboard and the kill ring on separate keys, load `core:classic-pas
 (load-plugin! "core:classic-paste")
 ```
 
-The plugin runs two editor commands that exist alongside `p`/`P` with no key bound by default, `paste-after` and `paste-before`. They always read the kill-ring head without adding new clipboard text to it, and always replace a real selection outright, with no same-text check. To stack a copy with them, collapse the selection (`;`) before pasting. You can bind them yourself without the plugin.
+The plugin runs two editor commands that no key is bound to by default, `paste-after` and `paste-before`. They always read the kill-ring head without adding new clipboard text to it, and always replace a real selection, with no same-text check. To stack a copy with them, collapse the selection (`;`) before pasting. You can bind them yourself without the plugin.

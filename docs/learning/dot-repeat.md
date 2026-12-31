@@ -4,12 +4,16 @@
 
 The obvious way to repeat the last edit is to apply its changeset again. But
 a changeset is positions in one specific document ("delete characters 12
-through 15"), and the cursor has usually moved by the time you press repeat:
-the same positions edit the wrong text. (See [Changesets](changesets.md).)
+through 15"), and the cursor has usually moved by the time you press repeat,
+so the same positions edit the wrong text. (See [Changesets](changesets.md).)
 
-So dot-repeat stores a recipe instead: which command ran, its count, the
-register it was given, the selection it acted on, what the user answered when it asked for something,
-and, if it opened an editing session, every input that session received.
+So dot-repeat stores a recipe instead:
+
+- which command ran, its count and the register it was given;
+- the selection it acted on;
+- what the user answered when it asked for something;
+- if it opened an editing session, every input that session received.
+
 Replay runs the recipe again at the current cursor, so each step decides
 afresh what it applies to.
 
@@ -38,12 +42,12 @@ answer instead of waiting, and what the command does with it is decided
 again at the new cursor: picking "add an import for this name" adds the
 import the new spot needs.
 
-A pick from a list is remembered by the item's text (and which of several
-items with that text) when the list is complete as it opens: the re-run
-builds its own list, and the item with that text supplies the value for the
-new spot. A list whose items arrive later, streamed from a search tool say,
-has nothing to match when replay answers it, so its pick is remembered by
-the value it handed back.
+When a list is complete as it opens, a pick from it is remembered by the
+item's text (and which of several items with that text). The re-run builds
+its own list, and the item with that text supplies the value for the new
+spot. A list whose items arrive later, streamed from a search tool say, has
+nothing to match when replay answers it, so its pick is remembered by the
+value it handed back.
 
 A question can stay open across keystrokes: its place among the answers is
 reserved when it opens and filled when it closes.
@@ -64,13 +68,14 @@ never recorded.
 
 ## Completion: the one recorded effect
 
-Accepting a completion hands its choice to nothing that could take it again:
-the editor writes the text itself. So the recording keeps the net text
-around the cursor (how much was removed behind and ahead of it, and what
-replaced it), and replay applies that directly. A bound key that accepts a
-completion anywhere in its run is recorded as that one edit. An edit the
-completion made elsewhere, such as an import at the top of the file, means
-nothing at another cursor and is dropped.
+Accepting a completion is the exception. The choice goes to no command that
+replay could run again, because the editor writes the text. So the recording
+keeps the net text around the cursor (how much was removed behind and ahead
+of it, and what replaced it), and replay applies that directly.
+
+A bound key that accepts a completion anywhere in its run is recorded as
+that one edit. An edit the completion made elsewhere, such as an import at
+the top of the file, means nothing at another cursor and is dropped.
 
 ## A paste replays its text
 
@@ -80,9 +85,10 @@ a delete since then has pushed a new ring entry, or another application has
 put new text on the clipboard. Reading it again would repeat a different
 edit. So the source is one more recorded answer: the recording keeps the
 text the paste pasted, and replay pastes that text at the new cursor.
+
 Cycling the ring with `[` and `]` after the paste changes which text that
 is, so `.` pastes the entry the cycling ended on, and cycling after a `.`
-changes it for the next one.
+changes it for the next repeat.
 
 A register or a count typed right before `.` replaces the recorded one for
 that repeat: deleting into another register, or pasting what another

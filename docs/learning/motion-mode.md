@@ -4,10 +4,11 @@ In most text editors, "move the cursor" and "extend the selection" are bound
 to separate keys: arrow keys move, Shift-arrow extends. In HUME, the two
 behaviours are the same command with a different mode parameter. This is why
 `h` can both move the cursor (normal use) and grow or shrink a selection (in
-extend mode) without a separate `"extend-left"` command. Only the head moves
-while the anchor stays fixed, so moving away from the anchor grows the
-selection and moving back toward it shrinks it. Grow and shrink are one
-mechanism, not two features.
+extend mode) without a separate `"extend-left"` command.
+
+In extend mode only the head moves while the anchor stays fixed, so moving
+away from the anchor grows the selection and moving back toward it shrinks
+it. Grow and shrink are one mechanism, not two features.
 
 ## A concrete walkthrough
 
@@ -61,8 +62,8 @@ itself. This means:
   mode, with no separate command.
 
 Every anchor and head is the start of a character cluster, and a selection
-end covers the whole cluster that starts there. A head moved onto
-an accented letter therefore covers the letter and its accent together.
+end covers the whole cluster that starts there. A head moved onto an
+accented letter therefore covers the letter and its accent together.
 
 A few anchor-manipulation commands sit beside this framework without being a
 new mode. `Ctrl-e` flips which end of the selection is the head and which

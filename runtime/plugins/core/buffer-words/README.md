@@ -84,16 +84,19 @@ gives everything since as hunks, which two places apply with the same update
 (`bw/updated-set`):
 
 - **A walk's next tick.** A tick that finds the buffer changed updates the set being built
-  and moves both walk positions through the hunks (`bw/shift-line`). Lines are read by
-  number, so without the move a deletion above the forward side would carry unread lines
-  past it, and an insertion above the backward side would carry unread lines below it. A
-  position inside a hunk moves to that hunk's end (forward side) or start (backward side),
-  since the update already added the hunk's new lines.
+  and moves both walk positions through the hunks (`bw/shift-line`).
 - **A finished index.** `on-text-changed` schedules `bw/refresh!`, debounced 150ms with
   `debounce-by` keyed by buffer (the index's [Debouncing](../README.md#debouncing)).
-  A debounced call sees only the last of several fires, so it ignores the hook's hunks and
-  asks for everything since `seen`. While a walk runs, the refresh does nothing, since
-  the walk's next tick catches up.
+
+A walk moves its positions because lines are read by number. Without the move, a deletion
+above the forward side would carry unread lines past it, and an insertion above the
+backward side would carry unread lines below it. A position inside a hunk moves to that
+hunk's end (forward side) or start (backward side), since the update already added the
+hunk's new lines.
+
+A debounced call sees only the last of several fires, so `bw/refresh!` ignores the hook's
+hunks and asks for everything since `seen`. While a walk runs, the refresh does nothing,
+since the walk's next tick catches up.
 
 The update itself:
 
@@ -161,10 +164,9 @@ its first letter is already lowercase:
 
 The case-sensitive gate does the rest: `app` matches only `apply` and `App` only `Apply`,
 so the completion follows the case typed, with no sentence-boundary detection. The word
-and its twin are two independent candidates, so a mixed-case identifier keeps its own
-form.
+and its twin are two independent candidates, so a mixed-case identifier keeps its form.
 
-A code buffer also gets twins nobody wrote (`config` adds `Config`); `core:lsp` outranks
+A code buffer also gets twins nobody wrote (`config` adds `Config`). `core:lsp` outranks
 this source on any real score once the user types, so a buffer with an attached server
 rarely shows them. Twins are computed at scan time, so the in-progress fallback carries
 them too, and they are inserted in `'fuzzy` mode as well.
@@ -195,10 +197,10 @@ hook is raised only by the global write path; see [Known limitations](#known-lim
 ### Non-ASCII words
 
 The scan joins a window's lines with line breaks and hands them to `stdlib/split-words` in
-one call. A tick that calls it once per line instead measured 5% slower on lines of 2,000
-chars and 11% slower on lines of 70. That function reads the buffer's
-own `word-chars` and runs the native `split-words` builtin, the same classifier the `w`/`b`
-motions use. A line break is never a word character, so no word spans two lines.
+one call. That function reads the buffer's `word-chars` and runs the native `split-words`
+builtin, the same classifier the `w`/`b` motions use. A line break is never a word
+character, so no word spans two lines. A tick that calls `stdlib/split-words` once per
+line instead measured 5% slower on lines of 2,000 chars and 11% slower on lines of 70.
 
 A candidate is what a `w` motion would select: `café` (combining accent) stays one word,
 `l'élément` splits at the curly apostrophe, `foo—bar` splits at the em dash, and `foo-bar`
@@ -236,6 +238,6 @@ is one word wherever `word-chars` includes `-`.
 
 ## Implementation notes
 
-- `bw/walk!` clamps the backward window's upper bound to the live line count, as it does
-  the forward window's. `buffer-lines` raises on a range past the end rather than clamping,
-  and a buffer can shrink between ticks.
+- `bw/walk!` clamps the upper bound of both windows, backward and forward, to the live
+  line count. `buffer-lines` raises on a range past the end rather than clamping, and a
+  buffer can shrink between ticks.

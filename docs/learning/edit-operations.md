@@ -49,8 +49,8 @@ text, and selections that end up sharing a character merge. See
 ## Primary vs secondary selections
 
 All selections are **equal for editing**: insert, delete, and motions apply
-to every selection in the set at once. The primary is the focused one. It is
-distinguished in four situations:
+to every selection in the set at once. The primary is the focused selection.
+It is distinguished in four situations:
 
 1. **Status bar**: shows the primary's line and column. The bar cannot show
    every cursor, so one has to be canonical.
@@ -69,10 +69,10 @@ distinguished in four situations:
    entries joined. See [Registers, the Kill Ring, and
    Smart-p](kill-ring-and-smart-p.md#several-entries-a-different-number-of-cursors).
 
-Paste also reads the selection state itself. Over a cursor, `p`/`P` inserts
-after or before it. Over a selection of more than one character, paste
-replaces the selected text. The selection already says whether the user
-selected something on purpose, so no separate "replace" command is needed.
+Paste also reads the selection state. Over a cursor, `p`/`P` inserts after
+or before it. Over a selection of more than one character, paste replaces
+the selected text. The selection already says whether the user selected
+something on purpose, so no separate "replace" command is needed.
 See [Repeat vs. swap](kill-ring-and-smart-p.md#repeat-vs-swap) for the one
 case where paste lands beside a selection instead.
 

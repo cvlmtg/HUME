@@ -60,7 +60,7 @@ Where a `define` sits decides who sees its name. At the top of a file, the whole
 loud                            ; error: loud is not defined here
 ```
 
-`let` also names values, but only for the expressions inside its own parentheses. The names are gone after its closing parenthesis, and the whole `let` gives back the value of its last expression:
+`let` also names values, but only for the expressions inside its parentheses. The names are gone after its closing parenthesis, and the whole `let` gives back the value of its last expression:
 
 ```scheme
 (let ((a 1) (b 2))
@@ -151,7 +151,9 @@ A list is a chain of *pairs*. A pair holds two values: `cons` makes one, `car` r
 (null? '())                     ; → #t
 ```
 
-`cons` adds an element at the front. `first`, `second`, `third` and so on up to `tenth` name a list's elements. Other Scheme code often spells them `car`, `cadr` and `caddr`: `cadr` is the `car` of the `cdr`, and `caddr` the `car` of the `cdr` of the `cdr`. Both spellings give the same elements. Keep `car` and `cdr` for working with the pairs themselves: taking apart a dotted pair (see the next section), and going through a list one pair at a time, as below. `cdr` is the only way to get the rest of a list.
+`cons` adds an element at the front. `first`, `second`, `third` and so on up to `tenth` name a list's elements. Other Scheme code often spells them `car`, `cadr` and `caddr`: `cadr` is the `car` of the `cdr`, and `caddr` the `car` of the `cdr` of the `cdr`. Both spellings give the same elements.
+
+Keep `car` and `cdr` for working with the pairs themselves: taking apart a dotted pair (see the next section), and going through a list one pair at a time, as below. `cdr` is the only way to get the rest of a list.
 
 Other procedures reach further in or join lists. `list-ref` counts positions from 0:
 
@@ -445,7 +447,9 @@ To go through every entry, use `hashmap-for-each`, which calls a procedure with 
               (hash 'a 1 'b 2 'c 3))  ; → 6
 ```
 
-`hashmap-keys`, `hashmap-values` and `hashmap->alist` return the keys, the values, or `(key . value)` pairs as lists. A hashmap's entries come in no particular order. When you want the keys in order, use a *mapping*, which works the same way with `mapping` in place of `hashmap` in each name, and keeps its keys sorted. `mapping` takes a comparator before the keys and values, and `(make-default-comparator)` is the usual one (see [Comparators](#comparators)):
+`hashmap-keys`, `hashmap-values` and `hashmap->alist` return the keys, the values, or `(key . value)` pairs as lists.
+
+A hashmap's entries come in no particular order. When you want the keys in order, use a *mapping*, which works the same way with `mapping` in place of `hashmap` in each name, and keeps its keys sorted. `mapping` takes a comparator before the keys and values, and `(make-default-comparator)` is the usual one (see [Comparators](#comparators)):
 
 ```scheme
 (mapping->alist (mapping (make-default-comparator) "pear" 3 "apple" 5))

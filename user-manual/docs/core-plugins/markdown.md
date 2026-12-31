@@ -23,7 +23,7 @@ It needs the `markdown` and `markdown.inline` grammars: install them with `:plum
 
 Every line the cursor or a selection touches shows its source, in every mode. While a selection is inside a code block or a table, the whole block shows its source.
 
-It also draws Markdown popups, such as a language server's hover, and Markdown documentation in the completion menu's documentation box. A popup shows no source, since no selection is in it.
+The plugin also draws Markdown popups, such as a language server's hover, and Markdown documentation in the completion menu's documentation box. A popup shows no source, since no selection is in it.
 
 These stay as written:
 
@@ -93,11 +93,11 @@ Elsewhere, `g d` does nothing.
 
 ### Continuing a list
 
-In a list, `Enter` at the end of an item's line starts the next item: a bullet gets the same bullet, a numbered item the next number, and a task item an unchecked box. A nested item continues at its own indent, and a quote line gets the next line's `>`. `o` and `O` open a line below or above in the same way.
+In a list, `Enter` at the end of an item's line starts the next item: a bullet gets the same bullet, a numbered item the next number, and a task item an unchecked box. A nested item continues at its indent, and a quote line gets the next line's `>`. `o` and `O` open a line below or above in the same way.
 
-`Enter` in the middle of an item's text starts no item: the rest of the line moves to a new line of the same item, lined up under its text.
+`Enter` in the middle of an item's text moves the rest of the line to a new line of the same item, lined up under its text. It starts no new item.
 
-`Enter` on an item with nothing after its marker or task box ends the list instead: the marker goes, and the items after it are renumbered to close the gap. On an empty quote line, it ends the quote.
+`Enter` on an item with nothing after its marker or task box ends the list instead. The marker goes, and the items after it are renumbered to close the gap. On an empty quote line, it ends the quote.
 
 ### Renumbering
 
@@ -110,11 +110,13 @@ Changes to a numbered list renumber the items after them:
 
 A change typed in Insert mode undoes together with its renumbering. After a Normal-mode change such as `r`, or a `.`, the first `u` undoes the renumbering and the second the change.
 
-A list numbered `1.`, `1.`, `1.`, or with any one number on every item, keeps its numbers: Markdown numbers it in order when it is shown. `Enter`, `o` and `O` give a new item in it the same number, and so does indenting or outdenting an item into it. Changing or deleting an item renumbers nothing.
+A list numbered `1.`, `1.`, `1.`, or with any one number on every item, keeps its numbers, since Markdown numbers it in order when it is shown. `Enter`, `o` and `O` give a new item in it the same number, and so does indenting or outdenting an item into it. Changing or deleting an item renumbers nothing.
 
 ## Task boxes
 
-`G X` checks the task boxes on the lines your selections touch, or unchecks them all when the first box on the main selection's lines is checked. When the main selection's lines have no box, the first box of all decides. Lines without a box don't change. `G X` needs the `markdown` grammar, and without it changes nothing and warns.
+`G X` checks the task boxes on the lines your selections touch, or unchecks them all when the first box on the primary selection's lines is checked. When the primary selection's lines have no box, the first box of all decides. Lines without a box don't change.
+
+`G X` needs the `markdown` grammar, and without it changes nothing and warns.
 
 ## Headings
 
@@ -142,7 +144,7 @@ One `u` takes back the whole change. `G H` needs the `markdown` grammar, and wit
 | `M C` | inline code | a backtick |
 | `M S` | strikethrough | `~~` |
 
-- When the main selection is inside text with that style, the key removes the style around every selection inside it, and leaves the other selections alone.
+- When the primary selection is inside text with that style, the key removes the style around every selection inside it, and leaves the other selections alone.
 - Otherwise it wraps each selection in the style's marker, leaving the blanks at its ends outside, so a word selected with its space gets the style without the space. A selection of only blanks gets no style when another selection has text.
 - With a bare cursor the character under it gets the style.
 - In `***word***`, `M B` leaves `*word*` and `M I` leaves `**word**`.
@@ -155,17 +157,20 @@ Lines count as a table only below a header with a `---` row. Cells follow the te
 
 ### Selecting cells
 
-`m i |` selects the text of the cell each selection is in, without the blanks around it, or the blanks of a cell of blanks only. An empty cell, `||` with nothing between the pipes, has nothing to select, so `m i |` and `m a |` drop a selection in one. `m a |` also takes the `|` before the cell and the blanks after it, so `d` removes the cell from its row. `m i |` and `m a |` drop the selections outside a table.
+- `m i |` selects the text of the cell each selection is in, without the blanks around it. In a cell of blanks only, it selects the blanks.
+- `m a |` also takes the `|` before the cell and the blanks after it, so `d` removes the cell from its row.
+
+Both drop the selections outside a table, and a selection in an empty cell (`||` with nothing between the pipes), which has nothing to select.
 
 ### Selecting a column
 
-`m |` selects the cells of the main selection's column, one per row, the header included.
+`m |` selects the cells of the primary selection's column, one per row, the header included.
 
 - A cell of blanks only has its blanks selected.
-- It leaves out a row with no cell in that column, or with an empty cell (`||`) there, and tells you how many it left out.
+- `m |` leaves out a row with no cell in that column, or with an empty cell (`||`) there, and tells you how many it left out.
 - `m a |` on the whole column `m |` selects takes the column's `---` too, so `m |`, `m a |`, `d` deletes the column.
 
-`m |` keeps the cell you were in as the main selection, so with the cursor in a header cell, `m |` then `Ctrl-,` (kitty only) selects the column in every row below the header; `x` then grows each selection to its whole row.
+`m |` keeps the cell you were in as the primary selection. So with the cursor in a header cell, `m |` then `Ctrl-,` (kitty only) selects the column in every row below the header, and `x` then grows each selection to its whole row.
 
 ### Sorting rows
 

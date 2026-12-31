@@ -32,14 +32,14 @@ that grows as far as memory allows:
 
 - the reader keeps a frame for each open list and vector;
 - the expander keeps a stack of tasks still to do and a stack of nodes built so
-  far, and builds a list's own node after its children;
+  far, and builds a list's node after its children;
 - the compiler walks the tree with a task stack and patches jump targets once it
   knows where they land;
 - the collector's marker keeps a worklist, as [the heap page](scheme-heap.md)
   describes;
 - the printer keeps a stack of open containers;
-- `equal?` keeps the pairs of values still to compare, and must also end on
-  circular structures, which [Scheme Data](scheme-data.md) tells with the
+- `equal?` keeps the pairs of values still to compare, and must also terminate
+  on circular structures, which [Scheme Data](scheme-data.md) covers with the
   other cycle-safe walks;
 - the VM keeps a value stack and a frame stack.
 
@@ -85,21 +85,21 @@ stack:
 - a variable that a closure captures and code assigns. It needs a box, as the
   next section explains, and a register holds only a plain value;
 - a body's definition that code may read before the definition has run. Every
-  read of one checks that it has a value.
+  read of such a variable checks that it has a value.
 
 Most definitions cannot be read early, and are plain registers. Only the values
-of the earlier definitions are computed before a definition. So one that none
-of those mentions, or that follows only definitions of procedures and
-constants, has its value before anything reads it. A procedure defined before a
-variable it uses gets that variable's value once the variable's definition has
-run.
+of the earlier definitions are computed before a definition. So a definition
+that none of the earlier ones mentions, or that follows only definitions of
+procedures and constants, has its value before anything reads it. A procedure
+defined before a variable it uses gets that variable's value once the
+variable's definition has run.
 
 A procedure that returns one value is the common case, and the VM does not look
 at where the value goes. A procedure that returns another count, through
 `values`, is checked against its continuation:
 
 - a continuation that discards the value accepts any count;
-- one that receives values takes them as its formals;
+- a continuation that receives values takes them as its formals;
 - anything else raises `wrong number of values`.
 
 ## Flat closures and boxes
@@ -138,27 +138,28 @@ that tail-calls itself keeps its frame: the new arguments take the place of the
 old ones and its code starts again.
 
 Most loops need no call at all. The procedure a named `let` or a `do` makes is
-called once to start, then only from tail positions of its own body. The
-compiler sees that and gives it no closure: the first call puts the arguments in
-the registers of the frame it runs in, and every call in the body puts the new
+called once to start, then only from tail positions of its body. The compiler
+sees that and gives it no closure. The first call puts the arguments in the
+registers of the frame it runs in, and every call in the body puts the new
 arguments there and jumps back to the start of the body. Each iteration's
-variables are still new, as the report requires: one a closure captures and
-code assigns gets a fresh box every time round.
+variables are still new, as the report requires: a variable that a closure
+captures and code assigns gets a fresh box every time round.
 
 Any call that is not a tail call starts a new frame, and starting one raises
-`recursion limit exceeded` while the active frames have reached a configurable
+`recursion limit exceeded` when the active frames have reached a configurable
 limit, 100,000 by default.
 
 ## Overflow headroom
 
 A raise, an escape or an error that starts just under the limit would have no
-room to run its own handler. The handler is a call, and a call needs a frame,
-so it would fail against the same limit.
+room to run its handler. The handler is a call, and a call needs a frame, so it
+would fail against the same limit.
 
-So the VM grants a raise, an escape or a failing frame that starts in the last
-two frames under the limit 1,000 more frames while it is active. The handler or
-the after thunk of a `dynamic-wind` it calls has frames to run in. A raise that
-overflows even that headroom ends the run without calling a handler.
+So when a raise, an escape or a failing frame starts in the last two frames
+under the limit, the VM grants it 1,000 more frames while it is active. The
+handler or the after thunk of a `dynamic-wind` it calls then has frames to run
+in. A raise that overflows even that headroom ends the run without calling a
+handler.
 
 ## Call protocols instead of re-entry
 
@@ -179,8 +180,8 @@ The VM instead implements each of these as a call protocol. A procedure such as
 Each round takes the value the last call returned and makes at most one new
 call, an ordinary call that pushes a frame above it, or it ends the frame. No
 call ever nests inside another on the Rust stack, and a collection can run
-between any two rounds. A raise is the same: a raise frame above the one that
-erred calls the current handler.
+between any two rounds. A raise works the same way: a raise frame above the
+frame that erred calls the current handler.
 
 `eval`, `environment` and `load` follow the rule too, and so do imports and the
 loading of a library. They need to compile a form only after the form before it
@@ -197,30 +198,32 @@ such as the environment, stays rooted for the collector.
 
 The standard names of `car`, `+`, `eq?` and the like are bound at locations that
 no Scheme code assigns, in a program, in a library and at the REPL alike. A
-REPL that defines `car` binds a new location, which the definition's own body
-and code compiled after it call. A procedure compiled before would keep the
-standard one, so the definition is refused once such a procedure exists.
+REPL definition of `car` binds a new location, which the definition's body and
+the code compiled after it call. A procedure compiled before it would keep the
+standard `car`, so the definition is refused once such a procedure exists.
 
-A name from an SRFI or from the editor's own libraries is not compiled this
-way: a call of it reads a location each time. The REPL gives such a name a
-location of its own the first time a procedure reads it, and a later definition
-binds that location, so it reaches the procedures compiled before it.
+A name from an SRFI or from the editor's libraries is not compiled this way: a
+call to it reads a location each time. The REPL gives such a name its own
+location the first time a procedure reads it, and a later definition binds that
+location, so it reaches the procedures compiled before it.
 
 So the compiler knows what a call to one of the standard locations will run,
 and compiles it one of three ways:
 
 - **A dedicated instruction**, for the common operand count of the busiest
-  procedures: two operands for `+`, `-`, `*`, numeric and character comparisons,
-  `cons`, `eq?`, `eqv?`, `vector-ref` and `string-ref`, one for `car`, `cdr`,
-  `null?`, `pair?`, `not`, the sign tests, the vector and string lengths and the
-  character class tests, and three for `vector-set!`. The instruction runs the
-  operation on its operands directly, with a fast path for fixnum arithmetic,
-  and evaluates no operator.
+  procedures. The instruction runs the operation on its operands directly,
+  with a fast path for fixnum arithmetic, and evaluates no operator. The
+  counts are:
+  - two operands for `+`, `-`, `*`, numeric and character comparisons, `cons`,
+    `eq?`, `eqv?`, `vector-ref` and `string-ref`;
+  - one for `car`, `cdr`, `null?`, `pair?`, `not`, the sign tests, the vector
+    and string lengths and the character class tests;
+  - three for `vector-set!`.
 - **A direct call**, for any other standard builtin that is a plain function,
-  such as `cadr`, and for one of the names above with another
-  operand count, such as `(+ a b c)`. The compiled code holds the function
-  itself, so the call evaluates no operator, checks no arity while it runs and
-  takes no frame.
+  such as `cadr`, and for one of the names above with another operand count,
+  such as `(+ a b c)`. The compiled code holds the function itself, so the
+  call evaluates no operator, checks no arity while it runs and takes no
+  frame.
 - **An ordinary call**, for a builtin the VM carries out itself, such as
   `apply` or `call/cc`.
 
@@ -247,11 +250,11 @@ loop {
 }
 ```
 
-The arms look independent: a program that never makes a closure never runs the
+The arms look independent. A program that never makes a closure never runs the
 closure arm. Yet how that arm is written decides how fast a recursive Fibonacci
-runs, which makes no closure: one way of writing it gives 2% fewer machine
-instructions and 7% to 13% more processor cycles than another, depending on
-the measurement.
+runs, and Fibonacci makes no closure: one way of writing the arm gives 2% fewer
+machine instructions and 7% to 13% more processor cycles than another,
+depending on the measurement.
 
 Two things tie the arms together. They share the processor's registers, and
 they share one stretch of memory. From here on a register is one of the
@@ -305,8 +308,8 @@ weight away. An arm that brings a new value into the loop adds a contender.
 
 The closure arm can be written two ways. It can build its closure in place,
 with code that reads the unit, the compiled code the frame is running, in two
-places. Or it can call a function of its own to build the closure, and read
-the unit once.
+places. Or it can call a separate function to build the closure, and read the
+unit once.
 
 The loop's machine code differs between the two, in places the closure arm
 never runs:
@@ -393,9 +396,9 @@ Three results show the size this can reach:
 
 The first and the third of these ran on Intel processors. They show that
 placement alone can move a measurement by this much. They do not show that
-placement is what slows a given build of HUME's loop. Mytkowicz and others expect such causes
-to stay out of reach, "because hardware manufacturers do not reveal full
-details of their hardware".
+placement is what slows a given build of HUME's loop. Mytkowicz and others
+expect such causes to stay out of reach, "because hardware manufacturers do not
+reveal full details of their hardware".
 
 ### Ways out, and what HUME does
 
@@ -404,12 +407,12 @@ Other interpreters leave the contest in one of two ways.
 **Assembly.** The author writes the loop's machine code by hand and can "Keep
 a fixed register assignment for all instructions" ([Pall]). LuaJIT does.
 
-**A function per instruction.** Each instruction's code is a function of its
-own, and its last act is to call the function of the next instruction. A call
-that is a function's last act is a tail call, the kind the section on proper
-tail calls describes for Scheme: it needs no space of its own, so a chain of
-them runs like a loop. The values the loop kept are then the functions'
-arguments, and the calling rules fix which registers hold them.
+**A function per instruction.** Each instruction's code is a separate function
+whose last act is to call the function of the next instruction. A call that is
+a function's last act is a tail call, the kind the section on proper tail calls
+describes for Scheme: it needs no space, so a chain of them runs like a loop.
+The values the loop kept are then the functions' arguments, and the calling
+rules fix which registers hold them.
 
 This works only if the compiler is certain to give such a call no space, which
 C does not promise on its own. Haberman built a parser this way in C with
@@ -441,7 +444,7 @@ feature. It works with the effect instead:
   and on its cycles across many workloads, never on one workload's cycles.
 - When a workload moves the wrong way, the machine code it ran is read before
   a cause is named.
-- An arm with much to do calls a function of its own and passes it copies, so
+- An arm with much to do calls a separate function and passes it copies, so
   the loop keeps few values and lends none.
 
 [AAPCS64]: https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst

@@ -20,44 +20,48 @@
   There is no query handle. Link paste rests on `on-paste`, which sees a paste before it
   lands, and renumbering after an edit on `on-text-changed`'s hunks.
 - **Headings** come from the grammar: an `atx_heading` or a `setext_heading`, inside a
-  quote or list item too. `G H` asks the parse for the heading each selected line belongs to,
-  so an underline and a `---` break are told apart by the grammar. A plain line's new
-  marker goes after its container prefix (`md-lists/container-of`), not at column zero.
-  An ATX heading's closing `#` run is in its text ([Node shapes](elements.md#node-shapes)),
-  so `md-headings/closing-cols` reads it from the line, for `G H` and for a heading's link
-  slug: the `#`s before the trailing blanks, with a blank or the marker before them.
-  Removing a heading removes the run, and a new level keeps it. A count of
-  1 or 2 rewrites a setext underline's run as `=` or `-`; a higher count joins the
-  heading's lines into one ATX line, each later line's prefix (its `block_continuation`,
-  then its blanks) and the trailing blanks above it becoming one space. A
-  line of a code block, a table, an HTML block, front matter or a thematic break takes no
-  edit (`md-headings/skip-query`). No heading of the document shares a line with one of
-  those blocks, so leaving out their lines also leaves out a heading an injected layer
-  found in one.
+  quote or list item too. `G H` asks the parse for the heading each selected line belongs
+  to, so the grammar tells an underline from a `---` break.
+  - A plain line's new marker goes after its container prefix (`md-lists/container-of`),
+    not at column zero.
+  - An ATX heading's closing `#` run is in its text
+    ([Node shapes](elements.md#node-shapes)), so `md-headings/closing-cols` reads it from
+    the line, for `G H` and for a heading's link slug: the `#`s before the trailing blanks,
+    with a blank or the marker before them. Removing a heading removes the run, and a new
+    level keeps it.
+  - A count of 1 or 2 rewrites a setext underline's run as `=` or `-`. A higher count
+    joins the heading's lines into one ATX line, where each later line's prefix (its
+    `block_continuation`, then its blanks) and the trailing blanks above it become one
+    space.
+  - A line of a code block, a table, an HTML block, front matter or a thematic break takes
+    no edit (`md-headings/skip-query`). No heading of the document shares a line with one
+    of those blocks, so leaving out their lines also leaves out a heading an injected
+    layer found in one.
 - **Edits that read the tree:** `G H`, `G X` and the inline style keys warn and edit nothing
-  outside a Markdown buffer or without the grammars they read (`md-preview/tree-ready?`):
-  `markdown` for `G H` and `G X`, and `markdown.inline` too for the style keys. Their edit
-  depends on what the parse says: only the parse tells a heading from a fence line or a
-  rule, and a style key that cannot see a span would wrap it again. Enter, `o`, `O`, `g d`
-  and renumbering run without the parse as plain line breaks, a miss or no change, so they
-  stay quiet. The preview toggle only flips a setting, and the missing grammar is warned
-  about when the buffer opens.
-- **Inline styles** toggle by the `markdown.inline` tree. When the primary selection is
-  inside a span of the style (the innermost one that contains it), one `edit-text!`
-  deletes the delimiters of the span around every selection inside one. The grammar can
-  nest a span of a style inside another of that style, so the span takes along each span
-  of its style whose delimiters touch its own.
-  A head on a deleted closing delimiter lands on the character after the text, so when
-  every head is on one (a delimiter in its span's second half), `move-left` follows the
-  edit; it moves every selection, so it waits for all of them. Otherwise
-  `trim-selection-whitespace` drops the blanks at the selections' ends (`**foo **` is not
-  bold) and the selections of only blanks while another has text, then `surround-add` adds
-  the style, once with the marker's character and the marker's length as its count. A
-  `move-left` follows when there is one selection of one character, and an
-  `undo-selection-change` otherwise.
+  outside a Markdown buffer or without the grammars they read (`md-preview/tree-ready?`).
+  `G H` and `G X` read `markdown`, and the style keys read `markdown.inline` too. Their
+  edit depends on the parse: only it tells a heading from a fence line or a rule, and a
+  style key that cannot see a span would wrap it again.
+  - Enter, `o`, `O`, `g d` and renumbering stay quiet, since without the parse they run as
+    plain line breaks, a miss or no change.
+  - The preview toggle only flips a setting, and the missing grammar is warned about when
+    the buffer opens.
+- **Inline styles** toggle by the `markdown.inline` tree.
+  - **Removing:** when the primary selection is inside a span of the style (the innermost
+    one that contains it), one `edit-text!` deletes the delimiters of the span around
+    every selection that is inside one. The grammar can nest a span of a style inside
+    another of that style, so a span takes along each span of its style whose delimiters
+    touch its own. A head on a deleted closing delimiter (a delimiter in its span's second
+    half) lands on the character after the text, so `move-left` follows the edit. It moves
+    every selection, so it runs only when every head is on a closing delimiter.
+  - **Adding:** otherwise `trim-selection-whitespace` drops the blanks at the selections'
+    ends (`**foo **` is not bold) and the selections of only blanks while another has
+    text. `surround-add` then adds the style, once, with the marker's character and the
+    marker's length as its count. A `move-left` follows when there is one selection of one
+    character, and an `undo-selection-change` otherwise.
 - **Column scans:** `md-preview/skip-while` walks a line in Scheme rather than calling
-  `string-skip`: the runs it skips are a few characters, and a native that calls the
-  predicate back for each one made Enter in a list 4 to 7% slower
+  `string-skip`. The runs it skips are a few characters, and a native that calls the
+  predicate back for each one makes Enter in a list 4 to 7% slower
   (`benches/markdown_lists.rs`).
 
 ## Limitations
@@ -114,10 +118,10 @@ buffer: lines come in as procedures.
 - `on-syntax-changed`, debounced 50 ms per buffer, after every parse;
 - the toggle command turning the preview on.
 
-`on-buffer-open` draws nothing: the first frame and the first parse follow it.
-`on-buffer-close` drops the buffer's state, so a pending render does nothing, and when the
-buffer stays open with another language, clears the sources and detaches the keymap. A
-buffer no pane shows is not drawn.
+`on-buffer-open` draws nothing, since the first frame and the first parse follow it.
+`on-buffer-close` drops the buffer's state, so a pending render does nothing. When the
+buffer stays open with another language, it also clears the sources and detaches the
+keymap. A buffer no pane shows is not drawn.
 
 A render runs the block query over the `markdown` layers, then the inline query over the
 `markdown.inline` layers, skipped without that grammar. The inline query also covers every
@@ -127,10 +131,10 @@ conceals.
 ### Stale trees
 
 The `on-syntax-changed` handler stores `(buffer-generation pane)` before its debounce, and
-`md-preview/render-buffer!` skips the render when the buffer has moved on since: the pending parse
-fires the hook again. So a render does not make `syntax-captures` parse on the spot,
-except when a parse lands in the same wake as an edit, since the handler then stores the
-edited text's generation.
+`md-preview/render-buffer!` skips the render when the buffer has moved on since, because
+the pending parse fires the hook again. So a render does not make `syntax-captures` parse
+on the spot, except when a parse lands in the same wake as an edit, since the handler then
+stores the edited text's generation.
 
 ### Ranges
 
@@ -155,24 +159,25 @@ The widening keeps borders stable at the view's edges:
 The table of per-buffer states, a render's line memo and the numbers a renumbering hands
 out are hashmaps held in boxes, and grow through `md-preview/box-insert!`. A buffer's state
 is an `md-preview/buffer-state` record, replaced whole when it changes. A render fills its
-line memo with one `buffer-lines` call per range and per table, so a line it reads is
-seldom a host call of its own.
+line memo with one `buffer-lines` call per range and per table, so reading a line is
+seldom a separate host call.
 
 ### Conceals
 
 The render's steps build each conceal as an `md-preview/conceal` record, and
 `md-preview/elements` turns them into the hashmaps `set-conceals!` takes, once each, at the
 end. The sorts, merges and buckets read a conceal's start and end many times, and a record
-field is read without a lookup by key. Building one is a single allocation, not a hashmap
-grown key by key.
+field is read without a lookup by key. Building a record is a single allocation, not a
+hashmap grown key by key.
 
 ## Popups
 
-The editor calls the plugin's markdown text formatter once per popup text, the completion menu's
-documentation box included. `text.scm` queries the whole text with `parsed-text-captures`
-and returns the elements a buffer render would set, with `'overlaps 'drop`. Nothing is
-stored and no hook runs. `'rule-width` applies; `'preview` does not. Nothing in a popup
-reveals, and the popup wraps the drawn text, so a table wider than the box breaks its grid.
+The editor calls the plugin's markdown text formatter once per popup text, the completion
+menu's documentation box included. `text.scm` queries the whole text with
+`parsed-text-captures` and returns the elements a buffer render would set, with
+`'overlaps 'drop`. Nothing is stored and no hook runs. `'rule-width` applies and `'preview`
+does not. Nothing in a popup reveals, and the popup wraps the drawn text, so a table wider
+than the box breaks its grid.
 
 ## Widening by query roots
 

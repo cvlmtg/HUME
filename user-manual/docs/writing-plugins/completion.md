@@ -11,7 +11,7 @@ A plugin can feed the completion menu by registering a *source*: a procedure the
   #:target 'buffer)
 ```
 
-Press `Ctrl-Space` after typing `FI` and `FIXME` is offered alongside every other source's answers. The source can ignore `prefix`, the word being typed: the editor filters and ranks the items against it, and replaces it with the item you accept. An empty list means the source has nothing to offer.
+Press `Ctrl-Space` after typing `FI` and `FIXME` is offered alongside every other source's answers. The source can ignore `prefix`, the word being typed, because the editor filters and ranks the items against it, and replaces it with the item you accept. An empty list means the source has nothing to offer.
 
 A bare string is shorthand for an item with only a label. For more control, pass a hashmap whose keys are the field names of an LSP `CompletionItem`, as strings:
 
@@ -36,7 +36,7 @@ A key that is not a `CompletionItem` field raises an error, and so does a value 
 
 The documentation box appears only in Insert mode, for an item with a `detail` or `documentation`. It is drawn right of the menu, or left when there is no room on the right. When neither side fits, or `:set global completion-docs=false` turns the box off, each item's `detail` shows next to its label in the menu instead.
 
-Give each item its documentation with the rest of the item: only a language server's items can have theirs fetched later, when highlighted.
+Give each item its documentation with the rest of the item. Only a language server's items can have their documentation fetched later, when highlighted.
 
 ```scheme
 (register-completion-source! "todo-markers"
@@ -56,13 +56,13 @@ Give each item its documentation with the rest of the item: only a language serv
 
 Highlighting `TODO` shows `work left to do` above the rendered markdown. Highlighting `NOTE` shows its `detail` above the plain text.
 
-To open the menu without `Ctrl-Space`, give the source trigger characters for a language. This one fires whenever `@` is typed in a Markdown buffer:
+To open the menu without `Ctrl-Space`, give the source trigger characters for a language. This makes `todo-markers` fire whenever `@` is typed in a Markdown buffer:
 
 ```scheme
 (set-completion-triggers! "markdown" "todo-markers" '(#\@))
 ```
 
-A source can also complete the argument of a `:` command. A `'minibuf` source is called with the whole `:` line and the cursor position, counted in characters. This one answers asynchronously, once `git` has listed the branches. `#:complete` connects it to the command:
+A source can also complete the argument of a `:` command. A `'minibuf` source is called with the whole `:` line and the cursor position, counted in characters. The source below answers asynchronously, once `git` has listed the branches. `#:complete` connects it to the command:
 
 ```scheme
 (register-completion-source! "git-branches"
@@ -87,13 +87,13 @@ A source can also complete the argument of a `:` command. A `'minibuf` source is
   #:complete "git-branches" #:usage "<branch>")
 ```
 
-If the user keeps typing or closes the menu before `git` answers, the request is out of date: `completion-emit!` drops the answer and returns `#f`. To stop `git` as well, register the source with `#:cancel`.
+If the user keeps typing or closes the menu before `git` answers, the request is out of date, so `completion-emit!` drops the answer and returns `#f`. To stop `git` as well, register the source with `#:cancel`.
 
 ### Source options
 
-- **`#:target`** (required): `'buffer` or `'minibuf`. Each has its own token, which is what items are matched against and what accepting one replaces.
-  - `'buffer` serves Insert mode and calls `(proc id pane prefix)`, only in buffers of the languages a plugin declared with `#:languages` works in (see [Limiting a plugin to some languages](packaging.md#limiting-a-plugin-to-some-languages)). Its token is the run of word characters before the cursor.
-  - `'minibuf` serves the `:` and `|` prompts and calls `(proc id input cursor)`, with `input` the whole line and `cursor` counted in characters. Its token is the whitespace-delimited argument the cursor is in, unless the answer names its own with `#:span`.
+- **`#:target`** (required): `'buffer` or `'minibuf`. Each target has its own token: the text that items are matched against and that accepting an item replaces.
+  - `'buffer` serves Insert mode and calls `(proc id pane prefix)`. A plugin declared with `#:languages` gets the call only in buffers of those languages (see [Limiting a plugin to some languages](packaging.md#limiting-a-plugin-to-some-languages)). The token is the run of word characters before the cursor.
+  - `'minibuf` serves the `:` and `|` prompts and calls `(proc id input cursor)`, with `input` the whole line and `cursor` counted in characters. The token is the whitespace-delimited argument the cursor is in, unless the answer gives another with `#:span`.
 - **`#:match`**: how items are scored against the token.
   - `'fuzzy` (default) keeps items containing the typed characters in order, not necessarily adjacent.
   - `'string` keeps only items that start with the token, all scored equally. Once something is typed, fuzzy matches from other sources rank above them.
@@ -102,7 +102,7 @@ If the user keeps typing or closes the menu before `git` answers, the request is
 - **`#:token-chars`** (`'buffer` sources only, default `""`): characters added to the token on top of the buffer's `word-chars`. With `#:token-chars "-$"`, `foo-bar` is one token: it is what `prefix` holds and what accepting an item replaces, and typing `-` keeps the menu open. It cannot contain whitespace.
 - **`#:resolve #t`** (`'buffer` sources only, default `#f`): the items come from the buffer's language server, so highlighting one (for its documentation) or accepting one may send `completionItem/resolve` for it. Set it only for a source that forwards that server's items, never for one that builds its own items in a buffer with a server attached.
 - **`#:cancel`** (default `#f`): `(cancel id)` is called when HUME stops waiting for request `id` before its last answer. Use it to stop work started for that request, such as a `spawn-async!` job, with `cancel-async!`.
-  - HUME stops waiting when the user typed on, closed the menu or accepted an item, when the source was called again, or when the source raised an error when HUME called it.
+  - HUME stops waiting when the user typed on, closed the menu or accepted an item, when the source was called again, or when calling the source raised an error.
   - A request answered in full is never cancelled.
 - **Names**: `'buffer` and `'minibuf` sources have separate names. Registering `name` again under the same target replaces the earlier source; the same `name` under the other target is a second, independent source.
 
@@ -121,7 +121,7 @@ Two more options are for a `'minibuf` source registered with `#:match 'delegated
   - Without it, `Tab` inserts what the items' insert texts all start with, when that extends what is typed.
   - A string cannot be empty. It is inserted as given only when the cursor is at the end of the token, since the source did not read the text after the cursor.
   - `#f` inserts nothing, and the first `Tab` only opens the menu.
-  - Name the text, or send `#f`, when the insert texts have a syntax of their own, like quoted shell words, whose shared start is not something to put on the line.
+  - Pass a string, or `#f`, when the insert texts have their own syntax, like quoted shell words, whose shared start is not something to put on the line.
 
 The `items` list can also hold a server's whole `textDocument/completion` response, as [`lsp-request!` or `lsp-request-all!`](../reference/lsp-api.md#requests) delivered it; its items join the others. Any entry that is not a string, a hashmap with a `"label"`, or such a response is an error.
 
@@ -152,7 +152,7 @@ A word has two forms: what is on the line, like `"my dir/no` or `my\ dir/no`, an
   - `dir`: what the shell reads for `typed`, with `~` and variables expanded: the directory to list.
   - `open`: the quote still open at the end of `typed`, or `#f`.
   - `prefix`: what the shell reads from the end of `typed` up to the cursor: the start of the name.
-- **`#:write`**: `(write word name close?)` returns the string that replaces the word: usually `typed` as it is, then `name` written for the quote `open` names. `name` is a program or a directory entry, a directory's ending in `/`.
+- **`#:write`**: `(write word name close?)` returns the string that replaces the word: usually `typed` as it is, then `name` written for the quote `open` names. `name` is a program or a directory entry, and a directory's name ends in `/`.
   - With `close?` true the name is complete, and the result closes any quote it is in, also after a directory.
   - With `close?` false the name is the start of several names and the user keeps typing, so a quote stays open.
 

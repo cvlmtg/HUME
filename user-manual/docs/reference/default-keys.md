@@ -31,7 +31,7 @@ Keys with a ✓ in the **Kitty** column need the kitty keyboard protocol, which 
 | `Ctrl-o` | `jump-backward` |  | Jump list back |
 | `Ctrl-i` | `jump-forward` |  | Jump list forward |
 | `Tab` | `jump-forward` |  | Jump list forward. Under the kitty protocol, `Tab` focuses the next pane instead (see [Pane prefix](#pane-prefix-ctrl-p)) |
-| `Ctrl` + a motion key, e.g. `Ctrl-h/j/k/l/w/b` | the motion's own command, extended | ✓ | One-shot extend of that motion |
+| `Ctrl` + a motion key, e.g. `Ctrl-h/j/k/l/w/b` | the motion's command, extended | ✓ | One-shot extend of that motion |
 
 Keys with their own `Ctrl` binding keep it, and `Ctrl` with a key that is not a motion does nothing.
 
@@ -63,7 +63,7 @@ After `f`/`F`/`t`/`T`, HUME waits for the target character. `Tab` counts as a ta
 | `Ctrl-Shift-x` | `select-line-backward` (extend) | ✓ | Same as `X` but always extends |
 | `S` | `split-selection-on-newlines` |  | Split multi-line selections on newlines |
 | `C` | `copy-selection-on-next-line` |  | Copy each selection one selection-height down (a count adds that many copies, e.g. `3C`) |
-| `_` | `trim-selection-whitespace` |  | Shrink each selection to exclude leading/trailing whitespace (text unchanged); drop selections of only whitespace unless all are, then each becomes a cursor |
+| `_` | `trim-selection-whitespace` |  | Shrink each selection to exclude leading/trailing whitespace (text unchanged) and drop selections of only whitespace. When every selection is only whitespace, each becomes a cursor instead |
 | `,` | `keep-primary-selection` |  | Keep only the primary selection |
 | `Ctrl-,` | `remove-primary-selection` | ✓ | Remove primary, promote next |
 | `(` / `)` | `cycle-primary-backward` / `cycle-primary-forward` |  | Cycle primary backward / forward |
@@ -171,7 +171,7 @@ Macros are stored in registers; see [Macros](../copy-and-paste.md#macros) and [R
 
 ## Goto prefix (`g`)
 
-Press `g` then a second key. Each names a destination: a place in the buffer or, for the structural pairs, the next or previous instance of a kind, selected as a whole:
+Press `g` then a second key. Each key goes to a destination: a place in the buffer or, for the structural pairs, the next or previous instance of a kind, selected as a whole:
 
 | Key | Command | Kitty | Action |
 |-----|---------|:-----:|--------|
@@ -361,7 +361,7 @@ Open it with `s` from Normal mode. As you type, the selections the pattern would
 
 ### Pickers
 
-The default keys of every picker that uses `core:stdlib`'s picker keymap, the file and buffer pickers of [`core:pickers`](../pickers.md) included. Typing filters the list, as [Narrowing the list](../pickers.md#narrowing-the-list) describes. The command picker on `H` and the `:help` picker have no `Ctrl-t`, `Ctrl-v` or `Ctrl-s`.
+The default keys of every picker that uses `core:stdlib`'s picker keymap, including the file and buffer pickers of [`core:pickers`](../pickers.md). Typing filters the list, as [Narrowing the list](../pickers.md#narrowing-the-list) describes. The command picker on `H` and the `:help` picker have no `Ctrl-t`, `Ctrl-v` or `Ctrl-s`.
 
 | Key | Action |
 |-----|--------|
@@ -378,7 +378,7 @@ The default keys of every picker that uses `core:stdlib`'s picker keymap, the fi
 | `Ctrl-s` | Open the selected item in a stacked split |
 | `Esc` | Close without opening anything |
 
-A key that opens an item acts on the list for what you typed: pressed while that list is still loading, it waits for it, and so do the keys pressed after it. `Ctrl-c` stops the wait.
+A key that opens an item acts on the list for what you typed. If that list is still loading, the key waits for it, and so do the keys pressed after it. `Ctrl-c` stops the wait.
 
 ### Drawer
 

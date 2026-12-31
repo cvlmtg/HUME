@@ -6,9 +6,9 @@ ground: it returns a full range like a text object, but it is navigational
 like a motion, counting, crossing line boundaries, and stopping at buffer
 edges.
 
-When no word exists in that direction, the iteration stops early and the
-current selection is preserved, a true no-op. A plain motion always produces
-*some* new position; it can never produce a no-op this way.
+When no word exists in the direction of travel, the iteration stops early and
+the current selection is preserved, a true no-op. A plain motion always
+produces *some* new position; it can never produce a no-op this way.
 
 Everything below assumes a fixed notion of "word", but that notion is
 configurable per buffer; see
@@ -61,13 +61,13 @@ itself.
 
 ## Mid-word behaviour of `b`
 
-Looking backward from the middle of a word, a raw "find previous word start"
-call would return the start of the *current* word, not the previous one.
-`b` wants to land on the word *before* the cursor, whether the cursor is
+Looking backward from the middle of a word, a plain "find the previous word
+start" search would return the start of the *current* word, not the previous
+one. `b` wants to land on the word *before* the cursor, whether the cursor is
 between words or inside one.
 
-The fix is a detection step: after finding the current word's boundaries,
-check whether the cursor falls inside them. If it does, take one more
+So `b` adds a detection step. After finding the current word's boundaries, it
+checks whether the cursor falls inside them, and if so takes one more
 backward step to land on the previous word. The visible guarantee: `b`
 always selects a *different* word, never the one you are already on.
 
@@ -109,14 +109,13 @@ extending with `w` grows to `bar baz` and never back over `foo`. A cursor
 still grows to its whole word.
 
 The whitespace rule carries into extend mode too: growing extends through
-the target word's own whitespace, and shrinking back toward the anchor never
-cuts into the anchor word's own whitespace.
+the target word's whitespace, and shrinking back toward the anchor never
+cuts into the anchor word's whitespace.
 
 ## Counts fold into one pass
 
-A count prefix (`3w`, `2b`) is folded per selection into the word-select
-framework rather than re-running the command `count` times from scratch.
-Each selection walks `count` words in one pass. In move mode `3w` jumps
+With a count prefix (`3w`, `2b`), each selection walks that many words in one
+pass, instead of the command running once per count. In move mode `3w` jumps
 three words and selects the third, and `d` then deletes it. In extend mode
 `3w` grows the selection across all three words, so `d` removes them in one
 edit.

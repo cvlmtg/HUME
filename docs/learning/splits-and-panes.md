@@ -17,7 +17,7 @@ and the scroll offset belong to the pane you are looking through.
 
 Each pane owns:
 
-- **Selections**: the pane's own cursors. Two panes on the same buffer have
+- **Selections**: the pane's cursors. Two panes on the same buffer have
   independent selections, and moving the cursor in one never moves it in the
   other. The pane also keeps the history of the selections it built, which
   `mu` steps back through.
@@ -29,15 +29,14 @@ Each pane owns:
   buffer restores the scroll position it had there instead of jumping to the
   top.
 - **Wrap-mode override**: whether and how long lines soft-wrap normally comes
-  from the buffer's own setting, or the editor-wide default. A pane can pin
-  its own wrap style instead, so one pane can show a file wrapped while
-  another, split from it, shows it unwrapped. Like the scroll position, the
-  override is remembered per buffer: pinning one buffer's wrap style does not
-  change how the pane shows another, and switching back restores it.
+  from the buffer's setting, or the editor-wide default. A pane can pin a
+  wrap style instead, so one pane can show a file wrapped while another,
+  split from it, shows it unwrapped. Like the scroll position, the override
+  is remembered per buffer: pinning one buffer's wrap style does not change
+  how the pane shows another, and switching back restores it.
 
-The buffer keeps the text, the undo history and its own settings (its
-default wrap style among them), and nothing about how any pane is looking at
-it.
+The buffer keeps the text, the undo history and its settings (its default
+wrap style among them), and nothing about how any pane is looking at it.
 
 ## Keeping panes in sync
 
@@ -100,8 +99,8 @@ temporary needs to appear:
 Splitting the focused pane creates a new pane next to it, vertically
 (side by side) or horizontally (stacked), showing the same buffer. The new
 pane starts from the source pane's view: its selections and their history,
-closed folds, scroll position, jump history and any wrap-mode override. From there the two diverge as you
-work in each.
+closed folds, scroll position, jump history and any wrap-mode override. From
+there the two diverge as you work in each.
 
 A row nobody has resized stays even: every split there resizes its panes
 back to equal sizes, so splitting a third time gives three equal thirds

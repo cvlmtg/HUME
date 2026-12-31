@@ -69,7 +69,7 @@ rather than send a request nobody answers.
 
 For a file the editor has open, the server never reads the disk: the
 editor's copy is the source of truth, and the editor reports every change.
-(The rest of the project the server still reads from disk while indexing.)
+(The server still reads the rest of the project from disk while indexing.)
 
 `textDocument/didOpen` sends the full text once. After that,
 `textDocument/didChange` follows the sync form the server asked for during
@@ -121,8 +121,8 @@ needed, because every position is resolved before anything is applied.
 
 A server describes a file that may not end with a newline, while a HUME
 buffer always does. An edit that would drop the final newline keeps it under
-the rule every other edit follows: text inserted at the end gets a newline of
-its own, and when nothing is inserted there, deletions stop before the
+the rule every other edit follows: text inserted at the end is given a final
+newline, and when nothing is inserted there, deletions stop before the
 structural newline. See [Buffer Invariants](buffer-invariants.md).
 
 A rename that touches several files follows the same idea at a larger scale:
@@ -194,7 +194,7 @@ plugin lacks.
 A server is registered by hand or through the bundled install catalog
 (`:lsp-install`), and registering it only says how to start it. Each language
 has a list of the servers it uses, and a buffer attaches to every server on
-its language's list.
+that list.
 
 HUME runs one instance per server and workspace root. It finds the root by
 walking up from the file to the nearest directory holding a marker the
@@ -256,7 +256,7 @@ goto opens shows the positions the server gave, and edits can make them
 wrong. When an edit in a listed file could move a listed line (it changes the
 line count, touches a listed line, or adds or removes lines above one), the
 LSP plugin marks the list stale and, once typing pauses, asks the server
-again. The request's own position was tracked through the edits, so the new
+again. The request's position was tracked through the edits, so the new
 question is about the symbol where it is now.
 
 An open completion menu, by contrast, needs no new request: it stays open

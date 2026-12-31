@@ -6,8 +6,8 @@ each hunk carrying its changed-word spans.
 
 Signs and inline rendering share each refresh's hunk set and one fetch/diff pipeline: the
 ref fetch, line diff, debounce, ref-cache invalidation and the reconcile step that skips
-no-op repaints. They differ only in the decorations they build: a `set-signs!`
-call, versus virtual lines, word spans and a line tint.
+no-op repaints. They differ only in the decorations they build. Signs are one `set-signs!`
+call, and inline rendering is virtual lines, word spans and a line tint.
 
 ## File layout
 
@@ -22,9 +22,10 @@ call, versus virtual lines, word spans and a line tint.
 
 ## State (`state.scm`)
 
-One box holding a hashmap keyed by `(pane-buffer buffer)`, the shape under the core plugins index's
-[Per-buffer state](../../README.md#per-buffer-state). Each entry is a `git-diff/entry` record,
-built by `fresh-entry` and changed in place through its setters. Its fields:
+One box holding a hashmap keyed by `(pane-buffer buffer)`, the shape the core plugins index
+describes under [Per-buffer state](../../README.md#per-buffer-state). Each entry is a
+`git-diff/entry` record, built by `fresh-entry` and changed in place through its setters.
+Its fields:
 
 | Field | Holds |
 |---|---|
@@ -60,13 +61,12 @@ creates the buffer's entry with the `'signs`/`'inline` config defaults when it h
 - A buffer whose `on-buffer-open` never fired, because an activation list overrode the
   manifest's `#:events` with a `#:commands`-only list, is tracked at its first enter,
   edit, save or command, with the same flags a buffer opened later gets.
-- A toggle that is what creates the entry turns its own rendering on rather than flipping
-  the default, since nothing was drawn for the buffer before.
+- When a toggle creates the entry, it turns its rendering on instead of flipping the
+  default, since nothing was drawn for the buffer before.
 
-So a missing entry means the buffer closed. `entry-set!` raises on one, and `entry-get`
-reads `#f` from one. The paths that can run after a close test `entry-get` first:
-`refresh!` and `refresh-branch!` when a debounce timer fires, and `spawn-job!`'s callback
-through the slot it owns (see [Closed buffers](pipeline.md#closed-buffers)).
+So a missing entry means the buffer closed. `entry-set!` raises on a missing entry, and
+`entry-get` returns `#f`, which the paths that can run after a close test first (see
+[Closed buffers](pipeline.md#closed-buffers)).
 
 ### Job slots
 
@@ -75,17 +75,18 @@ slot's current job first. The result callback runs only while its job still owns
 so a result queued before a cancel or a replacement, or arriving after the buffer closed,
 is dropped. `cancel-job!` cancels a slot's job without firing its callback.
 
-`diff.scm` and `branch.scm` both go through these two, differing only in the key.
+`diff.scm` and `branch.scm` both go through these two functions and differ only in the key.
 `remove-buffer!` cancels every job in `jobs` before it drops the entry.
 
 ## Folder trust
 
-`git` runs programs a repository's own configuration names (checkout filters, a file
+`git` runs programs that a repository's configuration names (checkout filters, a file
 system monitor), so opening a file must not start it in a folder the user has not trusted.
-HUME refuses the program there itself and logs the refusal; the plugin asks first so that a
-file in an untrusted folder shows no diff instead of a refusal on every refresh.
+HUME refuses the program there and logs the refusal. The plugin asks first, so that a file
+in an untrusted folder shows no diff instead of a refusal on every refresh.
+
 `lib/trust.scm`'s `git-allowed?` asks `(trust-folder? …)` about the file's directory,
-which also answers for the repository around it, and every `git` call waits for it:
+which also answers for the repository around it. Every `git` call waits for the answer:
 
 - the diff fetch and the branch fetch go through `ensure-trust!`, which also calls
   `trust-ask!`, so the user is told where git would have run and nowhere else. The
@@ -94,11 +95,12 @@ which also answers for the repository around it, and every `git` call waits for 
 - ref completion answers `'()`;
 - a toggle turns its rendering on, and warns that nothing shows until `:trust`.
 
-A trusted folder is not enough. While a file in an untrusted folder is in view HUME
-refuses every program, one for a trusted buffer too, and a hook runs for such a buffer
-then: `on-focus-gained` refetches every pane, a save of all buffers reaches each one.
-`git-runs?` asks `(trust-program? …)`, which answers for the folder and for the code
-running as a program start would, and the plugin tries nothing while it is `#f`:
+A trusted folder is not enough. While a file in an untrusted folder is in view, HUME
+refuses every program, even for a buffer in a trusted folder. Hooks still run for such a
+buffer in the meantime: `on-focus-gained` refetches every pane, and a save of all buffers
+reaches each of them. `git-runs?` asks `(trust-program? …)`, which answers for the folder
+and for the running code as a program start would. While it answers `#f` the plugin tries
+nothing:
 
 - `ensure-trust!` answers `#f`, without `trust-ask!`, so neither fetch starts and
   `ref-text` stays as it is;
@@ -106,16 +108,16 @@ running as a program start would, and the plugin tries nothing while it is `#f`:
   against it. The next unrestricted refresh, at the buffer's next enter, refetches;
 - ref completion answers `'()`.
 
-`on-trust-changed` runs `apply-trust!` on every tracked buffer. It schedules a refresh
-where git may run, and elsewhere cancels both jobs and clears the signs, the inline diff and
-the branch text.
+`on-trust-changed` runs `apply-trust!` on every tracked buffer. Where git may run it
+schedules a refresh. Elsewhere it cancels both jobs and clears the signs, the inline diff
+and the branch text.
 
 ## Ref handling
 
 ### Per-buffer ref
 
-Both commands share one per-buffer `ref` override. `buffer-ref` (`state.scm`) resolves
-it: the per-buffer override when set, else the config `'ref` default. A refresh resolves it
+Both commands share one per-buffer `ref` override. `buffer-ref` (`state.scm`) resolves the
+ref to the override when set, else to the config `'ref` default. A refresh resolves it
 when it runs, not when a hook scheduled it. The shared body `run-toggle!` handles both
 commands:
 
@@ -133,9 +135,10 @@ survives a later bare toggle off and on, and does not reset to the config defaul
 
 `git-diff:refs` is the completion source both commands complete their ref argument
 against. It is a minibuffer-target source, so its callback gets `id`/`input`/`cursor` and no
-pane. It reads `(focused-pane)`: the pane that opened the `:` command line, and the one
-the typed command receives as its leading pane on Enter. The completion universe is every
-local branch, tag and remote-tracking ref the focused buffer's repo knows (`git
-for-each-ref`, spawned async in the buffer's directory, the same shape as `branch.scm`'s
-branch fetch). It answers `'()` when there is no path, the directory is not a repo, or git
-fails.
+pane. It reads `(focused-pane)` instead, which is the pane that opened the `:` command
+line and the one the typed command receives as its leading pane on Enter.
+
+The source offers every local branch, tag and remote-tracking ref the focused buffer's
+repo knows (`git for-each-ref`, spawned async in the buffer's directory, the same shape as
+`branch.scm`'s branch fetch). It answers `'()` when there is no path, the directory is not
+a repo, or git fails.

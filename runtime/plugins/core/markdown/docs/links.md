@@ -19,36 +19,48 @@ folder (`path-join` keeps an absolute path as it is). A `pasted` starting with `
 heading, not a path, so pasting a tag over text makes no link. A buffer without a file
 links only an absolute path: a relative one would be read from the working directory.
 
-The link stays selected, so a second `p` replaces it with the bare text: smart paste's
+The link stays selected, so a second `p` replaces it with the bare text. Smart paste's
 repeat check compares the selection with the pasted text, and the link differs from it.
 
 ## Destinations
 
-`destinations.scm` writes every destination the plugin produces, splits one into its path,
-the part before the first `#`, and its fragment, the part after, and reads a path from the
-buffer's file's folder, the way a renderer does. An absolute path is read as it is, in a
-buffer without a file too, where a relative path names nothing. A path is read as given,
-so a caller decoding one splits it first and a `%23` in it stays part of a file's name. A
-destination is written bare when CommonMark reads it bare: not empty, no whitespace, not
-starting with `<`, and parentheses paired. Otherwise it goes between `<` and `>`, which
-hold anything but a line break, `<` or `>`; a text holding one of those gets no
-destination, being too rare a name to escape. A destination written or completed is never
-backslash-escaped; one followed is read with its escapes, as [Following
-links](#following-links) describes.
+`destinations.scm` does three things with a destination:
+
+- **Splits** it into its path, the part before the first `#`, and its fragment, the part
+  after.
+- **Reads** a path from the buffer's file's folder, the way a renderer does. An absolute
+  path is read as it is, in a buffer without a file too, where a relative path names
+  nothing. A path is read as given, so a caller that decodes a destination splits it
+  first, and a `%23` in a path stays part of a file's name.
+- **Writes** every destination the plugin produces. A destination is written bare when
+  CommonMark reads it bare: not empty, no whitespace, not starting with `<`, and
+  parentheses paired. Otherwise it goes between `<` and `>`, which hold anything but a
+  line break, `<` or `>`. A text holding one of those gets no destination, being too rare
+  a name to escape.
+
+A destination written or completed is never backslash-escaped. A followed destination is
+read with its escapes, as [Following links](#following-links) describes.
 
 ## Link paths
 
 The `markdown:paths` source finds the last `](` before the cursor on its line. What
-follows is the destination typed so far: after a `<`, the angle form, holding no `<` or
-`>`; otherwise the bare form, holding no whitespace and no unpaired `)`, which would end
-the link. The source answers an empty list, leaving the menu to the other sources, for a
-relative destination in a buffer without a file, outside both forms, and for a destination starting with `/` (joined
-to the buffer's folder it would name the filesystem root) or holding `#` (a fragment names
-no file).
+follows is the destination typed so far, in one of two forms:
 
-The typed destination splits at its last `/`. The part before it names a folder relative
-to the buffer's file, which `path-entries` lists, or lists its hidden entries when the
-part after the `/` starts with `.`. Each item:
+- the angle form after a `<`, holding no `<` or `>`;
+- the bare form otherwise, holding no whitespace and no unpaired `)`, which would end the
+  link.
+
+The source answers an empty list, leaving the menu to the other sources:
+
+- outside both forms;
+- for a relative destination in a buffer without a file;
+- for a destination starting with `/`, which joined to the buffer's folder would name the
+  filesystem root;
+- for a destination holding `#`, since a fragment names no file.
+
+The typed destination splits at its last `/`. The part before it is a folder relative to
+the buffer's file. `path-entries` lists that folder, or its hidden entries when the part
+after the `/` starts with `.`. Each item:
 
 - is a `textEdit` from the destination's start, matched as its path, since a space or a
   parenthesis in the destination would end the menu's token early;
@@ -77,36 +89,48 @@ keystroke:
 
 ## Following links
 
-`markdown/follow-link` follows the innermost link holding the primary cursor's head. It
-follows an `inline_link`, `image`, `uri_autolink` or `email_autolink` itself, the last as a
-`mailto:` URL. On a reference link (`full_reference_link`, `collapsed_reference_link` or
-`shortcut_link`) it runs `lsp/goto-definition`, what `g d` runs without this plugin: the
-server resolves the label against every file. The grammar has no wiki link node and reads
-`[[b]]` as a shortcut link `[b]` between two brackets, so a reference link wrapped in one
-more pair of brackets also covers them, and a wiki link takes the same path. The grammar
-also reads any bracketed text as a shortcut link, so that text asks the server too.
+`markdown/follow-link` follows the innermost link holding the primary cursor's head:
+
+- It follows an `inline_link`, `image`, `uri_autolink` or `email_autolink` itself, the last
+  as a `mailto:` URL.
+- On a reference link (`full_reference_link`, `collapsed_reference_link` or
+  `shortcut_link`) it runs `lsp/goto-definition`, which is what `g d` runs without this
+  plugin. The server resolves the label against every file.
+
+The grammar has no wiki link node and reads `[[b]]` as a shortcut link `[b]` between two
+brackets. So a reference link wrapped in one more pair of brackets also covers them, and a
+wiki link takes the same path. The grammar also reads any bracketed text as a shortcut
+link, so that text asks the server too.
+
 Anywhere else, or without the `markdown.inline` grammar, the command does nothing and
-returns `#f`, as it does on a reference link when `lsp/goto-definition` does not exist, so
-a binding can try another command after it.
+returns `#f`, so a binding can try another command after it. It does the same on a
+reference link when `lsp/goto-definition` does not exist.
 
-An `inline_link` and an `image` go by their destination, its `<` `>` dropped, a
-`uri_autolink` by its text. Each reads as the preview shows it: the conceals `inline.scm`
-makes for its `markdown.inline` captures applied, so an autolink loses its `<` `>`, and a
-destination its escapes and the entities and numeric references `entities.scm` knows. An
-unknown entity stays as written. A `\#` or `&#35;` then splits like a `#`, as in a
-renderer. The destination is then a URL when the part before its
-first `:` is a scheme as CommonMark defines one for autolinks: a letter, then 1 to 31
-letters, digits, `+`, `.` or `-`, so a drive letter is not one. It is a fragment when it
-starts with `#`, else a path read as [Destinations](#destinations) describes. The paste's
-URL pattern is narrower: it also needs `://`. The path and the fragment are percent-decoded
-apart, after the split at the first `#`, so `%20` names a space. A `%` without two hex
-digits stays as written, and an escape that decodes to malformed UTF-8 raises.
+An `inline_link` and an `image` go by their destination, its `<` `>` dropped, and a
+`uri_autolink` by its text. Each reads as the preview shows it, with the conceals
+`inline.scm` makes for its `markdown.inline` captures applied. So an autolink loses its
+`<` `>`, and a destination loses its escapes and the entities and numeric references
+`entities.scm` knows. An unknown entity stays as written. A `\#` or `&#35;` then splits
+like a `#`, as in a renderer.
 
-A URL, and an image's path, open through `stdlib/open-externally!`, whose system opener
-runs a program it is handed, a `file:` URL, an `.exe` or a `.command` file alike. So only
-the `http`, `https` and `mailto` schemes reach it and any other raises, and only an image's
-path ending in a raster or SVG image extension does. A path must name an existing file,
-which opens through `open-buffer!` and `goto-location!`, an image's other paths included.
+The destination is then one of three things:
+
+- a URL, when the part before its first `:` is a scheme as CommonMark defines one for
+  autolinks: a letter, then 1 to 31 letters, digits, `+`, `.` or `-`, so a drive letter is
+  not a scheme. The paste's URL pattern is narrower, since it also needs `://`;
+- a fragment, when it starts with `#`;
+- else a path, read as [Destinations](#destinations) describes.
+
+The path and the fragment are percent-decoded apart, after the split at the first `#`, so
+`%20` names a space. A `%` without two hex digits stays as written, and an escape that
+decodes to malformed UTF-8 raises.
+
+A URL, and an image's path, open through `stdlib/open-externally!`. Its system opener runs
+a program it is handed, whether a `file:` URL, an `.exe` or a `.command` file. So only the
+`http`, `https` and `mailto` schemes reach it, and any other scheme raises. Of an image's
+paths, only those ending in a raster or SVG image extension reach it. A path must name an
+existing file, which opens through `open-buffer!` and `goto-location!`, an image's other
+paths included.
 
 A fragment names the first heading whose name equals it, ignoring case. The headings come
 from the file's syntax tree: ATX headings, their closing `#`s dropped, and setext headings,
@@ -121,13 +145,15 @@ An empty fragment, a bare `#`, names the file's start, as in a browser.
 A file just opened has no tree until its first parse lands, and no language until the
 command that opened it returns. No query tells a parse still to come from a file without
 the heading, so a heading not found in a file whose language is `""` or `markdown` is
-waited for, unless the file's last `on-syntax-changed` came at its current generation: its
-tree is then current, and the miss warns at once. The pane shows the file's start, and the
-file's next `on-syntax-changed` moves it to the heading, or warns that no heading matches.
-It moves only while the pane still shows the file, its text is unchanged and its primary
-cursor is still at the start, so a move or an edit made before the parse lands keeps its
-place. The second move records a second jump, so `Ctrl-o` stops at the file's start on its
-way back. One follow waits at a time, and the next follow drops it.
+waited for. The exception is a file whose last `on-syntax-changed` came at its current
+generation: its tree is current, and the miss warns at once.
+
+While the follow waits, the pane shows the file's start. The file's next
+`on-syntax-changed` moves it to the heading, or warns that no heading matches. It moves
+only while the pane still shows the file, its text is unchanged and its primary cursor is
+still at the start, so a move or an edit made before the parse lands keeps its place. The
+second move records a second jump, so `Ctrl-o` stops at the file's start on its way back.
+One follow waits at a time, and the next follow drops it.
 
 A wait that no parse ends within a second warns that no heading matches and goes on
 waiting, so a parse that lands later still moves to the heading. That covers a file that

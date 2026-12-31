@@ -7,7 +7,7 @@ read, though, and several of the things it does on a file's behalf end up
 running code the file's folder supplies:
 
 - a language server runs its project's build scripts;
-- `git` runs the programs a repository's own configuration names;
+- `git` runs the programs listed in a repository's configuration;
 - a plugin takes a piece of the text, a link for example, and hands it to
   another program.
 
@@ -78,11 +78,11 @@ gets answered without thought.
 
 **A shared folder is trusted only until HUME quits.** Where other users
 can write, as in a system temp directory, someone else could later put a
-folder of their own at the same path. That is any folder on the way to
-the trusted one that its group or every user can write to, or that
-belongs to another user: whoever can write to a folder can move what is
-in it aside. A saved answer would then cover
-content the user never saw, so the answer is kept in memory only.
+different folder at the same path, because whoever can write to a folder
+can move what is in it aside. A saved answer would then cover content the
+user never saw, so the answer is kept in memory only. A folder is shared
+when any folder on the way to it can be written by its group or by every
+user, or belongs to another user.
 
 **Trust stops at a repository.** A repository is one author's code, and a
 folder of repositories is many authors'. Trusting `~/dev` to cover every
@@ -97,12 +97,12 @@ folder above it hold all the user has, downloads included. Trusting one
 is refused, and the user trusts the folders inside it instead.
 
 **A plain folder is trusted whole.** Apart from the repositories below
-it, there is no way to trust a folder and exclude one inside it.
-Untrusting an inner folder is an error that names the outer one.
+it, there is no way to trust a folder and exclude a folder inside it.
+Untrusting an inner folder is an error that points to the outer folder.
 
 **Only a typed command grants trust.** The editor never asks with a
 yes-or-no key at a prompt. A key meant for the buffer, typed a moment too
-early or replayed by a macro, could then trust a folder. A warning names
+early or replayed by a macro, could then trust a folder. A warning shows
 the folder and the command, and the user types it.
 
 ### The project around a file
@@ -110,12 +110,13 @@ the folder and the command, and the user types it.
 Two refinements decide which folder a question is really about.
 
 The folder proposed to the user is the git repository the file is in, so
-that servers and git share one answer. And code may run from a folder only
-when both that folder and the repository around it are trusted, because
-the repository's configuration applies to every folder inside it. One
-exception: a repository that holds the user's home directory (dotfiles
-kept in git) is not proposed, since trusting it would trust everything
-the user has.
+that servers and git share one answer. The exception is a repository that
+holds the user's home directory (dotfiles kept in git). It is not
+proposed, since trusting it would trust everything the user has.
+
+Code may run from a folder only when both that folder and the repository
+around it are trusted, because the repository's configuration applies to
+every folder inside it.
 
 HUME's own folders always count as trusted: its configuration, data and
 runtime directories hold the code it runs anyway.
@@ -147,18 +148,18 @@ value, and starting a program or changing a file is something only that
 value can do. An operation that skips the check has nothing to call: it
 does not compile.
 
-A script can also ask the editor for one of its own commands, and two of
-them save a file or run a shell command. Such a command runs for whoever
-asked: the user, who pressed a key, or a script, with whatever restricts
-it. So every command is dispatched with *who asked*, and that goes with it
-through everything it leaves for later, a prompt to answer or a change to
-repeat. The command gets its value from who asked, not from where it
-happens to run, which is why a restricted script cannot save a buffer by
-asking the editor to press the key for it.
+A script can also ask the editor to run one of the editor's commands, and
+two of them save a file or run a shell command. Such a command runs for
+whoever asked: the user, who pressed a key, or a script, with whatever
+restricts it. So every command is dispatched with *who asked*, and that
+stays with everything the command leaves for later, such as a prompt to
+answer or a change to repeat. The command gets its value from who asked,
+not from where it happens to run, which is why a restricted script cannot
+save a buffer by asking the editor to press the key for it.
 
-The same gate covers the Scheme language's own file procedures, not just
-HUME's. The interpreter asks its host before it opens a file for writing
-or deletes one, so there is no standard procedure that goes around it.
+The same gate covers the Scheme language's standard file procedures, not
+only HUME's. The interpreter asks its host before it opens a file for
+writing or deletes one, so no standard procedure goes around it.
 
 ## What restricts a run
 
@@ -194,12 +195,15 @@ procedure, which the editor cannot do. "The file in view" is the
 approximation: the text a command is most likely reading is the text in
 front of the user, or the text of the file its event is about.
 
-The approximation has known gaps. Text copied out of an untrusted file
-and kept in a variable can be used by a later run while a trusted file is
-in view, and nothing notices. With several panes open only the focused
-one counts, so a command that goes through every pane reads an untrusted
-file in another pane unrestricted. A plugin that passes file text to a program
-still has to check that text itself.
+The approximation has known gaps:
+
+- Text copied out of an untrusted file and kept in a variable can be used
+  by a later run while a trusted file is in view, and nothing notices.
+- With several panes open only the focused pane counts, so a command that
+  goes through every pane reads an untrusted file in another pane
+  unrestricted.
+
+A plugin that passes file text to a program still has to check that text.
 
 ### Setup code is exempt
 
@@ -245,9 +249,9 @@ Two kinds of callback are told apart:
   to a prompt) belongs to the run that scheduled it and inherits that
   run's restriction.
 - **A standing registration** (a hook, a completion source) belongs to no
-  single run. Only setup code makes one, and setup code is never
-  restricted, so it carries no mark: it is judged afresh each time it is
-  called, by what is in view then.
+  single run. Only setup code registers one, and setup code is never
+  restricted, so the registration carries no mark. It is judged afresh
+  each time it is called, by what is in view then.
 
 The mark only ever adds a restriction. Work scheduled while a trusted
 file was in view is still restricted if an untrusted one is in view when
@@ -263,10 +267,11 @@ A refused operation raises an error in the script, and a script can catch
 an error. If that were all, a plugin could swallow the refusal and the
 user would see a feature do nothing, with no reason given.
 
-So the editor records the log line itself as it refuses: which plugin,
-which operation, which folder, and the command that grants trust. Each distinct line is logged once, so a hook that is refused
-on every keystroke does not flood the log, and the set is cleared when the
-user changes what they trust.
+So the editor writes the log line as it refuses: which plugin, which
+operation, which folder, and the command that grants trust. Each distinct
+line is logged once, so a hook that is refused on every keystroke does not
+flood the log, and the set is cleared when the user changes what they
+trust.
 
 There is no marker in the statusline and no prompt per folder. The first
 warning says what to type, and the log keeps it.
@@ -285,8 +290,8 @@ fn start_server(server, root: TrustedRoot) { … }
 ```
 
 Code that wants to start a server at an unchecked path does not compile.
-Both the workspace root and the file's own folder must be trusted, since
-the two can differ.
+Both the workspace root and the file's folder must be trusted, since the
+two can differ.
 
 When the check fails, the buffer is recorded as waiting for an answer
 about that folder. When the user trusts or untrusts something, the editor
@@ -300,4 +305,4 @@ Folder trust is not a sandbox. It keeps a file's content from steering a
 well-meaning plugin, and it does not contain a plugin written to do harm:
 such a plugin can do its damage in setup code, where nothing is
 restricted. Installing a plugin is still a decision to run its author's
-code with the user's own powers.
+code with the user's powers.

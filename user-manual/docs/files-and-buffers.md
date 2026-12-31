@@ -16,7 +16,7 @@ Open a file with `:edit <path>`, or `:e <path>` for short; `Tab` completes file 
 
 Append a line, or a line and column, to jump straight there: `:e file.txt:42` or `:e file.txt:42:5`. Both numbers are 1-based, as in a `file:line:col` diagnostic from a compiler, linter or `grep`, so you can paste one straight after `:e`.
 
-A path that exists as typed, on disk or already open, always wins over splitting: a file named `notes:2024` still opens as itself.
+A path that exists as typed, on disk or already open, always wins over splitting, so a file named `notes:2024` still opens as that file.
 
 ### New files
 
@@ -32,13 +32,17 @@ If something else creates a file at that path before you save, `:w` refuses to o
 - `:write-quit` (`:wq`) saves, then closes as [`:quit`](#quitting) does.
 - `:write!` saves even over a file that changed on disk since you last read or saved it, and retries with a permission change when the system refuses the first attempt.
 
-To save from a key, bind the editor commands `buffer-write` and `buffer-write-all` in `init.scm`. A save made while you are in Insert mode ends the undo step there: `u` first undoes what you typed after the save, then what you typed before it. [Quitting and saving](reference/command-mode.md#quitting-and-saving) lists every form. A `[+]` in the statusline means the buffer has unsaved changes. CRLF line endings are preserved on save (see [Persistence and safety](#persistence-and-safety)).
+To save from a key, bind the editor commands `buffer-write` and `buffer-write-all` in `init.scm`. [Quitting and saving](reference/command-mode.md#quitting-and-saving) lists every form.
+
+A `[+]` in the statusline means the buffer has unsaved changes. CRLF line endings are preserved on save (see [Persistence and safety](#persistence-and-safety)).
+
+A save made while you are in Insert mode ends the undo step there, so `u` first undoes what you typed after the save, then what you typed before it.
 
 HUME has one working directory, which `:print-working-directory` (`:pwd`) shows and `:change-directory` (`:cd`) changes. Relative paths in commands resolve against it, which isn't necessarily the shell's.
 
 ## The buffer list
 
-A **buffer** is an open file (or scratch text). HUME can have several buffers open at once, and these commands move between them:
+Several buffers, each an open file or scratch text, can be open at once. These commands move between them:
 
 - `:list-buffers` (`:ls`) lists them; see below.
 - `:buffer <name>` (`:b`) switches to a buffer by its name, the start of its file name, its full path or its number in the list. When two open files share a name, `Tab` completion shows their parent directories to tell them apart.
@@ -81,13 +85,15 @@ From the keyboard, panes use the `Ctrl-p` prefix: press `Ctrl-p`, then a second 
 
 A divider is drawn between panes (the `pane-dividers` option, on by default), and panes without focus are dimmed.
 
-HUME refuses to split, with a message, when a pane would end up too small. Until you resize one of them, panes sharing a split axis stay the same size. Three `:vsplit`s in a row give three equal columns, not one half and two quarters, and closing a pane shares its space equally among the rest.
+HUME refuses to split, with a message, when a pane would end up too small.
+
+Until you resize one of them, panes sharing a split axis stay the same size. Three `:vsplit`s in a row give three equal columns, not one half and two quarters, and closing a pane shares its space equally among the rest.
 
 ### Resizing
 
 `Ctrl-p >` and `Ctrl-p <` widen and narrow the focused pane, and `Ctrl-p +` and `Ctrl-p -` make it taller and shorter. Each step is one column or row, or a count typed first (`5 Ctrl-p >`).
 
-The space comes from the next pane in the innermost row or column the focused pane belongs to, or from the one before when it is the last there. Panes further out keep their size. No pane shrinks below its minimum size. With three panes side by side, widening the first narrows the second, and widening the third narrows the second too. A pane above or below that row keeps its size.
+The space comes from the next pane in the innermost row or column the focused pane belongs to, or from the one before when it is the last there. Panes further out keep their size. No pane shrinks below its minimum size. For example, with three panes side by side, widening the first narrows the second, and widening the third narrows the second too. A pane above or below that row keeps its size.
 
 With `pane-dividers` on, you can also drag the divider between two panes.
 
@@ -95,7 +101,9 @@ Once a row or column has been resized, a split there halves the focused pane and
 
 ### Zooming
 
-`Ctrl-p z` zooms: the focused pane fills the tab and the other panes are hidden. `Ctrl-p z` again brings the split back as it was. Moving focus to another pane, splitting, closing, rotating, resizing or evening out the panes shows the split first. Each tab keeps its own zoom, the statusline shows `⤢` while the tab is zoomed, and a saved session reopens with its panes unzoomed.
+`Ctrl-p z` zooms: the focused pane fills the tab and the other panes are hidden. `Ctrl-p z` again brings the split back as it was. Moving focus to another pane, splitting, closing, rotating, resizing or evening out the panes shows the split first.
+
+Each tab keeps its own zoom, and the statusline shows `⤢` while the tab is zoomed. A saved session reopens with its panes unzoomed.
 
 ### Wrapping per pane
 
@@ -126,7 +134,7 @@ Closing a tab, with `:tabclose` or with `:quit` on its last pane, leaves its buf
 
 A read-only view such as `[messages]`, and a scratch buffer you haven't edited, are the exception. There `:quit` takes the pane back to the file or unsaved buffer it showed before, and keeps the pane and tab open. The view or scratch buffer closes once no pane shows it. When the pane showed no file or unsaved buffer before, `:quit` closes as in the list above.
 
-Unsaved changes block closing a buffer or quitting. So does a running shell command (started with `|`) that closing would stop. `:quit!` discards the changes and stops the command. `:quit-all` (`:qa`) quits everything at once, and `:quit-all!` discards every unsaved change. See [Quitting and saving](reference/command-mode.md#quitting-and-saving).
+Unsaved changes block closing a buffer or quitting, and so does a running shell command (started with `|`) that closing would stop. `:quit!` discards the changes and stops the command. `:quit-all` (`:qa`) quits everything at once, and `:quit-all!` discards every unsaved change. See [Quitting and saving](reference/command-mode.md#quitting-and-saving).
 
 ## Scratch buffers
 
@@ -149,7 +157,14 @@ Some commands open read-only views for inspecting the editor's state:
 
 The statusline shows `[RO]` for them, and editing commands are refused with a warning. Otherwise they are regular buffers: you can scroll, search, and close them with `:q` or `:bd`.
 
-Any file or scratch buffer can be made read-only too: `:read-only` (`:ro`) turns it on, and `:read-only` again turns it off. `:set buffer read-only=on` does the same. A read-only buffer refuses every edit and every write: `:w`, `:w!` and `:w <path>` all fail until you turn it off, and `:wa` names it among the buffers it skips. `:e!` still reloads it from disk, and it stays read-only. A buffer can't be made read-only while a shell command started with `|` is running in it. A view such as `[messages]` is always read-only and can't be made writable.
+Any file or scratch buffer can be made read-only too. `:read-only` (`:ro`) turns it on, and `:read-only` again turns it off. `:set buffer read-only=on` does the same.
+
+A read-only buffer refuses every edit and every write:
+
+- `:w`, `:w!` and `:w <path>` all fail until you turn it off, and `:wa` lists it among the buffers it skips.
+- `:e!` still reloads it from disk, and it stays read-only.
+
+A buffer can't be made read-only while a shell command started with `|` is running in it. A view such as `[messages]` is always read-only and can't be made writable.
 
 Files you open are always editable, whatever their permissions on disk. A write you aren't allowed to make fails at `:w` rather than being blocked up front. On macOS and Linux a read-only file in a folder you can write to is still saved, because saving replaces the file.
 
@@ -185,8 +200,8 @@ Either way, `:w` refuses to overwrite a file that changed since you last read or
 
 - **Undo history lasts until HUME exits, unless you save it.** With `undo-persist` on, saving a file saves its undo history too; see [Saved undo history](#saved-undo-history).
 - **Your tabs, splits and the files they show last until HUME exits, unless you save the session.** With `session-persist` on, quitting saves them for the session root, by default the directory HUME started in; see [Saved sessions](#saved-sessions).
-- **No swap or backup files.** HUME writes no swap or backup files while you edit. A save writes to a temporary file and renames it into place, so the file on disk holds either the old content or the new, never a half-written mix.
-- **Unsaved changes survive a crash.** If HUME itself panics, it writes them to disk and offers them back the next time you open the file; see [Crash recovery](#crash-recovery).
+- **No swap or backup files.** HUME writes neither while you edit. A save writes to a temporary file and renames it into place, so the file on disk holds either the old content or the new, never a half-written mix.
+- **Unsaved changes survive a crash.** If HUME panics, it writes them to disk and offers them back the next time you open the file; see [Crash recovery](#crash-recovery).
 - **A background crash doesn't stop HUME.** If a background task crashes (syntax highlighting, a language server connection), HUME keeps running. The crash appears as an error in `:messages` and is printed on the terminal after you quit. The feature that task ran can stop working until you restart.
 - **UTF-8 only.** Invalid bytes are rejected with an error (no lossy fallback). A byte-order mark isn't stripped; it appears as a character at the top of the buffer.
 - **CRLF detected and preserved.** A CRLF file is normalized to LF in the buffer and re-expanded to CRLF on save. To see which a file has, add the `"LineEnding"` element to the [statusline](configuration.md#statusline).
@@ -201,7 +216,7 @@ With `undo-persist` on, every save of a file, and every reload of it from disk, 
 
 - Turn it on everywhere with `(set-option! "undo-persist" #t)` in `init.scm`, or for one buffer with `:set buffer undo-persist=true`. To keep some files out, such as files holding secrets, set it to `false` in a [language script](configuration.md#language-scripts) for their language.
 - Opening a file brings its saved history back whatever `undo-persist` says. Turning the option off stops saving new history but deletes nothing.
-- The history comes back only when the file still holds the text it was saved with. A file changed elsewhere since the save opens with fresh history. So does a file whose history file is damaged, can't be read, or isn't a HUME history file, with a warning.
+- The history comes back only when the file still holds the text it was saved with. A file changed elsewhere since the save opens with fresh history. A file whose history file is damaged, can't be read, or isn't a HUME history file also opens with fresh history, and HUME warns.
 - When two HUME instances save the same file, the last save's history wins.
 
 Saved history lives in HUME's state directory. Set `undo-directory` to keep it elsewhere.
@@ -209,7 +224,7 @@ Saved history lives in HUME's state directory. Set `undo-directory` to keep it e
 - Linux and macOS: `~/.local/state/hume/undo` (or `$XDG_STATE_HOME/hume/undo`).
 - Windows: `%LOCALAPPDATA%\hume\undo`.
 
-Inside it, each file's history sits at the file's own full path with `.undo` added. The history of `/home/me/notes.txt` is `undo/home/me/notes.txt.undo`. On Windows the drive letter comes first, as in `undo/C/Users/me/notes.txt.undo`. A file opened through a symlink shares its history with the file it points to.
+Inside it, each file's history sits at the file's full path with `.undo` added. The history of `/home/me/notes.txt` is `undo/home/me/notes.txt.undo`. On Windows the drive letter comes first, as in `undo/C/Users/me/notes.txt.undo`. A file opened through a symlink shares its history with the file it points to.
 
 Saved history keeps text you deleted, so on Linux and macOS its files and the folders HUME creates for them are readable only by you.
 
@@ -229,8 +244,8 @@ Other open files, scratch buffers, read-only views such as `[messages]`, unsaved
 
 - Turn it on with `(set-option! "session-persist" #t)` in `init.scm`. Turning it off stops both saving and restoring, and deletes nothing.
 - Starting HUME with files, as in `hume notes.txt`, opens just those files and leaves the saved session alone. Quitting that run doesn't save over it.
-- In such a run, `:save-session` makes it a session after all. It saves the session at once, replacing the saved one, and quitting saves it again. In any session, `:save-session` saves it right away.
-- `:cd` doesn't move the session: it stays with the session root, and restoring one leaves you in the directory you started in.
+- `:save-session` saves the session right away. In a run started with files, it replaces the saved session, and quitting then saves it again.
+- `:cd` doesn't move the session. It stays with the session root, and restoring a session leaves you in the directory you started in.
 - To share one session across a project, set `session-root` from `init.scm`. With `core:stdlib` loaded, this keys sessions by git repository, and by the starting directory outside one:
 
   ```scheme
@@ -242,7 +257,7 @@ Other open files, scratch buffers, read-only views such as `[messages]`, unsaved
   Only the value `init.scm` sets decides which session comes back. `:reload-config` runs `init.scm` again, so a root worked out from the current directory, as this one is, follows a `:cd` made before the reload.
 
   A session root that isn't a directory is reported at startup, and nothing is saved to it.
-- HUME saves it however it ends, including when you close the terminal window, but not when HUME itself crashes.
+- HUME saves the session however it ends, including when you close the terminal window, but not when HUME crashes.
 - A file changed since the session was saved comes back in its place in the layout, at its top. A file that has been deleted since is not reopened, and a pane that showed it shows the file you used last among those that are. A damaged session file is ignored, with a warning.
 - A pane that would be too small in the current terminal is left out, with a warning, and its space stays with the pane it was split from.
 - When two HUME instances with the same session root quit, the last one's session wins, wherever under the root each was started.
@@ -252,15 +267,15 @@ Saved sessions live in HUME's state directory. Set `session-directory` to keep t
 - Linux and macOS: `~/.local/state/hume/sessions` (or `$XDG_STATE_HOME/hume/sessions`).
 - Windows: `%LOCALAPPDATA%\hume\sessions`.
 
-Each session sits at its root's own full path with `.session` added, so the session of `/home/me/project` is `sessions/home/me/project.session`. A root reached through a symlink shares its session with the directory it points to.
+Each session sits at its root's full path with `.session` added, so the session of `/home/me/project` is `sessions/home/me/project.session`. A root reached through a symlink shares its session with the directory it points to.
 
-On Linux and macOS its files and the folders HUME creates for them are readable only by you.
+On Linux and macOS, session files and the folders HUME creates for them are readable only by you.
 
 Nothing removes old sessions. To forget one, delete its `.session` file.
 
 ### Trusted folders
 
-Which folders you let run code is saved too, in the `trust` folder of the same state directory. See [Trusted Folders](trusted-folders.md).
+The folders you let run code are saved too, in the `trust` folder of the same state directory. See [Trusted Folders](trusted-folders.md).
 
 ### Crash recovery
 
@@ -269,7 +284,7 @@ If HUME panics, receives a signal such as `SIGTERM` or `SIGHUP`, or loses its te
 Where the dump goes:
 
 - A buffer for `foo.txt` is dumped next to it as `foo.txt.dump`, with its line endings intact.
-- An unsaved scratch buffer, or a file whose folder can't be written to, has nowhere to put a dump beside the file. These go to the `dumps` folder of HUME's data directory as `scratch-<pid>-<n>.dump` (`<file>-<pid>-<n>.dump` for a file). HUME doesn't offer those dumps back: open the file and copy what you need out of it. That folder is:
+- An unsaved scratch buffer, or a file whose folder can't be written to, is dumped to the `dumps` folder of HUME's data directory as `scratch-<pid>-<n>.dump` (`<file>-<pid>-<n>.dump` for a file). HUME doesn't offer those dumps back, so open the dump and copy what you need out of it. That folder is:
   - Linux and macOS: `~/.local/share/hume/dumps` (or `$XDG_DATA_HOME/hume/dumps`).
   - Windows: `%LOCALAPPDATA%\hume\dumps`.
 

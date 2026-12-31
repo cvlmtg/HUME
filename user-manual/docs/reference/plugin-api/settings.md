@@ -29,7 +29,7 @@ How `set-scope-styles!` ranks and fails:
 
 | Call | Effect |
 |------|--------|
-| `log!` | `(log! severity message irritant ...)`{.sig} Report `message` at `severity`, followed by each `irritant` as `write` prints it, so `(log! 'info "saved" path)` shows `saved "/tmp/a.txt"`: in the statusline, in `:messages`, or both (see below) |
+| `log!` | `(log! severity message irritant ...)`{.sig} Report `message` at `severity`, followed by each `irritant` as `write` prints it: `(log! 'info "saved" path)` shows `saved "/tmp/a.txt"`. The message goes to the statusline, to `:messages`, or to both (see below) |
 | `error-text` | `(error-text value)`{.sig} The text HUME reports for a raised value: an error object's message, then its irritants as `write` prints them; any other value as `display` prints it |
 
 `severity` is one of `'trace`, `'info`, `'warning`, `'error`; anything else raises. It decides where the message goes:
@@ -38,7 +38,7 @@ How `set-scope-styles!` ranks and fails:
 - `'warning` and `'error` go to both.
 - `'trace` goes to `:messages` only.
 
-Until the next key, a message in the statusline gives way only to one at least as severe: an `'info` message logged after a warning or an error isn't shown.
+Until the next key, a message in the statusline gives way only to a message at least as severe, so an `'info` message logged after a warning or an error isn't shown.
 
 `:messages` shows only the severities [`messages-min-severity`](../settings.md) admits: warnings and errors by default.
 

@@ -27,10 +27,11 @@ What each element is drawn from and as, and the node shapes the queries rely on.
 | Entity | `entity_reference`, `numeric_character_reference` | Its character, unscoped. Raw for a name not in `entities.scm`, or a reference to a control character, a surrogate, or past the last code point |
 
 An image that is a link's whole text keeps both links, since each text comes in a match
-with its own link. `render.scm` clamps every conceal to the end of its line's text, since
-the setter refuses one covering a line break: a `thematic_break` ends after its line
-break, and a link whose destination runs onto a later line hides only to the end of its
-first line.
+with its own link.
+
+`render.scm` clamps every conceal to the end of its line's text, since the setter refuses
+a conceal that covers a line break. A `thematic_break` ends after its line break, and a
+link whose destination runs onto a later line hides only to the end of its first line.
 
 ## Tables
 
@@ -62,17 +63,22 @@ Checked against the pinned grammar fixtures (`tests/fixtures/grammars`):
   `task_list_marker_unchecked` follows the marker directly, and the space after it belongs
   to the paragraph. A box with nothing after it, as in `- [ ] `, is text, so
   `md-preview/task-box` reads it from the line.
-- **Headings:** `atx_hN_marker` is the `#` run, and at the top level it also takes the
-  line's leading blanks, so the preview's glyph and `G H` start it at its first non-blank
-  (`md-preview/text-col`). The text is an `inline` child, absent for an empty heading,
-  holding any closing `#` run. Every `atx_heading` is the first child of a `section`; a
-  `setext_heading` is a child of the enclosing section. A top-level `setext_hN_underline`
-  takes the line's leading blanks and trailing spaces; one in a quote or list starts at
-  its `=`/`-` run. In a quote or list, each later line of the heading's paragraph has a
-  `block_continuation` inside the `inline`, and the underline line's is a child of the
-  `paragraph`. The heading node starts at the line's start, indentation included, at
-  the top level, and after the container prefix otherwise; `md-preview/heading-text-start`
-  turns that into the first text char.
+- **Headings:**
+  - `atx_hN_marker` is the `#` run, and at the top level it also takes the line's leading
+    blanks, so the preview's glyph and `G H` start it at its first non-blank
+    (`md-preview/text-col`).
+  - The text is an `inline` child, absent for an empty heading, holding any closing `#`
+    run.
+  - Every `atx_heading` is the first child of a `section`, and a `setext_heading` is a
+    child of the enclosing section.
+  - A top-level `setext_hN_underline` takes the line's leading blanks and trailing spaces.
+    In a quote or list it starts at its `=`/`-` run.
+  - In a quote or list, each later line of the heading's paragraph has a
+    `block_continuation` inside the `inline`, and the underline line's is a child of the
+    `paragraph`.
+  - The heading node starts at the line's start, indentation included, at the top level,
+    and after the container prefix otherwise. `md-preview/heading-text-start` turns that
+    into the first text char.
 - **Quotes:** `block_quote_marker` is `> ` or `>`. Later lines carry a
   `block_continuation` holding every marker of the line (`> > `) and a list item's
   indentation. A lazy line has none.

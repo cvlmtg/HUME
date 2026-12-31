@@ -13,20 +13,22 @@ offering the feature, and their locations merge into one list in which rows nami
 same path, line and column appear once (`lsp-locations->merged-places`):
 
 1. A server's error is reported; the others' locations still count.
-2. No location at all logs "No definition found" (or "No references found"). A location
-   HUME cannot jump to is left out and one warning says how many: its URI is not a file,
-   such as `jdt://`, or its line is past the end of the file's open buffer. When that
-   leaves nothing, the warning is the whole report. The drawer's refresh leaves such
-   locations out without a warning while some rows remain, and closes the drawer with the
-   same warning when none do.
+2. No location at all logs "No definition found" (or "No references found").
 3. A single location jumps to it, so two servers agreeing on a definition still jump.
 4. Several locations open the [locations drawer](architecture.md#locations-drawer-locationsscm).
 
+A location HUME cannot jump to is left out, and one warning says how many were. That is a
+location whose URI is not a file, such as `jdt://`, or whose line is past the end of the
+file's open buffer. When nothing else is left, the warning is the whole report. What the
+drawer's refresh does with such a location is under
+[Locations drawer](architecture.md#locations-drawer-locationsscm).
+
 `lsp/references` always opens the drawer, even for one result, because "where is this
-used" expects a list. Its request adds `context.includeDeclaration`. Every jump lands on
-`(focused-pane)`, so it goes where the user is when the response arrives. Goto and the
-drawer's rows jump through `lsp/jump-to!`, which warns when `goto-location!` answers `#f`
-because the line has gone from its file.
+used" expects a list. Its request adds `context.includeDeclaration`.
+
+Every jump lands on `(focused-pane)`, so it goes where the user is when the response
+arrives. Goto and the drawer's rows jump through `lsp/jump-to!`, which warns when
+`goto-location!` answers `#f` because the line has gone from its file.
 
 ## Symbols
 
@@ -43,12 +45,17 @@ label on its separators, which a name or detail may contain. It leaves the text 
 so `#:truncate 'tail` still cuts a long row.
 
 `lsp/document-symbols` asks every server offering `documentSymbolProvider` and shows one
-`picker-show!` over every server's answers. A `DocumentSymbol[]` answer is walked pre-order, a
-symbol's detail being its parent's name and its jump target its `selectionRange`. A
-`SymbolInformation[]` answer jumps to its `location`'s range and uses `containerName` as
-the detail. Every row's target is the pane and the range as a pair, which
-`lsp-range->char-range` turns into the place to jump to only for the row that is accepted,
-in the server's position encoding. No symbol at all logs "No symbols found".
+`picker-show!` over every server's answers. No symbol at all logs "No symbols found". The
+two answer shapes differ in where a row's detail and jump target come from:
+
+- A `DocumentSymbol[]` answer is walked pre-order. A symbol's detail is its parent's name
+  and its jump target is its `selectionRange`.
+- A `SymbolInformation[]` answer jumps to its `location`'s range and uses `containerName`
+  as the detail.
+
+Every row's target is the pane and the range as a pair. `lsp-range->char-range` turns the
+pair into the place to jump to, in the server's position encoding, only for the row that
+is accepted.
 
 `lsp/workspace-symbols` opens an empty `picker-show-live!`. Each query, once the debounce
 window passes, sends `workspace/symbol` to every server offering the feature with one
@@ -99,19 +106,20 @@ alone.
 ## Completion
 
 The plugin registers a completion source, `"lsp"`, and the editor drives it. The source
-is a buffer-target source with `#:priority 10` and `#:resolve #t`: its token is the
+is a buffer-target source with `#:priority 10` and `#:resolve #t`. Its token is the
 identifier before the cursor, and `#:resolve` licenses `completionItem/resolve` on accept
-because its items come from the buffer's own attached server. The editor calls it on
-`Ctrl-Space`, on a server trigger character (registered at attach as the source's own
-trigger characters, with no hook round trip), and again after each keystroke while the
-last answer was incomplete.
+because its items come from the buffer's attached server. The editor calls it:
+
+- on `Ctrl-Space`;
+- on a trigger character of a server attached to the buffer, registered at attach (see
+  [Trigger characters](architecture.md#other-helpers));
+- again after each keystroke while the last answer was incomplete.
 
 The source answers with an empty list when no server of the buffer offers completion.
 Otherwise it asks every server that does with `lsp-request-all!` under one `#:supersede`
-key, so a newer request replaces an older one still in flight, and passes every
-non-null response to `completion-emit!` as one entry each, so their items merge into one
-menu. A server's error is reported; the others' items still show. A server's own trigger
-characters invoke the source in the buffers attached to that server.
+key, so a newer request replaces an older one still in flight. Every non-null response
+goes to `completion-emit!` as one entry, so the servers' items merge into one menu. A
+server's error is reported; the others' items still show.
 
 The rest happens in the editor. Each item's own edit range, or the list's default
 `itemDefaults.editRange`, says where its token starts, and the item is filtered against
@@ -128,10 +136,10 @@ asynchronous. The menu lists every server's actions in server order; when more t
 server offered some, each title ends with its server's name. A chosen action's resolve
 and command go back to the server that offered it.
 
-Each server's `context.diagnostics` echoes the raw wire `Diagnostic` objects that this
-server published in the primary selection's range, read with the request's own range (the
-`'raw` field of the diagnostics store entries whose `'server` is it). `triggerKind` is `1`.
-Actions with a truthy `"disabled"` field are dropped from the menu.
+The `context.diagnostics` a server receives echoes the raw wire `Diagnostic` objects that
+server published in the primary selection's range. They are the `'raw` field of the
+diagnostics store entries with that `'server`, read with the request's range.
+`triggerKind` is `1`. Actions with a truthy `"disabled"` field are dropped from the menu.
 
 Running a chosen action applies its `edit`, then runs its `command`:
 
@@ -142,25 +150,26 @@ Running a chosen action applies its `edit`, then runs its `command`:
 - An action with neither is resolved once through `codeAction/resolve` when the server
   advertises `resolveProvider` (the editor sends no resolve request to a server that does
   not). If the resolved action is still empty it logs "Code action has no edit or
-  command"; resolving at most once means a server that keeps returning an empty action
+  command". Resolving at most once means a server that keeps returning an empty action
   cannot loop.
 
 ## Formatting
 
 `lsp/format-source` and `:format-source` run the same function, which picks ranges from
 the selections and hands them to `lsp/format-document`'s implementation.
-`lsp/format-document` takes a `done`, which may be `#f`, and optional ranges: with no
-ranges it formats the whole document, and it calls `done` once the edits are applied or the
-attempt has failed (no server, a server error, stale text). It works on a buffer no pane
-shows.
-Format-on-save is not wired by default; the user manual's "Format on save" section has the
-recipe.
 
-A buffer no server can format, a buffer with no file among them, logs why and formats
-nothing; `lsp/format-document` stays silent about it, since it runs from save hooks.
+`lsp/format-document` takes a `done`, which may be `#f`, and optional ranges. With no
+ranges it formats the whole document. It calls `done` once the edits are applied or the
+attempt has failed (no server, a server error, stale text), and it works on a buffer no
+pane shows. Format-on-save is not wired by default; the user manual's "Format on save"
+section has the recipe.
+
+For a buffer no server can format, which includes a buffer with no file, the commands log
+why and format nothing. `lsp/format-document` stays silent about it, since it runs from
+save hooks.
 
 - **Whole buffer**: goes to the first running server with the `format` feature and a
-  `documentFormattingProvider`; when there is none, the error names why.
+  `documentFormattingProvider`; when there is none, the error says why.
 - **Ranges**: go to the first server with a `documentRangeFormattingProvider`, every range
   of one command to that same server, so the edits joined below all come from one server.
   No such server logs a message and formats nothing.
@@ -178,9 +187,9 @@ nothing; `lsp/format-document` stays silent about it, since it runs from save ho
 Several disjoint ranges go out as one `textDocument/rangesFormatting` request (LSP 3.18)
 when the range-formatting server advertises `rangesSupport`, with no cap on their number.
 
-Otherwise each range is its own `textDocument/rangeFormatting` request, and more than the
-`format-max-ranges` config value ranges log a message and format nothing, the same refusal
-a mixed selection gets. The cap keeps a stray select-all-matches with hundreds of cursors
+Otherwise each range is its own `textDocument/rangeFormatting` request. More ranges than
+the `format-max-ranges` config value log a message and format nothing, the same refusal a
+mixed selection gets. The cap keeps a stray select-all-matches with hundreds of cursors
 from bursting hundreds of requests at the server, and refusing beats narrowing to one
 selection without a word.
 
@@ -192,12 +201,14 @@ line is logged and no partial format is applied.
 
 ## Rename
 
-`lsp/rename` prompts with the symbol under the cursor prefilled, captures the buffer's
-generation when the name is accepted, and sends `textDocument/rename`. A null response
-logs "Nothing to rename". Otherwise the workspace edit is applied with
-`#:expect-generation`. A buffer with no server that supports renaming gets a "not
-supported" message before any prompt opens. The request itself names the `rename-symbol`
-feature, so it goes to whichever server supports it when the name is accepted.
+A buffer with no server that supports renaming gets a "not supported" message before any
+prompt opens. Otherwise `lsp/rename` prompts with the symbol under the cursor prefilled,
+captures the buffer's generation when the name is accepted, and sends
+`textDocument/rename`. The request names the `rename-symbol` feature, so it goes to
+whichever server supports it when the name is accepted.
+
+A null response logs "Nothing to rename". Otherwise the workspace edit is applied with
+`#:expect-generation`.
 
 ## Request flags
 
@@ -230,9 +241,9 @@ uses `lsp-request-all!`.
   `#:expect-generation`, and the locations refresh re-requests at the tracked position.
 - **`#:supersede`** cancels the pending request under the same key for the same buffer.
   Each key comes from `lsp-supersede-key`, minted once at the plugin's top level, so no
-  other caller can cancel these requests. Inlay hints are the exception: the plugin mints a
-  `stdlib/lsp-batch-key` instead, and core:stdlib mints one `lsp-supersede-key` per range
-  of a round under it.
+  other caller can cancel these requests. Inlay hints are the exception. For them the
+  plugin mints a `stdlib/lsp-batch-key`, and core:stdlib mints one `lsp-supersede-key` per
+  range of a round under it.
 
 The goto commands use neither `#:require-focus` nor `#:allow-stale`, so a navigation the
 user asked for completes even if they looked elsewhere while waiting.

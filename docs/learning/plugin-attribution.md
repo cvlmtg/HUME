@@ -50,16 +50,16 @@ Plugins never declare ownership; they run, and the stack credits them.
 
 ## Owner, and on whose behalf
 
-Some things more than one party can set, such as key bindings, settings,
+Things that more than one party can set, such as key bindings, settings,
 language definitions and language-server registrations, rank by who set
-them: the user's beat a plugin's, and a plugin's beat HUME's own. That
-ranking follows on whose behalf code runs, which is not always its owner. A
+them: the user's beat a plugin's, and a plugin's beat HUME's. That ranking
+follows on whose behalf code runs, which is not always its owner. A
 command the user runs by hand acts for the user, whoever wrote it, so a key
 binding it makes ranks as the user's. Code inside a plugin body always acts
 for the plugin.
 
-A buffer's own options draw one more line. Among the user's writes, one made
-by hand outranks one a file made on its own: a value typed at the prompt
+Buffer options draw one more line. Among the user's writes, a value set by
+hand outranks a value a file set on its own, so what was typed at the prompt
 holds against the hook or the per-language script that runs later.
 
 ## `(command-plugin name)`
@@ -98,9 +98,9 @@ the declaration is:
 
 **Defining a command in a plugin body.** When a body calls `define-command!`
 for a name that is already taken, the call raises an error that aborts the
-body. The only name a body may take over is its own placeholder, the one its
-manifest listed. The plugin is marked failed, the commands, hooks and key
-bindings it registered are rolled back, and the earlier command stays live.
+body. The plugin is marked failed, the commands, hooks and key bindings it
+registered are rolled back, and the earlier command stays live. The only
+name a body may take over is the placeholder its manifest listed.
 
 ## Load once
 

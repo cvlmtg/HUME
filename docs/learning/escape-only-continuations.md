@@ -15,8 +15,8 @@ continuation. Calling it abandons whatever is running and carries on from where
 Here `return` leaves the loop at the first negative number. This is the
 common use, an early exit, and every other use of an escape looks like it.
 
-A full continuation can do more. The report lets a program keep one past the end
-of the `call/cc` that made it and call it later, which jumps back into a
+A full continuation can do more. The Scheme report lets a program keep one past
+the end of the `call/cc` that made it and call it later, which jumps back into a
 computation that has already finished. That re-entry is the mechanism behind
 generators, coroutines and backtracking search. It needs the interpreter to
 keep a copy of the stacks, or to run on stacks that are not discarded when a
@@ -87,7 +87,7 @@ Each is a persistent linked list that the control frames thread together. A fram
 that extends one remembers the link it extended, so entering a handler, a wind
 or a parameterize allocates nothing, and saving or restoring the whole dynamic
 environment copies three links. An escape restores the links of the frame it
-returns to, and the lists are right again with no unwinding of their own.
+returns to, and the lists are right again with no separate unwinding.
 
 ## `guard` without re-entry
 

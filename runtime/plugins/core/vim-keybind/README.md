@@ -71,7 +71,7 @@ matches.
 ## Design decisions
 
 - **`G` left unbound, not mapped to vim's last line**, because `G` is a prefix in HUME's
-  own keymap that groups edit commands, and binding a bare key over a prefix hides every
+  keymap that groups edit commands, and binding a bare key over a prefix hides every
   binding under it. `g e` goes to the end of the buffer.
 
 ## Known limitations

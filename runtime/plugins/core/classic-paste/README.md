@@ -1,10 +1,10 @@
 # core:classic-paste
 
 Opt-in "GUI-style" copy/paste split: `p`/`P` paste from the kill-ring and `Ctrl-v`/
-`Ctrl-Shift-v` paste from the OS clipboard, in place of HUME's default smart-`p`, which
+`Ctrl-Shift-v` paste from the OS clipboard. This replaces HUME's default smart-`p`, which
 adds text copied in another application to the kill ring and pastes the ring head
-([Copy & Paste](https://cvlmtg.github.io/HUME/copy-and-paste.html)). It sets
-`clipboard-joins-ring` to `never`, so copied text reaches the ring at no key.
+([Copy & Paste](https://cvlmtg.github.io/HUME/copy-and-paste.html)). The plugin also sets
+`clipboard-joins-ring` to `never`, so no key brings that text into the ring.
 
 ## Usage
 
@@ -32,10 +32,10 @@ All four are bound in Normal mode.
 
 Each command calls `set-register-prefix!` (`"k"` for the kill-ring head, `"c"` for the OS
 clipboard) and then `call!`s the built-in `paste-after` or `paste-before` with the count
-it was given, so `3p` pastes three copies. The prefix
-applies to every `call!` after it in the same command body and ends with that body, so no
-state carries over to the next keypress. Each command is the same paste as the
-register-prefixed form the table names.
+it was given, so `3p` pastes three copies. The prefix applies to every `call!` after it in
+the same command body and ends with that body, so no state carries over to the next
+keypress. Each command is therefore the same paste as the register-prefixed form in its
+table row.
 
 The plugin's `set-option!` ranks as a plugin's, so a `clipboard-joins-ring` the user sets
 in `init.scm` or with `:set` wins over it, whichever runs first.

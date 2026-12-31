@@ -44,9 +44,9 @@ CharSet::new(chars) -> Option<CharSet>     // None when chars is empty
 
 The only way to obtain a character set is a function that refuses to make an
 empty one, and that sorts and de-duplicates what it keeps. Setting a
-listener's characters then has two outcomes, a stored non-empty set or
-a removal, and no other part of the program can get it wrong. The rule is held
-by the type, not by every place that writes.
+listener's characters then has two outcomes, a stored non-empty set or a
+removal, and no other part of the program can get it wrong. The rule is held by
+the type, not by every place that writes.
 
 ## One structure, addressed by scope
 
@@ -76,11 +76,10 @@ for each random sequence of set / clear operations:
         assert table.fires_on(c) == model.fires_on(c)
 ```
 
-The alphabet is kept small: with few characters and few
-listeners, sets overlap and repeat constantly, which is where
-replace-versus-merge and empty-set mistakes hide. The model shares no code
-with the table, so a mistake in one cannot hide behind the same mistake in the
-other.
+The alphabet is kept small: with few characters and few listeners, sets
+overlap and repeat constantly, which is where replace-versus-merge and
+empty-set mistakes hide. The model shares no code with the table, so a mistake
+in one cannot hide behind the same mistake in the other.
 
 ## Names, not numbers, across a reset
 

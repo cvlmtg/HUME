@@ -10,13 +10,13 @@ For the keys that run these commands, see the [key reference](default-keys.md) a
 
 ## Calling from Scheme
 
-Scheme runs the commands on this page with `call!`, as it runs a plugin's:
+Scheme runs the commands on this page with `call!`, the same way it runs a plugin's commands:
 
 ```scheme
 (call! "move-left" pane)
 ```
 
-`call!` works for any editor command, built in or defined by a script, except `repeat-last-action`, `pipe`, `goto-word` and `add-selection-at-word`. Those run only from a key: calling them from Scheme raises an error.
+`call!` works for any editor command, built in or defined by a script, except `repeat-last-action`, `pipe`, `goto-word` and `add-selection-at-word`. Those run only from a key, and calling them from Scheme raises an error.
 
 Every command on this page needs a pane value; a buffer value (from `(buffers)`, or a hook about a buffer) is refused. Most of them act on that pane even when it isn't focused, as long as it is still open and still shows the same buffer. These need the focused pane:
 
@@ -66,7 +66,7 @@ Move the cursor or selection.
 | `goto-prev-tag` | `g X` | Select the previous tag pair (element). |
 | `goto-prev-test` | `g U` | Select the previous unit test. |
 | `goto-prev-value` | `g V` | Select the previous array/tuple/struct value. |
-| `goto-word` | `g w` + label | Select a word on screen, picked by its label or its first character, as [`word-jump-labels`](settings.md#global-options) says. In Extend mode the selection grows to the word. The whitespace it adds follows [`word-selects-whitespace`](settings.md#buffer-options). Only from a key: calling it from Scheme raises an error. |
+| `goto-word` | `g w` + label | Select a word on screen, picked by its label or its first character, depending on [`word-jump-labels`](settings.md#global-options). In Extend mode the selection grows to the word. The whitespace it adds follows [`word-selects-whitespace`](settings.md#buffer-options). Only from a key: calling it from Scheme raises an error. |
 | `jump-backward` | `Ctrl-o` | Navigate to the previous position in the jump list. |
 | `jump-forward` | `Ctrl-i` / `Tab` (without kitty) | Navigate to the next position in the jump list. |
 | `move-down` | `j` / `↓` | Move cursors down one visual line; with a count, that many buffer lines. |
@@ -90,7 +90,7 @@ Create, refine, or manipulate the selection set.
 
 | Command | Default key | Effect |
 |---------|-------------|--------|
-| `add-selection-at-word` | `g W` + label | Add a selection at a word on screen, picked as `goto-word` picks it, and make it the primary. The whitespace it adds follows [`word-selects-whitespace`](settings.md#buffer-options). Only from a key: calling it from Scheme raises an error. |
+| `add-selection-at-word` | `g W` + label | Add a selection at a word on screen, picked the same way as for `goto-word`, and make it the primary. The whitespace it adds follows [`word-selects-whitespace`](settings.md#buffer-options). Only from a key: calling it from Scheme raises an error. |
 | `collapse-and-exit-extend` | `;` | Collapse each selection to its cursor and exit Extend mode. |
 | `collapse-selection` | — | Collapse each selection to a single cursor at the head. |
 | `collapse-to-anchor-and-exit-extend` | `Ctrl-;` *(kitty)* | Collapse each selection to its anchor and exit Extend mode. |
@@ -106,7 +106,7 @@ Create, refine, or manipulate the selection set.
 | `select-last-insertion` | `m i i` | Select the text typed during the most recently completed insert session. |
 | `sift-within` | `s` | Narrow each selection down to its regex matches. A pattern starting with `!/` splits at the matches instead, `k/` keeps the selections holding a match and `k!/` the others. From `call!`, the pattern is required. |
 | `split-selection-on-newlines` | `S` | Split each multi-line selection into one per line. |
-| `trim-selection-whitespace` | `_` | Trim leading and trailing whitespace from each selection, dropping selections of only whitespace unless all of them are: then each becomes a cursor. |
+| `trim-selection-whitespace` | `_` | Trim leading and trailing whitespace from each selection and drop selections of only whitespace. When every selection is only whitespace, each becomes a cursor instead. |
 | `undo-selection-change` | `m u` | Go back to the selections last built, then to earlier ones. |
 
 ## Text objects
@@ -307,4 +307,4 @@ Split, focus, and close panes; switch buffers; switch tabs.
 | `tab-goto-prev` | `Ctrl-p T` | Switch to the previous tab in display order. |
 | `tab-new` | — | Open a fresh pane viewing the focused buffer in a new tab. |
 
-The four resize commands take the space from, or give it to, the next pane: in the focused pane's innermost column for a height change, in its innermost row for a width change. When the focused pane is the last there, the pane before it is used instead.
+The four resize commands take the space from, or give it to, the next pane: in the focused pane's innermost column for a height change, in its innermost row for a width change. When the focused pane is the last in that column or row, the pane before it is used instead.

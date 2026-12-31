@@ -34,27 +34,31 @@ order and stops at the first match:
    meaningful name but no extension, or whose extension alone is ambiguous.
 
 2. **Extensions.** If no glob matches, the file extension is looked up (`.rs`
-   is Rust, `.py` is Python, and so on). This handles the common case: most
-   source files are unambiguous from their extension, and the longest
+   is Rust, `.py` is Python, and so on). This handles the common case, since
+   most source files are unambiguous from their extension. The longest
    extension that matches is the one looked up (`app.js.map` is `js.map`
-   before `map`). When several languages list it, those defined by whoever
-   ranks highest (the user, then a plugin, then the built-in data) decide,
-   and the shebang chooses among them: `.pl` is both Perl and Prolog, and a
-   file whose first line runs `swipl` is Prolog. A shebang naming none of
-   them leaves the choice unspecified.
+   before `map`).
+
+   When several languages list the same extension, the languages defined by
+   whoever ranks highest (the user, then a plugin, then the built-in data)
+   are the candidates, and the shebang chooses among them. `.pl` is both
+   Perl and Prolog, and a file whose first line runs `swipl` is Prolog. A
+   shebang naming none of them leaves the choice unspecified.
 
    A file opened through a symlink tries both tiers on the path as you
    opened it first, then on the file the link points to, so a link named
    `vimrc-local` pointing at `config.lua` is still Lua.
 
-3. **Shebangs.** If neither path's name or extension identifies it, the
-   first line is checked for a shebang (`#!/usr/bin/env python3`,
+3. **Shebangs.** If neither path's name or extension identifies the file,
+   the first line is checked for a shebang (`#!/usr/bin/env python3`,
    `#!/bin/bash`). This covers extensionless scripts like `build` or
-   `configure`. A language lists interpreter names, and a version after the
-   name (`python3`, `lua5.4`) still finds the language listing `python` or
-   `lua`, unless some language lists that exact version: the most specific
-   name counts before who defined it. An interpreter several languages list
-   goes by the same ranking, then to the language defined last.
+   `configure`.
+
+   A language lists interpreter names. A version after the name (`python3`,
+   `lua5.4`) still finds the language listing `python` or `lua`, unless some
+   language lists that exact version, because the most specific name counts
+   before who defined it. An interpreter several languages list goes by the
+   same ranking, then to the language defined last.
 
 When two languages' glob patterns match the same file, the same ranking
 decides, then the language defined last. Which definition of one language
@@ -84,16 +88,17 @@ The funnel does five things in order:
    steps below.
 3. Activates any lazy plugins that listed this language as an activation
    entry, so a plugin declared with `#:languages '("rust")` loads its body
-   the first time a buffer becomes Rust. A body may change the buffer's
-   language again, which queues a second hook after the first, so every
-   plugin sees each language the buffer took, in order. A body may also
-   close the buffer, which ends the change there. Plugins activate here,
-   inside the change, not later when the hook runs, so steps 4 and 5 already
-   see what a plugin's body set up, such as its servers and the project
-   roots they start in.
+   the first time a buffer becomes Rust.
 4. Sets up (or tears down) syntax parsing for the new language.
-5. Attaches the buffer to every language server the new language's list
-   names, starting any that is not running yet (see [LSP](lsp.md)).
+5. Attaches the buffer to every language server on the new language's list,
+   starting any that is not running yet (see [LSP](lsp.md)).
+
+Plugins activate in step 3, inside the change, and not later when the hook
+runs. Steps 4 and 5 therefore already see what a plugin's body set up, such
+as its servers and the project roots they start in. A body may change the
+buffer's language again, which queues a second hook after the first, so
+every plugin sees each language the buffer took, in order. A body may also
+close the buffer, which ends the change there.
 
 The identifier sent to a language server is usually the language name, but a
 language can register a separate one for that purpose, because some servers
@@ -108,9 +113,9 @@ syntax state, activate plugins, notify hooks or attach servers.
 
 A language can have two scripts: one the editor ships and one the user wrote,
 each a file named after the language. They run once for each buffer that takes
-the language, the shipped one first, so the user's settings are the last word
-of the two. Both run before any `on-language-set` handler, which therefore
-sees the options they set.
+the language, the shipped one first, so the user's script has the last word.
+Both run before any `on-language-set` handler, which therefore sees the
+options they set.
 
 The scripts belong to one change of language. If the buffer has changed
 language again by the time they would run, or has closed, they are skipped:
@@ -128,9 +133,8 @@ override what the user chose globally.
 value, or cleared. Setting the same value again fires nothing. A handler
 receives two arguments: the buffer, and the language name as a string (the
 empty string when the language was cleared). The language belongs to the
-buffer, not to any view of it, so the handler gets a buffer value, which
-names no particular pane showing it. It works with anything that needs only
-the buffer.
+buffer, not to any view of it, so the handler gets a buffer value, not a
+pane showing it. That value works with anything that needs only the buffer.
 
 When a buffer is first opened, the hook fires *before* `on-buffer-open`. A
 plugin whose `on-buffer-open` handler branches on language can rely on the

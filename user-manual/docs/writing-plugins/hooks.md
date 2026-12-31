@@ -46,7 +46,7 @@ A `buffer` below is a buffer value and a `pane` a pane value (see [Buffer and pa
 - `on-viewport-changed`: `range` is 0-based and end-exclusive. `headers` holds one range of the same shape per header row, top row first, `'()` with none.
 - `on-syntax-changed`: after a parse or reparse, `syntax-captures` answers from the new tree. A buffer loses its tree when its language is cleared or it grows past `syntax-highlight-max-bytes`, and `syntax-captures` then returns an empty list.
 
-A handler can pull details when it fires. This one logs how many errors a buffer has whenever its diagnostics change:
+A handler can pull details when it fires. This handler logs how many errors a buffer has whenever its diagnostics change:
 
 ```scheme
 (register-hook! 'on-diagnostics-changed
@@ -57,7 +57,7 @@ A handler can pull details when it fires. This one logs how many errors a buffer
 
 ## Before a save
 
-`on-before-buffer-save` fires for `:w`, `:wq` and `:wa` and for the editor commands `buffer-write` and `buffer-write-all`, but not for a write that doesn't reach the buffer's own file (a read-only buffer, a buffer with no path). The file is written once every handler has finished:
+`on-before-buffer-save` fires for `:w`, `:wq` and `:wa` and for the editor commands `buffer-write` and `buffer-write-all`. It does not fire for a write that doesn't reach the buffer's file (a read-only buffer, a buffer with no path). The file is written once every handler has finished:
 
 - A `(buffer)` handler finishes when it returns.
 - A `(buffer done)` handler finishes when it calls `(done)`, so it can wait for a later reply, such as a language server's. Call `done` on every path, failures included.
@@ -70,13 +70,13 @@ Closing the buffer while its save waits drops the save; `:reload-config` lets it
 
 ## Opening and closing buffers
 
-`on-buffer-open` and `on-buffer-close` always fire as a pair for a given buffer: a buffer opened and closed within one command fires neither.
+`on-buffer-open` and `on-buffer-close` always fire as a pair for a given buffer. A buffer opened and closed within one command fires neither.
 
 ## Plugins limited to some languages
 
-A plugin declared with `#:languages` (see [Limiting a plugin to some languages](packaging.md#limiting-a-plugin-to-some-languages)) hears only about buffers of those languages: none of its hooks fire for any other buffer.
+The hooks of a plugin declared with `#:languages` (see [Limiting a plugin to some languages](packaging.md#limiting-a-plugin-to-some-languages)) fire only for buffers of those languages.
 
-- **Hooks about no buffer** (`on-focus-gained`, `on-trust-changed`, `on-mode-changed`, `on-option-changed` and `on-lsp-notification`) fire as usual. In one of them, take the buffer to act on with `(focused-pane #:in-scope #t)`, which is `#f` when the focused buffer is of another language. Plain `(focused-pane)` names whatever buffer the user is on.
+- **Hooks about no buffer** (`on-focus-gained`, `on-trust-changed`, `on-mode-changed`, `on-option-changed` and `on-lsp-notification`) fire as usual. In such a hook, take the buffer to act on with `(focused-pane #:in-scope #t)`, which is `#f` when the focused buffer is of another language. Plain `(focused-pane)` gives whatever buffer the user is on.
 - **A language in the list:** when a buffer's language changes to one in the list, the plugin gets `on-language-set` and then `on-buffer-open` for it, as for a buffer just opened.
 - **A language outside the list:** when it changes to one outside the list, the plugin gets `on-buffer-close`, as for a buffer just closed.
 
@@ -84,7 +84,7 @@ So `on-buffer-open` and `on-buffer-close` still come as a pair for each plugin.
 
 A buffer whose language moved outside the list is still open, though, and keeps whatever the plugin drew in it with the [decoration calls](../reference/plugin-api/decorations.md): signs, end-of-line text, inlay hints, virtual lines, highlights, line backgrounds, conceals and statusline text. HUME clears none of them.
 
-So an `on-buffer-close` handler clears what its plugin drew when `(buffer-live? buffer)` is `#t`. Each decoration call replaces what one source drew in a buffer, so an empty list clears it: `set-eol-text!` does that for end-of-line text. `unregister-sign-source!` removes a source's signs and gives back the gutter slot reserved for them:
+In an `on-buffer-close` handler, clear what your plugin drew when `(buffer-live? buffer)` is `#t`. Each decoration call replaces what one source drew in a buffer, so an empty list clears it, as `set-eol-text!` does below for end-of-line text. `unregister-sign-source!` removes a source's signs and gives back the gutter slot reserved for them:
 
 ```scheme
 (register-hook! 'on-buffer-close
@@ -98,7 +98,9 @@ So an `on-buffer-close` handler clears what its plugin drew when `(buffer-live? 
 
 `on-text-changed` covers edits, undo, redo, `:e!` reload, and refreshes of read-only view buffers (`:messages`, `:plugin-status`). Those buffers have no file, so a handler that looks up a path must handle a missing one.
 
-All changes one command makes (a multi-cursor edit, a paste) fire it once. Each keystroke while typing is its own command and fires on its own, and so does each key a macro replays. To react only after typing settles, pair it with `debounce`: `(debounce ms proc)` returns a procedure that waits until `ms` milliseconds have passed since its last call, then calls `proc` once. `debounce-by` does the same for each key on its own, such as each buffer.
+All changes one command makes (a multi-cursor edit, a paste) fire it once. Each keystroke while typing is a separate command and fires the hook, and so does each key a macro replays.
+
+To react only after typing settles, pair the hook with `debounce`. `(debounce ms proc)` returns a procedure that waits until `ms` milliseconds have passed since its last call, then calls `proc` once. `debounce-by` does the same separately for each key, such as each buffer.
 
 `changes` is a list of hunks shaped like those `diff-lines` returns, from the text at the previous `on-text-changed` (the old side) to the current one. It is `#f` when HUME can't say what changed:
 
@@ -145,7 +147,7 @@ An `on-paste` handler can change what a paste puts in the buffer. It runs before
 - `pasted` is the text that selection is about to get, every copy of it when a count repeats the paste. What the handler returns is pasted once.
 - `previous` is the text the paste replaces there, or `#f` when it replaces nothing, as at a cursor, where the text goes beside it.
 
-Return the text to paste instead, or `#f` to leave it as it is. This one puts a selected word in front of the text pasted over it:
+Return the text to paste instead, or `#f` to leave it as it is. This handler puts a selected word in front of the text pasted over it:
 
 ```scheme
 (register-hook! 'on-paste
@@ -160,6 +162,6 @@ Return the text to paste instead, or `#f` to leave it as it is. This one puts a 
 - When the pasted text is whole lines and the returned text doesn't end with a line break, it gets one. Return `""` to paste nothing there, which leaves that selection as it is.
 - A handler that raises, or returns something other than a string or `#f`, is reported in `:messages`, and the paste goes on as if it had returned `#f`.
 - A handler may read the editor but not change it:
-  - Any call that changes the editor raises, such as pasting, editing a buffer, moving the cursor, setting an option, writing a register, opening or moving a picker, or running a built-in editor command. An editor command from a plugin is held to the same rule.
+  - Any call that changes the editor raises, such as pasting, editing a buffer, moving the cursor, setting an option, writing a register, opening or moving a picker, or running a built-in editor command. An editor command from a plugin can't change the editor either.
   - A handler that tries any of these is reported, and the paste goes on as if it had returned `#f`, even when the handler catches the error.
 - A plugin that loads on `on-paste` loads before its handlers run, and its code may change the editor, but not paste.

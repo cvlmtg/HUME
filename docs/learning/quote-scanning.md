@@ -15,7 +15,7 @@ allow nested same-character quotes). A different algorithm is needed.
 A syntax tree removes the ambiguity, because it knows which quote characters
 delimit a string literal. When the buffer has a tree, a quote text object
 asks it for the innermost string literal of that quote character around the
-cursor, and takes the literal's own quotes as the pair.
+cursor, and takes the literal's quotes as the pair.
 
 This covers what no scan of characters can: a raw string, a triple-quoted
 string, a string that spans several lines. A quote escaped inside the

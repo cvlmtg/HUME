@@ -2,9 +2,9 @@
 
 Command mode runs commands that aren't bound to a key. Press `:` in Normal mode to open the `:` prompt, type a name, and press `Enter`. `Esc` dismisses it without running anything.
 
-Every command in this manual is one of two kinds, each reachable only its own way:
+Every command in this manual is one of two kinds, and each kind is reached a different way:
 
-- **Typed commands**: everything on this page. Reached only from the `:` prompt. Each takes a text argument, a `!`, both or neither, as its entry shows, and refuses one it doesn't take.
+- **Typed commands**: everything on this page. Reached only from the `:` prompt. Each takes a text argument, a `!`, both or neither, as its entry shows, and refuses an argument or `!` it doesn't take.
 - **Editor commands**: everything in the [Editor Commands](editor-commands.md) reference. Reached only from a key or a plugin (including your `init.scm`), never by name at the `:` prompt.
 
 For running HUME from a shell instead, see [Command-line Flags](../cli.md).
@@ -37,7 +37,7 @@ For running HUME from a shell instead, see [Command-line Flags](../cli.md).
 |---------|--------|
 | `:q`, `:quit` | Go back from a read-only view or unedited scratch buffer; otherwise close the focused pane, or its tab, or the buffer; quit HUME when there is nothing left to return to. See [Quitting](../files-and-buffers.md#quitting) |
 | `:q!` | Same, discarding unsaved changes |
-| `:qa`, `:quit-all` | Quit everything. Refuses if any buffer has unsaved changes, and shows the first one: in a pane or tab already showing it, or else in the focused pane |
+| `:qa`, `:quit-all` | Quit everything. Refuses if any buffer has unsaved changes and shows the first such buffer, in a pane or tab already showing it or else in the focused pane |
 | `:qa!` | Quit everything, discarding unsaved changes |
 | `:w`, `:write` | Save the current buffer to disk |
 | `:w <path>` | Save the current buffer under a different name/path |
@@ -67,7 +67,7 @@ To save from a key, bind the editor commands `buffer-write` and `buffer-write-al
 | `:e!` | Reload, discarding unsaved changes |
 | `:checktime` | Check every open buffer against its file on disk now, instead of waiting for the next automatic check (switching back to HUME, switching to the buffer) |
 
-In arguments, `%` expands to the current file's path and `#` to the alternate buffer's, but only as a word of its own: `:w %.bak` won't expand. `#` needs a buffer with a file name. `:b` resolves `#` itself, so `:b #` also works for buffers without one.
+In arguments, `%` expands to the current file's path and `#` to the alternate buffer's. Each expands only when it is a whole word, so `:w %.bak` won't expand. `#` needs a buffer with a file name. `:b` resolves `#` itself, so `:b #` also works for buffers without one.
 
 See [Files & Buffers](../files-and-buffers.md#external-changes) for what happens when a file changes on disk.
 
@@ -80,9 +80,9 @@ See [Files & Buffers](../files-and-buffers.md#external-changes) for what happens
 | `:bn`, `:bnext` | Next buffer |
 | `:bp`, `:bprev` | Previous buffer |
 | `:n`, `:new` | Open a new empty scratch buffer in the current pane |
-| `:bd`, `:buffer-delete` | Close the buffer; each pane showing it goes back to the file it showed before. Refuses if there are unsaved changes; closing the last one leaves a scratch buffer |
+| `:bd`, `:buffer-delete` | Close the buffer; each pane showing it goes back to the file it showed before. Refuses if there are unsaved changes; closing the last buffer leaves a scratch buffer |
 | `:bd!` | Close the buffer, discarding unsaved changes |
-| `:ro`, `:read-only` | Make the buffer read-only, or writable again: a read-only buffer refuses every edit and every write. See [Read-only buffers](../files-and-buffers.md#read-only-buffers) |
+| `:ro`, `:read-only` | Make the buffer read-only, or writable again. A read-only buffer refuses every edit and every write. See [Read-only buffers](../files-and-buffers.md#read-only-buffers) |
 
 To switch buffers from a key, bind the editor commands `buffer-goto-prev`, `buffer-goto-next` and `buffer-goto-alternate` in `init.scm`; `core:vim-keybind` binds `buffer-goto-alternate` to `Ctrl-6`. `buffer-new` opens a new scratch buffer, as `:new` does.
 
@@ -121,17 +121,17 @@ Splitting a pane that is already too small is refused with a message. Focusing, 
 | `:sort -r`, `:sort --reverse` | Sort in reverse |
 | `:sort -i`, `:sort --insensitive` | Sort case-insensitively. Flags combine: `:sort -ri` |
 | `:reflow [n]` | Rewrap the selected lines so none is wider than `n` columns, or the `reflow-width` option (80 unless you change it) |
-| `:earlier [n\|5m]` | Step back `n` revisions (`:earlier`, `:earlier 3`), or back to how the buffer looked an age ago (`:earlier 5m`) |
+| `:earlier [n\|5m]` | Step back `n` revisions (`:earlier`, `:earlier 3`), or back to how the buffer looked that long ago (`:earlier 5m`) |
 | `:later [n\|5m]` | Step forward again after `:earlier`, same argument forms |
 
 ### Sorting
 
-`:sort` groups your selections into runs of adjacent rows and sorts each run on its own. Each row's key is the text you selected on it, not necessarily the whole line:
+`:sort` groups your selections into runs of adjacent rows and sorts each run separately. Each row's key is the text you selected on it, not necessarily the whole line:
 
 - Select whole lines to sort a file (`%` selects the whole buffer).
 - Select a single column across a block of lines to sort by that column.
 
-A run sorts numerically only if every row's key looks like a number: one row with non-numeric text drops the whole run back to plain text order.
+A run sorts numerically only if every row's key looks like a number. One row with non-numeric text drops the whole run back to plain text order.
 
 Two selections on the same row combine into one key rather than counting as separate rows, so `:sort` can't sort several items within one line.
 
@@ -151,10 +151,12 @@ kai&nbsp;&nbsp;&nbsp;52
 
 ### Reflowing
 
-`:reflow` works on whole lines: every line a selection touches, so a cursor rewraps just its own line and `m i p` then `:reflow` rewraps a paragraph. Within those lines, a blank line separates paragraphs and stays where it is. Each paragraph's words are refilled to fit, and a word longer than the width gets a line of its own rather than being split.
+`:reflow` works on whole lines: every line a selection touches. A cursor rewraps the line it is on, and `m i p` then `:reflow` rewraps a paragraph.
 
-- The first line keeps its indentation, and the later lines take the second line's, so a hanging indent keeps its shape. A paragraph of one line continues at its own indentation.
-- Each list item (`-`, `*`, `+`, `1.` or `1)`) is a paragraph of its own, and its later lines start under its text.
+Within those lines, a blank line separates paragraphs and stays where it is. Each paragraph's words are refilled to fit, and a word longer than the width gets a line to itself rather than being split.
+
+- The first line keeps its indentation, and the later lines take the second line's, so a hanging indent keeps its shape. A one-line paragraph continues at that line's indentation.
+- Each list item (`-`, `*`, `+`, `1.` or `1)`) is a separate paragraph, and its later lines start under its text.
 - A heading (`#` to `######`) stays as it is and separates paragraphs.
 - Quoted lines (`>`) are refilled as a quote. A line holding only `>` separates paragraphs, and a change in quote depth starts a new one.
 - In a comment, each line keeps its comment marker (`//`, `#`, `--`, whatever the language uses). A line holding only the marker separates paragraphs, and a change from comment to code, or to another marker, starts a new one. The ` * ` that starts a line of a block comment is kept like a comment marker, in the comments where [Enter continues it](../editing.md#comments).
@@ -163,7 +165,7 @@ kai&nbsp;&nbsp;&nbsp;52
 
 ### Stepping through history
 
-`:earlier` and `:later` step through the undo history: back, then forward again along the path redo follows. A bare number counts revisions; a number with an `s`/`m`/`h`/`d` suffix names an age (`:earlier 90s`, `:later 2h`). Going past either end stops at the oldest or newest revision with a message.
+`:earlier` and `:later` step through the undo history: back, then forward again along the path redo follows. A bare number counts revisions; a number with an `s`/`m`/`h`/`d` suffix is an age (`:earlier 90s`, `:later 2h`). Going past either end stops at the oldest or newest revision with a message.
 
 ## Settings
 
@@ -189,7 +191,7 @@ See [Settings](settings.md) for every option.
 
 `:theme-debug` prints one line, strongest highlight first. Each highlight under the cursor is shown as its chain of theme keys followed by the style the chain resolves to, for example `comment.line.documentation → comment.line #927c5f/- italic`.
 
-- The chain stops at the first key that has an entry in your theme or a script style; that last key is the one setting the style.
+- The chain stops at the first key that has an entry in your theme or a script style; that last key sets the style.
 - A `-` means that key leaves the channel unset, so a lower highlight, then the theme's `ui.text`, then the terminal's default show through.
 - Modifiers follow the colors, then an underline the key sets as `underline=<shape>[/#rrggbb]` in the theme file's shape words, for example `markup.link.url -/- underline=line`.
 - When no key on the chain has an entry, the line ends with `(no entry)` and `ui.text` colors the text.
@@ -202,8 +204,8 @@ See [Settings](settings.md) for every option.
 |---------|--------|
 | `:cd [path]`, `:change-directory [path]` | Change the working directory; with no `path`, to your home directory |
 | `:pwd`, `:print-working-directory` | Print the working directory |
-| `:trust [dir]` | Trust `dir` and the folders below it, so language servers, git and plugins work on its files; with no `dir`, the current file's project. A git repository below `dir` needs its own `:trust`. An error for your home directory and the folders above it. See [Trusted Folders](../trusted-folders.md) |
-| `:untrust [dir]` | Stop trusting `dir` and the folders below it. An error for a folder trusted through one above it |
+| `:trust [dir]` | Trust `dir` and the folders below it, so language servers, git and plugins work on its files; with no `dir`, the current file's project. A git repository below `dir` needs its own `:trust`. Refuses your home directory and the folders above it. See [Trusted Folders](../trusted-folders.md) |
+| `:untrust [dir]` | Stop trusting `dir` and the folders below it. Refuses a folder that is trusted through a folder above it |
 | `:trusted-folders` | List the folders you have trusted |
 | `:goto <n>` | Jump to line `<n>`. `:42` is shorthand. Records a jump, so `Ctrl-o` comes back |
 
@@ -217,7 +219,7 @@ See [Settings](settings.md) for every option.
 | `:ver`, `:version` | Show the editor version |
 | `:tutor` | Open the interactive tutorial |
 
-Core plugins add typed commands of their own once you load them:
+Core plugins add more typed commands once you load them:
 
 - `core:plum`: the `:plum-*` commands, which install and manage plugins, grammars and themes.
 - `core:help`: `:help` and `:h`, which show this manual inside HUME.
@@ -232,6 +234,6 @@ None of these plugins is loaded until you ask for it in `init.scm`. See [Core Pl
 
 ## Finding a command
 
-- Type the first letters of a name to see the typed commands that start with them, or press `:`, then `Tab`, to list every typed command, including those of plugins that haven't started yet. Such a command shows its plugin in place of a description; type its name and a space to start the plugin and see the command's help.
+- Type the first letters of a name to see the typed commands that start with them, or press `:`, then `Tab`, to list every typed command, including those of plugins that haven't started yet. A command of such a plugin shows the plugin in place of a description; type its name and a space to start the plugin and see the command's help.
 - With [`core:help`](../core-plugins/help.md) loaded, `:help` with nothing selected opens a picker of every name this reference documents, and `:help <name>` shows that name's entry.
 - Neither prompt list shows editor commands: see [Editor Commands](editor-commands.md) for those, or, with `core:pickers` loaded, press `H` to [pick one and run it](../pickers.md#running-commands).

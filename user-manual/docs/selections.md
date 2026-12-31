@@ -6,7 +6,7 @@ Every editing command acts on the current selection. There is no cursor without 
 
 You select first, then act. A motion or a selection command changes what is selected, and you see it on screen before `d`, `c`, `y` or any other editing key touches it.
 
-A selection has two ends: the **anchor** and the **head**. The head is the moving end, the one motions move. The anchor stays fixed until you reset the selection. A plain cursor is a selection whose anchor and head sit on the same character.
+A selection has two ends: the **anchor** and the **head**. The head is the end that motions move. The anchor stays fixed until you reset the selection. A plain cursor is a selection whose anchor and head sit on the same character.
 
 <div class="key-demo">
 <strong>Cursor on the first character, press <code>w</code>: the anchor is on the space, the head on <code>m</code></strong><br>
@@ -48,7 +48,7 @@ For a one-shot extend without entering Extend mode:
 - Keys with their own `Ctrl` binding keep it (`Ctrl-d`, `Ctrl-u`, `Ctrl-o`, `Ctrl-e`), and `Ctrl` with a key that isn't a motion does nothing.
 - `Ctrl-x` extends the line selection downward (see [Whole lines](#whole-lines)) on any terminal. Its backward twin `Ctrl-Shift-x` needs kitty, since other terminals can't tell the two apart.
 
-Search has the same one-shot extend: `Ctrl-n` (kitty only) moves the head to the next search match while the anchor stays put, so the selection covers everything from where you started through that match. `Ctrl-Shift-n` does the same backward, extending to the previous match.
+Search has the same one-shot extend: `Ctrl-n` (kitty only) moves the head to the next search match while the anchor stays put, so the selection covers everything from where you started through that match. `Ctrl-Shift-n` extends to the previous match instead.
 
 ::: tip Extending to a brand-new search
 Extend mode also works with a new `/` or `?` search, not only with `Ctrl-n`/`Ctrl-Shift-n` stepping through an existing one. Press `e`, then search: the anchor stays where you were, and the head jumps to the first match as you type, and again on every `n`/`N` afterward.
@@ -122,7 +122,7 @@ A text object with nothing to select, such as `m i (` outside any parentheses or
 - Elsewhere quotes pair on the cursor's line, and a quote escaped with `\` is part of the text, not one of the pair: `m a '` in `'it\'s'` selects the whole string.
 - Wherever the grammar doesn't cover the cursor (a syntax error, a buffer with no grammar at all), `a` and `x` fall back to a lexical scan.
 - Without a grammar, `f`/`t`/`c`/`u`/`v` select nothing and show "no syntax tree for this buffer". With a grammar that doesn't describe the kind, they show "this buffer's grammar defines no such object".
-- Where the grammar covers it, a nested list, tuple, or struct literal passed as a call argument is itself the argument; use `m i v` / `m a v` for its members.
+- Where the grammar covers it, a nested list, tuple, or struct literal passed as a call argument is one argument as a whole; use `m i v` / `m a v` for its members.
 - `m i x` selects the content without its surrounding whitespace. With the cursor on a tag itself, it selects the content of the enclosing pair.
 :::
 
@@ -173,13 +173,13 @@ The everyday ways to get several, and to get back to one:
 | Split on newlines | `S` | Split multi-line selections into one selection per line |
 | Copy to next line | `C` | Add a copy of each selection on the line below, at the same columns. No text is copied |
 | Add a word | `g W` + label | Add the word you pick, by its label or its first character, as a selection, and make it the primary. See [Jump to a word on screen](moving-around.md#jump-to-a-word-on-screen) |
-| Trim whitespace | `_` | Shrink each selection so it starts and ends on non-whitespace; the text is unchanged. A selection of only whitespace is dropped, unless all of them are: then each becomes a cursor |
+| Trim whitespace | `_` | Shrink each selection so it starts and ends on non-whitespace; the text is unchanged. A selection of only whitespace is dropped. When every selection is only whitespace, each becomes a cursor instead |
 | Keep primary | `,` | Remove all selections except the primary |
 | Remove primary | `Ctrl-,` | Remove the primary selection, promote next (kitty only) |
 | Cycle primary forward | `)` | Make the next selection the primary |
 | Cycle primary backward | `(` | Make the previous selection the primary |
 
-Each copy `C` adds sits one selection-height below the last: a one-line selection copies to the next line, a three-line one three lines further down. A count (`3C`) adds that many copies at once, stopping where the buffer ends. Pressing `C` repeatedly stacks cursors line by line for column editing. HUME has no rectangular (block) selection.
+Each copy `C` adds sits one selection-height below the last: a one-line selection copies to the next line, a three-line selection three lines further down. A count (`3C`) adds that many copies at once, stopping where the buffer ends. Pressing `C` repeatedly stacks cursors line by line for column editing. HUME has no rectangular (block) selection.
 
 ### The primary selection
 
@@ -204,7 +204,7 @@ The pattern sees each selection's text on its own, without a line break the sele
 - `^` and `$` match at the start and end of the selection, not of the line or the buffer. On `## Title` selected with `x`, `^#+` selects `##` and `Title$` selects `Title`.
 - Add `(?m)` to make `^` and `$` also match at the start and end of each line inside the selection.
 - `\b` treats the selection's edges as the edges of the text.
-- A line break the selection ends on is never matched, so a selection covering only an empty line has nothing to sift.
+- A selection covering only an empty line has nothing to sift.
 
 Start the pattern with one of these to do something else with the matches:
 
@@ -218,7 +218,11 @@ For example, select a line with `x`, then `s` `!/,\s*` selects each item of a co
 
 They combine with the `v` flag of [search](moving-around.md#flags), in any order: `kv/.rs` keeps the selections that contain a literal `.rs`.
 
-Narrowing and splitting need at least one selection wider than a single character; on bare single-character cursors, `Enter` reports it and changes nothing. `k/` and `k!/` test single-character selections too. While the pattern doesn't parse, as when it ends in `\` or has an unclosed `(`, the preview keeps what the pattern before it selected. Pressing `Enter` on an invalid pattern, or one that would leave no selection, reports it and leaves the selections as they were. See [Regex syntax](moving-around.md#regex-syntax) for the pattern flavor and case-sensitivity rules.
+Narrowing and splitting need at least one selection wider than a single character. On bare single-character cursors, `Enter` reports it and changes nothing. `k/` and `k!/` test single-character selections too.
+
+While the pattern doesn't parse, as when it ends in `\` or has an unclosed `(`, the preview keeps what the pattern before it selected. Pressing `Enter` on an invalid pattern, or on a pattern that would leave no selection, reports it and leaves the selections as they were.
+
+See [Regex syntax](moving-around.md#regex-syntax) for the pattern flavor and case-sensitivity rules.
 
 ## Flipping and collapsing the selection
 
@@ -246,12 +250,12 @@ Flip a selection to grow it from its other end: after `Ctrl-e` the head is where
 After you move away, the first `m u` returns to the selections you last saved, and each further one steps back. A count steps back that many (`3 m u`). Saving new selections after stepping back drops the ones `m U` would have returned to.
 
 ::: details Edits, panes and read-only buffers
-An edit keeps two selections in the undo history:
+An edit keeps two sets of selections in the undo history:
 
-- The ones you made it with.
-- The ones it left, such as the text a paste or `r` wrote, or the text you typed in Insert mode.
+- The selections you made it with.
+- The selections it left, such as the text a paste or `r` wrote, or the text you typed in Insert mode.
 
-`i` and `a` keep the selection you pressed them on. Once you edit, `m u` goes back through these, newest edit first, so `d` then `u` brings back what you deleted even after you collapse it. Selections you built but did not edit with are dropped at your next edit. A single cursor is never a step.
+`i` and `a` keep the selection you pressed them on. Once you edit, `m u` goes back through these, newest edit first, so after `d` then `u`, `m u` selects what you deleted again, even if you have collapsed the selection since. Selections you built but did not edit with are dropped at your next edit. A single cursor is never a step.
 
 Each pane keeps its own selections for each buffer and offers only the edits it made. Edits from another pane move them along with the text.
 

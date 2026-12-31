@@ -28,11 +28,11 @@ A keyword left out leaves its setting as it is. A `name` no language defines log
 
 ## Registering a grammar
 
-During startup (`init.scm` and the plugins it loads at startup), a grammar `register-grammar!` registers loads the first time a file or an embedded block needs it. At any other time it loads at once, and the call raises if it can't.
+A grammar registered during startup (`init.scm` and the plugins it loads at startup) loads the first time a file or an embedded block needs it. A grammar registered at any other time loads at once, and the call raises if it can't.
 
 ## Syntax captures
 
-For `syntax-captures`, `language` is the buffer's own language or one embedded in it, and the query runs over every part of the buffer parsed as it. The tree is first brought up to date with the text, which parses on the spot when the text changed since the last parse.
+For `syntax-captures`, `language` is the buffer's own language or one embedded in it, and the query runs over every part of the buffer parsed as that language. The tree is first brought up to date with the text, which parses on the spot when the text changed since the last parse.
 
 The order of the result:
 
@@ -43,9 +43,9 @@ The order of the result:
 
 `(concatenate matches)` gives every entry in one list.
 
-The list is empty for a buffer with no parsed syntax tree yet (one just opened) or larger than `syntax-highlight-max-bytes`.
+The list is empty for a buffer with no parsed syntax tree yet (a buffer just opened) or larger than `syntax-highlight-max-bytes`.
 
-`ranges` is a list of line ranges, each the shape `pane-viewport-range` returns. With it, a match comes back when the node its pattern is rooted at overlaps the lines of any of them. The match comes with all of its captures, inside the ranges or not, and only once when several ranges reach it. `(buffer-viewport-ranges pane)` gives the lines every pane on the buffer shows.
+`ranges` is a list of line ranges, each the shape `pane-viewport-range` returns. With it, a match comes back when the node its pattern is rooted at overlaps the lines of any of them. The match comes with all of its captures, inside the ranges or not, and only once when several ranges reach it. The `'ranges` of `(buffer-viewport-ranges pane)` are the lines every pane on the buffer shows.
 
 `syntax-captures` raises if:
 

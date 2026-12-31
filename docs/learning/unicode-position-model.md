@@ -99,11 +99,11 @@ run of whole clusters that covers it.
 Two more types complete the set:
 
 - A **cluster bound** is either the start of a cluster or the end of the
-  text. Edit code needs it: a cursor can never sit at the end of the text,
+  text. Edit code needs it. A cursor can never sit at the end of the text,
   since the structural newline is always there to sit on, but inserting at
-  the very end or deleting up to it names the place after the last cluster.
-  A cluster bound is the end of a half-open range, and every cluster start is
-  one.
+  the very end or deleting up to it refers to the place after the last
+  cluster. A cluster bound is the end of a half-open range, and every cluster
+  start is also a cluster bound.
 - A **run of whole clusters** knows its first cluster, its last cluster and
   where it ends (the start of the next one), so there is no question of
   whether "the end" means the last thing covered or the first thing not
@@ -133,7 +133,7 @@ arithmetic to get wrong, `d` and `y` cannot leave half a character behind.
 
 A selection is only meaningful for the text it was made on. Each set of
 selections remembers which version of the text it belongs to, and reading it
-means pairing it with that text: pairing it with any other version is a bug
+means pairing it with that text. Pairing it with any other version is a bug
 that panics.
 
 An edit is the one place that needs positions in a text that does not exist

@@ -62,13 +62,13 @@ row is `(target asset url sha bin)`.
 
 - **Platforms.** A package-manager source with no `platforms` field installs everywhere.
 - **Blockers.** One function is the single source for `:lsp-install`'s error,
-  `:lsp-catalog`'s annotation and the discovery hint's gate. In the order it checks:
+  `:lsp-catalog`'s annotation and the discovery hint's gate. It checks, in order: an
   unsupported platform, no install source, a stub kind, no row for this platform (not
   supported on this platform, or no prebuilt asset for it), and a missing required tool.
 - **Required tools.** `npm`, `cargo`, `golang`, `pypi`, `gem` and `nuget` kinds need
   `npm`, `cargo`, `go`, `python3` (`python` on Windows), `gem` and `dotnet` on `$PATH`. A
   download needs `curl` plus the unpack tools for its format. Each is checked before
-  anything is downloaded, so a missing tool fails naming it.
+  anything is downloaded, so the failure says which tool is missing.
 
 ### Verifying and unpacking
 
@@ -93,18 +93,19 @@ archive, then renamed to its bin path. After extraction the bin path must exist,
 install fails. The check is `file-exists?`, which follows a symlink and accepts a
 directory.
 
-Every regular file in the extracted tree is chmod'd, not just the bin path, because a
+Before anything is chmod'd, every symlink in the extracted tree must resolve inside the
+install folder (`first-path-outside`, in `stdlib/extract-archive!`). A dangling link is
+judged by the path it points to, so it counts too. A link that points outside fails the
+install, since a link left behind could later be written through.
+
+The check runs once `unzip` or `tar` has finished, so it judges the links extraction left
+in the tree. A write through a link during extraction is outside its reach; how the tool
+handles link members governs that.
+
+Every regular file in the extracted tree is then chmod'd, not just the bin path, because a
 server's layout may ship a wrapper script or sibling helpers. The walk asks `symlink?` of
 each entry before `dir?` and `file?`, which follow a link, so a symlink is neither recursed
 into nor chmod'd.
-
-Before anything is chmod'd, every symlink in the extracted tree must resolve inside the
-install folder (`first-path-outside`, in `stdlib/extract-archive!`). A dangling one is
-judged by the path it names, so it counts too. One that points outside fails the install,
-since a link left behind could later be written through. The check runs once `unzip` or
-`tar` has finished, so it judges the links extraction left in the tree. A write through a
-link during extraction is outside its reach, and the tool's own handling of link members
-is what governs it.
 
 ### Toolchain installs
 
@@ -137,18 +138,17 @@ get: it builds with upstream's published `Cargo.lock`.
 ### `:lsp-install`
 
 Takes a seeded server name or a language. A name that is a seeded server installs that
-server; anything else is a language, installing its first server, and no argument means the
-buffer's language. A name that is both a server and a language must be its own language's
-first server, so the two readings agree.
+server. Anything else is a language and installs its first server, and no argument means
+the buffer's language. A name that is both a server and a language must be the first
+server of that language, so the two readings agree.
 
 Completion offers every server with an install source, including one that cannot be
 installed here (`:lsp-install` then reports why), and every seeded language.
 
-If the current install's receipt version already matches the seeded one it logs "up to
+If the current install's receipt version already matches the seeded one, it logs "up to
 date" and only runs the scan. Otherwise it installs under the lock, as under
-[Installing a server](#installing-a-server), and then runs the scan outside the lock, so a
-failure in the scan surfaces as its own error instead of being reported as a failed
-install.
+[Installing a server](#installing-a-server), and then runs the scan outside the lock. A
+failure in the scan therefore surfaces as a scan error instead of a failed install.
 
 ### `:lsp-uninstall`
 
@@ -185,5 +185,5 @@ when:
 
 The dedup marker is set whatever the outcome, so a language that fails any of those tests
 is not re-evaluated. The hint logs `'info` (see the index's
-[Log severity](../../README.md#log-severity)): it is a suggestion, so it goes at the next
+[Log severity](../../README.md#log-severity)). It is a suggestion, so it goes at the next
 key and leaves nothing to review in `:messages`. `:lsp-catalog` lists what can be installed.

@@ -3,9 +3,9 @@
 ## What it does
 
 Pressing `#` jumps from a bracket to its partner, or from an HTML/XML/JSX tag
-to its partner. It fires from anywhere inside a tag's own markup (the `<`,
-the `>`, the tag name, or an attribute), not only from the delimiters. It is
-a single key because it is pressed at motion frequency and names a
+to its partner. It fires from anywhere inside a tag's markup (the `<`, the
+`>`, the tag name, or an attribute), not only from the delimiters. It is a
+single key because it is pressed at motion frequency and expresses a
 relationship to where the cursor is rather than a destination.
 
 ## Depth tracking, scanning outward from the cursor
@@ -55,9 +55,9 @@ found.
 The highlight is recomputed every frame, and a selection can be arbitrarily
 large (select-all is one key away). So the whole-selection search runs only
 when the selection sits on one line; a selection over several lines checks
-only the cursor's own character. This loses little: the whitespace a word
-selection takes never crosses a line, and a multi-line selection with the
-cursor on a bracket still matches.
+only the character under the cursor. This loses little: the whitespace a
+word selection takes never crosses a line, and a multi-line selection with
+the cursor on a bracket still matches.
 
 ## Brackets and tags are resolved differently
 
@@ -82,9 +82,9 @@ forward parse, but found by the backward walk it can look like a real tag,
 and the depth count goes wrong.
 
 It misfires only when the buried fragment is unbalanced, a single tag-shaped
-construct with no partner of its own; a balanced pair cancels itself out. A
-comment that is never closed has the same gap, while a closed comment is
-skipped whole.
+construct with no partner; a balanced pair cancels itself out. A comment
+that is never closed has the same gap, while a closed comment is skipped
+whole.
 
 ## Lexical scan and tree-sitter
 
@@ -95,20 +95,22 @@ for the element when it defines one, and fall back to the lexical scan
 otherwise.
 
 `#` makes that choice once per buffer, as the motions do, not once per
-cursor position. Where any grammar parsing the buffer defines elements, the
-language's own or one embedded in it (HTML inside Markdown), a tag pairs
-with the end tag of the smallest element holding the cursor, and tag-shaped
-text no such grammar reads as a tag (a script's body, a string, a code
-block in another language) pairs with nothing. Falling back per position would let that text pair again wherever
-no element happens to cover it. The grammar also decides which names pair,
-so an HTML grammar pairs `<DIV>` with `</div>` while the lexical scan
-compares names as written.
+cursor position. In a buffer where any of its grammars defines elements,
+whether the language's grammar or one embedded in it (HTML inside Markdown),
+a tag pairs with the end tag of the smallest element holding the cursor.
+Tag-shaped text that no such grammar reads as a tag (a script's body, a
+string, a code block in another language) pairs with nothing. Falling back
+per position would let that text pair again wherever no element happens to
+cover it.
 
-An element's span runs from its start tag to its end, but its end tag is
-not always its own: an HTML element closed implicitly can end where its
-last child's end tag ends. So the end tag counts only when no smaller
-element holds it; otherwise the element has no end tag of its own and `#`
-finds nothing.
+The grammar also decides which names pair, so an HTML grammar pairs `<DIV>`
+with `</div>` while the lexical scan compares names as written.
+
+An element's span runs from its start tag to its end, but the tag at that
+end does not always belong to it. An HTML element closed implicitly can end
+where its last child's end tag ends. So the end tag counts only when no
+smaller element holds it. Otherwise the element has no end tag and `#` finds
+nothing.
 
 ## The motion is its own inverse
 

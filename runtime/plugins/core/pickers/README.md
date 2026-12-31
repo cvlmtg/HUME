@@ -32,9 +32,9 @@ generic picker widget with no native (Rust) picker definitions.
 | `z m` | `pickers/git-modified` | Fuzzy-pick a file with staged or unstaged git changes and open it |
 | `H` | `pickers/commands` | Pick an editor command and run it as its key would |
 
-The finders' keys sit under `z` because a picker opens a panel and waits, the layout
-[`core:lsp`'s default keys](../lsp/docs/architecture.md#default-keys) explain. The command
-picker is the exception: it takes `H`, a key HUME's default keymap leaves free.
+The finders' keys sit under `z` because a picker opens a panel and waits, following the
+layout [`core:lsp`'s default keys](../lsp/docs/architecture.md#default-keys) explain. The
+command picker is the exception and takes `H`, a key HUME's default keymap leaves free.
 
 ## How it works
 
@@ -78,8 +78,7 @@ hands, which the handler switches to directly.
 Rows take `:ls`'s scopes through the picker's `#:render`: the unsaved ones for an unsaved
 buffer, and otherwise the current ones for the buffer the picker opened from (see
 [List row scopes](../README.md#list-row-scopes)). A buffer closed while the picker is open
-(`buffer-live?` is `#f`) keeps a plain row, since `buffer-dirty?`
-raises for it.
+(`buffer-live?` is `#f`) keeps a plain row, since `buffer-dirty?` raises for it.
 
 ### Git-modified files
 
@@ -117,7 +116,7 @@ of the repo.
 ### Command picker
 
 `pickers/commands` lists what `key-commands` answers for the pane it was called with. It is
-a `picker-show-live!` picker whose source ranks the commands itself: the fuzzy filter of
+a `picker-show-live!` picker whose source ranks the commands itself. The fuzzy filter of
 `picker-show!` scores one string per row, so a word found in a doc ties with the same word
 as a whole name, and the tie goes to the list's order. The picker opens holding every row,
 fed through the token `picker-show-live!` returns.
@@ -142,14 +141,15 @@ fold a held key or a paste into one requery, not to save work. The rows follow a
 one timer later whatever the delay, and `Enter` sent in the same key stream as the query,
 as a macro or `--keys` does, waits for them: the accept bindings take the item.
 
-An item's text is the command's name. Its `#:render` lays a row out as a key column, a name column and the doc: each column is as wide
-as its widest entry, measured once when the picker opens, and at most a third of the
-panel, and `#:truncate 'tail` cuts the doc. A command's key sequences are joined with ` / `,
-and each sequence is styled `markup.raw.inline`, so a `/` key reads apart from the
-separator. A sequence the key column cuts keeps its style up to the `…`.
+An item's text is the command's name. Its `#:render` lays a row out as a key column, a
+name column and the doc. Each column is as wide as its widest entry, measured once when
+the picker opens, and at most a third of the panel, and `#:truncate 'tail` cuts the doc. A
+command's key sequences are joined with ` / `, and each sequence is styled
+`markup.raw.inline`, so a `/` key reads apart from the separator. A sequence the key
+column cuts keeps its style up to the `…`.
 
 The keymap is the Picker keymap without `Ctrl-t`, `Ctrl-v` and `Ctrl-s`. The handler runs
 the picked command with `run-command-as-key!` on the pane the picker was opened over,
 which refuses a pane that has lost focus, so a placement key would open a pane and then
-fail.
-The command is not `#:repeatable`: `.` repeats the command the picker ran, not the pick.
+fail. The command is not `#:repeatable`: `.` repeats the command the picker ran, not the
+pick.

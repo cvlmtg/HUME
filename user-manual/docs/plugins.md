@@ -4,7 +4,7 @@ Plugins are written in Scheme, the same language as your config, so the line bet
 
 This page covers installing and loading plugins other people wrote; [Writing Plugins](writing-plugins.md) covers making your own.
 
-Plugins are installed and updated by PLUM, a core plugin. See [core:plum](core-plugins/plum.md) to enable it.
+PLUM, a core plugin, installs and updates them (see [core:plum](core-plugins/plum.md)).
 
 ## Installing a plugin
 
@@ -28,7 +28,7 @@ Plugins are installed and updated by PLUM, a core plugin. See [core:plum](core-p
 [cvlmtg/grep.hume](https://github.com/cvlmtg/grep.hume) adds one `g /` keybind to open a picker with a live `rg` (or `grep`) search behind it, re-running the search as you type.
 :::
 
-Check each plugin's docs for which dependencies it requires.
+Check each plugin's docs for the dependencies it requires.
 
 See [How plugins are loaded](#how-plugins-are-loaded) for when a plugin's code runs.
 
@@ -39,7 +39,7 @@ If a plugin supports configuration, pass it with `#:config`:
 (load-plugin! "core:vim-keybind" #:config (hash 'change-to-eol 'off))
 ```
 
-See [Configuring a plugin](writing-plugins/packaging.md#configuring-a-plugin) for what a plugin does with this value, and the plugin's own docs for which keys it understands.
+See [Configuring a plugin](writing-plugins/packaging.md#configuring-a-plugin) for what a plugin does with this value, and the plugin's docs for the keys it understands.
 
 ### Pinning a version
 
@@ -49,7 +49,7 @@ PLUM installs a plugin's latest commit. To stay on a release, follow a branch ot
 (load-plugin! "cvlmtg/grep.hume" #:ref "v1.0.0")
 ```
 
-`:plum-install-plugins` checks a new plugin out at that ref, and `:plum-update-plugins` moves an installed one onto it. A plugin pinned to a tag or a commit stays on it; a plugin pinned to a branch gets that branch's latest commit.
+`:plum-install-plugins` checks a new plugin out at that ref, and `:plum-update-plugins` moves an installed plugin onto it. A plugin pinned to a tag or a commit stays there, while a plugin pinned to a branch gets that branch's latest commit.
 
 After changing or removing a `#:ref`:
 
@@ -59,7 +59,7 @@ After changing or removing a `#:ref`:
 
 A commit id can be the short form `git log --oneline` shows, as long as the commit is on one of the plugin's branches or tags. A full commit id also works for a commit on none of them, if the plugin's host still has it.
 
-If PLUM can't find the ref, installing or updating that plugin fails with a message naming it, and an installed plugin stays as it was.
+If PLUM can't find the ref, installing or updating that plugin fails with a message that quotes the ref, and an installed plugin stays as it was.
 
 ## Plugin status
 
@@ -79,7 +79,7 @@ A plugin that loads in pieces has a row for each file, and a local file shows un
 
 A plugin that fails to load doesn't stop the rest of [`init.scm`](configuration.md#errors-and-reloading): every plugin after it still loads, and every plugin before it is unaffected. A lazy plugin loads when its first trigger fires, so its failure shows up then, not at startup.
 
-`:messages` has the error, naming the plugin and the file and line the problem is in. `:plugin-status` shows the plugin as failed, including one whose `manifest.scm` failed before it declared anything.
+`:messages` has the error, with the plugin and the file and line the problem is in. `:plugin-status` shows the plugin as failed, even when its `manifest.scm` failed before it declared anything.
 
 A failing plugin from a git repository (rather than one you're editing yourself) may already have a fix upstream. Run `:plum-update-plugins` to fetch the latest version of every installed plugin (or of its pinned branch), then `:reload-config` to try again.
 
@@ -102,7 +102,7 @@ A directory with neither `manifest.scm` nor `plugin.scm` is an error. A missing 
 
 `declare-plugin!` lists the triggers that wake a lazy plugin. Declare an installed plugin before its `load-plugin!` line to use your triggers instead of its manifest's:
 
-- **`#:commands`**: editor-command names the plugin provides. The names work in key bindings and `call!` right away; the first use loads the plugin, then runs the command. So you can bind a lazy plugin's commands before it loads, even though the plugin's own bindings aren't in place yet:
+- **`#:commands`**: editor-command names the plugin provides. The names work in key bindings and `call!` right away, and the first use loads the plugin, then runs the command. So you can bind a lazy plugin's commands before it loads, while the plugin's own bindings aren't in place yet:
 
   ```scheme
   (declare-plugin! "cvlmtg/grep.hume" #:commands '("grep/picker"))
@@ -125,14 +125,16 @@ A directory with neither `manifest.scm` nor `plugin.scm` is an error. A missing 
   (declare-plugin! "core:stdlib" #:functions '("stdlib/git-toplevel"))
   ; the first (call! "stdlib/git-toplevel") loads core:stdlib, then runs it
   ```
-- **`#:events`**: lifecycle hooks that trigger loading, as a list of symbols (e.g., `'(on-buffer-open)`). Next to `#:languages` it takes only hooks that are about no buffer, such as `on-focus-gained`, unless the languages include `"*"`. A hook about a buffer raises an error there, since setting the buffer's language loads the plugin first.
+- **`#:events`**: lifecycle hooks that trigger loading, as a list of symbols (e.g., `'(on-buffer-open)`). Together with `#:languages`, it takes only hooks that concern no buffer, such as `on-focus-gained`, unless the languages include `"*"`. A buffer hook raises an error there, since setting the buffer's language loads the plugin first.
 - **`#:languages`**: buffer language names that trigger loading when a buffer's language is set to one of them.
   - Once loaded, the plugin works only in buffers of those languages. In any other buffer its hooks and completions stay silent, as if the buffer were not open. Its commands still run anywhere.
   - `'("*")` loads the plugin for any language and limits nothing.
   - Detection only finds languages HUME already knows. For a language a plugin defines itself, put the `define-language!` in your `init.scm` (see [Teach HUME a new language](syntax-highlighting.md#teach-hume-a-new-language)) and let the plugin load lazily on that name.
-- **`#:text-formatters`**: languages whose popup text the plugin formats (see [Formatting popup text](reference/plugin-api/ui.md#formatting-popup-text)). The first popup that shows text of one of them loads the plugin, which then formats it. `core:markdown` lists `"markdown"`: keep it when you declare that plugin yourself, or a popup shows its Markdown as written until the plugin loads some other way.
+- **`#:text-formatters`**: languages whose popup text the plugin formats (see [Formatting popup text](reference/plugin-api/ui.md#formatting-popup-text)). The first popup that shows text of one of them loads the plugin, which then formats it. `core:markdown` lists `"markdown"`. Keep it when you declare that plugin yourself, or a popup shows its Markdown as written until the plugin loads some other way.
 
-A plugin that already has a declared entry keeps those triggers when `load-plugin!` runs: the manifest is not read and the plugin stays lazy. Put `load-plugin!` right after the `declare-plugin!`, because a plugin that activates during startup before its `load-plugin!` line sees an empty config. A `declare-plugin!` placed after the plugin's `load-plugin!` raises an error.
+A plugin you declared keeps your triggers when `load-plugin!` runs. Its manifest is not read and the plugin stays lazy.
+
+Put `load-plugin!` right after the `declare-plugin!`, because a plugin that activates during startup before its `load-plugin!` line sees an empty config. A `declare-plugin!` placed after the plugin's `load-plugin!` raises an error.
 
 For example, to use `core:lsp` only in Rust buffers, and load it when you use one of its commands:
 

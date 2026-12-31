@@ -96,17 +96,18 @@ Here the current revision is 4 and the saved one is 0:
  o-'     S 12m
 ```
 
-A merge is drawn on the fork's own row (`o-'`), with no connector row between two
-revisions. Every row is a revision, so a row always names a revision to jump to. A row
-shows no revision number, since Enter jumps by row.
+A merge is drawn on the fork's row (`o-'`), with no connector row between two revisions,
+so every row is a revision to jump to. A row shows no revision number, since Enter jumps
+by row.
 
 The graph depends only on each revision's id and parent, so `undotree/render` keeps the
 layout of its last call: the graph rows as a vector oldest first, the width of the widest,
 and each id's index into that vector. On a history of 1,000 revisions an undo with the
-drawer open measured twice as long without it. Its key is the list of
-`(id . parent)` pairs, newest first, the rows were drawn for. The key is the whole input to
-the lane walk, so there is nothing to invalidate. The next call compares its own list with
-the key:
+drawer open measured twice as long without the kept layout.
+
+The layout's key is the list of `(id . parent)` pairs, newest first, the rows were drawn
+for. That list is the whole input to the lane walk, so there is nothing to invalidate. The
+next call compares its list with the key:
 
 - **Equal.** It reuses the layout. An undo, redo or jump moves only the markers, so it
   skips the lane walk; the markers and ages are formatted on every render.
@@ -134,10 +135,11 @@ minute, `Nm` under an hour, `Nh` under a day, else `Nd`. These are the units `:e
 
 ### Session
 
-One session at a time, since the drawer is one slot: an `undotree/session` record of the
-drawer token, the pane the tree was last read from, the revision diff last drawn, and the age
-timer. Every refresh reads the focused pane and replaces the record in one step, before it draws the diff, so an
-error from the diff renderer leaves a session that matches the drawer.
+There is one session at a time, since the drawer is one slot. It is an `undotree/session`
+record of the drawer token, the pane the tree was last read from, the revision diff last
+drawn, and the age timer. Every refresh reads the focused pane and replaces the record in
+one step, before it draws the diff, so an error from the diff renderer leaves a session
+that matches the drawer.
 
 Esc, `drawer-close!`, or another feature opening its own drawer, delivers `#f` to the
 callback, along with the token of the drawer that fired. The session ends only when that is
@@ -151,15 +153,16 @@ buffer, its syntax tree and its language servers follow.
 
 ### Refresh
 
-The rows are re-rendered in place, keeping the highlight on the same revision number, or on
-the current revision when that number is gone or the tree belongs to a different buffer.
+A refresh re-renders the rows in place, keeping the highlight on the same revision number,
+or on the current revision when that number is gone or the tree belongs to a different
+buffer. It runs:
 
 - After a jump, through the next item: the jump moves the current revision.
 - On `on-undo-history-changed` for the session's buffer. The editor runs that hook before
   it draws the next frame, so the text change, the `@` and the revision diff appear
-  together. The event fires once per revision change, not per typed key, and also for an
-  undo whose net change to the text is nothing, which `on-text-changed` would miss, for an
-  `undo-levels` trim, and for a write, which moves `S`.
+  together. The event fires once per revision change, not per typed key. It also fires for
+  an undo whose net change to the text is nothing, which `on-text-changed` would miss, for
+  an `undo-levels` trim, and for a write, which moves `S`.
 - When an age label changes while the session is open, so the ages keep up with the clock:
   every second while a revision is under a minute old, then every minute, hour and day.
   Each refresh arms the next one from `'next-change-secs`, and ending the session cancels
@@ -176,24 +179,29 @@ another buffer, Enter retargets the drawer to it and does not jump.
 While the drawer is open the buffer shows what separates the current revision from its
 parent, drawn inline under the decoration source `"undotree"`: the parent's lines as
 deleted lines, word highlights and a line tint. The source is the plugin's own, so a draw
-or a clear leaves `core:git-diff`'s decorations alone. The hunks come from
-`(buffer-revision-diff pane parent-id)`, so the parent's text is the old side and
-the buffer's text the new, and `core:git-diff` draws them through its `git-diff/render-diff`
-script function (see its
+or a clear leaves `core:git-diff`'s decorations alone.
+
+The hunks come from `(buffer-revision-diff pane parent-id)`, so the parent's text is the
+old side and the buffer's text the new, and `core:git-diff` draws them through its
+`git-diff/render-diff` script function (see its
 [Rendering another plugin's hunks](../git-diff/docs/rendering.md#rendering-another-plugins-hunks)).
-The root has no parent and shows nothing. From the first draw until the session clears it
-through `git-diff/release-diff`, `core:git-diff` hides its own inline diff of the buffer, so
-changed lines are not drawn twice. On the root it stays hidden too, since a diff against git
-there would read as the revision's own.
+The root has no parent and shows nothing.
+
+From the first draw until the session clears it through `git-diff/release-diff`,
+`core:git-diff` hides its own inline diff of the buffer, so changed lines are not drawn
+twice. On the root it stays hidden too, since a diff against git there would read as the
+revision's own.
 
 The plugin calls no other plugin's code unless `(name-exists? "git-diff/render-diff")`
-and `(name-exists? "git-diff/release-diff")` hold. `name-exists?` reads the live
-table of commands and script functions, where `core:git-diff`'s manifest declares both, so
-they hold once it is loaded, even before it has run. Without them nothing is drawn and no error is raised;
-opening the drawer shows one message in the status line saying to load `core:git-diff`. An
-activation list for `core:git-diff` that leaves either function out makes the check fail
-until `core:git-diff` activates by another trigger, since activation defines every command
-and script function the plugin has.
+and `(name-exists? "git-diff/release-diff")` hold. `name-exists?` reads the live table of
+commands and script functions, where `core:git-diff`'s manifest declares both, so they
+hold once it is loaded, even before it has run. Without them nothing is drawn and no error
+is raised, and opening the drawer shows one message in the status line saying to load
+`core:git-diff`.
+
+An activation list for `core:git-diff` that leaves either function out makes the check
+fail until `core:git-diff` activates by another trigger, since activation defines every
+command and script function the plugin has.
 
 The session remembers the buffer and revision it last drew, whether or not the draw
 succeeded. Wherever the rows are re-rendered (after a jump, on a history change, on the age

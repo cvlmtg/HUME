@@ -2,11 +2,14 @@
 
 Draws Markdown without its syntax, in the style of Obsidian's live preview: the lines a
 selection touches show their source, and a code block or table shows its source whole
-while a selection is inside it. It also edits Markdown: a URL or path pasted over text
-becomes a link, link destinations complete paths, Enter, `o` and `O` continue lists and
-quotes, ordered lists renumber, `G X` toggles task boxes, `G H` sets or removes a heading,
-`M B`, `M I`, `M C` and `M S` toggle bold, italic, code and strikethrough, and table keys
-select cells and columns and move rows and columns.
+while a selection is inside it.
+
+It also edits Markdown:
+
+- a URL or path pasted over text becomes a link, and link destinations complete paths;
+- Enter, `o` and `O` continue lists and quotes, and ordered lists renumber;
+- keys toggle task boxes, headings and inline styles, select table cells and columns, and
+  move table rows and columns (see [Commands](#commands)).
 
 ## Usage
 
@@ -17,8 +20,8 @@ select cells and columns and move rows and columns.
 
 - **Depends on:** `core:stdlib`, for config validation and its selection queries.
 - **Activates on:** the first `markdown` buffer, any command in `manifest.scm`, or a
-  Markdown popup, which its text formatter draws. A `#:languages` manifest may list
-  no buffer event, so it lists none.
+  Markdown popup, which its text formatter draws. A manifest with `#:languages` cannot
+  list a buffer event, so this one lists none.
 - **Grammars:** `markdown` and `markdown.inline`. A missing one logs a warning once a
   session, naming `:plum-install-grammar`.
 - **User docs:**
@@ -54,8 +57,9 @@ Enter, `o` and `O` are bound only with `'continue-lists` on.
 
 ## Text formatter
 
-The plugin registers the `markdown` text formatter with `register-text-formatter!`: it
-returns a popup's conceals, line backgrounds and highlights, and the editor calls it.
+The plugin registers the `markdown` text formatter with `register-text-formatter!`. The
+editor calls it for a popup's text, and it returns the popup's conceals, line backgrounds
+and highlights.
 
 ## Documentation
 

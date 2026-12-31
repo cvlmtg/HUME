@@ -1,6 +1,6 @@
 # Plugin API
 
-Reference for the editor functions a plugin or `init.scm` can call, the procedures of HUME's libraries. The editor commands keys run are on [Editor Commands](editor-commands.md); [Commands and functions](#commands-and-functions) explains the difference. This surface has four layers:
+Reference for the editor functions a plugin or `init.scm` can call, the procedures of HUME's libraries. The editor commands that keys run are on [Editor Commands](editor-commands.md); [Commands and functions](#commands-and-functions) explains the difference. This surface has four layers:
 
 - **Editor functions**: always available, called by name as plain Scheme: `(buffer-text buffer)`, `(get-option "indent-width")`.
 - **[Language Server API](lsp-api.md)**: the editor functions for registering, configuring, and sending requests to language servers.
@@ -36,11 +36,11 @@ A script can run four kinds of things:
 | **Script function** | `stdlib/git-toplevel`, one a plugin defines with `define-function!` | A script | No | Yes | [Standard Library](standard-library.md), a plugin's own docs |
 | **Editor function** | `buffer-text`, `edit-text!`, `bind-key!` | A script | No | No | The Plugin API pages, the [Language Server API](lsp-api.md) and [Importable Libraries](libraries.md) |
 
-An editor command takes what a key press supplies: the pane, then an optional count and extend flag. A script runs one, built in or defined by a plugin, with `call!`: `(call! "move-left" pane)`.
+An editor command takes what a key press supplies: the pane, then an optional count and extend flag. A script runs an editor command, built in or defined by a plugin, with `call!`: `(call! "move-left" pane)`.
 
 A few built-in commands also act with a character or pattern that the key press asks for. A script passes it as an argument: `(call! "search-forward" pane "foo")` searches as if you had typed `foo` at the `/` prompt. [Calling other commands](../writing-plugins/commands.md#calling-other-commands) lists them. To search without moving anything, use [`buffer-search`](plugin-api/buffers.md).
 
-A script function is how a plugin, or `init.scm`, shares a procedure with other code: it takes the arguments its definition gives it, and other code reaches it by name with `call!`: `(call! "stdlib/git-toplevel")`. No key runs it.
+A script function is how a plugin, or `init.scm`, shares a procedure with other code. It takes the arguments its definition gives it, and other code reaches it by name with `call!`: `(call! "stdlib/git-toplevel")`. No key runs it.
 
 An editor function takes the arguments its entry lists. Something is an editor function rather than a command when it needs arguments a key press can't supply, or only makes sense as a step inside your own command.
 
@@ -52,10 +52,11 @@ The standard procedures, the SRFIs' and your own `define`s are plain Scheme proc
 
 - A function whose call changes something (editor state, a registration, a process, a file) ends in `!`. Reads, and functions that only build a value like `debounce`, don't.
 - A call that acts on a picker, a popup, a menu, the drawer or the completion menu starts with that word, so each one's calls sort together: `picker-push!`, `popup-close!`, `menu-show!`, `drawer-update-list!`, `completion-accept!`.
-- A call on a buffer or a pane takes it first; one on a whole language takes the language first, then what it names there: `(set-signs! buffer source signs)`, `(set-hook-triggers! language source chars)`.
-- In a signature, `[#:kw value]` is an optional keyword argument, and its entry, or the section the entry links to, gives the default. A keyword that takes `#t` or `#f` defaults to `#f`. A keyword shown without brackets is required. Optional values are keywords, never a positional `#f` placeholder. The exception is `define-language!`, whose extensions, globs, and shebangs are positional lists you can drop from the end. The brackets belong to the notation: in code, `[` and `]` read as parentheses.
-- A keyword shown with a literal value, such as `[#:in-scope #t]`, takes that value or its default, which leaving the keyword out gives.
-- An entry that names no result returns nothing to rely on.
+- A call on a buffer or a pane takes it first. A call on a whole language takes the language first, then what it names there: `(set-signs! buffer source signs)`, `(set-hook-triggers! language source chars)`.
+- In a signature, `[#:kw value]` is an optional keyword argument, and its entry, or the section the entry links to, gives the default. A keyword that takes `#t` or `#f` defaults to `#f`. A keyword shown without brackets is required. The brackets belong to the notation: in code, `[` and `]` read as parentheses.
+- Optional values are keywords, never a positional `#f` placeholder. The exception is `define-language!`, whose extensions, globs, and shebangs are positional lists you can drop from the end.
+- A keyword shown with a literal value, such as `[#:in-scope #t]`, takes that value or its default. Leaving the keyword out gives the default.
+- An entry that mentions no result returns nothing to rely on.
 
 ### Buffer and pane values
 
@@ -73,14 +74,14 @@ In a signature, the parameter's name says which one a call takes:
 
 A malformed argument is reported before either refusal.
 
-Compare two values of one kind with `equal?`. Two pane values on the same buffer are not equal, so compare buffers, and key a hashmap of per-buffer state, by buffer value: `(pane-buffer pane)` gives a pane's.
+Compare two values of one kind with `equal?`. Two pane values on the same buffer are not equal, so use buffer values to compare buffers or to key a hashmap of per-buffer state: `(pane-buffer pane)` gives a pane's buffer.
 
 ### Positions
 
 - Lines, columns, and char offsets are 0-based everywhere. Add 1 only to show a line number to the user.
 - `'start-char`/`'end-char` are char offsets into a whole text: the buffer, or a text you passed in, such as the new side of a `diff-lines` word span. `'start-char-col`/`'end-char-col` are char columns within one line, such as a virtual line's `'segments`.
 - A char offset runs from 0 to the length of the text. The length is where a range ends, and a jump to it lands on the last character. Something attached to a character, like an inlay hint, needs an offset below it.
-- One character can span several char offsets: a letter with its combining marks, an emoji sequence. An offset inside one moves to the whole character:
+- One character can span several char offsets: a letter with its combining marks, an emoji sequence. An offset inside such a character moves to the whole character:
   - a jump or a `'before` inlay hint lands on its start;
   - an `'after` inlay hint lands after it;
   - a range widens to cover it.
@@ -90,13 +91,13 @@ Compare two values of one kind with `equal?`. Two pane values on the same buffer
 
 ### Values
 
-A value with named or optional fields that you pass in or get back (a decoration entry, a diagnostic, a request error, a plugin's `#:config`) is a [SRFI 146](https://srfi.schemers.org/srfi-146/srfi-146.html) hashmap with symbol keys. `hash` builds one from keys and values in turn, with the default comparator: `(hash 'line 0 'text "!" 'scope "error")`. Read one with `(hashmap-ref d 'message)`.
+A value with named or optional fields that you pass in or get back (a decoration entry, a diagnostic, a request error, a plugin's `#:config`) is a [SRFI 146](https://srfi.schemers.org/srfi-146/srfi-146.html) hashmap with symbol keys. `hash` builds one from keys and values in turn, with the default comparator: `(hash 'line 0 'text "!" 'scope "error")`. Read a field with `(hashmap-ref d 'message)`.
 
 | Call | Effect |
 |------|--------|
 | `hash` | `(hash key value ...)`{.sig} A hashmap of the keys and values given in turn, with the default comparator |
 
-A value with no field of that kind is `#f`, as is a call's result when there is nothing to return.
+A field with no value is `#f`, as is a call's result when there is nothing to return.
 
 Three kinds of value take another shape, and each entry says which it uses:
 
@@ -106,7 +107,7 @@ Three kinds of value take another shape, and each entry says which it uses:
 
 A value from a fixed set of names (a mode, a hook name, a log level) is a symbol, like `'insert`. A symbol the editor hands you is `eq?` to the same one you wrote.
 
-An option's value is the exception: one from a fixed set of names, such as `indent-style`'s, is a string both ways. `get-option` returns `"soft"`, and `set-option!` and `set-buffer-option!` refuse `'soft`.
+An option's value is the exception. An option that takes one of a fixed set of names, such as `indent-style`, uses a string both ways: `get-option` returns `"soft"`, and `set-option!` and `set-buffer-option!` refuse `'soft`.
 
 ### Widget tokens
 
@@ -152,7 +153,7 @@ A procedure you hand over to be called later (a hook handler, a callback, a `#:r
 
 - A lambda with a fitting rest or optional parameter is accepted, as is an editor function.
 - An `on-before-buffer-save` handler is the exception: it must take one argument or two, not both.
-- `define-function!` checks only that its `proc` is a procedure. `define-command!` and `define-typed-command!` also raise for one that needs more than the three arguments a command is given.
+- `define-function!` checks only that its `proc` is a procedure. `define-command!` and `define-typed-command!` also raise for a procedure that needs more than the three arguments a command is given.
 
 ### Ranking
 
@@ -161,7 +162,7 @@ Settings, key bindings, languages and their settings, grammars and text formatte
 - Code acts for the user in `init.scm`, in the user's language scripts, at `:set`, and in any command run from a key or the `:` prompt, including one a plugin defined, along with the hooks, timers and callbacks that code sets up.
 - A plugin's body acts for the plugin, as do the hooks, timers and callbacks the body sets up.
 
-A buffer's own options, those `set-buffer-option!` writes, rank one step finer. What the user does by hand, at `:set buffer` or in a command run from a key or the `:` prompt, with the timers and callbacks that command sets up, beats what `init.scm`, its hooks and the user's language scripts set. [Which value wins](../configuration.md#which-value-wins) lists the order.
+The options `set-buffer-option!` writes on a buffer rank one step finer. What the user does by hand, at `:set buffer` or in a command run from a key or the `:` prompt, with the timers and callbacks that command sets up, beats what `init.scm`, its hooks and the user's language scripts set. [Which value wins](../configuration.md#which-value-wins) lists the order.
 
 ### Script time budget
 

@@ -41,7 +41,7 @@ Several reads started before a key arrives take the next keys in the order they 
 
 ## Custom pickers
 
-The modal fuzzy-finder panel behind [Fuzzy Finder](../pickers.md) is a generic widget any plugin can drive: `core:pickers` builds its own file and buffer finders from this API alone.
+The modal fuzzy-finder panel behind [Fuzzy Finder](../pickers.md) is a generic widget any plugin can drive. `core:pickers` builds its file and buffer finders from this API alone.
 
 ```scheme
 (picker-show! pane items keymap #:prompt "buffers: ")
@@ -53,7 +53,7 @@ The modal fuzzy-finder panel behind [Fuzzy Finder](../pickers.md) is a generic w
 
 ### Picker keys
 
-`keymap` is every key the picker answers besides typing. `core:stdlib`'s `stdlib/picker-keymap` builds the usual one, the keymap `core:pickers` uses. Give it the procedure that handles a chosen item, and it binds the usual picker keys to move, close, and open the selected item in place, in a new tab or in a split ([Picker keymap](../reference/standard-library.md#picker-keymap) lists them). This command picks an open buffer:
+`keymap` is every key the picker answers besides typing. `core:stdlib`'s `stdlib/picker-keymap` builds the keymap `core:pickers` uses. Give it the procedure that handles a chosen item, and it binds the usual picker keys to move, close, and open the selected item in place, in a new tab or in a split ([Picker keymap](../reference/standard-library.md#picker-keymap) lists them). This command picks an open buffer:
 
 ```scheme
 (define-command! "my-plugin/buffers"
@@ -70,9 +70,11 @@ The modal fuzzy-finder panel behind [Fuzzy Finder](../pickers.md) is a generic w
 The handler gets two arguments:
 
 - The selected item's payload, or `#f` when nothing matches.
-- `place`, a procedure that shows a buffer where the key asks: the current pane for `Enter`, a new tab for `Ctrl-t`, a split for `Ctrl-v` and `Ctrl-s`. `(place target)` shows the buffer `target` names, a buffer value such as one `(buffers)` lists or `open-buffer!` returns, or a pane value, and returns the pane value showing it. `(place target #:at loc)` also moves to `loc`, a location in any form [`goto-location!`](../reference/plugin-api/editing.md#going-to-a-location) takes.
+- `place`, a procedure that shows a buffer where the key asks: the current pane for `Enter`, a new tab for `Ctrl-t`, a split for `Ctrl-v` and `Ctrl-s`.
+  - `(place target)` shows the buffer `target` names and returns the pane value showing it. `target` is a buffer value, such as one `(buffers)` lists or `open-buffer!` returns, or a pane value.
+  - `(place target #:at loc)` also moves to `loc`, a location in any form [`goto-location!`](../reference/plugin-api/editing.md#going-to-a-location) takes.
 
-A handler that shows no buffer leaves `place` alone. In the examples below, `open-item!` and `copy-path!` stand for procedures of your own:
+A handler that shows no buffer ignores `place`. In the examples below, `open-item!` and `copy-path!` stand for procedures of your own:
 
 ```scheme
 (picker-show! pane items (call! "stdlib/picker-keymap" open-item!) #:prompt "files: ")
@@ -97,7 +99,7 @@ A keymap is a hashmap from a key, a string, to a binding:
 - A binding that only moves the selection or closes the picker is a procedure of the picker's token, `(lambda (token) ...)`. It runs as soon as its key is pressed.
 - A binding that acts on the selected item is a procedure of the item's payload, or `#f` when nothing matches, and the token, `(lambda (payload token) ...)`. It runs once the picker has the item for the query as typed, so `Enter` pressed before the rows arrive still acts on the right one. `Ctrl-c` stops that wait.
 
-A binding never closes the picker by itself: it calls `(picker-close! token)`. To move the selection it calls `(picker-move! token count #:by 'row)`. `#:by` is `'row` (the default), `'page` or `'half-page`, and a negative `count` moves up.
+Running a binding doesn't close the picker. To close it, the binding calls `(picker-close! token)`, and to move the selection it calls `(picker-move! token count #:by 'row)`. `#:by` is `'row` (the default), `'page` or `'half-page`, and a negative `count` moves up.
 
 A key the keymap doesn't bind does nothing, with these exceptions, each of which a binding replaces:
 
@@ -105,7 +107,7 @@ A key the keymap doesn't bind does nothing, with these exceptions, each of which
 - `Backspace` deletes a character from it, and `Ctrl-w` a word;
 - `Left` and `Right` move the cursor in it.
 
-So a keymap built by hand binds every key the picker needs, one that closes it included: `Esc` does nothing unless bound. This picker pastes the greeting chosen:
+So a keymap built by hand binds every key the picker needs, including a key that closes it: `Esc` does nothing unless bound. This picker pastes the greeting chosen:
 
 ```scheme
 (define (move-by count)
@@ -137,7 +139,7 @@ When `.` repeats a `#:repeatable` command, `picker-show!` answers without openin
 
 ### Streaming items
 
-For a handful of items (buffers, a plugin's own static list, a quick synchronous command's output), pass the whole list to `picker-show!`. For large lists (file lists, grep-style output), open the picker empty and stream an external command's output into it:
+For a handful of items (buffers, a plugin's static list, a quick synchronous command's output), pass the whole list to `picker-show!`. For large lists (file lists, grep-style output), open the picker empty and stream an external command's output into it:
 
 ```scheme
 (define-command! "my-plugin/git-files"
@@ -189,7 +191,7 @@ The query still matches each item's display, `.` repeats a pick by it, and a bin
 
 Each row is drawn once for a given width and query, so `render` runs again only for rows scrolled into view, rows that arrive later, or every visible row after the panel changes width or the query changes.
 
-Use `string-width` and `string-fit` to fit a row to `budget`; a row still wider than `budget` is cut at the `#:truncate` end, as a row without `render` is. This one is for rows that start with a two-letter status and a space, as the lines of `git status --short` do. It keeps that prefix and drops the front of a long path:
+Use `string-width` and `string-fit` to fit a row to `budget`; a row still wider than `budget` is cut at the `#:truncate` end, as a row without `render` is. This `render` is for rows that start with a two-letter status and a space, like the lines of `git status --short`. It keeps that prefix and drops the front of a long path:
 
 ```scheme
 (define (render-status-rows rows budget query)
@@ -204,7 +206,7 @@ Use `string-width` and `string-fit` to fit a row to `budget`; a row still wider 
        rows))
 ```
 
-`render` can read buffers, selections and settings but not change the editor, as a drawer's can't. An attempt to change the editor, an error, or a result that isn't one row display per item closes the picker, calls `#:on-close`, and shows the error.
+`render` can read buffers, selections and settings but not change the editor. An attempt to change the editor, an error, or a result that isn't one row display per item closes the picker, calls `#:on-close`, and shows the error.
 
 ## Live requery (live grep)
 
@@ -234,9 +236,7 @@ In the example, `#:truncate 'tail` keeps the `path:line:col` start of `rg --vimg
 
 [grep.hume](https://github.com/cvlmtg/grep.hume) is this same idea, finished, with `grep/parse` included.
 
-`picker-show-live!` opens empty, with no `items` argument and no `#:pending`: its own requery fills it, never a caller pushing items.
-
-A live picker shows rows in the order the source produced them, with its local fuzzy filter off: the query already selects what the source returns.
+`picker-show-live!` opens empty, with no `items` argument and no `#:pending`. Its source fills it on each query, never a caller pushing items. A live picker shows rows in the order the source produced them, with its local fuzzy filter off, since the query already selects what the source returns.
 
 ### The command source
 
@@ -265,7 +265,8 @@ The token `picker-show-live!` returns, which is also the one a binding gets, is 
 
 When `.` repeats a `#:repeatable` command that asked the user to pick something, it hands the command the same pick without asking (see [Dot-repeat](commands.md#dot-repeat)):
 
-- A `picker-show!` pick, or a choice in a [`menu-show!`](../reference/plugin-api/ui.md#other-ui-widgets) selection menu, is matched by its text in the list the command builds this time, so the second of two "foo" items stays the second. A `picker-show-live!` pick, or one from a `picker-show!` that got items after it opened (`#:pending`, `picker-push!`, `picker-source-spawn!`), reuses its original payload, which a configuration reload forgets.
+- A `picker-show!` pick, or a choice in a [`menu-show!`](../reference/plugin-api/ui.md#other-ui-widgets) selection menu, is matched by its text in the list the command builds this time, so the second of two "foo" items stays the second.
+- A `picker-show-live!` pick, or one from a `picker-show!` that got items after it opened (`#:pending`, `picker-push!`, `picker-source-spawn!`), reuses its original payload, which a configuration reload forgets.
 - A picker is repeated through the binding of the key that closed it, called with the item it got the first time, without opening the picker.
   - Bindings that left the picker open (moving the selection, say) are not repeated.
   - The closing binding runs again in full, including whatever it did before its `picker-close!`, so call `picker-close!` before anything else.

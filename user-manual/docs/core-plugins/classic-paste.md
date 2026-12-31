@@ -6,7 +6,7 @@ GUI-style paste, if you'd rather keep the clipboard on its own keys. It rebinds 
 (load-plugin! "core:classic-paste")
 ```
 
-It also sets [`clipboard-joins-ring`](../reference/settings.md) to `never`, so copied text stays off the kill ring. A `clipboard-joins-ring` you set yourself wins.
+It also sets [`clipboard-joins-ring`](../reference/settings.md) to `never`, so text copied in another application stays off the kill ring. If you set `clipboard-joins-ring` yourself, your value wins.
 
 ## Commands
 

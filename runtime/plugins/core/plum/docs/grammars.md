@@ -23,19 +23,19 @@ Grammars come from two sources, checked per language in this order:
    archive's own manifest is checked as any other, platform included (step 4 of the
    [Grammar install pipeline](#grammar-install-pipeline)).
 2. **The release `data/treesitter-hume-pin.scm` names**, read once when `grammars.scm` loads.
-   Its index is downloaded with `curl` into `<data>/plum-staging/grammars/`, and deleted once
-   read, only when the folder holds no archive for a language asked for, and at most once per
-   command. When a folder is configured, a failure to read the index names the folder too,
-   since the language was looked for there first.
+   Its index is downloaded with `curl` into `<data>/plum-staging/grammars/` and deleted once
+   read. That happens only when the folder holds no archive for a language asked for, and at
+   most once per command. When a folder is configured, a failure to read the index mentions
+   the folder too, since the language was looked for there first.
 
 The folder must be an absolute path (`path-absolute?`). `grammars.scm` loads on the
 first grammar command, so a relative path would depend on where `:cd` had moved by then;
 `grammars.scm` fails to load instead, naming the value.
 
 An install command checks the folder when it builds its plan (`plum/served-plan`), so
-`plum/ensure-grammars` does not check it when every grammar it is given is installed. The
-check fails the command, rather than falling through to the release, when the folder looks
-like a wrong path rather than one that lacks only the languages asked for:
+`plum/ensure-grammars` does not check it when every grammar it is given is installed. A
+folder that only lacks the languages asked for falls through to the release. A folder that
+looks like a wrong path fails the command instead:
 
 - it is not a directory;
 - it holds no `<language>.tar.gz` for any language HUME knows, such as the parent of the
@@ -44,7 +44,7 @@ like a wrong path rather than one that lacks only the languages asked for:
   `:plum-cleanup-grammars` delete. The test is `first-path-outside`, so a symlink into either
   counts as inside.
 
-`plum/source-lookup` makes the choice: it returns a function from a language to the source
+`plum/source-lookup` makes the choice. It returns a function from a language to the source
 that serves it, or `#f` when neither does. A source calls a procedure on the archive to
 unpack, and one install path serves both sources from there:
 
@@ -82,12 +82,12 @@ Markdown buffer also installs `markdown.inline`.
 `:plum-install-grammar` installs one grammar and `plum/ensure-grammars` a batch, each from
 the plan `plum/served-plan` resolves before anything installs, so a grammar no source serves
 installs nothing (see [Grammar source](#grammar-source)). Both install the plan through
-`plum/install-plan!`, which goes on past a grammar that fails and skips each grammar a
-dependency of which failed or was skipped, so Markdown never installs without
-`markdown.inline`. Each failed or skipped grammar is logged as `PLUM: <language>: <reason>`.
+`plum/install-plan!`. It goes on past a grammar that fails and skips every grammar that
+depends on a failed or skipped one, so Markdown never installs without `markdown.inline`.
+Each failed or skipped grammar is logged as `PLUM: <language>: <reason>`.
 
-Each install of a grammar gets its own folder, `<data>/grammars/<language>/<install>/`, and the
-newest one marked `checked` is the grammar in use. An install never renames or deletes a
+Each install of a grammar gets a new folder, `<data>/grammars/<language>/<install>/`, and the
+newest folder marked `checked` is the grammar in use. An install never renames or deletes a
 folder whose library may be loaded, because:
 
 - a loaded library stays loaded until HUME exits;
@@ -124,16 +124,17 @@ that runs it, and the installed grammar is replaced only once the new one has lo
 7. Register the new install for this session with core's `register-installed-grammar!`. It
    opens the library at the path the check opened, so the library loads once.
 8. Delete the language's older installs, checked or not. The new install is already in
-   place, so a delete that fails is reported and the install goes on: as an error on Linux
-   and macOS, where it is a real failure, and as a warning on Windows, which refuses to
-   delete a library HUME has loaded and gives the same access-denied error for both. The
-   Windows warning says to restart HUME and run `:plum-cleanup-grammars`.
+   place, so a delete that fails is reported and the install goes on. On Linux and macOS
+   the report is an error, since it is a real failure. On Windows it is a warning, because
+   Windows refuses to delete a library HUME has loaded and gives the same access-denied
+   error for that as for a real failure. The warning says to restart HUME and run
+   `:plum-cleanup-grammars`.
 
 When an install fails or stops:
 
 - A failure in steps 1 to 5 deletes the staging files. A failure in step 6 deletes the new
   install folder, and the language's folder when nothing else is left in it. Either way the
-  failure's own error is raised, with the installed grammar as it was.
+  error that caused it is raised and the installed grammar stays as it was.
 - On Windows, an install folder whose check opened its library cannot be deleted. It is
   reported as in step 8, and it has no marker, so it is never the grammar.
 - A script budget that stops the install at any point leaves the old or the new install as
@@ -170,10 +171,11 @@ cleanup reports it as a failure and clears it the next time.
 
 ## Startup registration
 
-Registering installed grammars at startup is core's job, not PLUM's.
-`%register-installed-grammars!` (`runtime/scheme/grammars.scm`) runs once at editor startup,
-whether or not PLUM is declared, and registers the current install of every installed
-grammar of a language HUME knows.
+Registering installed grammars at startup is core's job, not PLUM's, because highlighting
+must survive PLUM being absent from `init.scm`. `%register-installed-grammars!`
+(`runtime/scheme/grammars.scm`) runs once at editor startup, whether or not PLUM is
+declared, and registers the current install of every installed grammar of a language HUME
+knows.
 
 It reads each install's `manifest.scm` for the grammar's `symbol` and loads nothing. A
 grammar loads the first time a buffer or an embedded block needs it, so a missing library or
@@ -188,8 +190,6 @@ network.
 
 ## Design decisions
 
-- **Startup registration lives in core, not PLUM.** Highlighting must survive PLUM being
-  absent from `init.scm`.
 - **Grammars are downloaded, never compiled.** A release install needs `curl`, `tar` and the
   system's SHA-256 tool (`shasum`, `sha256sum` or `certutil`), not a C toolchain, and every
   platform gets the same build.
@@ -197,9 +197,9 @@ network.
 ## Known limitations
 
 - **One platform per data directory.** Nothing that reads `<data>/grammars/` looks at which
-  platform an install was built for: registration, listing and cleanup take a language's
+  platform an install was built for. Registration, listing and cleanup take a language's
   newest `checked` install as its grammar whatever the platform. In a data directory shared
-  with another platform, a language whose newest checked install that platform made has it
-  registered here, where it fails when it loads; it is listed as installed, kept by cleanup
-  and skipped by `plum/ensure-grammars`. `:plum-install-grammar` replaces it with this
-  platform's build.
+  with another platform, a language whose newest checked install came from that platform
+  gets that install registered here, where it fails when it loads. It is still listed as
+  installed, kept by cleanup and skipped by `plum/ensure-grammars`.
+  `:plum-install-grammar` replaces it with this platform's build.

@@ -6,7 +6,7 @@ Every call here follows the Plugin API's [Conventions](../plugin-api.md#conventi
 
 | Call | Effect |
 |------|--------|
-| `edit-text!` | `(edit-text! buffer edits [#:expect-generation gen])`{.sig} Replace char ranges of `buffer` as one edit, each entry a hashmap of `'start-char`, `'end-char` and `'text`: an empty range inserts, empty text deletes. See [Text edits](#text-edits) |
+| `edit-text!` | `(edit-text! buffer edits [#:expect-generation gen])`{.sig} Replace char ranges of `buffer` as one edit. Each entry of `edits` is a hashmap of `'start-char`, `'end-char` and `'text`: an empty range inserts, and empty text deletes. See [Text edits](#text-edits) |
 | `apply-text-edits!` | `(apply-text-edits! buffer edits [#:expect-generation gen])`{.sig} Apply a list of LSP `TextEdit`s, as JSON handles from a server's response (such as a `textDocument/formatting` result), to `buffer` as one edit. See [Text edits](#text-edits) |
 | `goto-location!` | `(goto-location! pane loc)`{.sig} Move `pane` to `loc`. Returns the pane value now showing the buffer it jumped into. See [Going to a location](#going-to-a-location) |
 | `goto-revision!` | `(goto-revision! pane id)`{.sig} Move `pane`'s buffer to revision `id` of its undo history (a number from `buffer-undo-tree`), across branches, carrying `pane`'s selections with it. Raises when the buffer has no such revision (never made, or dropped by the `undo-levels` limit) and when the buffer is read-only. Redo then follows the branch it entered |
@@ -25,15 +25,15 @@ Every call here follows the Plugin API's [Conventions](../plugin-api.md#conventi
 
 Selections in every pane showing the buffer follow the text. A cursor where text is inserted moves past it. A cursor on replaced or deleted text lands where the new text starts.
 
-A range edge inside a character made of several char offsets widens to cover the character, and an insertion inside one moves to its start. Text inserted at the very end of the buffer gets its own line break, and the buffer's last line break is never deleted.
+A range edge inside a character made of several char offsets widens to cover the character, and an insertion inside such a character moves to its start. Text inserted at the very end of the buffer gets its own line break, and the buffer's last line break is never deleted.
 
-Both work on `buffer` whether or not a pane shows it. Given a pane value whose pane still shows the buffer, they act through that pane. Given a buffer value, or a pane value whose pane now shows another buffer, the call raises while you are typing in Insert mode in that buffer or a paste is in progress there.
+Both calls work on `buffer` whether or not a pane shows it. Given a pane value whose pane still shows the buffer, they act through that pane. Given a buffer value, or a pane value whose pane now shows another buffer, the call raises while you are typing in Insert mode in that buffer or a paste is in progress there.
 
 Both raise and change nothing for:
 
-- an edit past the end of the buffer (for `apply-text-edits!`, one whose range ends on a line past the end), a range that ends before it starts, or overlapping ranges;
+- an edit past the end of the buffer (for `apply-text-edits!`, an edit whose range ends on a line past the end), a range that ends before it starts, or overlapping ranges;
 - edits from servers with different position encodings (`apply-text-edits!`);
-- a read-only buffer, or one where a `|` is running;
+- a read-only buffer, or a buffer where a `|` is running;
 - a buffer whose generation is not `#:expect-generation`.
 
 `#:expect-generation` guards against a stale edit. Given a `buffer-generation` value, the call fails if the buffer has changed since. It raises if the value belongs to another buffer or is not a generation.
@@ -108,10 +108,10 @@ For example, a key that inserts the working directory, in Insert mode and on the
 
 The valid names are the set the [`"` register prefix](../../copy-and-paste.md#register-prefix) accepts:
 
-- `0`–`9` and `q`, the default macro register: a recorded macro reads as a list of one string, its keys in the notation [Macros](../../copy-and-paste.md#macros) describes, and text written to one of them replays as the keys it spells.
-- `k`, the kill-ring head: writing it acts like a yank to the kill ring, so values with no text add nothing to it.
-- `c`, the system clipboard: reading it while the clipboard holds no text answers `#f`.
-- `b`, the black hole: writing it discards the values, with no message, and reading it answers `#f`.
+- `0`–`9` and `q`, the default macro register. A recorded macro reads as a list of one string, its keys in the notation [Macros](../../copy-and-paste.md#macros) describes. Text written to one of these registers replays as the keys it spells.
+- `k`, the kill-ring head. Writing it acts like a yank to the kill ring, so values with no text add nothing to it.
+- `c`, the system clipboard. Reading it while the clipboard holds no text answers `#f`.
+- `b`, the black hole. Writing it discards the values, with no message, and reading it answers `#f`.
 
 Reading a register nothing was written to answers `#f`.
 
@@ -127,9 +127,11 @@ Reading a register nothing was written to answers `#f`.
 
 ### Line hunks
 
-Both texts are split into lines the way HUME reads a file: every line ending becomes `\n`, and a missing final line break doesn't count as a change. Unchanged lines are left out. Each hunk is a hashmap of `'old-start-line`, `'old-end-line`, `'new-start-line`, `'new-end-line`, `'old-lines`, `'new-lines` and `'words`:
+Both texts are split into lines the way HUME reads a file: every line ending becomes `\n`, and a missing final line break doesn't count as a change. Unchanged lines are left out.
 
-- `'old-start-line`/`'new-start-line` are 0-based line numbers, and `'old-end-line`/`'new-end-line` the line after the hunk's last one on each side, so a side's lines are `[start, end)`.
+Each hunk is a hashmap of `'old-start-line`, `'old-end-line`, `'new-start-line`, `'new-end-line`, `'old-lines`, `'new-lines` and `'words`:
+
+- `'old-start-line`/`'new-start-line` are 0-based line numbers, and `'old-end-line`/`'new-end-line` are the line after the hunk's last on each side, so a side's lines are `[start, end)`.
   - A pure insertion has an empty old range (`'old-start-line` equals `'old-end-line`). A pure deletion has an empty new range.
   - The empty side's line number is where the change happens, so it feeds straight into `set-signs!` or `set-virtual-lines!`.
 - `'old-lines`/`'new-lines` are the text of those lines, without line breaks.
@@ -145,7 +147,7 @@ Each hunk of `diff-words` is a hashmap of `'old-start-char`, `'old-end-char`, `'
 - A pure insertion has an empty `'old-text`, and `'old-start-char` equal to `'old-end-char`.
 - A pure deletion mirrors that on the new side.
 
-It is meant for short texts such as one changed line. For long ones, compare lines with `diff-lines` first.
+`diff-words` is meant for short texts such as one changed line. For long texts, compare lines with `diff-lines` first.
 
 [Comparing text](../../writing-plugins/text.md#comparing-text) has examples.
 
@@ -157,7 +159,7 @@ Everyday string work (trimming, splitting on a separator, joining, case conversi
 |------|--------|
 | `split-words` | `(split-words line word-chars)`{.sig} Every word in `line`, in order, split as the `w`/`b` motions and text objects split words, so a word here is what one of those would select. `word-chars` extends what counts as a word, like the buffer option of the same name (`""` for none), and raises for a value that option would refuse |
 | `regex` | `(regex pattern)`{.sig} `pattern` compiled once, for `string-matches` and `buffer-search`. `pattern` is what you'd type at the `/` prompt: a regex, matching either case when it is all lowercase, or a literal after `v/`. `m/` is accepted and changes nothing, so a pattern written for `search-forward` works here too. Raises for an empty or invalid pattern. [Search navigation](../../moving-around.md#search-navigation) describes the regex syntax and these prefixes |
-| `string-matches` | `(string-matches text re)`{.sig} Every match of `re` in `text`, in order, as a list of `(start . end)` pairs: the character offsets where a match starts and the one after it ends, ready for `substring`. Matches don't overlap, an empty match is left out, and a match never ends partway through a character the editor shows as one, as `/` matches in a buffer |
+| `string-matches` | `(string-matches text re)`{.sig} Every match of `re` in `text`, in order, as a list of `(start . end)` pairs: the character offset where the match starts and the offset after its end, ready for `substring`. Matches don't overlap, an empty match is left out, and a match never ends partway through a character the editor shows as one, as `/` matches in a buffer |
 | `string-common-prefix` | `(string-common-prefix strings)`{.sig} The longest start every string in `strings` shares, never ending partway through a character the editor shows as one (an accented letter written as two code points, an emoji sequence); `""` for an empty list |
-| `string-fit` | `(string-fit s cells side)`{.sig} `s` cut to `cells` terminal cells as a picker or drawer cuts a row: `side` is `'head` or `'tail`, the end dropped behind a `…`. `s` itself when it fits. Never cuts through a character the editor shows as one |
+| `string-fit` | `(string-fit s cells side)`{.sig} `s` cut to `cells` terminal cells as a picker or drawer cuts a row: `side` is `'head` or `'tail`, the end dropped behind a `…`. `s` unchanged when it fits. Never cuts through a character the editor shows as one |
 | `string-width` | `(string-width s)`{.sig} How many terminal cells `s` takes, as a picker, menu or drawer row shows it |

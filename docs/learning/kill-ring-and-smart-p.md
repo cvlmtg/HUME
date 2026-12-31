@@ -23,7 +23,7 @@ letters free for the special registers:
 |----------|:----------:|-----------|
 | `0`–`9` | yes | In-memory storage for text or macros, last write wins. `"5y` and `"5p` use the same slot, so they round-trip. No kill-ring interaction. |
 | `k` | yes | Kill ring. Paste reads the head; yank, delete, and change push onto the ring without writing the clipboard. |
-| `c` | yes | System clipboard. Yank writes the clipboard only, after copied text it overwrites joins the ring; paste always reads it. |
+| `c` | yes | System clipboard. Yank writes the clipboard only, and copied text it would overwrite joins the ring first. Paste always reads the clipboard. |
 | `b` | yes | Black hole. Writes are discarded; paste reads nothing. |
 | `q` | yes | Default macro register: `QQ` records into it, `qq` replays it. A macro is text, its keys spelled as `wbc<esc>`, so `"qp` pastes it and `"qy` puts edited keys back. |
 | `s` | no | The last search pattern, written by search. |
@@ -45,11 +45,12 @@ interactive editing, not for storage.
 ## How the kill ring works
 
 The kill ring holds the last ten yanks, deletes, and changes, plus text
-copied in other applications, newest at the head. Once it is full, the oldest entry falls off. Every capture pushes a new
-entry, with three exceptions.
+copied in other applications, newest at the head. Once it is full, the
+oldest entry falls off. Every capture pushes a new entry, with three
+exceptions.
 
-Text that is empty, such as an empty clipboard, never joins the ring: it
-would paste nothing.
+Empty text, such as an empty clipboard, never joins the ring, since it would
+paste nothing.
 
 If the head is pure whitespace (spaces, tabs, newlines), the new entry
 overwrites that slot instead of taking a fresh one. Deleting a stray space
@@ -65,9 +66,9 @@ places leaves one `foo` in the ring, so cycling with `[`/`]` never lands on an
 entry already seen. The same text captured once as lines and once as
 characters is two entries, since the two paste differently.
 
-The ring rescues text deleted a moment ago after other operations
-interleaved, reaches one of several recent deletes without having named a
-register up front, and lets a paste be assembled from earlier captures by
+With the ring you can get back text deleted a moment ago, even with other
+operations in between, reach any of several recent deletes without having
+named a register up front, and assemble a paste from earlier captures by
 cycling. A delete cannot destroy an earlier capture, only add a new one.
 
 ## One-keystroke yank to the system clipboard
@@ -109,12 +110,13 @@ With no readable clipboard (OSC 52 over SSH, where a program can set the
 clipboard but not read it), nothing is ever new, and `p` pastes the ring
 alone.
 
-An option, `clipboard-joins-ring`, narrows the moments: `always` (the
-default) checks at every `p`, `d`, `c` and `y`, `paste` only at `p`, and
-`never` not at all. With the check at `p` only, a delete leaves
-the copy alone, so `d` then `p` pastes the copy and `[` reaches the delete.
-With no check at all, copied text stays on the clipboard's own register,
-which is what the bundled alternate keymap plugin picks.
+The `clipboard-joins-ring` option narrows those moments:
+
+- `always` (the default) checks at every `p`, `d`, `c` and `y`.
+- `paste` checks only at `p`. A delete then leaves the copy alone, so `d`
+  then `p` pastes the copy and `[` reaches the delete.
+- `never` does not check at all. Copied text stays in the clipboard
+  register, which is what the bundled alternate keymap plugin picks.
 
 Repeat presses stack copies: `xd p p p` produces three. Each press reads the
 same head again, and the next section explains why the copies land side by
@@ -143,13 +145,12 @@ reaches it.
 
 Smart paste is what the default paste keys run: it takes in new clipboard
 text, and it applies repeat vs. swap. HUME also has a *plain* paste with
-neither rule. It always reads the ring head and always replaces a selection
-of more than one character, without comparing text. Pasting the same text
-twice over the same selection replaces it with itself; to stack a copy,
-collapse the selection first (`;`).
+neither rule. It never takes in new clipboard text, always reads the ring
+head, and always replaces a selection of more than one character, without
+comparing text. Pasting the same text twice over the same selection replaces
+it with itself; to stack a copy, collapse the selection first (`;`).
 
-Plain paste also leaves the clipboard alone: it never takes new clipboard
-text in. Plain paste exists for code that drives the editor. A keymap or a script
+Plain paste exists for code that drives the editor. A keymap or a script
 that selects text and pastes has already stated its intent by choosing the
 selection, and should never need to ask whether the text is already there to
 know what will happen. A person pressing `p` twice has an intent worth

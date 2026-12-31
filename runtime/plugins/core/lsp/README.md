@@ -31,7 +31,7 @@ plugin that calls `register-lsp-server!` works with `core:lsp` the same way.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `'inlay-hints` | boolean | `#f` | Whether a buffer shows inlay hints until `:toggle-inlay-hints` flips it |
-| `'format-max-ranges` | integer ≥ 1 | `16` | Most disjoint ranges `:format-source` sends one `rangeFormatting` request each for; see [`docs/features.md`](docs/features.md#range-requests) |
+| `'format-max-ranges` | integer ≥ 1 | `16` | The most disjoint ranges `:format-source` formats with one `rangeFormatting` request each; see [`docs/features.md`](docs/features.md#range-requests) |
 
 ## Commands
 
@@ -56,7 +56,7 @@ plugin that calls `register-lsp-server!` works with `core:lsp` the same way.
 | | `:lsp-stop [name]` | Stop a running server (default: every server on the focused buffer); it stays stopped until restarted, its name is registered again or the config reloads |
 | | `:lsp-restart [name]` | Stop and respawn a server, or start a stopped one (default: every server on the focused buffer) |
 
-All keys are Normal-mode bindings;
+All keys are Normal-mode bindings.
 [`docs/architecture.md`](docs/architecture.md#default-keys) says why each sits where it does.
 
 ## Script functions

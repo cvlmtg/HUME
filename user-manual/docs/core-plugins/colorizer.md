@@ -2,7 +2,14 @@
 
 <img src="/core_colorizer.png" alt="core:colorizer in action" />
 
-Paints color literals with the color they name: hex colors of three, four, six or eight digits (`#f00`, `#ff0000cc`), `rgb()`, `rgba()`, `hsl()`, `hsla()` and `oklch()` calls, and, in CSS, SCSS and Less files, color names such as `rebeccapurple`. In a theme file, the names of its palette are painted too. By default a literal's background takes its color and its text turns black or white, whichever reads.
+Paints color literals with the color they name:
+
+- hex colors of three, four, six or eight digits (`#f00`, `#ff0000cc`)
+- `rgb()`, `rgba()`, `hsl()`, `hsla()` and `oklch()` calls
+- color names such as `rebeccapurple`, in CSS, SCSS and Less files
+- the names of a theme file's palette
+
+By default a literal's background takes its color and its text turns black or white, whichever is easier to read.
 
 ```scheme
 (load-plugin! "core:stdlib")
@@ -36,7 +43,13 @@ Configure with `#:config`:
 
 ## What is painted
 
-A literal's alpha is ignored. An `oklch()` color outside what the screen can show is painted with the nearest color it can, as browsers do. `hwb()`, `lab()`, `lch()`, `oklab()` and `color()` are not painted, nor a call whose arguments use `var()`, `calc()` or a relative color, nor a call written across several lines.
+A literal's alpha is ignored. An `oklch()` color outside what the screen can show is painted with the nearest color the screen can show, as browsers do.
+
+These are not painted:
+
+- `hwb()`, `lab()`, `lch()`, `oklab()` and `color()`
+- a call whose arguments use `var()`, `calc()` or a relative color
+- a call written across several lines
 
 A `#` followed by hex digits is painted when no ASCII letter, digit, `_`, `-` or `&` comes right before it, and no ASCII letter, digit, `_` or `-` comes right after the digits. So a CSS id selector spelled in hex digits, such as `#bad {`, is painted too, and `div#bad` is not.
 

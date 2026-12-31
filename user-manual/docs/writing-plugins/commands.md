@@ -33,13 +33,13 @@ Here is one of each:
     (string-append "Hello, " name)))
 ```
 
-Each kind has a section of its own below, after what they have in common.
+The sections below cover what the three have in common, then each kind in turn.
 
 ## What they have in common
 
 - **Shape**: a name, a one-line description and a lambda, then optional keywords. What the lambda can take and which keywords there are depend on the kind.
 - **Place**: define them in the plugin's [body](../writing-plugins.md#the-plugin-body) or at the top level of `init.scm`. Inside a command, a hook or a callback, a definition raises.
-- **Names**: upper and lower case are the same, and all three kinds share one set of names. Defining a name already taken raises, for a built-in command's name too, and so does listing one in `declare-plugin!`.
+- **Names**: upper and lower case are the same, and all three kinds share one set of names. Defining a name already taken raises, a built-in command's name included, and so does listing one in `declare-plugin!`.
 - **Output**: `#:inline-output #t` lets any of them write to the terminal, as described next.
 
 ### Terminal output
@@ -49,9 +49,9 @@ A command or function that writes to the terminal (an installer, a git operation
 - The first time it prints something, the editor's screen gives way to its output. A run that prints nothing (an up-to-date check, a validation error) never shows an empty screen.
 - Once something is printed, HUME waits for a key press before returning to the editor.
 - While the output is on screen, `Ctrl-c` interrupts the running program and never quits HUME.
-- This holds however it is reached: a key binding, the `:` prompt, or `call!` from another command's body, a hook or a timer. One `call!`'d from inside another `#:inline-output` command shares its output screen and key press prompt.
+- This holds however it is reached: a key binding, the `:` prompt, or `call!` from another command's body, a hook or a timer. A command `call!`'d from inside another `#:inline-output` command shares that command's output screen and key press prompt.
 
-Inside such a command, what it writes to the current output port, with `display`, `write` or `newline`, reaches the terminal, and so does the output of a program `run-inline-output!` runs. `run-inline-output!` raises outside such a command, `init.scm` included, and text written outside one becomes messages (see [Output](../scripting.md#output)).
+Inside such a command, what it writes to the current output port, with `display`, `write` or `newline`, reaches the terminal, and so does the output of a program `run-inline-output!` runs. Outside such a command, `init.scm` included, `run-inline-output!` raises and written text becomes messages (see [Output](../scripting.md#output)).
 
 ```scheme
 (define-command! "my-plugin/fetch-config"
@@ -63,7 +63,7 @@ Inside such a command, what it writes to the current output port, with `display`
   #:inline-output #t)
 ```
 
-[Filesystem and processes](files-and-processes.md) covers the other ways to run a program.
+[Files & Processes](files-and-processes.md) covers the other ways to run a program.
 
 ## Editor commands
 
@@ -91,7 +91,7 @@ The lambda takes `()`, `(pane)`, `(pane count)` or `(pane count extend)`:
 - `count` is the key press's count prefix. `0` means no count was typed.
 - `extend` is whether the command is asked to extend the selection: Extend mode is active, or the key was pressed with `Ctrl` for a one-shot extend.
 
-Declare only as many as the command uses: one that only touches selections takes `(pane)`, not `(pane count extend)`. `define-command!` raises for a lambda that needs more than three arguments. It can take more as optional ones: see [Arguments only a script passes](#arguments-only-a-script-passes).
+Declare only as many as the command uses: a command that only touches selections takes `(pane)`, not `(pane count extend)`. `define-command!` raises for a lambda that needs more than three arguments, but the lambda can take more as optional ones (see [Arguments only a script passes](#arguments-only-a-script-passes)).
 
 ### Naming an editor command
 
@@ -177,7 +177,9 @@ Declare only as many as the command uses. A lambda with a rest parameter receive
   #:usage "[<name>]")
 ```
 
-`:greet` prints `Hello, world`, `:greet Ada` prints `Hello, Ada` and `:greet! Ada` prints `HELLO, ADA`. The prompt shows its usage as `:greet[!] [<name>]`: `[!]` because the lambda takes `force`, then the `#:usage` text. With `(lambda (pane arg) ...)` it would read `:greet [<name>]`. `#:usage` on a lambda without `arg` raises.
+`:greet` prints `Hello, world`, `:greet Ada` prints `Hello, Ada` and `:greet! Ada` prints `HELLO, ADA`.
+
+The prompt shows its usage as `:greet[!] [<name>]`: `[!]` because the lambda takes `force`, then the `#:usage` text. With `(lambda (pane arg) ...)` it would read `:greet [<name>]`. `#:usage` on a lambda without `arg` raises.
 
 ### Completing the argument
 
@@ -197,7 +199,7 @@ Declare only as many as the command uses. A lambda with a rest parameter receive
 
 The other built-in sources include `"path-dirs-only"` for directories, `"buffer-name"` for open buffers and `"theme"` for themes. [Built-in sources](../reference/plugin-api/completion.md#built-in-sources) lists them all.
 
-For anything else, register a source of your own and name it. This one offers three names to the `greet` command above:
+For anything else, register a source of your own and name it. This source offers three names to the `greet` command above:
 
 ```scheme
 (register-completion-source! "my-plugin:names"
@@ -260,7 +262,7 @@ Define a function when the procedure takes arguments a key press can't supply, o
 
 - Its lambda takes any arguments: a function has no pane, count or extend flag unless it asks for them.
 - No key runs it: a key bound to one reports an error, and the command picker doesn't list it.
-- Its name must be lowercase and starts with your plugin's prefix and `/`, as in `my-plugin/greeting`, so plugins never collide.
+- Its name must be lowercase. Start it with your plugin's prefix and `/`, as in `my-plugin/greeting`, so plugins never collide.
 - [`#:inline-output #t`](#terminal-output), its only keyword, lets it write to the terminal.
 - List it in the plugin's `manifest.scm` under `#:functions`, so the first `call!` of it loads the plugin. See [Packaging](packaging.md).
 
@@ -276,13 +278,13 @@ Use `(call! ...)` to run other commands from a plugin:
     (call! "collapse-selection" pane)))
 ```
 
-`call!` runs any editor command, built in or defined by a script, and any [script function](#script-functions). The exceptions are `repeat-last-action`, `pipe`, `goto-word` and `add-selection-at-word`, which run only from a key. It activates the target's plugin on demand.
+`call!` runs any editor command, built in or defined by a script, and any [script function](#script-functions). The exceptions are `repeat-last-action`, `pipe`, `goto-word` and `add-selection-at-word`, which run only from a key. `call!` activates the target's plugin on demand.
 
 To run a command the way pressing its key does, use [`run-command-as-key!`](../reference/plugin-api/commands.md#commands) instead. It runs those four too, and a command that takes a character or a pattern asks the user for it. The command runs once your code has returned, not during the call.
 
 A built-in command needs a pane to run on, so `call!` of one raises while `init.scm` and the plugins loaded at startup run. Call it from a key binding, a hook or a command.
 
-Every editor command and script function, built in or defined by a plugin, is reached through `call!`: none is also a Scheme procedure. [Editor Commands](../reference/editor-commands.md) lists the built-in ones.
+Every editor command and script function, built in or defined by a plugin, is reached through `call!`. None of them is also a Scheme procedure. [Editor Commands](../reference/editor-commands.md) lists the built-in ones.
 
 ::: warning `call!` can't run typed commands
 Typed commands like `write`, `quit`, or `edit` are not reachable through `call!`. Calling one raises, naming the `:` command to type instead, so `(call! "write")` will not save.
@@ -309,17 +311,17 @@ What `call!` returns:
 A count and the extend flag are written as keywords, after every other argument: `(call! "move-right" pane #:count 5)`, `(call! "goto-line-end" pane #:extend #t)`.
 
 - Leaving `#:count` out means no count was typed, and so does `#:count 0`. `move-down` and `move-up` use this to choose between visual-line and buffer-line movement: `(call! "move-down" pane)` moves like a bare `j`, while `(call! "move-down" pane #:count 1)` moves one buffer line.
-- A key-bound command that forwards its own `count`, as in `(call! "paste-after" pane #:count count)`, behaves like a built-in key binding.
+- A key-bound command that forwards its `count`, as in `(call! "paste-after" pane #:count count)`, behaves like a built-in key binding.
 - A negative count raises.
 - A built-in command raises for a count written without `#:count`.
-- A command defined by a script receives the count and the extend flag in the `count` and `extend` arguments it declares, as from a key. A number written without `#:count` reaches it as an argument of its own, after those.
+- A command defined by a script receives the count and the extend flag in the `count` and `extend` arguments it declares, as from a key. A number written without `#:count` reaches it as a separate argument, after those.
 
 ### Characters and patterns
 
 A few built-in commands take one more argument after the pane: what the command acts with. A key press asks for it; a script passes it.
 
-- `find-forward`, `find-backward`, `till-forward`, `till-backward`, `replace`, `surround-add`, and `surround-select` take a Scheme character: `(call! "find-forward" pane #\x)`, `(call! "find-forward" pane #\x #:count 2)`. The character is required: to use one the user types, read it with [`on-next-char!`](input.md#reading-characters) and pass it on. Convert a one-character string with `(string-ref s 0)`.
-- `search-forward`, `search-backward`, and `sift-within` take a pattern, and work as if you had typed it at their prompt and pressed `Enter`, without opening the prompt. The pattern is required: to use one the user types, read it with [`prompt-show!`](input.md#reading-a-line-of-text) and pass it on. `call!` returns `#f` when:
+- `find-forward`, `find-backward`, `till-forward`, `till-backward`, `replace`, `surround-add`, and `surround-select` take a Scheme character: `(call! "find-forward" pane #\x)`, `(call! "find-forward" pane #\x #:count 2)`. The character is required. To use a character the user types, read it with [`on-next-char!`](input.md#reading-characters) and pass it on. Convert a one-character string with `(string-ref s 0)`.
+- `search-forward`, `search-backward`, and `sift-within` take a pattern, and work as if you had typed it at their prompt and pressed `Enter`, without opening the prompt. The pattern is required. To use a pattern the user types, read it with [`prompt-show!`](input.md#reading-a-line-of-text) and pass it on. `call!` returns `#f` when:
   - a search finds no match. The pattern still becomes the current search, as after `Enter`.
   - the pattern is invalid or empty. This is also reported in `:messages`, and the current search stays as it was.
   - `sift-within` would leave no selection: nothing matches, or with `!/` or `k!/` everything does.
@@ -357,7 +359,7 @@ To make the following `(call! …)`s in a command body target a register, call `
 
 The prefix persists for the rest of the command body. The command passes its `count` on, so a count typed before its key repeats the paste.
 
-A register the user types before the command's key, as in `"5` and then the key, goes to the first `call!` that yanks, deletes, changes or pastes, whether the command body makes it or a callback of a question the command asks (see [Asking the User](input.md)): that of an `on-next-char!`, a `prompt-show!` or a [`menu-show!`](../reference/plugin-api/ui.md#other-ui-widgets) selection menu, or a picker's `#:on-close`.
+A register the user types before the command's key, as in `"5` and then the key, goes to the first `call!` that yanks, deletes, changes or pastes. The command body can make that call, or a callback of a question the command asks (see [Asking the User](input.md)): the callback of an `on-next-char!`, a `prompt-show!` or a [`menu-show!`](../reference/plugin-api/ui.md#other-ui-widgets) selection menu, or a picker's `#:on-close`.
 
 The black hole register (`"b"`) discards a selection without touching the kill ring or clipboard, for a command that throws text away as a side effect:
 

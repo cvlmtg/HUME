@@ -41,9 +41,9 @@ Search within the current line for a specific character:
 | `=` | Repeat last find forward |
 | `-` | Repeat last find backward |
 
-After `f`, `F`, `t`, or `T`, HUME waits for the target character; `Tab` counts as one. They search the cursor's line only. When the character isn't there, HUME shows "no match" and the selection stays as it was. `=` and `-` before any find show "no find to repeat".
+After `f`, `F`, `t`, or `T`, HUME waits for the target character; `Tab` counts as one. When the character isn't on the line, HUME shows "no match" and the selection stays as it was. `=` and `-` before any find show "no find to repeat".
 
-These are jumps, not extends: the selection collapses to a single character where you land, not a span from where the cursor started:
+These keys jump rather than extend. The selection becomes the single character you land on, not a span from where the cursor started:
 
 <div class="key-demo">
 <strong>Cursor on the first character, press <code>f</code> <code>i</code></strong><br>
@@ -57,8 +57,10 @@ Lorem<span class="head">&nbsp;</span>ipsum dolor sit
 
 `g w` marks the first character of every word on screen and waits for you to type the one your word starts with, uppercase or lowercase as in the text:
 
-- When one word on screen starts with it, that word becomes the selection at once.
-- When several do, each shows a one-character label, a letter or a digit. Type the label of the word you want. With more than 36 such words some share a label: typing it labels those again, until one is left.
+- When only one word on screen starts with that character, it becomes the selection at once.
+- When several do, each shows a one-character label, a letter or a digit. Type the label of the word you want.
+
+When more than 36 words start with that character, some share a label. Typing a shared label labels those words again, until one is left.
 
 | Key | Movement |
 |-----|----------|
@@ -66,9 +68,9 @@ Lorem<span class="head">&nbsp;</span>ipsum dolor sit
 
 With the [`word-jump-labels`](reference/settings.md#global-options) option set to `two-letter`, `g w` shows two letters over the start of every word on screen instead. Type the two letters of a word and it becomes the selection. The words nearest the cursor get the first labels, and a word of a single character gets none.
 
-Either way, text a plugin hides from view is never marked. A key that doesn't lead to a word cancels, and so does scrolling that pane with the wheel: the selection stays as it was. When no word is on screen, HUME shows "no word in view".
+Either way, text a plugin hides from view is never marked. A key that doesn't lead to a word cancels, and so does scrolling that pane with the wheel. The selection then stays as it was. When no word is on screen, HUME shows "no word in view".
 
-The word is selected with the same whitespace as when `w` lands on it, as [`word-selects-whitespace`](reference/settings.md#buffer-options) says.
+The word is selected with the same whitespace `w` would give it, following [`word-selects-whitespace`](reference/settings.md#buffer-options).
 
 In [Extend mode](selections.md#extend-mode) the selection grows to the word instead. With several selections only the primary one moves. To add the word as one more selection, use `g W` (see [Multiple selections](selections.md#multiple-selections)).
 
@@ -93,7 +95,12 @@ The idiomatic line movements live under the `g` prefix:
 From an opening bracket or tag, `#` jumps to the closing one, and back again from the closing side.
 
 ::: details Where the cursor needs to be
-For a bracket, `#` searches a selection that stays on one line, so it still finds `(` `)` `[` `]` `{` `}` when a motion leaves the cursor past one. For a tag, the cursor must be on the tag's own markup: its `<`, its `>`, the name, or an attribute. When a grammar that supports tags parses any part of the buffer, the language's own or one embedded in it (see [Syntax Highlighting](syntax-highlighting.md)), `#` pairs tags as that grammar parses them everywhere in the buffer, and finds nothing for tag-like text no such grammar reads as a tag. Without such a grammar, it pairs tags by name with a plain-text scan. A count has no effect. With no bracket or tag to match, `#` shows "no match" and the selection stays as it was.
+- **Brackets.** `#` searches a selection that stays on one line, so it still finds `(` `)` `[` `]` `{` `}` when a motion leaves the cursor past one.
+- **Tags.** The cursor must be on the tag's markup: its `<`, its `>`, the name, or an attribute.
+- **Tags with a grammar.** When a grammar that supports tags parses any part of the buffer, whether the language's grammar or one embedded in it (see [Syntax Highlighting](syntax-highlighting.md)), `#` pairs tags as that grammar parses them, everywhere in the buffer. Tag-like text that no such grammar reads as a tag has no match.
+- **Tags without a grammar.** `#` pairs tags by name with a plain-text scan.
+
+A count has no effect. With no bracket or tag to match, `#` shows "no match" and the selection stays as it was.
 :::
 
 ## Structural navigation
@@ -150,7 +157,7 @@ The jump is recorded, so `Ctrl-o` brings you back. To select the paragraph witho
 
 ## View prefix (`z`)
 
-Press `z` then a second key to reposition the view; the cursor itself stays put:
+Press `z` then a second key to reposition the view; the cursor stays put:
 
 | Key | Effect |
 |-----|--------|
@@ -170,7 +177,7 @@ Press `z` then a second key to reposition the view; the cursor itself stays put:
 | `m /` | Turn every search match in the buffer into a selection |
 | `Ctrl-/` | Search for the primary selection's text, literally (kitty only). Does nothing when the selection is only a line ending |
 
-A search selects the match it lands on. After `/foo` and `Enter`, `foo` is the selection, so `c` changes it and `d` deletes it at once, and `n` and `N` select the next and the previous match the same way. The match previews as you type the pattern, and `Esc` takes you back to where you were.
+A search selects the match it lands on. After `/foo` and `Enter`, `foo` is the selection, so `c` changes it and `d` deletes it at once. `n` and `N` select the next and the previous match the same way. The match previews as you type the pattern, and `Esc` takes you back to where you were.
 
 `m /` uses the current search, or else the last pattern given to `/`, `?`, `*` or `Ctrl-/`. With no search at all it says "no search pattern" and the selections stay as they were. It runs from Normal or Extend mode.
 
@@ -180,10 +187,10 @@ A search selects the match it lands on. After `/foo` and `Enter`, `foo` is the s
 
 - **Smart case.** A pattern with no uppercase letter matches case-insensitively; one uppercase letter anywhere makes it case-sensitive. This looks at the raw pattern text, so an escape like `\W` or `\S` counts as uppercase and makes the search case-sensitive. Override with `(?i)` or `(?-i)`.
 - **Anchors.** At `/` and `?`, `^` and `$` match at the start and end of the buffer. At `s` they match at the start and end of each selection; see [Sift within](selections.md#sift-within-s).
-- **Other inline flags**: `(?m)` multiline `^`/`$`, `(?s)` dot-matches-newline, `(?x)` extended (whitespace ignored), `(?U)` swap greedy/non-greedy.
+- **Other inline flags.** `(?m)` multiline `^`/`$`, `(?s)` dot-matches-newline, `(?x)` extended (whitespace ignored), `(?U)` swap greedy/non-greedy.
 - **`.` does not match newlines** unless you add `(?s)`.
 - **No backreferences, no lookaround, no possessive quantifiers.** `\c` and `\C` are not case toggles: a pattern containing them is invalid.
-- **Invalid patterns** do nothing during live preview: the cursor stays put. Pressing `Enter` on one reports it and leaves your last search as it was. Pressing `Enter` on a pattern that matches nothing shows "no match"; the pattern still becomes the current search.
+- **Invalid patterns** do nothing during live preview: the cursor stays put. Pressing `Enter` on an invalid pattern reports it and leaves your last search as it was. Pressing `Enter` on a pattern that matches nothing shows "no match"; the pattern still becomes the current search.
 
 ### Flags
 
@@ -200,7 +207,7 @@ Every prompt accepts every flag, so a pattern works at any of them. See [Sift wi
 
 Flags combine in any order: `mv/.rs` moves every selection to its own next literal `.rs`. `n` and `N` keep repeating with whichever flags were last used, until you search again.
 
-Only a run of `m`, `v`, `k` and `!` followed by `/` is read as flags. A pattern that starts with a `/` of its own (a path, say) is plain text: `/usr/bin` searches for `/usr/bin`. To search literally for text that looks like flags, prefix it with `v/`: `v/m/s` searches for `m/s`.
+Only a run of `m`, `v`, `k` and `!` followed by `/` is read as flags. A pattern that starts with `/` (a path, say) is plain text: `/usr/bin` searches for `/usr/bin`. To search literally for text that looks like flags, prefix it with `v/`: `v/m/s` searches for `m/s`.
 
 ## Search and replace
 
@@ -223,7 +230,12 @@ HUME keeps a jump list of the places you jumped from, one list per pane.
 | `Ctrl-i` | Jump to next position |
 | `Tab` | Jump to next position (except under the kitty protocol, where `Tab` moves between panes) |
 
-A command that takes you somewhere else records a jump: `g g` and `g e`, `g w` and `g W`, `#`, `{` and `}`, the structural jumps, a search and `n`/`N`, `%`, `:goto`, and a switch to another buffer. Any other motion records one when it moves the cursor more than `jump-list-min-lines` lines, 5 by default (see [Global options](reference/settings.md#global-options)). Scrolling with `PageUp`, `PageDown`, `Ctrl-d` or `Ctrl-u` records none. A command that leaves you where you were records nothing.
+Two things record a jump:
+
+- A command that takes you somewhere else: `g g` and `g e`, `g w` and `g W`, `#`, `{` and `}`, the structural jumps, a search and `n`/`N`, `%`, `:goto`, and a switch to another buffer.
+- Any other motion that moves the cursor more than `jump-list-min-lines` lines, 5 by default (see [Global options](reference/settings.md#global-options)).
+
+Scrolling with `PageUp`, `PageDown`, `Ctrl-d` or `Ctrl-u` records nothing, and neither does a command that leaves you where you were.
 
 To get back to the buffer you were last in, use `:buffer #` (`:b#` for short). `:edit #` does the same for a buffer that has a file name.
 

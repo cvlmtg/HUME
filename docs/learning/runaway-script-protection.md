@@ -26,14 +26,13 @@ from state a failed run left behind.
 
 ## The watchdog timer
 
-HUME keeps one watchdog thread alive for as long as the interpreter
-exists, instead of starting a thread per evaluation: most evaluations are
-commands that return in microseconds, and a thread per evaluation would be
-wasted work on that path. The thread is *armed* before each evaluation with
-a time budget:
+HUME keeps one watchdog thread alive for as long as the interpreter exists.
+Starting a thread per evaluation would be wasted work, since most
+evaluations are commands that return in microseconds. The thread is *armed*
+before each evaluation with a time budget:
 
 - 10 seconds for `init.scm`, and for a plugin that a hook, a language or one
-  of its own commands loads;
+  of its commands loads;
 - 1 second for a command, a hook handler, a callback or a language script,
   and for a plugin a command loads through `call!`, which runs inside that
   command's budget.
@@ -50,15 +49,17 @@ If the budget runs out first, the watchdog interrupts the script. The
 interpreter checks whether it has been told to stop on every procedure call
 and every jump back to the start of a loop, and the watchdog can set that
 flag from its own thread. At the next check the run ends where it is, even
-in a loop that never calls into the editor. No error handler sees the
-interrupt, so the script cannot catch it and carry on, but none of the
-script's own clean-up handlers run either. The flag stays set until the
-evaluation is over, and HUME clears it before the next evaluation starts.
+in a loop that never calls into the editor.
 
-A plugin that was loading when its budget ran out is left half-run, and its
-own error handling never gets the chance to mark it failed. The end of the
-evaluation does it instead: every plugin load still open is marked failed and
-rolled back, as if its body had raised an error.
+No error handler sees the interrupt, so the script cannot catch it and carry
+on, but none of the script's clean-up handlers run either. The flag stays
+set until the evaluation is over, and HUME clears it before the next
+evaluation starts.
+
+A plugin that was loading when its budget ran out is left half-run, and the
+load's error handling never gets the chance to mark it failed. The end of
+the evaluation does it instead: every plugin load still open is marked
+failed and rolled back, as if its body had raised an error.
 
 ## What the budget counts
 
@@ -72,18 +73,18 @@ watchdog stops its clock in between. A one-second command budget therefore
 stops a runaway loop after one second of looping, but lets an install that
 waits two minutes on `git` finish.
 
-Everything else counts. A script has no way to wait but HUME's own calls,
-so the rest of its time is time spent running Scheme, its own file reads and
-writes included.
+Everything else counts. A script has no way to wait except through HUME's
+calls, so the rest of its time is time spent running Scheme, its file reads
+and writes included.
 
 ## Waiting without polling
 
 While armed, the watchdog thread waits to be woken, at most for what is left
-of the budget, rather than sleeping a fixed time. It checks the
-deadline every time it wakes instead of treating the wake itself as the
-signal to fire. An early or spurious wake can never
-trip the interrupt before the budget has run out, and standing the watchdog
-down is immediate instead of waiting out the rest of the budget.
+of the budget, rather than sleeping a fixed time. It checks the deadline
+every time it wakes instead of treating the wake as the signal to fire. An
+early or spurious wake can never trip the interrupt before the budget has
+run out, and standing the watchdog down is immediate instead of waiting out
+the rest of the budget.
 
 ---
 

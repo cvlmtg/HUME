@@ -1,6 +1,8 @@
 # Standard Library
 
-`core:stdlib` gives plugin authors small helpers that many plugins need: selections, directories, downloads and archives, git, system apps, command arguments, reports, word splitting, config validation, a picker keymap, buffers shown in a new tab or split, and batches of language server requests. Each one is a [script function](../writing-plugins/commands.md#script-functions) reached through `call!`, never a plain Scheme procedure. A script function may take an optional argument by position, where an editor function takes a keyword: each signature shows which.
+`core:stdlib` gives plugin authors small helpers that many plugins need: selections, directories, downloads and archives, git, system apps, command arguments, reports, word splitting, config validation, a picker keymap, buffers shown in a new tab or split, and batches of language server requests.
+
+Each helper is a [script function](../writing-plugins/commands.md#script-functions) reached through `call!`, never a plain Scheme procedure. A script function may take an optional argument by position, where an editor function takes a keyword. Each signature shows which.
 
 For lists, strings and files, use the procedures every script already has: [SRFI 1](https://srfi.schemers.org/srfi-1/srfi-1.html)'s `find` and `concatenate`, [SRFI 152](https://srfi.schemers.org/srfi-152/srfi-152.html)'s string procedures, and the [filesystem calls](plugin-api/files-and-processes.md#filesystem-directories) `write-file!`, `remove-dir!`, `remove-file!`, `dir-entries` and `path-absolute?`.
 
@@ -29,7 +31,7 @@ For lists, strings and files, use the procedures every script already has: [SRFI
 |------|--------|
 | `stdlib/list-subdirs` | `(call! "stdlib/list-subdirs" dir)`{.sig} Sorted names of `dir`'s subdirectories |
 
-`list-subdirs` skips stray non-directory entries such as `.DS_Store`. It raises when `dir` can't be read, a missing one included: check it with `dir?` first when a missing directory means there is nothing to list.
+`list-subdirs` skips stray non-directory entries such as `.DS_Store`. It raises when `dir` can't be read, including when it is missing. Check it with `dir?` first when a missing directory means there is nothing to list.
 
 ## Downloads
 
@@ -51,9 +53,9 @@ The digest and the archives use the platform's own tools: `shasum` on macOS, `sh
 | `stdlib/git-repo?` | `(call! "stdlib/git-repo?")`{.sig} `#t` when the editor's working directory is inside a git work tree |
 | `stdlib/git-toplevel` | `(call! "stdlib/git-toplevel")`{.sig} The absolute repository root of the editor's working directory, or `#f` when git is missing or the directory is outside a work tree |
 
-Both answer for HUME's own working directory (`:pwd`), not necessarily the current buffer's. `git-repo?` is `#f` inside a bare repository.
+Both answer for HUME's working directory (`:pwd`), not necessarily the current buffer's. `git-repo?` is `#f` inside a bare repository.
 
-Both are `#f` where HUME starts no program for a plugin: when the working directory or the file in view is in a folder you haven't [trusted](../trusted-folders.md).
+Both are also `#f` when the working directory or the file in view is in a folder you haven't [trusted](../trusted-folders.md), because HUME starts no program for a plugin there.
 
 ## System apps
 
@@ -61,7 +63,7 @@ Both are `#f` where HUME starts no program for a plugin: when the working direct
 |------|--------|
 | `stdlib/open-externally!` | `(call! "stdlib/open-externally!" target)`{.sig} Open `target`, a URL or a file's path, in the app your system uses for it, such as your browser for a web address. It returns at once, and a failure shows as a warning |
 
-The system's opener runs whatever it is handed, a program file included, so open only targets you trust, such as `http`, `https` and `mailto` addresses.
+The system's opener runs whatever it is handed, including a program file, so open only targets you trust, such as `http`, `https` and `mailto` addresses.
 
 ## Command arguments
 
@@ -92,12 +94,12 @@ Grammars (2), installed
 
 | Call | Effect |
 |------|--------|
-| `stdlib/split-words` | `(call! "stdlib/split-words" buffer str)`{.sig} Every word in `str`, split by `buffer`'s own `word-chars` setting |
+| `stdlib/split-words` | `(call! "stdlib/split-words" buffer str)`{.sig} Every word in `str`, split by `buffer`'s `word-chars` setting |
 | `stdlib/whitespace-words` | `(call! "stdlib/whitespace-words" str)`{.sig} Every run of non-whitespace characters in `str` |
 
 `stdlib/split-words` is `(split-words str (get-buffer-option buffer "word-chars"))`, so a word here is what the `w`/`b` motions and word text objects would select in that buffer.
 
-Use it when `str` is that buffer's own content, typically one of its lines. Call `split-words` directly for text not tied to a buffer, or to split words differently from that buffer's setting.
+Use it when `str` is text from that buffer, typically one of its lines. Call `split-words` directly for text not tied to a buffer, or to split words differently from that buffer's setting.
 
 ## Plugin configuration
 
@@ -109,7 +111,7 @@ Use it when `str` is that buffer's own content, typically one of its lines. Call
 | `stdlib/config-integer` | `(call! "stdlib/config-integer" plugin cfg key default minimum)`{.sig} The same, raising if the value isn't an integer, or is below the integer `minimum` |
 | `stdlib/config-list` | `(call! "stdlib/config-list" plugin cfg key default)`{.sig} The same, raising if the value isn't a list of strings |
 
-`cfg` is what `(plugin-config)` returns, and `key` a symbol, like `'signs`. Every error names the calling plugin (`plugin`) and the offending key, so a bad `#:config` value fails at load time naming what to fix. [Configuring a plugin](../writing-plugins/packaging.md#configuring-a-plugin) covers reading `#:config` in full.
+`cfg` is what `(plugin-config)` returns, and `key` a symbol, like `'signs`. Every error gives the calling plugin (`plugin`) and the offending key, so a bad `#:config` value fails at load time and says what to fix. [Configuring a plugin](../writing-plugins/packaging.md#configuring-a-plugin) covers reading `#:config` in full.
 
 ## Picker keymap
 
@@ -145,7 +147,7 @@ What `place` does:
 | `stdlib/with-vsplit` | `(call! "stdlib/with-vsplit" target [#:at loc])`{.sig} Show the buffer `target` names, a buffer or pane value, in a new pane beside the focused one, and return the pane value for it, or `#f` when the pane is too small to split |
 | `stdlib/with-split` | `(call! "stdlib/with-split" target [#:at loc])`{.sig} The same, in a new pane below the focused one |
 
-These are what `place` does for `Ctrl-t`, `Ctrl-v` and `Ctrl-s` in [`stdlib/picker-keymap`](#picker-keymap), for a command of your own that shows a buffer the same way.
+These do what `place` does for `Ctrl-t`, `Ctrl-v` and `Ctrl-s` in [`stdlib/picker-keymap`](#picker-keymap). Use them in your own command that shows a buffer the same way.
 
 - With `#:at loc`, each also moves to `loc`, a location in that buffer in any form [`goto-location!`](plugin-api/editing.md#going-to-a-location) takes, and returns `#f` when `loc`'s line has gone from its file.
 - A split or tab opens on the buffer itself, so `:q` there on a read-only buffer closes the split or tab.
@@ -164,7 +166,7 @@ Use a batch for several requests that act as one, such as one request per range 
 - `options` is `#f` or a hashmap. With `'supersede` set to a key from `stdlib/lsp-batch-key`, a new batch for the same buffer replaces the one before it: requests of the old batch still waiting are cancelled, and its `callback` never runs.
 - An empty `requests` calls `callback` with `'()` at once.
 
-Here `hint-params` and `show-hints!` stand for procedures of your own:
+Here `hint-params` and `show-hints!` stand for your own procedures:
 
 ```scheme
 (define hint-batch (call! "stdlib/lsp-batch-key"))

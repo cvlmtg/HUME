@@ -14,18 +14,18 @@ The catalogs are generated literal sexprs in the plugin's `data/` directory, rea
 
 `language-servers.scm` is one file, because `catalog.scm` reads all of it at load. Every
 other catalog is a directory holding one file per server, so a server's data is read only
-when something needs that server: its `registrations/` file when the scan registers it, its
-`requirements/` file when the discovery hint or a blocker check needs it, and its `sources/`
-file only when it installs. A name is looked up only when it is a file in its directory
-(`data-file`), so a seeded server is one with a `registrations/` file.
+when something needs that server:
+
+- its `registrations/` file when the scan registers it;
+- its `requirements/` file when the discovery hint or a blocker check needs it;
+- its `sources/` file only when it installs.
+
+A name is looked up only when it is a file in its directory (`data-file`), so a seeded
+server is one with a `registrations/` file.
 
 Registration, requirements and sources records are tagged alists (`(key . value)` or
 `(key sub…)`, never a positional tuple), so one field lookup serves them all. The language
 table `catalog.scm` builds is read-only: callers must not mutate what it returns.
-
-The language catalog is also the language-to-server index. A language lists its servers in
-priority order, so `:lsp-install <lang>` installs the first and the discovery hint looks
-that one up.
 
 ## Generation
 
@@ -69,7 +69,8 @@ language (`runtime/scheme/languages/<name>.scm`, or `configure-language!`'s `#:r
 (lang-name (servers (server-name [(only-features feature…) | (except-features feature…)])…))
 ```
 
-- A language's first server is the one `:lsp-install <lang>` installs.
+- A language's first server is the one `:lsp-install <lang>` installs and the discovery
+  hint looks up.
 - At most one filter per entry.
 - A registration carries no languages. The scan turns each row into the language's default
   server list ([Registration scan](architecture.md#registration-scan)).
@@ -86,16 +87,17 @@ the blocker check need, so `sources/` stays unread until something installs.
 
 - `platforms` is `*` for every platform, or a list of the targets under `sources/`.
 - `fmt` is `tar`, `zip`, `gz` or `raw` for a download, and `#f` for a package-manager
-  install. The tools follow, in the order the check looks for them: for a download, a
-  decompressor a Linux `tar` needs (`xz`, `bzip2`) or `gzip` for a `gz` row, then `curl`;
-  or the one program the package manager runs (the installer runs a pypi row's tool as its
-  interpreter). A tar or zip row names no extractor: the check asks `core:stdlib`'s
-  `stdlib/find-extractor` for one before the tools.
+  install.
+- The tools follow, in the order the check looks for them. A download row lists a
+  decompressor a Linux `tar` needs (`xz`, `bzip2`) or `gzip` for a `gz` row, then `curl`.
+  A package-manager row lists the one program the package manager runs (the installer
+  runs a pypi row's tool as its interpreter). A tar or zip row lists no extractor, because
+  the check asks `core:stdlib`'s `stdlib/find-extractor` for one before the tools.
 - `missing` is `download` or `package`: which message a platform with no row gets.
 
 ## `sources/<name>.scm`
 
-Install data for the server its file is named after.
+Install data for the server the file is named after.
 
 - The target is one of `darwin-arm64`, `darwin-x64`, `linux-x64`, `windows-x64`. A server
   missing a target omits that row.
@@ -124,6 +126,6 @@ record its sha256, so a run takes a while; `scripts/README.md` describes the has
 `EXTRA_PACKAGES` in `scripts/sync-lsp-sources.py` lists seeded servers that Mason does not
 carry, each pinned to one release and written in Mason's package schema, so the same
 builders turn it into a `sources/` record. The sync stops when an entry has no
-`registrations/` file, or when Mason starts carrying its name: the entry is then removed
-and the server follows the Mason pin. To move an entry to a newer release, change its
-version and assets and run `python3 scripts/sync-lsp-sources.py`.
+`registrations/` file. It also stops when Mason starts carrying an entry's name: remove
+the entry, and the server follows the Mason pin. To move an entry to a newer release,
+change its version and assets and run `python3 scripts/sync-lsp-sources.py`.

@@ -19,7 +19,7 @@ While you type, the bracket just after the cursor has its matching bracket highl
 
 Leaving Insert mode selects the text you typed, so you can act on it right away: delete it, surround it, search for it. If you typed nothing, the cursor stays where you started. The `insert-select-on-exit` option turns this off (see [Buffer options](reference/settings.md#buffer-options)). With the typed text selected, `i` continues before it and `a` after it.
 
-However you entered Insert mode, and even with `insert-select-on-exit` off, `m i i` selects what you last typed once you leave Insert mode. See [Text objects](selections.md#text-objects).
+`m i i` selects what you last typed once you leave Insert mode, however you entered it and even with `insert-select-on-exit` off. See [Text objects](selections.md#text-objects).
 
 ## Auto-pairs
 
@@ -89,7 +89,7 @@ It repeats the whole edit, the selecting included. After `x` `d` deletes a line,
 - After `|` or `Ctrl-|`, `.` runs the same command again, so its output can differ.
 
 ::: details Registers, completions, drawers and Insert-mode keys
-- A register you named for the edit (`"3d`) is used again. One typed right before `.` replaces it, as a count does: `"5.` deletes into register 5, or after a paste pastes register 5.
+- A register you named for the edit (`"3d`) is used again. A register typed right before `.` replaces it, as a count does: `"5.` deletes into register 5, or after a paste pastes register 5.
 - An accepted completion writes the same text at the cursor, without its edits elsewhere, such as an added import.
 - A pick in a drawer (references, the undo tree) is never repeated.
 - A key you bound in Insert mode runs its command again at the new cursor. See [Falling back to a key's normal Insert-mode behaviour](key-bindings.md#falling-back-to-a-key-s-normal-insert-mode-behaviour).
@@ -181,7 +181,9 @@ Enter, `o` and `O` start the new line at the indent the surrounding code calls f
 
 When the first thing you type on a new line closes a block, such as a closing bracket or keyword, the line moves back to the block's indent. A closing word moves back once it is finished: when you type a space or punctuation after it, or press Enter. A line whose indent you changed by hand is left alone.
 
-This uses the language's grammar and its indentation rules, which [PLUM](syntax-highlighting.md) installs with `:plum-install-grammar <language>`. Without them, a new line copies the current line's indent, Enter between brackets only breaks the line, and nothing moves back as you type. Set `indent-smart` to `#f` to turn automatic indentation off: new lines then start at the left margin, except a line that continues a comment.
+This uses the language's grammar and its indentation rules, which [PLUM](syntax-highlighting.md) installs with `:plum-install-grammar <language>`. Without them, a new line copies the current line's indent, Enter between brackets only breaks the line, and nothing moves back as you type.
+
+Set `indent-smart` to `#f` to turn automatic indentation off: new lines then start at the left margin, except a line that continues a comment.
 
 New indentation follows the buffer's `indent-width` and `indent-style`, as `>` and `<` do. HUME indents with spaces, and with tabs in Makefiles and Go files. To change that for a language, set its `indent-style` in a [language script](configuration.md#language-scripts). This indents C with tabs, in `~/.config/hume/languages/c.scm`:
 
@@ -211,7 +213,7 @@ Line comments on several lines all start at the same column, and blank lines are
 
 With several selections, the primary selection decides, or the first selection with text when the primary's lines are all blank. If its lines are commented, `G G` uncomments every selection. Otherwise it comments every selection, including lines that already have a comment.
 
-Inside an embedded block, such as a fenced code block in Markdown, the block's own language decides the comment. To change a language's comments, see `configure-language!` in [Language settings](syntax-highlighting.md#language-settings).
+Inside an embedded block, such as a fenced code block in Markdown, the block's language decides the comment. To change a language's comments, see `configure-language!` in [Language settings](syntax-highlighting.md#language-settings).
 
 ### Continuing a comment on a new line
 
@@ -230,7 +232,7 @@ A comment is not continued in these cases:
 ::: details Repeated markers and `*` lines in block comments
 A marker that repeats its last character, such as `;;` or `///`, is continued and dropped whole.
 
-In a block comment whose opening token ends in `*`, such as `/*` or `(*`, a line starting with `*` counts as a comment line too: Enter, `o` and `O` continue it with its `*`, and `J` drops the `*` of the line it joins. That holds when every line between the opening one and it starts with `*` as well, so a `*` bullet under a line of plain text stays a bullet, as does a `*` line in a comment such as `<!-- … -->`. A completely empty line ends the run: give it a `*` to keep the lines below it in the comment.
+In a block comment whose opening token ends in `*`, such as `/*` or `(*`, a line starting with `*` counts as a comment line too: Enter, `o` and `O` continue it with its `*`, and `J` drops the `*` of the line it joins. That holds when every line between the opening line and that line starts with `*` as well. So a `*` bullet under a line of plain text stays a bullet, and so does a `*` line in a comment such as `<!-- … -->`. A completely empty line ends the run, so give it a `*` to keep the lines below it in the comment.
 :::
 
 ## Numbers and dates
@@ -301,12 +303,12 @@ Commands run with `sh -c`, in HUME's working directory. Set the `shell` option t
 - When they finish, their output replaces the selections `|` ran on, even if you have moved since or the pane now shows another buffer.
 
 ::: details What is refused while a command runs
-- Editing, undo, paste and entering Insert mode in that buffer, reloading it after it changes on disk, and changes from plugins and language servers are refused with "`name` is busy: a pipe is running", naming the buffer.
+- Editing, undo, paste and entering Insert mode in that buffer, reloading it after it changes on disk, and changes from plugins and language servers are refused with "`name` is busy: a pipe is running", where `name` is the buffer's name.
 - Closing the buffer, the pane you ran `|` from or its tab, quitting, and `:e` are refused. The message says how to go on: stop the commands with `Ctrl-c`, or add `!` to the command, as in `:q!`, to stop them and go ahead. `:wq` refuses after writing the file, and `Ctrl-p c` refuses too.
 - A failure or a stop is reported with the buffer's name, since you may be somewhere else when it happens.
 :::
 
-`Ctrl-|` waits for its commands instead. So does `|` while you record a macro, and when `.` or a macro runs a command again, because the keys after it need the output.
+`Ctrl-|` waits for its commands instead. `|` waits too while you record a macro, and when `.` or a macro runs a command again, because the keys after it need the output.
 
 While the editor waits, `Ctrl-c` stops the commands and changes nothing, and other keys you press take effect once the commands finish. A command run again by `.` or a macro doesn't show on the statusline, but `Ctrl-c` still stops it, along with the rest of the `.` or the macro. A command that fails doesn't stop the rest.
 
@@ -331,7 +333,7 @@ For any other shell, `Tab` completes nothing and the message line says so the fi
 
 ## Macros
 
-A macro records a sequence of keys into a register and replays it. Register `q` is the default. Each key does again what it does when the macro runs, so a `p` in a macro pastes the kill ring as it is then, where `.` repeats the paste's own text.
+A macro records a sequence of keys into a register and replays it. Register `q` is the default. On replay, each key does what it would do if you pressed it then. So a `p` in a macro pastes the kill ring as it is at that moment, where `.` repeats the text of the original paste.
 
 | Key | Effect |
 |-----|--------|
@@ -342,8 +344,8 @@ A macro records a sequence of keys into a register and replays it. Register `q` 
 | `q <0-9>` | Replay a numbered register |
 | `<count> q q` | Replay register `q` `<count>` times |
 
-Recording and replay are ignored while a macro is already replaying, and replay while one is recording, so a macro can't record itself or nest. In a read-only buffer a macro still moves the selections, and each edit it makes is refused.
+The recording and replay keys are ignored while a macro is replaying, and the replay keys are ignored while a macro is recording. So a macro can't record itself or nest. In a read-only buffer a macro still moves the selections, and each edit it makes is refused.
 
-While a macro is recording, the default statusline shows `[recording @q]` on its right, naming the register. It is the `"MacroRecording"` element; see [Statusline](configuration.md#statusline) to place it in a custom layout.
+While a macro is recording, the default statusline shows `[recording @q]` on its right, with the register's name. It is the `"MacroRecording"` element; see [Statusline](configuration.md#statusline) to place it in a custom layout.
 
 A macro is stored as text in its register, which it shares with yanked text: you can paste it, edit it and yank it back. See [Macros](copy-and-paste.md#macros) in Copy & Paste.

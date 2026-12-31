@@ -35,18 +35,18 @@ handle-fetch-result! ──▶ diff-buffer-lines                       │
 |---|---|
 | `on-buffer-open` | Track the buffer, ask about its folder when it is not trusted, schedule a refresh |
 | `on-buffer-enter` | Cancel any in-flight fetch, clear `ref-text`, schedule a refresh and a branch refresh |
-| `on-focus-gained` | The same for every buffer a pane shows, with the branch refresh for the focused one when the plugin works in it |
+| `on-focus-gained` | The same for every buffer a pane shows, with the branch refresh for the focused buffer when the plugin works in it |
 | `on-text-changed` | Schedule a refresh when the buffer can diff |
 | `on-buffer-save` | Schedule a refresh and a branch refresh |
 | `on-trust-changed` | `apply-trust!` on every tracked buffer, and a branch refresh for the focused one (see [Folder trust](architecture.md#folder-trust)) |
-| `on-buffer-close` | `remove-buffer!` cancels any in-flight diff and branch fetch and drops the entry. A buffer still open, one whose language left the plugin's `#:languages`, also loses its signs and sign slot, its inline diff and its branch text |
+| `on-buffer-close` | `remove-buffer!` cancels any in-flight diff and branch fetch and drops the entry. A buffer that stays open, because only its language left the plugin's `#:languages`, also loses its signs and sign slot, its inline diff and its branch text |
 
 A commit or checkout in another terminal moves the ref without any event, so
-`on-buffer-enter` and `on-focus-gained` refetch through `invalidate-ref!`: it clears the
+`on-buffer-enter` and `on-focus-gained` refetch through `invalidate-ref!`. It clears the
 cached `ref-text` and cancels any fetch already in flight before it schedules the refresh.
 Without the cancel, a fetch spawned just before could land inside the debounce window and
 repopulate `ref-text` with the stale blob, which `refresh!` would treat as a valid cache
-and never re-fetch. A restricted run keeps the cache, since it could not fetch another
+and never re-fetch. A restricted run keeps the cache, since it could not fetch a new one
 (see [Folder trust](architecture.md#folder-trust)).
 
 `on-focus-gained` fires when the terminal regains focus and when an inline shell command
@@ -56,13 +56,13 @@ keeps focus, is seen at the next buffer enter.
 
 A save does not change the blob at `<ref>:./<name>`, so `on-buffer-save` keeps the cache.
 The cache belongs to the path it was fetched for (`ref-path`, recorded when the fetch
-starts): a save to a new path (`:w <path>`) changes the buffer's path, and the refresh the
-save schedules finds the cache belongs to another path and fetches again.
+starts). A save to a new path (`:w <path>`) changes the buffer's path, so the refresh the
+save schedules finds a cache for another path and fetches again.
 
 ### Fetching
 
 `refresh!` starts `git cat-file --filters --end-of-options <ref>:./<name>` through
-`spawn-job!`, which cancels any earlier fetch, with cwd set to the buffer's own directory.
+`spawn-job!`, which cancels any earlier fetch, with cwd set to the buffer's directory.
 The `./` prefix resolves the name relative to cwd, so locating the blob needs no
 `git rev-parse --show-toplevel` call and no cached repo root in state. `--filters` applies
 the file's checkout filters to the blob, so a file stored through Git LFS, `ident` or a
@@ -92,27 +92,27 @@ takes it and passes it to `handle-fetch-result!`.
 | any other nonzero | a toggle, with a runtime ref override set | `'warning` | A direct answer to a command the user just typed |
 | any other nonzero | anything else | `'trace` | Untracked file, brand-new file, buffer outside any repo, bad `ref` config, or a background refetch against an override already reported. These cannot be told apart without parsing `stderr` further; the line is visible in `:messages` for diagnosis when `messages-min-severity` is `trace`, and otherwise quiet |
 
-Either way `ref-text` becomes `'unavailable`, not `#f`: with `#f` ("not fetched yet"),
-`refresh!` would respawn a `git cat-file` that fails the same way on every debounced
-keystroke. `drop-ref-text!` or `force-refresh!` clears it (see
-[`ref-text` states](architecture.md#ref-text-states)).
+Either way `ref-text` becomes `'unavailable`, not `#f`, so the failing fetch is not
+respawned on every debounced keystroke. `drop-ref-text!` or `force-refresh!` clears it
+(see [`ref-text` states](architecture.md#ref-text-states)).
 
 ### Refresh entry points
 
 `schedule-refresh!` is the debounced entry point every hook calls. Hooks pass the config
-ref, and `refresh!` resolves the buffer's own ref when it fires, so a ref switched inside
-the debounce window is the one fetched. It uses `debounce-by` at 150ms, keyed by
-`(pane-buffer buffer)` and not the value passed (see the
-[core plugins index](../../README.md#debouncing)). With the ref cached a refresh is a local
-diff and not a git process, so it can debounce tighter than `core:lsp`'s inlay hints at
-200ms.
+ref, and `refresh!` resolves the buffer's ref when it fires, so a ref switched inside the
+debounce window is the one fetched.
+
+The debounce is `debounce-by` at 150ms, keyed by `(pane-buffer buffer)` and not the value
+passed (see the [core plugins index](../../README.md#debouncing)). With the ref cached a
+refresh is a local diff and not a git process, so it can debounce tighter than
+`core:lsp`'s inlay hints at 200ms.
 
 `refresh!` is the immediate entry point. It re-reads the buffer's live entry and path, since
 a debounced fire happens after state may have moved. `diffable-path` skips two kinds of
 buffer, and the `on-text-changed` hook asks it too before scheduling, since `:messages`
 changes on every log line:
 
-- one that shows no rendering (both off, or inline covered with signs off);
+- a buffer that shows no rendering (both off, or inline covered with signs off);
 - a pathless buffer (`:messages`), which has nothing to diff against.
 
 The `ref-text` value decides the rest:
@@ -146,7 +146,7 @@ covers the buffer), else `'()`:
   already changed line repaints no signs.
 - For inline, the hunks.
 
-A painted target is kept only for that comparison: only a refresh paints hunks, so nothing
+A painted target is kept only for that comparison. Only a refresh paints hunks, so nothing
 else can paint hunks for text that has since changed. `hide-renderings!`, which the
 toggle-off and the `render-diff` function's cover call, takes no hunks and only clears the
 renderings that are hidden.
@@ -176,13 +176,13 @@ save for work nobody can see.
 
 `plugin.scm`'s `on-option-changed` hook re-runs `schedule-branch-refresh!` whenever the
 `statusline` option changes, so placing the element starts the first fetch at once. It
-reads `(focused-pane #:in-scope #t)` at that moment: the hook fires for a global setting
-write with no buffer of its own, and the branch shown is the one on screen. The keyword
+reads `(focused-pane #:in-scope #t)` at that moment, because the hook fires for a global
+setting write that has no buffer, and the branch shown is the one on screen. The keyword
 skips a focused buffer outside the plugin's `#:languages`, which the plugin would otherwise
 track without ever hearing it close. `on-focus-gained` takes the focused pane the same way.
 
 The text comes from the `'branch-style` config value, which `plugin.scm` passes down
-through `schedule-branch-refresh!` the way the diff pipeline receives `ref`;
+through `schedule-branch-refresh!` the way the diff pipeline receives `ref`.
 `format-branch` is the one place that turns a name into the element's text.
 
 A branch name has no local-diff fallback that would make caching worthwhile, so
@@ -200,10 +200,10 @@ Branch tracking runs for every buffer the hooks fire on, not only those opted in
 
 ## Closed buffers
 
-`buffer-path`, the statusline setter, `diff-buffer-lines` and the plugin's own
-`entry-set!` raise for a closed buffer. `refresh-branch!` and `refresh!` therefore check that
-the buffer's entry exists before they call one of them, and `spawn-job!` runs a result
-callback only while its job still owns its slot, which needs the entry.
+`buffer-path`, the statusline setter, `diff-buffer-lines` and the plugin's `entry-set!`
+raise for a closed buffer. `refresh-branch!` and `refresh!` therefore check that the
+buffer's entry exists before they call any of them, and `spawn-job!` runs a result callback
+only while its job still owns its slot, which needs the entry.
 
 That check is reliable, even in a debounce timer or a `spawn-async!` callback that fires
 after the buffer closes, because `on-buffer-close` removes the entry synchronously before

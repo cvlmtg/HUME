@@ -109,7 +109,7 @@ Extract the `.zip`, then run `hume.exe` from inside the extracted folder, or add
 
 ### Keep the folder intact
 
-On every platform, keep the whole extracted folder intact. HUME finds its runtime files (themes, plugins, language definitions) relative to the `hume` binary:
+HUME finds its runtime files (themes, plugins, language definitions) relative to the `hume` binary, so the extracted folder has to stay whole on every platform:
 
 - macOS/Linux: `../share/hume/runtime/` next to `bin/hume`.
 - Windows: `runtime/` next to `hume.exe`.
@@ -154,7 +154,7 @@ HUME highlights code with tree-sitter and downloads prebuilt grammars on demand 
 HUME targets modern terminals, but it starts on any terminal and works with what it finds. It works best in a terminal that supports:
 
 - **24-bit true color.** HUME always sends colors as RGB. Terminals without true color show approximate or wrong colors, but HUME still runs.
-- **Synchronized output.** HUME uses it once per frame to avoid tearing. Terminals that don't recognise it ignore it harmlessly.
+- **Synchronized output.** HUME uses it once per frame to avoid tearing. Terminals that don't recognise it ignore it.
 - **The kitty keyboard protocol.** HUME requests it at startup and uses it whenever the terminal answers. It unlocks a few extra key combinations, which the manual marks "kitty only". Everything else works without it. While the protocol is on, the statusline shows a cat (ᓚᘏᗢ).
 
 Terminals that support the kitty keyboard protocol:

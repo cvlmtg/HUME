@@ -970,8 +970,8 @@ fn the_index_recovers_when_the_buffer_shrinks_mid_walk() {
     wait_for_word(&mut ed, "tiny");
 }
 
-/// The exact-token exclusion (README.md's "Matching") filters against the
-/// *live* token, not the prefix at the moment `Ctrl-Space` was first
+/// The exact-token exclusion (README.md's "Answering a trigger") filters
+/// against the *live* token, not the prefix at the moment `Ctrl-Space` was first
 /// pressed. This needs no re-invocation: `CompletionSession::rerank_
 /// open_session` re-ranks the session's already-answered items against the
 /// live token after every edit regardless, and `CompletionItem::
@@ -1005,8 +1005,8 @@ fn the_exact_token_exclusion_tracks_further_typing() {
 /// A trigger fired while the background walk is still partial does not
 /// freeze that partial answer: once the walk finishes, it pushes its own
 /// completed word list straight to the still-open invocation
-/// (`bw/push-finished-answer!`, README.md's "Pushing a finished index to
-/// an open menu"), with no further keystroke and no fresh `Ctrl-Space` required.
+/// (`bw/push-finished-answer!`, README.md's "Answering a trigger"), with no
+/// further keystroke and no fresh `Ctrl-Space` required.
 #[test]
 fn a_menu_opened_before_the_walk_finishes_catches_up_once_it_does() {
     let tmp = tempfile::tempdir().unwrap();

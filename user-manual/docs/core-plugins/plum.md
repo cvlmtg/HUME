@@ -7,9 +7,9 @@
 (load-plugin! "core:plum")
 ```
 
-PLUM installs nothing on its own; the commands below do the work when you run them.
+PLUM installs nothing on its own; the commands below do the work when you run them. Leaving PLUM out removes only these commands, so installed plugins, grammars and themes keep working without it.
 
-Leaving PLUM out only removes these commands. Installed plugins, grammars and themes keep working without it; PLUM is only needed to install new ones. See [Syntax Highlighting](../syntax-highlighting.md) for the grammar workflow and [Themes](../themes.md#installing-themes) for the theme workflow.
+See [Syntax Highlighting](../syntax-highlighting.md) for the grammar workflow and [Themes](../themes.md#installing-themes) for the theme workflow.
 
 ## Commands
 

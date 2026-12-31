@@ -1,6 +1,6 @@
 # Modes
 
-Each mode gives the keys their own meaning. `d` deletes only in the mode where `d` means delete, so HUME can put most commands on plain letters instead of modifier chords.
+Each mode gives the keys a different meaning. `d` deletes in Normal mode and types a `d` in Insert mode, so HUME can put most commands on plain letters instead of modifier chords.
 
 The statusline shows the active mode on its right, as a three-letter label. `Esc` always takes you back to Normal.
 

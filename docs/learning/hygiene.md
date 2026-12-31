@@ -79,4 +79,4 @@ that must appear in the use for a pattern to match. Two identifiers match as a
 literal when they have the same binding, or when they have the same name and
 neither has a binding. A user who rebinds `else` as a variable in some scope
 therefore stops the macro from taking it as the keyword there, which is the
-report's rule.
+Scheme report's rule.

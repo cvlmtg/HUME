@@ -11,15 +11,15 @@ new one. The difference is in how the anchor of that selection is determined:
 | Text object | a run of whole characters | its start in move mode; in extend mode, *unions* with the existing selection |
 
 The search behind a motion only answers "where does the head go?". It is
-given the whole current selection, not only the head: most motions read the
-head alone, but one such as matching-pair can resolve against the whole span.
-In move mode (`h`, `l`, `j`, `k`), the anchor collapses to the new head,
-producing a single-character selection. In extend mode, the anchor stays
-fixed and only the head moves, growing the selection.
+given the whole current selection, not only the head. Most motions read the
+head alone, but some, such as matching-pair, can resolve against the whole
+span. In move mode (`h`, `l`, `j`, `k`), the anchor collapses to the new
+head, producing a single-character selection. In extend mode, the anchor
+stays fixed and only the head moves, growing the selection.
 
-A text object bypasses the motion mode in move mode only: it returns a
-complete run of characters and the framework creates a fresh selection from
-start to end, discarding the previous anchor.
+A text object returns a complete run of characters. In move mode the
+framework creates a fresh selection from the run's start to its end,
+discarding the previous anchor.
 
 In extend mode the matched range is *united* with the current selection
 instead. The new start is the earlier of the two starts, the new end the
@@ -53,9 +53,10 @@ tuple or struct literal) or tag pair, and the paragraph motions (`{`/`}`)
 follow the same pattern. Like a text object, each step returns a whole
 object span rather than a coordinate. Like a motion, it is a repeatable,
 count-driven search that can no-op: pressing it past the last object in the
-buffer leaves the selection where it was. In move mode the selection it leaves
-faces backward, with the cursor on the object's first character, so the view
-lands on where the object begins.
+buffer leaves the selection where it was.
+
+In move mode the selection it leaves faces backward, with the cursor on the
+object's first character, so the view lands on where the object begins.
 
 Its extend mode borrows the text object's growth rule rather than the plain
 motion one. Instead of pinning the anchor and moving only the head, each

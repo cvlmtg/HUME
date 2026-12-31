@@ -6,7 +6,7 @@
 
 **A modal editor for the terminal, extensible in Scheme.**
 
-HUME follows the select-then-act model: first select what you want to change, then say what to do with it. On top of that, it is extensible thanks to its embedded Scheme interpreter and runs on *Windows*, *macOS* and *Linux*.
+HUME follows the select-then-act model: first select what you want to change, then say what to do with it. Its embedded Scheme interpreter makes it extensible, and it runs on *Windows*, *macOS* and *Linux*.
 
 <img src="/HUME.png" alt="HUME editing a source file" />
 
@@ -24,7 +24,7 @@ HUME follows the select-then-act model: first select what you want to change, th
 
 1. **Install.** Download the archive for your platform and extract it. See [Installation](./installation.md).
 2. **Turn on the extras.** HUME starts lean. Paste the [starter configuration](configuration.md#example-init-scm) into the file `:edit-config` opens, save it with `:w` and type `:reload-config` to turn on the fuzzy pickers, language servers, live git diff, the undo-history graph, the Markdown preview and the plugin manager.
-3. **Add your languages.** Open a file, run `:trust` if its project is one whose code you would run yourself (see [Trusted Folders](./trusted-folders.md)), then `:plum-install-grammar` for syntax highlighting and `:lsp-install` for a language server. Both act on the open file's language, once per language. Both need [the plugins from step 2](./core-plugins.md).
+3. **Add your languages.** Open a file, run `:trust` if you would run its project's code yourself (see [Trusted Folders](./trusted-folders.md)), then `:plum-install-grammar` for syntax highlighting and `:lsp-install` for a language server. Both act on the open file's language, so you run them once per language, and both need [the plugins from step 2](./core-plugins.md).
 4. **Learn the keys.** Type `:tutor` and press `Enter` for the interactive tutorial.
 
 The question every modal editor must answer up front: **to quit, press `Esc`, then type `:quit` (or `:q`) and press `Enter`.** Use `:quit!` to quit without saving, `:write-quit` (`:wq`) to save and quit.

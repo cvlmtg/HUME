@@ -18,7 +18,7 @@ Requires `core:stdlib` loaded first.
 
 ## Trusted folders
 
-A repository's own settings can make git run programs, so the plugin runs git only in folders you trust. HUME names the repository in a warning the first time you open a file in it; until you run `:trust`, the file shows no diff and no branch. `:untrust` undoes it. See [Trusted Folders](../trusted-folders.md).
+A repository's settings can make git run programs, so the plugin runs git only in folders you trust. The first time you open a file in a repository, a warning shows which folder to trust. Until you run `:trust`, the file shows no diff and no branch. `:untrust` undoes it. See [Trusted Folders](../trusted-folders.md).
 
 ## Commands
 
@@ -55,7 +55,7 @@ Configure with `#:config`:
 |---|---|---|---|
 | `'signs` | boolean | `#t` | Whether gutter signs start on for each buffer |
 | `'inline` | boolean | `#f` | Whether inline rendering starts on for each buffer |
-| `'ref` | string | `"HEAD"` | The default git ref a buffer diffs against, until overridden per-buffer via the toggle commands |
+| `'ref` | string | `"HEAD"` | The git ref a buffer diffs against until a toggle command gives that buffer another |
 | `'branch-style` | `'parens` or `'icon` | `'parens` | How the `"custom:git-branch"` statusline element writes the branch: `(main)` or `⎇ main` |
 
 Inline rendering's background tint and word highlights need your theme to define colors for them; HUME's bundled themes do.
@@ -80,6 +80,6 @@ These script functions are for writing a plugin of your own, not for everyday us
 | `git-diff/release-diff` | `(call! "git-diff/release-diff" pane source)`{.sig} Clear what `source` drew and bring the buffer's own inline diff back |
 
 - `hunks` is the list that `diff-buffer-lines` or `buffer-revision-diff` returns (see [Diffing](../reference/plugin-api/editing.md#diffing)).
-- `source` is a name of your plugin's own, so its drawing never mixes with `core:git-diff`'s.
+- `source` is a name your plugin chooses, so its drawing never mixes with `core:git-diff`'s.
 
 Each `render-diff` call replaces what `source` drew for that buffer, and an empty list draws nothing. While a source draws, the buffer's own inline diff is hidden so changed lines don't show twice; the gutter signs stay.

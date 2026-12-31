@@ -13,7 +13,7 @@ The rest of what a language server plugin calls is on the Plugin API page:
 | Call | Effect |
 |------|--------|
 | `register-lsp-server!` | `(register-lsp-server! name #:command cmd [#:args list] [#:init-options hashmap] [#:settings hashmap] [#:env pairs])`{.sig} Register or replace the server called `name` (non-empty, no whitespace), which `#:command` starts. Raises while the file in view is in an [untrusted folder](../writing-plugins/files-and-processes.md#untrusted-folders). See [Server registrations](#server-registrations) |
-| `unregister-lsp-server!` | `(unregister-lsp-server! name)`{.sig} Queue removing `name`'s registration; removing a missing one is no error. Its buffers detach, and a server left with no buffer stops |
+| `unregister-lsp-server!` | `(unregister-lsp-server! name)`{.sig} Queue removing `name`'s registration; removing a missing registration is no error. Its buffers detach, and a server left with no buffer stops |
 | `set-language-servers!`<br>`set-default-language-servers!` | `(set-language-servers! language entries)`{.sig} `(set-default-language-servers! language entries)`{.sig} Set the ordered server list for `language`, or clear it with `#f`. Raises while the file in view is in an [untrusted folder](../writing-plugins/files-and-processes.md#untrusted-folders). See [Server lists](#server-lists) |
 | `lsp-language-servers` | `(lsp-language-servers language)`{.sig} The servers `language` uses, in order, one hashmap each with its `'name`, plus `'only-features` or `'except-features` when its entry limits it. Unregistered names are left out |
 | `lsp-server-registered?` | `(lsp-server-registered? name)`{.sig} `#t` if a server is registered under `name` |
@@ -30,9 +30,9 @@ The rest of what a language server plugin calls is on the Plugin API page:
 
 Both hashmaps are written as [request params](#request-params) are.
 
-A registration only says how to start a server: a language uses it once that language's server list names it.
+A registration only says how to start a server. A language uses the server once the language's server list includes it.
 
-- The later registration of a name wins, with one exception: a plugin's own code (its body and hooks) never replaces or removes one made in `init.scm` or by a command you run, whatever the order.
+- The later registration of a name wins, with one exception: a plugin's code (its body and hooks) never replaces or removes a registration made in `init.scm` or by a command you run, whatever the order.
 - Registering a name again after unregistering it in the same run of your code starts a fresh server.
 
 ### Server lists
@@ -41,7 +41,7 @@ A server list's `entries` are server names, or hashmaps of `'name` and either `'
 
 When several lists are set for a language:
 
-- A list from `init.scm` or a command you run beats a plugin's, whatever the order; of two lists from the same place, the later replaces the earlier.
+- A list from `init.scm` or a command you run beats a plugin's, whatever the order. Of two lists from the same place, the later replaces the earlier.
 - A `set-default-language-servers!` list applies only while nobody has set a `set-language-servers!` list.
 - `#f` clears only the caller's own list, so the next lower one applies again.
 
@@ -137,20 +137,20 @@ To reach one server in particular, such as the one an earlier answer came from, 
 
 `lsp-request-all!` sends the request to every server the method and `#:feature` allow, and calls back once all have answered. It takes the same keywords as `lsp-request!` except `#:to`. For several requests that should act as one, such as one per range of lines, use [`stdlib/lsp-batch`](standard-library.md#language-server-request-batches).
 
-- `params` is one hashmap for all servers, or a non-empty list of `(server . params)` pairs, each server once, giving each its own; the method and `#:feature` still decide which of them get it.
+- `params` is one hashmap for all servers, or a non-empty list of `(server . params)` pairs, each server once, to give each server its own. The method and `#:feature` still decide which servers get the request.
 - `results` holds one hashmap of `'server`, `'err` and `'result` per server, in the buffer's server order.
 
 ### Keywords
 
-`#:unavailable 'empty` (default `'error`) is for a request the user did not ask for, such as completion or inlay hints. A request no server can take then calls back with no error instead of an `'unavailable` error: the result `null` for `lsp-request!`, an empty `results` list for `lsp-request-all!`.
+`#:unavailable 'empty` (default `'error`) is for a request the user did not ask for, such as completion or inlay hints. A request no server can take then calls back with no error instead of an `'unavailable` error, with the result `null` for `lsp-request!` and an empty `results` list for `lsp-request-all!`.
 
-`#:supersede key` cancels the pending request filed under the same key for the same buffer, even when no server can take the new one. Every server it went to gets `$/cancelRequest`, and its callback never fires, even when its answer had already arrived. A request for another buffer under the same key is left alone.
+`#:supersede key` cancels the pending request filed under the same key for the same buffer, even when no server can take the new one. Every server the cancelled request went to gets `$/cancelRequest`, and that request's callback never fires, even when its answer had already arrived. A request for another buffer under the same key is left alone.
 
 Each `(lsp-supersede-key)` call returns a new key that no other plugin's request, nor any of HUME's own, can share. Make one at your plugin's top level and pass it to every request it should replace. `(lsp-cancel! buffer key)` cancels the pending request under `key` the same way, without sending a new one.
 
 `#:allow-stale #t` runs the callback even if the buffer changed after the request was sent. By default that answer is dropped.
 
-Such an answer's positions describe the text the request was sent for, but `lsp-position->char-offset`/`lsp-range->char-range` read the buffer as it is now. After an edit they may land on different text. Before using one, compare `buffer-generation` (with `equal?`) against the value you read when sending, and resend if it moved.
+Such an answer's positions describe the text the request was sent for, but `lsp-position->char-offset`/`lsp-range->char-range` read the buffer as it is now. After an edit they may land on different text. Before using a position, compare `buffer-generation` (with `equal?`) against the value you read when sending, and resend if it moved.
 
 `#:require-focus #t` needs `buffer` to be a pane value, and raises for a buffer value. It drops the callback unless that pane is still the pane you're looking at, showing the same buffer, when the answer arrives.
 
@@ -162,7 +162,7 @@ Such an answer's positions describe the text the request was sent for, but `lsp-
 |------|--------|
 | `lsp-document-params` | `(lsp-document-params buffer)`{.sig} `{"textDocument" {"uri"}}` for `buffer`. See [Positions](#positions) |
 | `lsp-position-params` | `(lsp-position-params pane)`{.sig} `{"textDocument" {"uri"} "position" p}` for the primary cursor in `pane`. Pass it to `lsp-request!` before the buffer changes: a position taken before an edit is refused with an `'unsent` error. See [Positions](#positions) |
-| `lsp-primary-range-params` | `(lsp-primary-range-params pane)`{.sig} `{"textDocument" {"uri"} "range" r}` for the primary selection alone in `pane`. |
+| `lsp-primary-range-params` | `(lsp-primary-range-params pane)`{.sig} `{"textDocument" {"uri"} "range" r}` for the primary selection alone in `pane` |
 | `lsp-linewise-ranges-params` | `(lsp-linewise-ranges-params pane)`{.sig} `{"textDocument" {"uri"} "ranges" [...]}`: one range per linewise selection in `pane` (a run of touching selections becomes one). `"ranges"` is empty if none are linewise |
 | `track-position!` | `(track-position! pane)`{.sig} Remember the primary cursor in `pane` through every edit, and return a token for it |
 | `tracked-position-params` | `(tracked-position-params token)`{.sig} The `lsp-position-params` shape for where the remembered position is now. `#f` when `token` is `#f` or released, or when its buffer closed or was replaced |
@@ -175,7 +175,7 @@ Such an answer's positions describe the text the request was sent for, but `lsp-
 Servers count columns in different units, so a position in a server's answer means something only to the server that sent it. HUME keeps track of which server sent each position:
 
 - To send a position, take it from `lsp-position-params`, `tracked-position-params`, `lsp-primary-range-params` or `lsp-linewise-ranges-params`. Each server receives it in its own units. Add your own keys to the params hashmap with `hashmap-set`, but don't build positions yourself.
-- The `"uri"` in these params is a value of its own, not a string: each server receives the URI it opened the buffer under. A buffer with no file has params too. No server takes a request for it, so the request gets an `'unavailable` error.
+- The `"uri"` in these params is its own kind of value, not a string: each server receives the URI it opened the buffer under. A buffer with no file has params too. No server takes a request for it, so the request gets an `'unavailable` error.
 - To use a position from an answer, convert it with `lsp-position->char-offset`, `lsp-range->char-range`, `lsp-label-offsets->text` or `lsp-location`. They take positions from a server's answer only: `lsp-position->char-offset`, `lsp-range->char-range` and `lsp-location` raise for anything else, such as a range you built yourself.
 
 ## Locations
@@ -192,7 +192,7 @@ Each `lsp-locations->places` entry is a hashmap of `'path`, `'line`, `'grapheme-
 - `'location` is the location itself, for `goto-location!`.
 - When the file is open, the column is a grapheme column, counted in characters as you see them. Otherwise it is the column the server sent, in its own units.
 
-An entry is `#f` for a location HUME cannot jump to: a URI that is not a `file://` one, or a line past the end of the file's open buffer.
+An entry is `#f` for a location HUME cannot jump to: a URI that is not a `file://` URI, or a line past the end of the file's open buffer.
 
 Two servers naming one place give two entries. `lsp-locations->merged-places` keeps only the first entry for each path, line and column, leaves out the `#f` entries and counts them in `'skipped`. Use it for places to show or jump to when several servers answered.
 
@@ -204,7 +204,7 @@ Two servers naming one place give two entries. `lsp-locations->merged-places` ke
 
 `apply-workspace-edit!` takes a JSON handle onto a `WorkspaceEdit`, such as an `lsp-request!` response. The edit for `buffer` is made as `apply-text-edits!` makes it. Every other buffer is edited without a pane, as [Text edits](plugin-api/editing.md#text-edits) describes. A file with no edits is left alone, not opened.
 
-The number of buffers changed also shows on the statusline unless none did. `#:expect-generation` works as for [`apply-text-edits!`](plugin-api/editing.md#editing-navigation).
+The number of buffers changed also shows on the statusline unless none changed. `#:expect-generation` works as for [`apply-text-edits!`](plugin-api/editing.md#editing-navigation).
 
 ## Attachment triggers
 
@@ -215,7 +215,7 @@ The number of buffers changed also shows on the statusline unless none did. `#:e
 
 `set-attachment-hook-triggers!` and `set-attachment-completion-triggers!` take `server` as `on-lsp-attach` passes it. Nothing is set unless the language's server list lets `server` handle `feature` for the buffer and `server` supports it, so `on-lsp-attach` can call them for every server. They do nothing when the buffer is not attached to `server`.
 
-The triggers go when the buffer detaches from `server`. They also go when a change to the language's server list alters what `server` handles for the buffer; `on-lsp-attach` then fires again, so register there.
+The triggers are removed when the buffer detaches from `server`, and when a change to the language's server list alters what `server` handles for the buffer. In the second case `on-lsp-attach` fires again, so register there.
 
 ## JSON handles
 

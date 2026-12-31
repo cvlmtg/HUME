@@ -10,10 +10,10 @@ Any plugin can drive a picker with these editor functions, opening one and pushi
 |------|--------|
 | `picker-show!` | `(picker-show! pane items keymap [#:prompt text] [#:pending bool] [#:query text] [#:truncate side] [#:render proc] [#:on-close thunk])`{.sig} Open a fuzzy-finder panel over a fixed `items` list of `(display . payload)` pairs. `keymap` is a hashmap from each key the picker answers, a string, to a `(lambda (token) ...)` or a `(lambda (payload token) ...)`. Returns a token, or `#f` when a `#:repeatable` command's `.` answers the picker without opening it. See [Picker keys](#picker-keys) and [Picker options](#picker-options). `pane` must be the focused pane |
 | `picker-show-live!` | `(picker-show-live! pane keymap #:source proc [#:prompt text] [#:query text] [#:debounce-ms ms] [#:truncate side] [#:render proc] [#:on-close thunk])`{.sig} Open a picker whose query runs `proc`, a function of the picker token and the query, on every keystroke, after `ms` milliseconds without typing (default 150). `keymap`, `#:truncate`, `#:render` and `#:on-close` as for `picker-show!`. Returns a token, or `#f` under `.` as `picker-show!` does. See [Picker options](#picker-options). `pane` must be the focused pane |
-| `picker-command-source` | `(picker-command-source argv-for [#:cwd dir] [#:nul bool] [#:ok-exit-codes codes])`{.sig} A `#:source` for `picker-show-live!` that runs the program `argv-for`, a procedure, names for the query. See [Picker options](#picker-options) |
+| `picker-command-source` | `(picker-command-source argv-for [#:cwd dir] [#:nul bool] [#:ok-exit-codes codes])`{.sig} A `#:source` for `picker-show-live!` that runs the program the procedure `argv-for` returns for the query. See [Picker options](#picker-options) |
 | `picker-push!` | `(picker-push! token items)`{.sig} Append a batch of `(display . payload)` items to an open picker. Returns `#t`, or `#f` for a stale token. A `picker-show-live!` source passes the token it was called with; once the user has typed on, that token stops feeding the picker |
 | `picker-replace!` | `(picker-replace! token items)`{.sig} Replace an open picker's items. Returns `#t`, or `#f` for a stale token |
-| `picker-source-spawn!` | `(picker-source-spawn! token cmd args [#:cwd dir] [#:nul bool] [#:ok-exit-codes codes])`{.sig} Stream a subprocess's stdout lines into an open picker as items. Returns `#t`, or `#f` for a stale token, starting nothing; raises when the program can't be started. See [Picker options](#picker-options) |
+| `picker-source-spawn!` | `(picker-source-spawn! token cmd args [#:cwd dir] [#:nul bool] [#:ok-exit-codes codes])`{.sig} Stream a subprocess's stdout lines into an open picker as items. Returns `#t`, or `#f` for a stale token, starting nothing. Raises when the program can't be started. See [Picker options](#picker-options) |
 | `picker-source-stop!` | `(picker-source-stop! token)`{.sig} Kill a picker's still-running spawned source. Returns `#f` for a stale token |
 | `picker-move!` | `(picker-move! token count [#:by step])`{.sig} Move the selection of the picker `token` names by `count` rows, pages or half pages (`step`: `'row`, the default, `'page` or `'half-page`); a negative `count` moves up |
 | `picker-close!` | `(picker-close! token)`{.sig} Close the picker `token` names, calling its `#:on-close` |
@@ -24,10 +24,12 @@ In an item, `display` is the string shown and matched against, and `payload` any
 
 `keymap` is a hashmap, not a keymap `attach-keymap!` names. Each key is a string written as `bind-key!` writes one key, and each value a binding, a procedure of one of two shapes:
 
-- `(lambda (token) ...)` gets the picker's token and runs as soon as its key is pressed: use it to move the selection or close the picker.
-- `(lambda (payload token) ...)` also gets the selected item's payload, or `#f` when nothing matches. It runs once the picker has the item for the query as typed: the rows a live picker's source finds for that query have arrived, or a picker still filling shows a match or has no more rows coming. Keys pressed after it wait their turn, so `Enter` typed right after a query accepts a row of that query. `Ctrl-c` stops the wait and leaves the picker open.
+- `(lambda (token) ...)` gets the picker's token and runs as soon as its key is pressed. Use it to move the selection or close the picker.
+- `(lambda (payload token) ...)` also gets the selected item's payload, or `#f` when nothing matches. It runs once the picker has the item for the query as typed.
 
 A procedure that accepts two arguments is called the second way.
+
+The picker has the item for the query once the rows a live picker's source finds for that query have arrived, or once a picker still filling shows a match or has no more rows coming. While a binding waits for that, the keys pressed after it wait their turn, so `Enter` typed right after a query accepts a row of that query. `Ctrl-c` stops the wait and leaves the picker open.
 
 - A binding closes the picker with `picker-close!` and moves its selection with `picker-move!`. Nothing else does.
 - [`stdlib/picker-keymap`](../standard-library.md#picker-keymap) returns a keymap with the usual keys to move, close and open the selected item.
@@ -82,7 +84,7 @@ A key the `keymap` leaves unbound edits the query: a plain character types into 
 - `'bottom` docks above the statusline.
 - `'fit` floats near the cursor while all of the text fits there, and docks otherwise, decided again whenever the screen changes.
 
-A popup floating near the cursor never covers the cursor's line: when neither the rows above nor the rows below it have room for one line of text, or the cursor is scrolled out of view, the popup closes.
+A popup floating near the cursor never covers the cursor's line. It closes when neither the rows above nor the rows below that line have room for one line of text, or when the cursor is scrolled out of view.
 
 Its `#:kind` sets how long it lives:
 
@@ -91,23 +93,27 @@ Its `#:kind` sets how long it lives:
 
 ### Menus
 
-`menu-show!` raises on an empty list, on a row whose spans don't fit its text, and on a row naming a scope new to the session at the limit. It returns `#f` when the editor is not in Normal or Extend mode, or moved on before the call landed. A menu never covers the cursor's line: when neither the rows above nor the rows below it have room for one row, or the cursor is scrolled out of view, the menu closes as if dismissed and `callback` gets `#f`. A new menu replaces the one already open, whose `callback` gets `#f` too. `token` is the menu's own, the one `menu-show!` returned. When a `#:repeatable` command opened it, `.` repeats the choice without opening it, and `token` is `#f`; see [Pickers and dot-repeat](../../writing-plugins/input.md#pickers-and-dot-repeat).
+`menu-show!` raises on an empty list, on a row whose spans don't fit its text, and on a row naming a scope new to the session at the limit. It returns `#f` when the editor is not in Normal or Extend mode, or moved on before the call landed.
+
+A menu never covers the cursor's line. When neither the rows above nor the rows below that line have room for one row, or the cursor is scrolled out of view, the menu closes as if dismissed and `callback` gets `#f`. A new menu replaces the one already open, whose `callback` gets `#f` too.
+
+`token` is the menu's token, the one `menu-show!` returned. When a `#:repeatable` command opened the menu, `.` repeats the choice without opening it, and `token` is `#f`; see [Pickers and dot-repeat](../../writing-plugins/input.md#pickers-and-dot-repeat).
 
 ### Row display
 
 A menu row, a drawer row and a row a picker's `#:render` returns are each given as a row display, one of:
 
 - a string, or a symbol, read as its name;
-- a hashmap with the row's text under `'text`, its `'spans` to style parts of the text, if any, and a `'scope` to style the whole row, if any.
+- a hashmap with the row's text under `'text`, and optionally `'spans` to style parts of the text and a `'scope` to style the whole row.
 
 Each span is a hashmap of `'start-char` and `'end-char`, char offsets into the text, end-exclusive, and `'scope`, a theme scope name, a string or a symbol.
 
 - `'scope` styles the span while its row is not the selected one. On the selected row the span's text looks like the rest of the row, so a color meant for the list's background can't make it unreadable. To style the span there too, add `'selected-scope name`, with a scope themes give both a text color and a background, such as `ui.cursor.match.search`.
-- A color the span's scope doesn't set is the row's.
+- A color the span's scope doesn't set comes from the row.
 - A span edge inside a character widens the span to the whole character.
-- A span that is empty, runs past the text, or shares a character with another raises.
+- A span that is empty, runs past the text, or shares a character with another span raises.
 
-The row's own `'scope name` styles the whole row, past the end of its text, while it is not the selected one. A color it doesn't set is the list's. The selected row always has the list's own style: `ui.menu.selected` in a menu or the drawer, `ui.text.focus` in a picker.
+The row's `'scope name` styles the whole row, past the end of its text, while the row is not selected. A color it doesn't set comes from the list. The selected row always has the list's style: `ui.menu.selected` in a menu or the drawer, `ui.text.focus` in a picker.
 
 For example, a row that stands out as a warning, with a match that stays highlighted when the row is selected:
 
@@ -120,13 +126,15 @@ For example, a row that stands out as a warning, with a match that stays highlig
                          'selected-scope "ui.cursor.match.search")))
 ```
 
-A row naming a scope new to the session raises, naming the row, once the session holds the most distinct scope names it can (65 280); a row a `#:render` proc returns closes its list instead.
+Once the session holds the most distinct scope names it can (65 280), a row with a scope new to the session raises, and the error says which row. A row a `#:render` proc returns closes its list instead.
 
 ### The drawer
 
 `drawer-show-list!` lists `items`, a non-empty list of `(display . payload)` pairs, each display a [row display](#row-display), in the bottom drawer. It raises on empty `items`: close the drawer, or don't open it, instead.
 
-`#:selected` is the row to open on (default 0, clamped into `items`), scrolled into view. `Enter` calls `callback` with `(payload token)`: the selected row's payload, and the token of the drawer that called it. The drawer stays open. `Esc` closes it and calls `callback` with `#f` and the token, and so does `drawer-close!`. [Drawer](../default-keys.md#drawer) lists the drawer's keys.
+`#:selected` is the row to open on (default 0, clamped into `items`), scrolled into view.
+
+`Enter` calls `callback` with `(payload token)`: the selected row's payload, and the token of the drawer that called it. The drawer stays open. `Esc` closes it and calls `callback` with `#f` and the token, and so does `drawer-close!`. [Drawer](../default-keys.md#drawer) lists the drawer's keys.
 
 A row too wide for the drawer is cut to fit, with `…` at the dropped end. `#:truncate` picks the end: `'tail` (default) drops the back and keeps the start, and `'head` drops the front and keeps the end.
 
@@ -142,7 +150,7 @@ A row still wider than `budget` is cut at the `#:truncate` end.
 
 `render` can read buffers, selections and settings but not change the editor. Calls that need language servers, diagnostics, completion, timers or background processes raise. An attempt to change the editor, an error, or a result that isn't one row display per item (a row whose spans don't fit its text included) closes the drawer, calls `callback` with `#f`, and shows the error.
 
-A new drawer replaces the one already open. The outgoing drawer's `callback` fires with `#f` and its own token, so its owner knows that drawer is gone and can tell this from its new drawer closing.
+A new drawer replaces the one already open. The outgoing drawer's `callback` fires with `#f` and that drawer's token, so its owner knows which drawer is gone and can tell this apart from its new drawer closing.
 
 `drawer-show-list!` returns the token `drawer-close!`, `drawer-update-list!` and `drawer-selection` take. It returns `#f`, with a warning, when the editor is not in Normal or Extend mode, and `#f` when the editor moved on before the call landed. `.` never records a drawer pick; see [Pickers and dot-repeat](../../writing-plugins/input.md#pickers-and-dot-repeat).
 
@@ -164,7 +172,7 @@ A popup shown with `#:lang language` is drawn through the language's text format
 
 The formatter runs once per text, as `(proc text parsed)`. `text` is the popup's text, ending with a line break, and `parsed` names its syntax tree for `parsed-text-captures`. `register-text-formatter!` raises for a `proc` that can't take two arguments.
 
-Like a drawer's `#:render`, it can read the editor but not change it. It returns a hashmap, every key optional:
+Like a drawer's `#:render`, the formatter can read the editor but not change it. It returns a hashmap, every key optional:
 
 | Key | Value |
 |---|---|

@@ -2,7 +2,7 @@
 
 Options, [key bindings](key-bindings.md), the statusline, plugins, and language servers are all configured in one language, in one file. There's no separate config format to learn: `init.scm` is a Scheme program, so anything you can compute you can configure.
 
-[Scripting Language](scripting.md) describes the Scheme it is written in. New to Scheme? [Scheme Crash Course](scripting/scheme-crash-course.md) covers what you need to read and write it.
+[Scripting Language](scripting.md) describes the Scheme it is written in. If you are new to Scheme, [Scheme Crash Course](scripting/scheme-crash-course.md) covers what you need to read and write it.
 
 Use the `:set` command for changes during a session, and an `init.scm` file for persistent configuration loaded at startup.
 
@@ -81,7 +81,7 @@ Set an option with the `:set` command for runtime changes, or with `set-option!`
 :set pane <option>=<value>       override for the current pane only (`wrap-mode` only)
 ```
 
-For a buffer option (see [Buffer options](reference/settings.md#buffer-options)), `:set global` takes effect at once in every buffer without its own override, not only newly opened ones. `wrap-mode` also accepts `:set pane`, which pins one pane's wrap style above both the buffer and global setting (see [Text wrap](reference/settings.md#text-wrap)).
+For a buffer option (see [Buffer options](reference/settings.md#buffer-options)), `:set global` takes effect at once in every buffer that has no override, not only newly opened ones. `wrap-mode` also accepts `:set pane`, which pins one pane's wrap style above both the buffer and global setting (see [Text wrap](reference/settings.md#text-wrap)).
 
 `:set` changes last for the current session only.
 
@@ -115,10 +115,10 @@ When an option is set in more than one place, the value furthest down this list 
 7. a buffer value you set by hand: `:set buffer`, or a command you run
 8. `:set pane`, which only `wrap-mode` takes
 
-- Lines 4 to 7 are values of one buffer, and any of them beats a global value, whoever set either.
-- A line beats the ones above it whichever value comes first. A value that loses is ignored and noted at trace level, which `:messages` shows when `messages-min-severity` is `trace`.
+- Lines 4 to 7 are values for one buffer. Any of them beats a global value, whoever set either.
+- A line beats the ones above it, whichever value was set first. A value that loses is ignored and noted at trace level, which `:messages` shows when `messages-min-severity` is `trace`.
 - Within one line, the later value wins.
-- A command you run is one run from a key or the `:` prompt, whoever wrote it, a plugin included.
+- "A command you run" means a command run from a key or the `:` prompt, whoever wrote it, a plugin included.
 
 ## Language scripts
 
@@ -139,7 +139,7 @@ This is `~/.config/hume/languages/markdown.scm`, for 2-space indentation and wor
 `set-option!` works in a language script, but it changes the option for every buffer of every language. `set-buffer-option!` changes it for this buffer only.
 :::
 
-A language script can also give a language keys of its own. Bind them in `init.scm`, in a keymap with a name:
+A language script can also give a language its own keys. Bind them in `init.scm`, in a named keymap:
 
 ```scheme
 (bind-keys! 'normal #:keymap "markdown-keys"
@@ -159,7 +159,7 @@ The keymap stays attached when the buffer changes to another language. To detach
 - A script runs when a file of its language opens, when a buffer's language changes to it, and for every open buffer on `:reload-config`. It runs before `on-language-set` and `on-buffer-open` handlers.
 - Each run starts afresh: a `define` in a script is gone when the run ends, and neither `init.scm` nor another script sees it.
 - A script can do what a hook body can. Hooks, commands and global key bindings belong in `init.scm`.
-- `(include "file.scm")` takes a path from the script's own folder, so languages can share a file.
+- `(include "file.scm")` takes a path from the script's folder, so languages can share a file.
 - What you set here ranks as if you set it in `init.scm`, so it beats a plugin's value. A plugin's value beats that of a script HUME ships.
 - A value you set by hand, with `:set buffer` or a command you run, beats the script's and stays when the script runs again. See [Which value wins](#which-value-wins).
 - Options a script set stay when the buffer changes to another language.
@@ -171,13 +171,13 @@ To run the same code for several languages or for all of them, register an [`on-
 
 ### Settings HUME ships
 
-HUME has scripts of its own, for the languages that leave no choice:
+HUME ships scripts for the languages that leave no choice:
 
 - Makefiles and Go files indent with tabs.
 - YAML files, Elm, Nim and F# indent with spaces.
 - `word-chars` holds `-` in CSS, SCSS and Less, and the punctuation of symbols in Scheme and the other Lisps.
 
-Yours runs after HUME's, so what you set there wins. A global `set-option!` doesn't change these, since a buffer's own value beats the global one. To make `w` stop at each `-` in CSS, for example:
+Your script runs after HUME's, so what you set there wins. A global `set-option!` doesn't change these, since a buffer's value beats the global one. To make `w` stop at each `-` in CSS, for example:
 
 ```scheme
 ; languages/css.scm

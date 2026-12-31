@@ -51,8 +51,8 @@ a contributor needs beyond that.
 
 The helpers work on the list `pane-selections` returns and read each selection with
 the core `selection-*` builtins, the only readers of its shape. All four accept `#f` and
-answer `#f` in turn, so a caller building on a value that may itself be `#f` (a picker
-payload, an optional match) checks once, at the call site.
+answer `#f` in turn, so a caller building on a value that may be `#f` (a picker payload,
+an optional match) checks once, at the call site.
 
 `(pane-selections pane)` is not one of the four. It raises for a pane that isn't live or
 isn't shown, since it is where a selection list is fetched, not where an already-fetched
@@ -76,10 +76,10 @@ checks `dir?` first.
 
 An offset and a size fetch that byte range with `-r`, for one member of a bundle.
 
-Where the programs run: `curl`, the digest tool and the extractor all start in the plugin's
-own folder, with the paths they are given made absolute first. Their work is named by their
-arguments, and HUME starts no program in an untrusted working directory, which the folder
-HUME was started in often is.
+`curl`, the digest tool and the extractor all start in the plugin's folder, with the paths
+they are given made absolute first. Their arguments say what to work on, and HUME starts
+no program in an untrusted working directory, which the folder HUME was started in often
+is.
 
 `verify-sha256!` and `extract-archive!` shell out to the platform's tools rather than
 adding hashing or archive crates; `docs/LSP-INSTALL.md` gives the reasoning.
@@ -105,21 +105,23 @@ only the exit code: inside a bare repo, `rev-parse --is-inside-work-tree` exits 
 prints `false`.
 
 Both run git through `stdlib/git-stdout`, which answers `#f` without running it unless
-`(trust-program? (cwd))`: a repository's own configuration can name programs for git to
-run, and no git command is free of them. HUME would refuse the program anyway, and log the
-refusal; the check answers quietly instead, which matters for a probe an `init.scm` calls
+`(trust-program? (cwd))` holds. A repository's configuration can name programs for git to
+run, and no git command is free of them. HUME would refuse the program anyway and log the
+refusal. The check answers quietly instead, which matters for a probe an `init.scm` calls
 at every start.
 
 ### System apps
 
 `stdlib/open-externally!` hands its target to `open` on macOS, `xdg-open` elsewhere on
 Unix, and `rundll32 url.dll,FileProtocolHandler` on Windows. None of them reads the target
-as shell syntax, which `cmd /c start` does, running a URL's `&` as a command separator. It
-returns at once; a non-zero exit logs a warning with the opener's stderr. Each opener runs
-a program it is handed, a `file:` URL, an `.exe` or a `.command` file alike, so the caller
-decides which targets are safe to open. The opener runs in the plugin's own folder: the
-target says what to open, so the working directory is none of its business, and HUME starts
-no program in an untrusted one.
+as shell syntax, which `cmd /c start` does, running a URL's `&` as a command separator.
+The function returns at once, and a non-zero exit logs a warning with the opener's stderr.
+
+Each opener runs a program it is handed, a `file:` URL, an `.exe` or a `.command` file
+alike, so the caller decides which targets are safe to open.
+
+The opener runs in the plugin's folder. The target says what to open, so the working
+directory plays no part, and HUME starts no program in an untrusted one.
 
 ### Command arguments
 
@@ -143,15 +145,15 @@ in the pane with `switch-to-buffer!`.
 
 `stdlib/picker-keymap` is the one default keymap a picker takes: `picker-show!` and
 `picker-show-live!` answer no key besides typing, `Backspace`, `Ctrl-w`, `Left` and `Right`
-unless their keymap binds it.
-It is a plain hashmap built per call around the plugin's own handler, so a plugin reuses it
-whole or `hashmap-set`s the keys it wants different.
+unless their keymap binds it. It is a plain hashmap built per call around the plugin's
+handler, so a plugin reuses it whole or `hashmap-set`s the keys it wants different.
 
 Movement keys call `picker-move!` and leave the picker open. `Esc` only closes it. Both
-are bindings of the token alone, so they run at once. The accept keys take the item, so
-one pressed before the rows of the query are in waits for them.
+are bindings of the token alone, so they run at once. The accept keys take the item, so an
+accept key pressed before the rows of the query are in waits for them.
+
 `Enter`, `Ctrl-o`, `Ctrl-t`, `Ctrl-v` and `Ctrl-s` go through `stdlib/picker-accept`, which
-calls `picker-close!` before the handler: `.` runs the closing binding again in full, so
+calls `picker-close!` before the handler. `.` runs the closing binding again in full, so
 nothing may come before the close that `.` should not repeat.
 
 The handler gets the picker's payload and a placement: `stdlib/in-pane` for `Enter` and
@@ -177,8 +179,8 @@ its file warns and answers `#f`.
 `(stdlib/split-words buffer str)` is `(split-words str (get-buffer-option buffer
 "word-chars"))`. It tokenizes `str` with that buffer's `word-chars`, the same
 classification the `w` and `b` motions and text objects use, without the caller fetching
-`word-chars` itself. A plugin tokenizing text that is not `buffer`'s own content calls the
-builtin `split-words` directly.
+`word-chars`. A plugin tokenizing text that is not `buffer`'s content calls the builtin
+`split-words` directly.
 
 `stdlib/whitespace-words` splits at runs of whitespace alone, for text in a fixed format
 such as a program's output or an index file, where `word-chars` has no say. It lives in
@@ -196,10 +198,10 @@ or `default` if absent.
 A batch key is a record holding a list of `#:supersede` keys, one per request index,
 minted with `lsp-supersede-key` the first time a batch reaches that index. Request *i* of
 every batch under the key is filed under the key's *i*-th supersede key, so a new batch
-for a buffer replaces the previous batch's request *i* for that buffer, and the editor
-scopes each supersede key to the buffer it is used for, so a batch key needs no
-per-buffer state. When the new batch is shorter, the previous one's requests past its
-length are cancelled with `lsp-cancel!` before any request is sent.
+for a buffer replaces the previous batch's request *i* for that buffer. The editor scopes
+each supersede key to the buffer it is used for, so one list serves every buffer. When the
+new batch is shorter, the previous batch's requests past its length are cancelled with
+`lsp-cancel!` before any request is sent.
 
 Each batch under a batch key takes a new serial, and the key holds, per buffer, the pane
 and serial of the buffer's current batch. A batch calls back only while it is current, so a
@@ -212,6 +214,6 @@ index; the callback runs when the count reaches the number of requests.
 ## Implementation notes
 
 - **`stdlib/git-stdout` is internal.** It returns the stdout of a `git` command, trimmed,
-  when the command exits 0, and `#f` otherwise. Trimming is safe for a single-value probe like the
-  git commands; a `-z`-delimited multi-entry blob such as `git status` can start with
-  significant whitespace in its first entry.
+  when the command exits 0, and `#f` otherwise. Trimming is safe for a single-value probe
+  like the git commands here. It is not for a `-z`-delimited multi-entry blob such as
+  `git status`, which can start with significant whitespace in its first entry.

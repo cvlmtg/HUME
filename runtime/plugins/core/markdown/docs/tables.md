@@ -49,7 +49,8 @@ delimiter cell and the pipe before each of its empty cells, so `d` drops the who
 ## Selecting
 
 A plugin moves selections only through editor commands. Each command first works out every
-target from the text, so one with no target changes nothing, then `md-tables/select!`:
+target from the text, so a command with no target changes nothing. `md-tables/select!`
+then runs:
 
 1. `collapse-selection`, then `select-line` for `m i |`, or `inner-paragraph` for `m |`
    and `m a |`, which need every row. A table holds no blank line, so its paragraph is the
@@ -72,7 +73,7 @@ Each narrow is told the range to keep for every target by a span procedure, whic
 the row's text and the cell and gives the cell's columns to keep: `md-cells/around-span`,
 `md-cells/text-span` or `md-cells/trimmed-span`. Only the trimmed one reads the text: it
 takes the trimmed pattern's first match in the cell's text, the one `sift-within` keeps
-for that cell. The other two take the text for the same shape.
+for that cell. The other two take the text only to share its signature.
 
 `md-tables/keep!` walks the selections once from the primary, in order and wrapping,
 passing a run to keep with one counted `cycle-primary-forward` and dropping a run with one

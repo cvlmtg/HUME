@@ -3,7 +3,6 @@
 ## File layout
 
 `plugin.scm` includes one file per feature area and binds the default keys.
-Installing servers is `core:lsp-install`'s job.
 
 | File | Owns | Doc |
 |---|---|---|
@@ -27,8 +26,8 @@ Installing servers is `core:lsp-install`'s job.
 
 `plugin.scm` binds every key in Normal mode.
 
-- **`g`**: requests that name a destination (the four `lsp/goto-*` commands and diagnostic
-  navigation), beside HUME's native line gotos and structural navigation.
+- **`g`**: requests that jump to a destination (the four `lsp/goto-*` commands and
+  diagnostic navigation), beside HUME's native line gotos and structural navigation.
 - **`z`**, the view prefix: requests that answer with a panel rather than a jump
   (references, code actions and the two symbol pickers), the same shape `core:pickers`'
   finders use.
@@ -40,8 +39,8 @@ Installing servers is `core:lsp-install`'s job.
 None of these collide with a binding in HUME's default keymap, and the `z` keys beside
 them belong to `core:pickers`. Every binding is a two-key sequence or a fresh top-level
 key, since a single-key bind over an existing prefix hides the whole subtree under it (see
-[`core:vim-keybind`'s README](../../vim-keybind/README.md)). A user's own binding of any of
-these keys beats this plugin's, even though the plugin binds them when it activates, after
+[`core:vim-keybind`'s README](../../vim-keybind/README.md)). A user's binding of any of
+these keys beats the plugin's, even though the plugin binds them when it activates, after
 `init.scm`.
 
 ## Request pattern
@@ -64,9 +63,9 @@ lsp-request!   ───┘                      └─▶ store builtin (set-in
 - **JSON `null`** is the symbol `null`; see the index's
   [Pitfalls](../../README.md#pitfalls-worth-knowing-before-you-hit-them).
 - **Errors** go through `lsp/report-error!`, which takes a request's `err` hashmap and logs
-  one line: at `'info` for `'unavailable` (no server could take the request, which is a fact
-  about the setup) and `'stopped` (the server stopped or crashed first, which is reported on
-  its own), at `'error` for every other kind.
+  one line. Two kinds log at `'info`: `'unavailable`, where no server could take the
+  request, which is a fact about the setup, and `'stopped`, where the server stopped or
+  crashed first, which is reported separately. Every other kind logs at `'error`.
 - **Choosing a server.** A request for a standard method (`textDocument/hover`, …) is tied
   to that method's feature, and `#:feature` names the feature of a method the editor does
   not know. A server qualifies when it runs, is attached to the buffer, its list entry
@@ -105,18 +104,20 @@ These read an `lsp-request-all!` answer.
 
 ### Other helpers
 
-- **Guards.** Every command the user runs checks its route first. Most start with
-  `lsp/with-servers`, which calls its body with the servers `lsp-route` says a request of
-  a feature or method would reach. Otherwise it reports the route's `'unavailable` error
-  through `lsp/report-error!`, so the message names the server that is starting, crashed
-  or lacks the feature. Formatting makes the same check inside `lsp/format-document!`,
-  which reads the ranges only once it passes. A buffer with no file has no server, so it
-  reports "no LSP server attached to this buffer". Completion, signature help and inlay
-  hints have no guard: they stay silent through `#:unavailable 'empty`.
+- **Guards.** Every command the user runs checks its route first. A buffer with no file
+  has no server, so the check reports "no LSP server attached to this buffer".
+  - Most start with `lsp/with-servers`, which calls its body with the servers `lsp-route`
+    says a request of a feature or method would reach. When the route has none, it reports
+    the route's `'unavailable` error through `lsp/report-error!`, so the message says
+    which server is starting, crashed or lacks the feature.
+  - Formatting makes the same check inside `lsp/format-document!`, which reads the ranges
+    only once it passes.
+  - Completion, signature help and inlay hints have no guard. They stay silent through
+    `#:unavailable 'empty`.
 - **Trigger characters.** `lsp/setup-trigger-chars!` registers an `on-lsp-attach` handler
   for a feature. For every server that attaches, it takes the `triggerCharacters` the
-  server advertises for the feature's capability, adds the feature's own extra
-  characters, and registers the set for that buffer's attachment to the server.
+  server advertises for the feature's capability, adds the feature's extra characters,
+  and registers the set for that buffer's attachment to the server.
   - The editor ignores the set when the server's list entry excludes the feature or the
     server does not advertise it.
   - The set goes when the buffer detaches, or when a list change fires `on-lsp-attach`
@@ -129,8 +130,8 @@ These read an `lsp-request-all!` answer.
     with no hook round trip.
 - **Drawer refresh.** `lsp/refresh-drawer-list!` swaps an open drawer's rows in place and
   moves its selection to the row its `pick-row` gives for the old `(item . index)`
-  selection, or returns `#f` when that drawer has closed or another replaced it.
-  The diagnostics drawer and the locations drawer both refresh through it.
+  selection. It returns `#f` when that drawer has closed or another replaced it. The
+  diagnostics drawer and the locations drawer both refresh through it.
 - **Position formatting.** `lsp/format-position` renders a 0-based line and column as
   1-based `line:col`, so a position reads the same in every drawer.
 - **Payload rows.** `lsp/payload-rows` pairs each item with its display text, the
@@ -141,27 +142,29 @@ These read an `lsp-request-all!` answer.
 
 Goto and references open a drawer of locations when a response holds more than one
 (references always). `lsp/response-locations` normalizes a non-null response to a list: an
-array gives its elements, and a single `Location` gives a one-element list.
-The wire shape (`{uri, range}` versus `{targetUri, targetRange}`) is decoded by the
+array gives its elements, and a single `Location` gives a one-element list. The wire shape
+(`{uri, range}` versus `{targetUri, targetRange}`) is decoded by the
 `lsp-locations->places` and `lsp-locations->merged-places` builtins, shared with
 `goto-location!`, so this plugin never reads a location's wire fields.
 
 - **Rows.** `lsp/place-display` renders `path:line:col` with the path run through
-  `path->display`, relative to the working directory when inside it. A location in a
-  buffer that is not open carries the server's raw wire character offset instead of a
-  grapheme column, because counting graphemes would mean reading a file that may never be
-  opened. `lsp/place-row` is the drawer row: the same text, with a `comment` span over
-  the column when the place's `'buffer` is `#f`, because that column is the wire
-  character. `lsp/place-display` stays plain text for the workspace-symbols picker.
+  `path->display`, relative to the working directory when inside it. A location in a file
+  with no open buffer carries the server's raw wire character offset instead of a grapheme
+  column, because counting graphemes would mean reading a file that may never be opened.
+  `lsp/place-row` is the drawer row: the same text, with a `comment` span over the column
+  when the place's `'buffer` is `#f`, to mark it as the wire character.
+  `lsp/place-display` stays plain text for the workspace-symbols picker.
 - **Where it opens.** The drawer opens on `(focused-pane)`, not the request's invocation
   pane. The goto requests carry no `#:require-focus`, so a slow response still completes
   after the user looked elsewhere, and the drawer appears where the user is.
-- **Session.** One session exists at a time, since the drawer is one slot. It holds the
-  drawer token, the request's `track-position!` token, the request pane, method
-  and params shape, the "nothing found" message, a sequence counter, whether the rows are
-  stale, and, keyed by buffer, each listed buffer's line count and the lines its rows
-  sit on. The position is recorded before the request is sent and passed with `#:tracked`,
-  so the editor forgets it once the callback has run unless the drawer opened and called
+- **Session.** One session exists at a time, since the drawer is one slot. It holds:
+  - the drawer token and the request's `track-position!` token;
+  - the request pane, method and params shape, and the "nothing found" message;
+  - a sequence counter and whether the rows are stale;
+  - keyed by buffer, each listed buffer's line count and the lines its rows sit on.
+
+  The position is recorded before the request is sent and passed with `#:tracked`, so the
+  editor forgets it once the callback has run unless the drawer opened and called
   `keep-tracked-position!`.
 - **Refresh.** The rows hold the server's positions, which edits make wrong. An
   `on-text-changed` hook in a listed buffer marks the rows stale when:
@@ -177,7 +180,8 @@ The wire shape (`{uri, range}` versus `{targetUri, targetRange}`) is decoded by 
   `#:allow-stale #t` under the drawer's one `#:supersede` key, and its answer decides the
   rest:
   - Locations: the rows are swapped, the selected index is clamped into the new list, the
-    fresh counts and lines are stored and the stale mark is cleared.
+    fresh counts and lines are stored and the stale mark is cleared. A location HUME
+    cannot jump to is left out without a warning.
   - No location HUME can jump to: the drawer closes with the skipped-locations warning or
     the original request's "nothing found" message.
   - An error, or every server failed: the rows stay, still stale, so the next edit asks

@@ -8,7 +8,7 @@
 - a start and an exclusive end, bounding what it covers;
 - a primary flag.
 
-A command body reading its own buffer's selections declares a leading `pane` parameter and passes that. `core:stdlib`'s helpers answer the common questions about the whole list. They are script functions of that plugin, which the user loads (see [Depending on another plugin](packaging.md#depending-on-another-plugin)):
+A command that reads its buffer's selections declares a leading `pane` parameter and passes it on. `core:stdlib`'s helpers answer the common questions about the whole list. They are script functions of that plugin, which the user loads (see [Depending on another plugin](packaging.md#depending-on-another-plugin)):
 
 ```scheme
 (define-command! "my-plugin/cursor-offset"
@@ -30,7 +30,7 @@ To work with one selection (the primary one, say), pick it out and read it with 
       (log! 'info "primary head on line" (char-offset->line pane (selection-head primary))))))
 ```
 
-A selection's start and end are a range `buffer-text` takes, to read the text it covers (see [Reading buffer text](#reading-buffer-text)).
+A selection's start and end make a range that `buffer-text` takes, to read the text the selection covers (see [Reading buffer text](#reading-buffer-text)).
 
 See [Standard Library](../reference/standard-library.md#selections) for the full list of selection helpers.
 
@@ -43,7 +43,7 @@ See [Standard Library](../reference/standard-library.md#selections) for the full
 
 Returns a buffer's live content as a string, unsaved edits included, not what's on disk. The string always ends with a newline, and its line endings are always `\n`, even for a file saved with `\r\n`.
 
-With `#:range`, it returns only the characters from `start` up to, not including, `end`, line breaks included. This reads the text a selection covers:
+With `#:range`, it returns only the characters from `start` up to but not including `end`, line breaks included. This reads the text a selection covers:
 
 ```scheme
 (buffer-text pane #:range (hash 'start-char (selection-start-char sel)
@@ -69,11 +69,11 @@ Returns the buffer's lines as a list, line endings stripped: all of them, or wit
 
 ## Editing text
 
-When every selection gets the same change, compose commands with `call!`: `around-line` and `delete-char-forward` do the same thing at each selection, and so does `paste-text!`, which pastes text the way a terminal paste would.
+When every selection gets the same change, compose commands with `call!`. `around-line` and `delete-char-forward` do the same thing at each selection, and so does `paste-text!`, which pastes text the way a terminal paste would.
 
 When each selection needs its own change, compute the edits and apply them with `(edit-text! pane edits)`:
 
-- Each edit is a hashmap of `'start-char`, `'end-char` and `'text`: an empty range inserts, empty text deletes.
+- Each edit is a hashmap of `'start-char`, `'end-char` and `'text`. An empty range inserts, and empty text deletes.
 - Every range refers to the text before the call.
 - The whole list is one edit that one `u` undoes.
 - The selections in every pane showing the buffer follow the text.
@@ -129,7 +129,7 @@ This command turns lines into Markdown headings. `G H` makes a level-one heading
         (detach-keymap! buffer "markdown-keys"))))
 ```
 
-The keys go into a keymap of their own, which the hook turns on in Markdown buffers only (see [Keys for one buffer](../key-bindings.md#keys-for-one-buffer)).
+The keys go into a separate keymap, which the hook turns on in Markdown buffers only (see [Keys for one buffer](../key-bindings.md#keys-for-one-buffer)).
 
 The helpers, in order:
 
@@ -147,7 +147,7 @@ A cursor on the old `#`s moves to the start of the line, and any other cursor st
 
 `(diff-lines old-text new-text)` compares two texts line by line, the way HUME treats file content. Every line ending counts as LF, and a missing trailing newline doesn't count as a change.
 
-It returns the hunks where they differ, which is what a git-status indicator or a "changed since" view needs. Each hunk names a range of lines on each side, their text, and the words that changed within them.
+It returns the hunks where they differ, which is what a git-status indicator or a "changed since" view needs. Each hunk gives a range of lines on each side, their text, and the words that changed within them.
 
 `(diff-buffer-lines pane ref-text)` returns the same, comparing `ref-text` against the current, unsaved content of `pane`'s buffer. It is faster than passing `(buffer-text pane)` to `diff-lines`, so use it in a hook that fires on every keystroke.
 

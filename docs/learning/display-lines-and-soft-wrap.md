@@ -10,10 +10,9 @@ twenty display lines.
 
 HUME treats the display line as the unit of rendering even when wrapping is
 off and the two are the same. A renderer that walks buffer lines has no
-place to put a line that is not in the buffer; one that walks display lines
-gets virtual lines (the deleted lines git-diff shows, a plugin's annotations)
-as one more kind
-of display line.
+place to put a line that is not in the buffer. A renderer that walks display
+lines gets virtual lines (the deleted lines git-diff shows, a plugin's
+annotations) as one more kind of display line.
 
 ## The four kinds of display line
 
@@ -51,9 +50,9 @@ mid-word. The effect is that of walking back from the right edge, at the
 cost of a single forward pass.
 
 *Indent wrap* also breaks at word boundaries, and starts each continuation
-at the line's own indentation, rounded down to whole tab stops, so nested
-code stays visually nested across the wrap instead of snapping back to
-column zero.
+at the line's indentation, rounded down to whole tab stops, so nested code
+stays visually nested across the wrap instead of snapping back to column
+zero.
 
 Every continuation knows which buffer line it belongs to (so line numbers
 and selection highlighting still work) and which piece of that line it is
@@ -71,18 +70,19 @@ by one *display line*, which may stay on the same buffer line if it spans
 several. A `j`/`k` with an explicit count (`9j`) still moves by buffer
 lines, so it matches relative line numbers.
 
-Visual-line movement needs the cursor's display column, not just its
+Visual-line movement needs the cursor's display column, not only its
 character offset: the goal is the character in the display line above or
 below that sits closest to the same column. To find it without re-rendering
-the frame, the engine formats just the buffer line being moved into and
-scans its graphemes for the one nearest the target column.
+the frame, the engine formats only the buffer line being moved into and
+scans its graphemes for the grapheme nearest the target column.
 
 When a plugin conceals part of the text, as the Markdown preview does, the
 line the cursor lands on shows its source, which is often wider than what
 was drawn. So `j` and `k` measure columns against the source layout of the
-whole buffer, with every conceal left out and every closed fold kept. A pane
-with conceals keeps two layouts for this: the drawn one, for painting and
-mouse clicks, and the source one, for vertical movement.
+whole buffer, with every conceal left out and every closed fold kept. See
+[Conceals and the Markdown
+Preview](conceals-and-preview.md#one-layout-for-drawing-one-for-moving) for
+the two layouts a pane with conceals keeps.
 
 ### The sticky column
 
@@ -109,14 +109,16 @@ keeps its column.
 
 Inline decorations inject cells *inside* a display line, at byte offsets,
 rather than adding display lines. Inlay hints and the end-of-line diagnostic
-summary are drawn this way, inline with the code they annotate. Conceals are
-the third mechanism: they hide part of a line, optionally drawing other text
-in its place, and so change where the line wraps. Every line a selection
-touches shows its source instead; see [Conceals and the Markdown
-Preview](conceals-and-preview.md). Virtual
-lines are the whole-line counterpart: any plugin can anchor an annotation
-line before or after a buffer line without changing the buffer text or any
-line number.
+summary are drawn this way, inline with the code they annotate.
+
+Virtual lines are the whole-line counterpart: any plugin can anchor an
+annotation line before or after a buffer line without changing the buffer
+text or any line number.
+
+Conceals are the third mechanism. They hide part of a line, optionally
+drawing other text in its place, and so change where the line wraps. Every
+line a selection touches shows its source instead; see [Conceals and the
+Markdown Preview](conceals-and-preview.md).
 
 ---
 

@@ -15,9 +15,7 @@ HUME ships these plugins under the `core:` namespace:
 - [`core:vim-keybind`](core-plugins/vim-keybind.md) and [`core:classic-paste`](core-plugins/classic-paste.md): keymap alternatives
 - [`core:stdlib`](core-plugins/stdlib.md): the standard library the others build on
 
-None of them load automatically: nothing runs until you ask for it in your [`init.scm`](configuration.md).
-
-Bring a plugin in with `load-plugin!`:
+None of them loads on its own. Bring a plugin in with `load-plugin!` in your [`init.scm`](configuration.md):
 
 ```scheme
 (load-plugin! "core:plum")

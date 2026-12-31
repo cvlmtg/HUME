@@ -20,8 +20,8 @@ Every buffer in HUME satisfies three invariants at all times:
    line-splitting algorithm in the editor has one terminator to look for.
 
    The line ending a save writes is a separate per-buffer setting. It starts
-   as the file's own convention, and changing it converts the file on the
-   next save. It describes the file on disk, never what the buffer holds in
+   as the file's convention, and changing it converts the file on the next
+   save. It describes the file on disk, never what the buffer holds in
    memory.
 
 Every selection also satisfies:
@@ -35,7 +35,7 @@ Every selection also satisfies:
 
 5. **A well-formed set**: a set of selections is never empty, is sorted by
    position, and no two selections share a cluster. Selections that would
-   share one are merged into one.
+   share a cluster are merged.
 
 6. **A version tag**: a set of selections carries the version of the text it
    was computed for, and can only be read against that text (see
@@ -45,8 +45,8 @@ Every selection also satisfies:
 
 Suppose an edit would delete the trailing newline: a delete-to-end command, or
 a language server whose file has no final newline replacing the whole text.
-A changeset by itself would produce a buffer without its structural newline,
-and applying it directly is an error. Edits never reach that error, because
+Taken literally, the changeset would produce a buffer without its structural
+newline, and applying it is an error. Edits never reach that error, because
 every edit is built under one rule:
 
 - When the edit would leave the buffer without a final newline, text inserted
@@ -62,15 +62,15 @@ The result is neither a repair after the fact nor a crash. A repair that
 appends a character after the changeset is built would leave the changeset's
 declared resulting length off by one, and composing changesets or inverting
 an edit for undo would then use the wrong length. The bug would surface far
-from where the repair happened. The rule avoids that by shaping the changeset
-itself, so the changeset describes the text the buffer really ends up with.
+from where the repair happened. The rule shapes the changeset instead, so
+the changeset describes the text the buffer really ends up with.
 
 ## Where to check
 
 There are two kinds of call sites:
 
-- **Internal commands** (inserting and deleting text, indenting, pasting):
-  these build their edits with the edit builder, which only accepts whole
+- **Internal commands** (inserting and deleting text, indenting, pasting)
+  build their edits with the edit builder, which only accepts whole
   character clusters and applies the final-newline rule, so they cannot
   violate the invariants. A broken internal edit is a bug in the editor, and a
   hard crash with a diagnostic message is appropriate.
@@ -85,22 +85,25 @@ There are two kinds of call sites:
     does the buffer still have that generation?
 
   Only then is a changeset built, under the final-newline rule. The editor
-  derives the resulting cursor positions itself by mapping the existing
-  selections through the edit, so no untrusted selection ever enters. Most
-  plugin code never touches even that path; it runs named editor commands
-  instead, each of which constructs its edit internally.
+  derives the resulting cursor positions by mapping the existing selections
+  through the edit, so no untrusted selection ever enters. Most plugin code
+  never touches even that path. It runs named editor commands instead, and
+  each command constructs its edit internally.
 
-History replay needs no validation of its own. Every undo and redo replays
-changesets the editor itself recorded, so a replay that fails means the history
-is corrupt, and the editor stops with a diagnostic instead of miscomputing.
+History replay needs no validation. Every undo and redo replays changesets
+the editor recorded, so a replay that fails means the history is corrupt,
+and the editor stops with a diagnostic instead of miscomputing.
 
-A history saved to disk (`undo-persist`) is the exception that proves the
-rule: it comes from outside the running editor, so it is checked once, when
-the file is opened. The text must match the checksum saved with the history,
-every stored change must fit the text it applies to, and no stored selection
-may split a character. A history that fails any check is dropped whole. One
-that passes is rebuilt into a tree of the editor's own, and undo then trusts
-it like any other.
+A history saved to disk (`undo-persist`) comes from outside the running
+editor, so it is checked once, when the file is opened:
+
+- the text must match the checksum saved with the history;
+- every stored change must fit the text it applies to;
+- no stored selection may split a character.
+
+A history that fails any check is dropped whole. A history that passes is
+rebuilt into one of the editor's own trees, and undo then trusts it like any
+other.
 
 Reloading a file from disk (`:e!`) is another place untrusted text enters the
 buffer. The contents come from outside the editor, but they enter as a forward
@@ -129,11 +132,11 @@ Instead, HUME makes a violation impossible to construct. Text from outside
 the editor becomes buffer content in two places, and both convert line
 endings to `\n` before the text goes anywhere else. Code downstream of those
 two points assumes the property holds, as it assumes the trailing newline
-does, but the guarantee comes from a narrow choke point where the text is
-built rather than from checking a value that already exists.
+does. The guarantee comes from a narrow choke point where the text is built,
+not from checking a value that already exists.
 
 A debug-only assertion still confirms the invariant, to catch a bug in the
-editor itself; it plays no part in maintaining the guarantee.
+editor. It plays no part in maintaining the guarantee.
 
 ## Why applying an edit takes the text by reference
 

@@ -36,9 +36,8 @@ Commands come in a few varieties:
   registers, undo groups, and the commands that need a character or a
   pattern from the user (find, replace, search).
 - **Script-backed** commands are defined in Scheme (HUME's scripting
-  language). The registry entry holds the procedure itself, along with its
-  name and metadata, so dispatch runs the procedure of the entry it
-  resolved.
+  language). The registry entry holds the procedure along with its name and
+  metadata, so dispatch runs the procedure of the entry it resolved.
 - **Lazy** commands are placeholder stubs registered up front for commands a
   plugin has declared but not yet loaded. The first dispatch of one runs the
   owning plugin's body, which replaces the stub with the real command.
@@ -69,10 +68,10 @@ command body selects the whitespace each buffer asks for.
 
 Commands declare at registration time whether they *have* extend semantics.
 The flag is a guard, not a trigger. The Ctrl-key one-shot (described below)
-only fires for commands that have it: a Ctrl-key resolving to a command
-without extend semantics, like yank, is suppressed as a no-op rather than
-run. Bindings that should *always* extend are a separate, per-binding
-declaration (see "Three ways to get Extend mode" below).
+only fires for commands that have it. A Ctrl-key that resolves to a command
+without extend semantics, like yank, does nothing. Bindings that should
+*always* extend are a separate, per-binding declaration (see "Three ways to
+get Extend mode" below).
 
 Every script-defined command is extendable. Its procedure receives the pane it
 was invoked through as its first argument, then the count and the extend
@@ -85,11 +84,11 @@ forward them:
     (call! "move-right" pane #:count count #:extend extend)))
 ```
 
-Script-defined commands can also opt in to dot-repeat (`.`) with `#:repeatable #t`.
-They are non-repeatable by default, because only the author knows whether
-re-running the whole body at a new cursor makes sense. Commands that hand
-the terminal to a subprocess (`#:inline-output #t`) cannot be repeatable;
-passing both flags is an error.
+Script-defined commands can also opt in to dot-repeat (`.`) with
+`#:repeatable #t`. They are non-repeatable by default, because only the
+author knows whether re-running the whole body at a new cursor makes sense.
+Commands that hand the terminal to a subprocess (`#:inline-output #t`)
+cannot be repeatable, and passing both flags is an error.
 
 ```scheme
 (define-command! "delete-line" "Delete the current line; repeatable."
@@ -102,8 +101,7 @@ passing both flags is an error.
 ### Typed commands (`:` commands)
 
 The registry also holds the commands run from the `:` command line. They
-share one name namespace with key-bound commands, so the two can never
-collide.
+share one namespace with key-bound commands, so the two can never collide.
 
 ## Layer 2: Commands
 
@@ -129,9 +127,8 @@ A node is either:
   inner-word).
 
 A command that needs a character, such as find (`f`) or replace (`r`), is an
-ordinary leaf. The command itself asks for the next key when it runs (see
-"Commands that read a character" below), so the trie needs no special node
-for it.
+ordinary leaf. The command asks for the next key when it runs (see "Commands
+that read a character" below), so the trie needs no special node for it.
 
 ### Four keymaps, in layers
 
@@ -154,7 +151,7 @@ The extend trie ships empty. Any key not found there falls through to the
 normal trie with extend mode active. A binding in the extend trie gives that
 key a different command in Extend mode. Flipping anchor and head, for
 example, needs no extend-only key because `Ctrl-e` does it in both Normal and
-Extend mode; a plugin that prefers `o` for the flip binds `o` there to the
+Extend mode. A plugin that prefers `o` for the flip binds `o` there to the
 flip command.
 
 ## Before dispatch: who owns the keyboard
@@ -168,10 +165,10 @@ either handles it, passes it down, or swallows it.
 
 Precedence follows the order things were opened in, not a fixed ranking:
 whatever is topmost decides. That is why a stray key typed while an
-unrelated question is on screen still runs its own binding (the question
-passes it down once it is done with it). It is also why a fuzzy-finder
-panel owns the keyboard the moment it opens: it is full-modal and never
-passes anything down.
+unrelated question is on screen still runs its binding (the question passes
+it down once it is done with it). It is also why a fuzzy-finder panel owns
+the keyboard the moment it opens: it is full-modal and never passes anything
+down.
 
 ## Layer 4: Dispatch
 
@@ -199,18 +196,18 @@ paste, replace) leaves Extend mode; yank and motions keep it.
 
 **2. Ctrl-key one-shot extend.** On a terminal with the kitty keyboard
 protocol, an unbound `Ctrl-l` drops the Control modifier and is looked up
-as `l` pressed without it would be (`"move-right"`, or what Extend mode
-binds `l` to while that mode is on), then runs in extend mode. When the key
-opens a group, as `Ctrl-g` does, the extend carries to the command the
-sequence reaches. A command that cannot extend does not run. On a terminal
-without the protocol, an unbound Ctrl-letter does nothing.
+as a plain `l` (`"move-right"`, or what Extend mode binds `l` to while that
+mode is on), then runs in extend mode. When the key opens a group, as
+`Ctrl-g` does, the extend carries to the command the sequence reaches. A
+command that cannot extend does not run. On a terminal without the protocol,
+an unbound Ctrl-letter does nothing.
 
 **3. Force-extend bindings.** A built-in binding can be declared to always
 extend: `Ctrl-x` always accumulates line selections, with or without sticky
 extend mode or kitty. This works on any terminal.
 
 The one-shot is automatic only for an *unbound* Ctrl-letter: binding the key
-explicitly takes over. A config that wants a key of its own to always extend
+explicitly takes over. A config that wants one of its keys to always extend
 binds it to a small command that calls the base command with the extend flag
 set:
 
@@ -253,8 +250,8 @@ is the user's call.
 ## Insert mode limitations
 
 The insert keymap binds single keys only: insert mode is for typing, not for
-key sequences. Any command can sit on such a key, including one that then
-reads a character.
+key sequences. Any command can sit on such a key, including a command that
+then reads a character.
 
 ## Independence of layers
 
@@ -274,7 +271,9 @@ another.
 Dispatch also enforces one invariant at compile time: every native command's
 function runs through a single funnel. Each function is stored wrapped in a
 type only the funnel can unwrap, so a second call site that tries to invoke
-it directly does not compile. The funnel applies the bookkeeping around every
-command: dot-repeat, paste-session commits, jump-list updates, the selection
-history, keeping the cursor in view and the extend-mode exit. A second path that bypassed it would lose that bookkeeping
-without any test of the command's main effect noticing.
+it directly does not compile.
+
+The funnel applies the bookkeeping around every command: dot-repeat,
+paste-session commits, jump-list updates, the selection history, keeping the
+cursor in view and the extend-mode exit. A second path that bypassed it would
+lose that bookkeeping without any test of the command's main effect noticing.

@@ -31,13 +31,13 @@ source.
 | `plum/batch-run!` | Runs a command's items one by one, collecting failures rather than aborting (see below) |
 | `plum/two-level-repos` | The `<root>/<user>/<repo>/` walk behind plugin and theme-repo discovery |
 
-`plum/batch-run!` returns how many items succeeded. It then logs a summary built with its
-`verb` argument and each failure, or the caller's `#:none` message when there are no items.
+`plum/batch-run!` logs a summary built with its `verb` argument, then each failure, or the
+caller's `#:none` message when there are no items. It returns how many items succeeded.
 Its keyword arguments:
 
 - `#:skip`, given an item and the items that failed so far, returns why to skip it, or `#f`.
   A skipped item counts as failed.
-- `#:progress` names the line printed as each item starts (see [Output model](#output-model)).
+- `#:progress` labels the line printed as each item starts (see [Output model](#output-model)).
 
 Directory listing, downloads, digests and archive extraction come from `core:stdlib`
 through `call!`. Filesystem cleanup calls `(hume fs)`'s `remove-dir!` and `remove-file!`
@@ -45,16 +45,16 @@ directly, and list search uses SRFI 1.
 
 ## Path safety
 
-PLUM validates with `safe-path-segment?` every name that reaches `path-join` or a
-subprocess argument without coming from a fixed catalog: either half of a user-typed
-GitHub `user/repo` slug. A grammar name is always one of `bundled-languages`, so it needs
-no check.
+A name that reaches `path-join` or a subprocess argument without coming from a fixed
+catalog is validated with `safe-path-segment?` first. That means either half of a
+user-typed GitHub `user/repo` slug. A grammar name is always one of `bundled-languages`,
+so it needs no check.
 
 ## Output model
 
 Every command that reaches the network (`plum-install-plugins`, `plum-update-plugins`,
 `plum-install-grammar`, `plum/ensure-grammars`, `plum-install-theme`,
-`plum-update-themes`) is `#:inline-output`: it leaves the alt-screen on its first write,
+`plum-update-themes`) is `#:inline-output`. It leaves the alt-screen on its first write,
 so `git`'s progress and the `curl` and `tar` errors print as they happen, and returns to
 the editor on a keypress once the run finishes.
 
@@ -67,10 +67,10 @@ program the command runs and when the command ends:
 - `plum/batch-run!` prints `PLUM: <progress> <item>` as each item starts, when its caller
   passes `#:progress`, as the commands above do. It logs its summary and each failure for the
   user to read back in the editor.
-- A grammar download and unpack print nothing else, so fetching the release index prints its
-  own line, and `plum-install-grammar` prints an "installed" line only when its whole plan
+- A grammar download and unpack print nothing else, so fetching the release index prints a
+  line, and `plum-install-grammar` prints an "installed" line only when its whole plan
   installed.
-- `plum-install-theme` prints its own "installing" and "installed" lines.
+- `plum-install-theme` prints "installing" and "installed" lines.
 
 Port text reaches the terminal only in an `#:inline-output` command. `plum-cleanup-plugins` and
 `plum-cleanup-grammars` finish at once and never leave the editor, so they pass no
@@ -80,7 +80,7 @@ The list commands (`plum-list-plugins`, `plum-list-grammars`, `plum-list-themes`
 their report with `core:stdlib`'s [report functions](../../stdlib/README.md#reports), in a
 read-only buffer named after the command (`[plum-plugins]`, `[plum-grammars]`,
 `[plum-themes]`). `:plum-list-grammars` leaves out the languages with no installed
-grammar: that list is nearly the whole bundled catalog, which `:plum-install-grammar`'s
+grammar. That list is nearly the whole bundled catalog, which `:plum-install-grammar`'s
 Tab completion already offers.
 
 ## Design decisions

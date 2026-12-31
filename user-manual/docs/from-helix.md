@@ -33,7 +33,7 @@ What each step shows:
 - **`Esc` keeps what you typed selected.** After the change, `play` is still selected instead of a plain cursor, ready to act on again: delete it, surround it, search for it.
   - `i` re-enters *before* that selection, so use `a` to keep typing after it.
   - Disable this with the `insert-select-on-exit` option (see [Buffer options](reference/settings.md#buffer-options)).
-- **`y` reaches the system clipboard.** It copies to the clipboard as well as HUME's own kill ring. `p` pastes your last yank or delete, or text you have since copied in another application. See [Copy & Paste](copy-and-paste.md).
+- **`y` reaches the system clipboard.** It copies to the clipboard as well as HUME's kill ring. `p` pastes your last yank or delete, or text you have since copied in another application. See [Copy & Paste](copy-and-paste.md).
 
 ### Saving and quitting
 

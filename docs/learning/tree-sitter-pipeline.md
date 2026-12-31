@@ -69,12 +69,13 @@ and annotate them with named captures:
 
 The capture names (`@function`, `@string`, `@keyword`) are the bridge to the
 theme system. The theme defines colors for these names; the query says which
-tree nodes get which name. HUME's highlight queries are Helix's, with Helix's
-capture names; the context and fold queries come from the nvim-treesitter
-projects.
-A Helix query can inherit another language's patterns through an
-`; inherits:` line; HUME does not follow that line itself, and the grammars it
-installs come with the inherited patterns already merged in.
+tree nodes get which name.
+
+HUME's highlight queries are Helix's, with Helix's capture names; the context
+and fold queries come from the nvim-treesitter projects. A Helix query can
+inherit another language's patterns through an `; inherits:` line. HUME does
+not follow that line: the grammars it installs come with the inherited
+patterns already merged in.
 
 When a query is compiled, its capture names are added to the editor's scope
 registry, the vocabulary of token types that themes speak. A theme maps scope
@@ -84,9 +85,10 @@ they map parse trees to styled text.
 A query can also carry predicates and directives, small instructions attached
 to a pattern (`#eq?` compares a node's text, `#make-range!` builds a region
 from two captures). Each query kind accepts the ones its job needs. A pattern
-using one HUME does not apply is disabled rather than matched as if it held,
-since matching it anyway would color or select the wrong thing; the rest of
-its file still loads, and the editor warns once, naming the file and line.
+that uses a predicate or directive HUME does not apply is disabled, because
+matching it as if the predicate held would color or select the wrong thing.
+The rest of its file still loads, and the editor warns once, giving the file
+and line.
 
 ## Locals: coloring a name by its definition
 
@@ -151,7 +153,7 @@ updated incrementally: tree-sitter reuses every part of the old tree the edit
 did not touch. Injected layers follow the same idea. After the root is
 reparsed, each layer is matched against the layer of the previous parse with
 the same grammar, the same nesting depth and the same ranges (shifted by the
-edit). A matching layer the edit did not touch is kept as it is; one the edit
+edit). A matching layer the edit did not touch is kept as it is, and one it
 did touch is reparsed incrementally from its old tree. A layer with no match,
 such as a fence the user just typed, is parsed fresh.
 
@@ -178,11 +180,11 @@ A pattern can also build an object explicitly: one directive makes it run
 from the start of one capture through the end of another, and another trims
 bytes off its ends, so an object can leave out a block's braces.
 
-That hull is only meaningful when the tagged nodes sit side by side. A loosely
-written pattern ("one or more nodes of this kind") can match two nodes far
-apart, and hulling those would produce an "object" stretching across most of
-the file. So a multi-node match counts as an object only when its nodes are
-adjacent; otherwise the match is discarded.
+Joining nodes into one span is only meaningful when the tagged nodes sit side
+by side. A loosely written pattern ("one or more nodes of this kind") can match
+two nodes far apart, and joining those would produce an "object" stretching
+across most of the file. So a multi-node match counts as an object only when
+its nodes are adjacent; otherwise the match is discarded.
 
 ### Selecting: smallest wins
 
@@ -198,7 +200,7 @@ object contains the cursor" but "which object's boundary is closest in this
 direction". Moving forward, that is the object whose start comes soonest
 after the cursor; moving backward, the one whose start comes soonest before
 it. Keying both directions on the start means a backward jump from inside an
-object lands on that object's own beginning first, then walks back to earlier
+object lands on that object's beginning first, then walks back to earlier
 ones.
 
 ### Why layering needs no special handling
@@ -256,9 +258,9 @@ doesn't have.
 A loaded shared library stays loaded until the editor exits, and the
 operating system will not load a different file from the same path again
 (Windows won't even let it be deleted). So plum never overwrites a grammar in
-place. Each install gets a new folder of its own, and the newest checked
-folder is the grammar in use. That is what lets a reinstall take effect in
-the session that ran it.
+place. Each install gets a new folder, and the newest checked folder is the
+grammar in use. That is what lets a reinstall take effect in the session that
+ran it.
 
 An install runs these steps in order:
 
@@ -271,9 +273,9 @@ An install runs these steps in order:
    queries. A grammar the editor can't use, such as one built for a
    tree-sitter ABI version it can't load or one whose highlight query
    doesn't compile, is rejected here. An optional query that doesn't compile
-   only leaves that query out, with a warning. Only a grammar
-   that loads gets its folder marked as checked, and only a checked folder
-   counts as an install, so a rejected grammar never replaces a working one.
+   only leaves that query out, with a warning. Only a grammar that loads gets
+   its folder marked as checked, and only a checked folder counts as an
+   install, so a rejected grammar never replaces a working one.
 4. **Register and clean up.** Plum registers the grammar with the running
    editor and deletes the language's older installs.
 
@@ -302,8 +304,8 @@ stop matching or match the wrong thing.
 
 HUME pins one thing: a release of the project that builds its grammars. That
 release fixes each grammar's revision and the Helix revision its queries come
-from, and HUME's own language data is generated from the same Helix revision,
-so grammars, queries and language data move forward together.
+from, and HUME's language data is generated from the same Helix revision, so
+grammars, queries and language data move forward together.
 
 ## Late grammar registration
 
@@ -363,12 +365,12 @@ parse is still running in the background.
 
 ## Plugins reading the tree
 
-The tree is not only for the editor's own features. A plugin can run a query
-of its own over a buffer, across every layer parsed as a given language, and
-get back the captured nodes and their positions. The compiled query is
-cached, so asking again each time the buffer changes costs only the match. A
-hook tells the plugin each time a fresh parse lands, so it can update what it
-drew. The Markdown preview is built this way; see [Conceals and the Markdown
+The tree is not only for the editor's features. A plugin can run its own
+query over a buffer, across every layer parsed as a given language, and get
+back the captured nodes and their positions. The compiled query is cached, so
+asking again each time the buffer changes costs only the match. A hook tells
+the plugin each time a fresh parse lands, so it can update what it drew. The
+Markdown preview is built this way; see [Conceals and the Markdown
 Preview](conceals-and-preview.md).
 
 ---

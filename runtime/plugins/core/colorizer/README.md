@@ -1,10 +1,10 @@
 # core:colorizer
 
-Paints color literals with the color they name: `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa`,
-and `rgb()`, `rgba()`, `hsl()`, `hsla()` and `oklch()` calls, in every language, and the 148
-CSS named colors in the languages listed in `'named-languages`. A literal's alpha is
-dropped. In a TOML buffer with a `[palette]` table, as a theme file has, a quoted value that
-names one of the table's colors is painted with it.
+Paints color literals with the color they name. In every language it paints `#rgb`,
+`#rgba`, `#rrggbb` and `#rrggbbaa`, and `rgb()`, `rgba()`, `hsl()`, `hsla()` and `oklch()`
+calls. In the languages listed in `'named-languages` it also paints the 148 CSS named
+colors. A literal's alpha is dropped. In a TOML buffer with a `[palette]` table, as a
+theme file has, a quoted value that names one of the table's colors is painted with it.
 
 ## Usage
 
@@ -37,38 +37,43 @@ names one of the table's colors is painted with it.
 
 ### Files
 
-`plugin.scm` reads the config and registers the hooks and commands. `lib/render.scm` keeps
-the per-buffer state and the scopes already painted, and turns what the scanner finds into
-styles and spans. `lib/scan.scm` finds the literals and reads a call's
-arguments. `lib/palette.scm` reads a TOML buffer's `[palette]` table.
-`lib/convert.scm` turns a call's values into the bytes of an sRGB color,
-remembers each `oklch()` result, and holds `colorizer/box-insert!`, which the session
-tables grow through.
-`lib/names.scm` is the names table.
+- `plugin.scm` reads the config and registers the hooks and commands.
+- `lib/render.scm` keeps the per-buffer state and the scopes already painted, and turns
+  what the scanner finds into styles and spans.
+- `lib/scan.scm` finds the literals and reads a call's arguments.
+- `lib/palette.scm` reads a TOML buffer's `[palette]` table.
+- `lib/convert.scm` turns a call's values into the bytes of an sRGB color, remembers each
+  `oklch()` result, and holds `colorizer/box-insert!`, which the session tables grow
+  through.
+- `lib/names.scm` is the names table.
 
 ### Scanning
 
-A render reads the lines every pane on the buffer shows: the `pane-viewport-range` of each pane
-`(buffer-panes pane)` lists, in that order, then the `'headers` of
-`(buffer-viewport-ranges pane)`, the lines scope header rows show. Each range keeps only the
-lines no earlier range holds, so it becomes zero or more disjoint ranges and no line is read
-twice. Each range is read with one `buffer-lines #:range`. The char offset of each line is
-the previous line's plus its `string-length` plus one, starting at `line->char-offset` of
-the range's first line.
+A render reads the lines every pane on the buffer shows: the `pane-viewport-range` of each
+pane `(buffer-panes pane)` lists, in that order, then the `'headers` of
+`(buffer-viewport-ranges pane)`, the lines scope header rows show. Each range keeps only
+the lines no earlier range holds, so it becomes zero or more disjoint ranges and no line
+is read twice. Each range is read with one `buffer-lines #:range`. The char offset of each
+line is the previous line's plus its `string-length` plus one, starting at
+`line->char-offset` of the range's first line.
 
-Each line is scanned on its own: a literal, a name and a call all start and end on one line.
-`string-matches` finds the candidates on a line in one native pass, with a pattern
-`scan.scm` compiles once at load: a `#`, a key of the functions table directly followed by
-`(`, for a `'named-languages` buffer every key of the names table, and for a buffer with a
-palette a `=` through the quote that opens its value. A line with no
-candidate is done. Otherwise each candidate is read by index from its offset, the char
-before it included, by the same rules a walk from the line start applies (below). A
-candidate that starts inside the last painted piece is skipped, so the next candidate read is
-the next char a walk from the line start would reach.
+Each line is scanned on its own, since a literal, a name and a call all start and end on
+one line. `string-matches` finds the candidates on a line in one native pass, with a
+pattern `scan.scm` compiles once at load. A candidate is one of:
 
-A candidate never hides another literal. A `#` candidate is one char, and every char of a
-name or call candidate after its first is a letter or its final `(`, and a literal never
-starts at a letter after a letter. A `=` candidate ends at its quote, before the value's first
+- a `#`;
+- a key of the functions table directly followed by `(`;
+- for a `'named-languages` buffer, a key of the names table;
+- for a buffer with a palette, a `=` through the quote that opens its value.
+
+A line with no candidate is done. Otherwise each candidate is read by index from its
+offset, the char before it included, by the same rules a walk from the line start applies
+(below). A candidate that starts inside the last painted piece is skipped, so the next
+candidate read is the next char a walk from the line start would reach.
+
+A candidate never hides another literal. A `#` candidate is one char. Every char of a name
+or call candidate after its first is a letter or its final `(`, and a literal never starts
+at a letter after a letter. A `=` candidate ends at its quote, before the value's first
 char. So a candidate the rules refuse leaves every later start to the next candidates.
 
 A word char is an ASCII letter, an ASCII digit, `_` or `-`; every other char, non-ASCII
@@ -88,29 +93,39 @@ ones included, ends a word.
 
 ### Render budget
 
-One render walks at most `'max-render-chars` chars of its lines, one budget for all its ranges, and walks
-its ranges in the order above: the focused pane's lines first, then the rest of its tab, then
-the other tabs, then the header lines, each range from its top. A line claims its `string-length` when that is at most what
-remains and is walked; a longer one is skipped and gives no piece, and a later line that fits
-still claims.
+One render walks at most `'max-render-chars` chars of its lines, one budget for all its
+ranges. It walks the ranges in the order above, each from its top: the focused pane's
+lines first, then the rest of its tab, then the other tabs, then the header lines. A line
+whose `string-length` is at most what remains claims it and is walked. A longer line is
+skipped and gives no piece, and a later line that fits still claims.
 
 ### Function calls
 
 A call's arguments follow CSS Color 4. Whitespace and `/* … */` comments may sit between
-any two tokens. A value is a CSS `<number>` (an optional sign, digits with an optional fraction or a leading
-`.`, an optional exponent), with `%` or, for a hue, `deg`, `grad`, `rad` or `turn`; or
-`none`. The number's chars go to `string->number`. A number too large for a float leaves the
-call unpainted, since the chroma search below would never end on an infinite chroma.
+any two tokens. A value is a CSS `<number>` (an optional sign, digits with an optional
+fraction or a leading `.`, an optional exponent), with `%` or, for a hue, `deg`, `grad`,
+`rad` or `turn`; or `none`. The number's chars go to `string->number`. A number too large
+for a float leaves the call unpainted, since the chroma search below would never end on an
+infinite chroma.
 
-After the first value, the next char picks the syntax. A `,` reads the legacy syntax: three
-values with a `,` between each, then an optional `, alpha`; `rgb` takes three numbers or
-three percentages, `hsl` a hue then two percentages, `oklch` none at all. Anything else reads
-the modern syntax: three values, then an optional `/ alpha`; `none` stands for 0. A `,` met
-in the modern syntax, a value with no `,` before it in the legacy one, a nested `(`, a word
-other than `none` or a unit, a unit the position does not take, or the end of the line
-leaves the call unpainted, and the walk resumes after its `(`.
+After the first value, the next char picks the syntax:
 
-The scanner resolves each value's unit into the function's own scale (an `rgb` channel, an
+- **A `,`** reads the legacy syntax: three values with a `,` between each, then an optional
+  `, alpha`. `rgb` takes three numbers or three percentages, `hsl` a hue then two
+  percentages, and `oklch` has no legacy syntax.
+- **Anything else** reads the modern syntax: three values, then an optional `/ alpha`.
+  `none` stands for 0.
+
+Any of these leaves the call unpainted, and the walk resumes after its `(`:
+
+- a `,` met in the modern syntax;
+- a value with no `,` before it in the legacy syntax;
+- a nested `(`;
+- a word other than `none` or a unit;
+- a unit the position does not take;
+- the end of the line.
+
+The scanner resolves each value's unit into the function's scale (an `rgb` channel, an
 `hsl` saturation or lightness, and an `oklch` lightness in 0-1, a chroma where 100% is 0.4,
 a hue in degrees), then hands the three to `lib/convert.scm`. The alpha is checked, then
 dropped.
@@ -126,15 +141,18 @@ once.
 
 A buffer has a palette when its `language` is `toml` and its text has a `[palette]` table
 with at least one hex entry. `colorizer/read-palette` checks the language itself, so it
-answers for any buffer. One `buffer-search` finds the table: the first `[palette]` header
-line, with or without blanks inside its brackets, and every line after it, up to the next
-line that opens a table. One `string-matches` over that text finds the entries: a bare,
-`"…"` or `'…'` key at the start of a line, a `=`, a quote and a `#`. The `#` is read as a
-hex piece by the rule of a `'named-languages` buffer, whatever the buffer's own language:
-`black = "#000"` names black, though in a buffer outside `'named-languages` the `#000`
-itself stays unpainted. An entry that rule refuses names
-nothing. The palette maps each key to that color. A quoted key and a quoted value both end
+answers for any buffer.
+
+One `buffer-search` finds the table: the first `[palette]` header line, with or without
+blanks inside its brackets, and every line after it, up to the next line that opens a
+table. One `string-matches` over that text finds the entries: a bare, `"…"` or `'…'` key
+at the start of a line, a `=`, a quote and a `#`. A quoted key and a quoted value both end
 at `colorizer/quote-end`, the next quote of the kind that opened them.
+
+The `#` is read as a hex piece by the rule of a `'named-languages` buffer, whatever the
+buffer's language. So `black = "#000"` names black, though in a buffer outside
+`'named-languages` the `#000` stays unpainted. An entry that rule refuses names nothing.
+The palette maps each key to that color.
 
 A table longer than `'max-render-chars` chars is not read, and the buffer has no palette.
 The table's chars do not count against the render budget.
@@ -164,15 +182,17 @@ half to even.
   and a cube root as `(expt x (/ 1.0 3))`. A clipped channel is never negative, so the cube
   root needs no sign handling.
 
-The search measures each candidate in one pass that builds no list: `colorizer/let-srgb`, the
-one forward conversion, binds the three channels as locals, and `colorizer/clip-error`
-answers -1 for a candidate inside sRGB, or else the ΔEOK of its clip. A candidate inside sRGB
-is its own clip, at a ΔEOK of 0 up to float error, which the search treats as below JND.
-The search keeps the chroma of the last clipped candidate and converts it once more for its
-bytes. Each `oklch()` result is kept for the session, keyed by the call's three values, so a
+The search measures each candidate in one pass that builds no list: `colorizer/let-srgb`,
+the one forward conversion, binds the three channels as locals, and `colorizer/clip-error`
+answers -1 for a candidate inside sRGB, or else the ΔEOK of its clip. A candidate inside
+sRGB is its own clip, at a ΔEOK of 0 up to float error, which the search treats as below
+JND. The search keeps the chroma of the last clipped candidate and converts it once more
+for its bytes.
+
+Each `oklch()` result is kept for the session, keyed by the call's three values, so a
 render that shows a call again does not search again. A render of a screen of `oklch()`
-calls shown before measured twice as long without it, and one of calls shown for the first
-time 5% shorter.
+calls shown before measured twice as long without that table, and one of calls shown for
+the first time 5% shorter.
 
 A chroma too large for the matrices gives NaN channels. The clamp maps NaN to 0, and a NaN
 channel is never in gamut, so such a color still yields a byte.
@@ -192,7 +212,7 @@ The session refuses a scope name it has not seen once it holds as many as it all
 `set-extra-highlights!` then stores nothing. The plugin catches that one refusal, logs a
 warning once for the session, and paints again with only the colors in its table, each
 already in the session. From then on a render drops every other color and sends no
-styles. Every other error from the call is raised as it is.
+styles. Any other error from the call is raised as it is.
 
 The session tables, of the painted colors and of the `oklch()` results, are hashmaps held in
 boxes, and grow through `colorizer/box-insert!`.
@@ -204,38 +224,51 @@ In `'background` mode the text is black when the color's WCAG relative luminance
 
 `on-viewport-changed` and `on-language-set` render at once. `on-text-changed` renders
 through a 50 ms `debounce-by` keyed by buffer, so a burst of edits renders once.
+
 A render whose `buffer-generation`, language and ranges are those of the buffer's last
-paint returns at once, calling no setter: an edit that also moves the view
-fires both hooks, and every pane on the buffer fires its own `on-viewport-changed`. A toggle
-forgets the last paint.
+paint returns at once, calling no setter. The check is there because an edit that also
+moves the view fires both hooks, and every pane on the buffer fires its own
+`on-viewport-changed`. A toggle forgets the last paint.
+
 `on-buffer-close` drops the buffer's state. A debounced render can fire after its buffer
 closed, so a render checks `buffer-live?` before it reads or tracks the buffer.
 
 ## Performance
 
-`hume-editor/benches/colorizer.rs` times one render, alone and followed by a frame, on prose
-with no literal, one hex literal per line, one out-of-gamut `oklch()` per line, one minified
-CSS line of 500 to 16,000 chars, a minified line of the default budget on every line
-(`long_lines`, at the default budget), prose lines of 80 to 200 chars (`screen_<n>`), and
-a bundled theme with the longest `[palette]` table (`theme`), at 80x25 and 200x60. Each
-timed render follows a deleted char and its undo, so it paints a text it has not walked. Its `scroll_render_then_frame` rows page down before each render instead,
-so every render styles colors new to the session and the next frame re-bakes the theme, and
-its `wheel_render_then_frame` rows scroll one wheel notch with wrapping off, so a render
-shows mostly lines the last one painted.
+`hume-editor/benches/colorizer.rs` times one render, alone and followed by a frame, at
+80x25 and 200x60, on:
 
-The default of `'max-render-chars`, 8,000, bounds what dense text costs: its `long_lines`
+- prose with no literal;
+- one hex literal per line;
+- one out-of-gamut `oklch()` per line;
+- one minified CSS line of 500 to 16,000 chars;
+- a minified line of the default budget on every line (`long_lines`, at the default
+  budget);
+- prose lines of 80 to 200 chars (`screen_<n>`);
+- a bundled theme with the longest `[palette]` table (`theme`).
+
+Each timed render follows a deleted char and its undo, so it paints a text it has not
+walked. Two groups of rows scroll before each render instead. The
+`scroll_render_then_frame` rows page down, so every render styles colors new to the
+session and the next frame re-bakes the theme. The `wheel_render_then_frame` rows scroll
+one wheel notch with wrapping off, so a render shows mostly lines the last one painted.
+
+The default of `'max-render-chars`, 8,000, bounds what dense text costs. The `long_lines`
 render takes about 9 ms on the efficiency cores
-(`taskpolicy -c background cargo bench -p hume-editor --bench colorizer`), and 11.5 ms with the
-frame after it, which leaves a 16 ms frame room for the rest of the editor's work. Prose costs little per char, since only
-its candidates are read in Scheme: every `screen_<n>` render at 200x60 takes under 0.2 ms
-there, and a Scheme walk of every char in place of `string-matches` measured 8 to 24 times as
-long. Minified CSS has a candidate every few chars: one minified line takes 4.4 ms at 4,000
-chars and 8.1 ms at 8,000. At the default, a 200x60 screen of lines up to 133 chars
-(7,980) paints whole, and a screen of longer lines loses its last lines.
+(`taskpolicy -c background cargo bench -p hume-editor --bench colorizer`), and 11.5 ms
+with the frame after it, which leaves a 16 ms frame room for the rest of the editor's
+work. At the default, a 200x60 screen of lines up to 133 chars (7,980) paints whole, and a
+screen of longer lines loses its last lines.
 
-A render's cost grows with the candidates it reads in Scheme. A call costs more than a literal,
-and an out-of-gamut `oklch()` the most, for its chroma search: about 2 µs per char of a line
-of such calls already converted, against about 1 µs for minified CSS.
+Prose costs little per char, since only its candidates are read in Scheme. Every
+`screen_<n>` render at 200x60 takes under 0.2 ms on those cores, and a Scheme walk of
+every char in place of `string-matches` measured 8 to 24 times as long. Minified CSS has a
+candidate every few chars, so one minified line takes 4.4 ms at 4,000 chars and 8.1 ms at
+8,000.
+
+A render's cost grows with the candidates it reads in Scheme. A call costs more than a
+literal, and an out-of-gamut `oklch()` the most, for its chroma search: about 2 µs per
+char of a line of such calls already converted, against about 1 µs for minified CSS.
 
 The `theme` rows render `runtime/themes/github_dark.toml`, whose table has 159 entries in
 4,572 chars. Each render follows an edit outside the table, so it finds the table and keeps

@@ -63,11 +63,11 @@ A mark at the start or the end of a word asks for more:
 - A word in lower case matches upper case too. A word with a capital letter matches only as written: `README` finds `README.md`, and `Readme` does not.
 - A backslash before a space or before one of these marks makes it a plain character, as in `to\ do` and `\^caret`.
 
-Other pickers that list a fixed set of rows narrow the same way, such as the one `:help` opens and `core:lsp`'s document symbols. A picker that searches as you type, such as `core:lsp`'s workspace symbols, hands what you type to its search, and the command picker below matches in its own way.
+Other pickers that list a fixed set of rows narrow the same way, such as the one `:help` opens and `core:lsp`'s document symbols. A picker that searches as you type, such as `core:lsp`'s workspace symbols, hands what you type to its search, and the command picker below has its own matching rules.
 
 ## Running commands
 
-`H` opens a picker over the editor commands your keys run in this buffer. Each row shows the keys that run the command, its name and the first line of its description. The commands no key runs come after, with no keys, plugins' commands included. Built-in commands that work only in Insert mode, such as `exit-insert`, are left out unless one of your keys runs them.
+`H` opens a picker over the editor commands your keys run in this buffer. Each row shows the keys that run the command, its name and the first line of its description. Commands that no key runs come after them, with no keys shown, plugins' commands included. Built-in commands that work only in Insert mode, such as `exit-insert`, are left out unless one of your keys runs them.
 
 Typing narrows the list to the commands that match every word you type, in upper or lower case. A word matches a name, a key or a description that contains it, and a name that has its letters in order, as `gbs` matches `goto-buffer-start`. The best matches come first:
 
@@ -106,4 +106,4 @@ Once a picker is open:
 | `Ctrl-s` | Open the selected item in a stacked split |
 | `Esc` | Close without opening anything |
 
-A key that opens an item acts on the list for what you typed: pressed while that list is still loading, it waits for it, and so do the keys pressed after it. `Ctrl-c` stops the wait.
+A key that opens an item acts on the list for what you typed. Pressed while that list is still loading, the key waits for it, and so do the keys pressed after it. `Ctrl-c` stops the wait.

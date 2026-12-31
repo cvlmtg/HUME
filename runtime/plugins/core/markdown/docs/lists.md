@@ -1,12 +1,12 @@
 # core:markdown — Lists
 
 The list query (`md-lists/query`) runs over the lines Enter's cursors are on, the lines
-`o` and `O` open from, and the lines `G X`'s selections touch. After an edit,
-`md-lists/edited-query` runs instead (see "Which lists" below).
-Its marker patterns are rooted at `list_item`, so a task box comes in a match with the
-marker before it. An ordered marker also comes in a match rooted at its `list`, so every
-ordered marker of a list on those lines comes back for renumbering, however far the list
-runs.
+`o` and `O` open from, and the lines `G X`'s selections touch. Its marker patterns are
+rooted at `list_item`, so a task box comes in a match with the marker before it. An
+ordered marker also comes in a match rooted at its `list`, so every ordered marker of a
+list on those lines comes back for renumbering, however far the list runs.
+
+After an edit, `md-lists/edited-query` runs instead (see "Which lists" below).
 
 ## Prefixes
 
@@ -24,11 +24,12 @@ runs.
 
 `md-lists/continuation-prefix` is the prefix with its markers and task box blanked and its
 `>` kept. `md-lists/next-prefix` writes the last marker back into it, keeping its bullet or
-taking the new number, and a task box as `[ ]` (`1. - foo` gives `   - `). Enter continues
-a line only for a cursor past its prefix, and starts the next item only when nothing but
-blanks follow the cursor (`md-lists/at-end?`). A cursor inside the text gets the
-continuation prefix instead, so the text it carries over stays a line of the item, lined
-up with its text.
+taking the new number, and a task box as `[ ]` (`1. - foo` gives `   - `).
+
+Enter continues a line only for a cursor past its prefix, and starts the next item only
+when nothing but blanks follow the cursor (`md-lists/at-end?`). A cursor inside the text
+gets the continuation prefix instead, so the text it carries over stays a line of the
+item, lined up with its text.
 
 ## Ending a list
 
@@ -58,11 +59,12 @@ A deletion, unlike a replacement, leaves the cursor at the end of what is kept.
 parent item's line, or its first marker's with none, through its last marker's. A list's
 base is the column its parent item's text starts at, `0` with no parent item, from a match
 of `md-lists/numbered-query` that pairs a `list` with the item it is nested in. The walk
-reads these records, not the buffer. Only ordered markers count. The walk starts at a
-list's first event: earlier items keep their numbers, and each later slot, new items
-included and removed ones skipped, takes the next number. So a new item after `n.` is
-`n+1`, before `n.` is `n`, and a removed `n.` hands `n` to the item after it. A wider
-number does not move the text after the marker.
+reads these records, not the buffer. Only ordered markers count.
+
+The walk starts at a list's first event. Earlier items keep their numbers, and each later
+slot, new items included and removed ones skipped, takes the next number. So a new item
+after `n.` is `n+1`, before `n.` is `n`, and a removed `n.` hands `n` to the item after
+it. A wider number does not move the text after the marker.
 
 A list whose items share one number, as in `1.`, `1.`, `1.`, keeps it, since Markdown
 counts on from the first item anyway. That holds when at least two of its items have no
@@ -80,30 +82,35 @@ the edited text on the spot. It skips a read-only buffer and an event whose hunk
 
 **Which hunks.** `md-lists/edited-hunks` keeps a hunk when, at some column, its old and
 new lines hold different ordered-marker numbers, so typing in an item's text drops the
-hunk before the tree is read. It also keeps one that gives text to a marker with nothing
-after it, and counts that marker's column as changed: CommonMark does not let an empty item
-interrupt a paragraph, so the `1. ` that `O` adds above a list right under a paragraph
-line, as a nested list's first item often is, is text of that paragraph until it has text
-of its own. Adding the marker gives the list no event, and the first character typed after
-it is the edit that makes it the list's first item. Both sides go through `md-lists/container-of`, the prefix
-reader the table commands use, so a line it misreads counts the same on both. Edits on
-adjacent lines arrive as one hunk, as Enter at two adjacent items gives, so a kept hunk is
-split by `diff-lines` into the lines it changed, and the item between two new ones counts
-on instead of anchoring. A part whose old and new lines differ only in the blanks of their
-prefixes, as `>` and `<` give, is a reindent. A pure insertion or deletion stays whole,
-since `diff-lines` reads an empty text as one empty line.
+hunk before the tree is read. Both sides go through `md-lists/container-of`, the prefix
+reader the table commands use, so a line it misreads counts the same on both.
+
+It also keeps a hunk that gives text to a marker with nothing after it, and counts that
+marker's column as changed. CommonMark does not let an empty item interrupt a paragraph,
+so the `1. ` that `O` adds above a list right under a paragraph line, as a nested list's
+first item often is, is text of that paragraph until it has text of its own. Adding the
+marker gives the list no event, and the first character typed after it is the edit that
+makes it the list's first item.
+
+Edits on adjacent lines arrive as one hunk, as Enter at two adjacent items gives. So a
+kept hunk is split by `diff-lines` into the lines it changed, and the item between two new
+ones counts on instead of anchoring. A part whose old and new lines differ only in the
+blanks of their prefixes, as `>` and `<` give, is a reindent. A pure insertion or deletion
+stays whole, since `diff-lines` reads an empty text as one empty line.
 
 **Which lists.** `md-lists/edited-query`, the list patterns and the paragraphs of items,
 runs over each kept hunk's new lines, reaching back to the last non-blank line before them
 and on to the first one after, so a list that now starts after a blanked item comes back.
-One query answers for every hunk, and `md-lists/edited-events` pairs a hunk only with the
-lists whose marker lines, first through last, reach into that hunk's own lines: a change
+One query answers for every hunk. `md-lists/edited-events` pairs a hunk only with the
+lists whose marker lines, first through last, reach into that hunk's lines, so a change
 that edits two lists numbers each from its own hunk.
-Such a hunk touches a list when it changed a column that one of the list's markers is at, or a
-column where its old lines held a list's item: at or past the list's base and left of the
-text of the list's last item before the hunk, where Markdown places a sibling of that
-item. So `>` on `  3.` and `  4.` under `2. b` touches the list they leave, though its
-other items are at column 0. A hunk that touches a list gives (`md-lists/list-events`):
+
+Such a hunk touches a list when it changed a column that one of the list's markers is at,
+or a column where its old lines held a list's item. That is a column at or past the
+list's base and left of the text of the list's last item before the hunk, where Markdown
+places a sibling of that item. So `>` on `  3.` and `  4.` under `2. b` touches the list
+they leave, though its other items are at column 0. A hunk that touches a list gives
+(`md-lists/list-events`):
 
 - an `'anchor` for each of the list's markers on the hunk's new lines: an edited number, a
   pasted item, an item Enter, `o` or `O` added. In a reindent each is a `'moved`: an item
@@ -136,7 +143,7 @@ not move with it and the marker was an item before the reindent or follows the i
 The later markers of that paragraph at its column, with its delimiter, join it, and so do
 the items of the ordered list nested in the item right after the paragraph when they share
 that column and delimiter: once renumbered, the grammar reads them as one list. The
-marker's own position must lie inside the paragraph's node, which can end in the blanks
+marker's position must lie inside the paragraph's node, which can end in the blanks
 before a nested list's marker. Such a list goes through `md-lists/list-events` like the
 others, so its moved items are numbered from `1` and the nested items count on after them.
 A nested item that deleting the items before it leaves as text stays text, since no
@@ -166,12 +173,12 @@ edit, which runs while the command's Insert session is open and so joins its und
   continued cursor with its prefix, matched by index, since selections keep their count
   and order through the break. Ending a list is one `edit-text!` of the ended prefixes.
 - **`o` and `O`** start in Normal mode, where an edit before `open-line-below` or
-  `open-line-above` would be an undo step of its own. So the open runs first, and one
+  `open-line-above` would be a separate undo step. So the open runs first, and one
   `edit-text!` writes the prefixes.
 
 ## Task boxes
 
 `markdown/toggle-task` reads every line a selection touches as `md-lists/line-item` does. A
-line's box is its item's `md-lists/item-task`, the box right after its last marker, so `1. - [ ] a`
-toggles the inner item's box. The edit replaces only the character between the brackets,
-so a cursor or selection end on the box stays put.
+line's box is its item's `md-lists/item-task`, the box right after its last marker, so
+`1. - [ ] a` toggles the inner item's box. The edit replaces only the character between
+the brackets, so a cursor or selection end on the box stays put.

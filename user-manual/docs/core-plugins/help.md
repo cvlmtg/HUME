@@ -11,7 +11,7 @@
 
 Requires `core:stdlib` loaded first.
 
-The manual `:help` shows is the one of the HUME you run. It covers HUME and its core plugins; a third-party plugin's commands are documented by the plugin itself.
+`:help` shows the manual that came with the HUME you are running. It covers HUME and its core plugins. A third-party plugin documents its own commands.
 
 ## Looking up a name
 
@@ -19,29 +19,31 @@ The manual `:help` shows is the one of the HUME you run. It covers HUME and its 
 - With text selected, a bare `:help` looks up the selected text, so you can select a name in any buffer, a help page included, and run `:help`.
 - With nothing selected, `:help` opens a picker of every name.
 
-A name in more than one place, such as `theme`, which is both a typed command and a setting, opens a picker of its places. A command's short and long names find the same entry, and so do its forms with arguments or `!`: `:help write` shows `:w`, with `:w <path>` and `:w!` below it.
+A name with more than one entry, such as `theme`, which is both a typed command and a setting, opens a picker of them. A command's short and long names find the same entry, and so do its forms with arguments or `!`: `:help write` shows `:w`, with `:w <path>` and `:w!` below it.
 
 ## Looking up a key
 
-`:help` also takes a key, written the way `bind-key!` takes it or as the keys you type: `:help g d`, `:help gd`, `:help ctrl-a` and `:help c-a` all work. It shows the entry for the command the key runs, the one whose default key it is. A key that runs no command, such as `Esc` in a picker, shows its entry in [Default Keys](../reference/default-keys.md).
+`:help` also takes a key, written the way `bind-key!` takes it or as the keys you type: `:help g d`, `:help gd`, `:help ctrl-a` and `:help c-a` all work. It shows the entry for the command that key runs by default. A key that runs no command, such as `Esc` in a picker, shows its entry in [Default Keys](../reference/default-keys.md).
 
 - A key with several uses, such as `Enter`, opens a picker of them, each with the screen or the command it belongs to.
 - A key your configuration binds is found too. When it runs a command other than its default one, the picker offers both, marked "default" and "current".
-- A text that is both a name and a key, such as `w` (the `:w` command and the `w` key), opens a picker of both.
+- Text that is both a name and a key, such as `w` (the `:w` command and the `w` key), opens a picker of both.
 
 ## Where it opens
 
-The help buffer opens in a new pane below the one you are in, so a page keeps the full width, and `:q` closes that pane. A pane of the current tab already showing help is reused instead.
+The help buffer opens in a new pane below the one you are in, so a page keeps the full width, and `:q` closes that pane. If a pane of the current tab already shows help, it is reused instead.
 
 ## Inside a help page
 
-In a help page, `Enter` follows the link under the cursor, and `[` and `]` go back and forward between pages: see [Commands](#commands). `Ctrl-o` and `Ctrl-i` move through the jump list within the page you are reading. A web address opens in your browser. Going back and forward also covers pages you opened with `:help`. The history starts afresh once you close the help buffer.
+In a help page, `Enter` follows the link under the cursor, and a web address opens in your browser.
 
-Every help page opens with a **Contents** link. Follow it for the list of every page of this manual, in reading order, and open any of them from there. That is how to reach the guide pages, such as Selections or Editing: `:help` itself finds the entries of the reference and core plugin pages.
+`[` and `]` go back and forward between pages, including the pages you opened with `:help` (see [Commands](#commands)). This history starts afresh once you close the help buffer. `Ctrl-o` and `Ctrl-i` move through the jump list within the page you are reading.
 
-A help page is laid out to read on an 80-column screen. Each row of a table on this website is a block in a help page: a heading naming it, then the row's other columns, each on a line headed by its column's name, then its description. Long lines wrap at their indent, whatever your `wrap-mode`.
+Every help page opens with a **Contents** link. Follow it for the list of every page of this manual, in reading order, and open any of them from there. That is how to reach the guide pages, such as Selections or Editing, because `:help` finds only the entries of the reference and core plugin pages.
 
-The page is Markdown: install the `markdown` grammar for its highlighting. With [`core:markdown`](markdown.md) loaded, it is drawn without its syntax.
+A help page is laid out to read on an 80-column screen. Each row of a table on this website is a block in a help page: a heading with its name, then the row's other columns, each on a line headed by its column's name, then its description. Long lines wrap at their indent, whatever your `wrap-mode`.
+
+A help page is Markdown, so install the `markdown` grammar to have it highlighted. With [`core:markdown`](markdown.md) loaded, it is drawn without its syntax.
 
 ## Commands
 

@@ -75,7 +75,8 @@ The `lsp-` options apply to every language server. `core:lsp` takes its own opti
 Each of these options has a global default and a per-buffer override, which wins when present. A buffer without an override follows the global default, including buffers already open when you change it.
 
 - Set the global default with `:set global <option>=<value>` or `(set-option! "option" value)`.
-- Override the current buffer with `:set buffer <option>=<value>`, or from a script with `(set-buffer-option! pane "option" value)`. To override per language, write a [language script](../configuration.md#language-scripts). HUME ships a few of its own, which set `indent-style` or `word-chars`: see [Settings HUME ships](../configuration.md#settings-hume-ships).
+- Override the current buffer with `:set buffer <option>=<value>`, or from a script with `(set-buffer-option! pane "option" value)`.
+- Override per language with a [language script](../configuration.md#language-scripts). HUME ships a few, which set `indent-style` or `word-chars`; see [Settings HUME ships](../configuration.md#settings-hume-ships).
 
 `language`, `line-ending` and `read-only` are the exceptions, with no global default:
 
@@ -83,25 +84,31 @@ Each of these options has a global default and a per-buffer override, which wins
 - `line-ending` is read from the file when it opens (new buffers use `lf`) and can only be set per buffer. Reloading the file from disk takes its line ending again.
 - `read-only` starts off for every file and scratch buffer and can only be set per buffer. `:ro` toggles it. See [Read-only buffers](../files-and-buffers.md#read-only-buffers).
 
-For one buffer, a value you set by hand, with `:set buffer` or a command you run, beats one a language script or a hook in your `init.scm` sets, and that beats a value a plugin sets, whichever comes first. `language`, `line-ending` and `read-only` rank the same way. [Which value wins](../configuration.md#which-value-wins) has the whole order.
+When an option is set for one buffer in more than one way, the first of these wins, whichever was set first:
+
+1. a value you set by hand, with `:set buffer` or a command you run;
+2. a value a language script or a hook in your `init.scm` sets;
+3. a value a plugin sets.
+
+`language`, `line-ending` and `read-only` rank the same way. [Which value wins](../configuration.md#which-value-wins) has the whole order.
 
 | Option | Type | Default | Effect |
 |--------|------|---------|-------------|
 | `comment-prefer-line` | bool | `false` | `G G` comments a selection spanning several lines with a line comment on each line, even when the language also has block comments |
-| `context-headers` | bool | `true` | Show the first line of each scope the top of the pane is inside (a function, a class, a Markdown section) over the pane's top rows, up to three, and fewer than half the pane's rows |
+| `context-headers` | bool | `true` | Show the first line of each scope the top of the pane is inside (a function, a class, a Markdown section) over the pane's top rows: at most three, and fewer than half the pane's rows |
 | `context-outer-level` | bool | `false` | With more scopes than rows, keep the outermost scope's line and the innermost ones; off keeps only the innermost |
 | `file-reload-prompt` | bool | `true` | Prompt to reload when the current buffer's file changes on disk. `false` only warns; reload manually with `:e!` |
 | `gutter-folds` | bool | `true` | Show a caret beside each line a fold starts on, `▾` while open and `▸` while closed, for languages whose grammar has foldable regions. See [Folding](../syntax-highlighting.md#folding) |
 | `gutter-line-numbers` | `absolute` \| `relative` \| `hybrid` | `hybrid` | Line number display in the gutter |
 | `gutter-signs` | `always[:N]` \| `auto[:N]` | `always` | Gutter column for plugin-supplied signs (diagnostics, git changes, etc). See [`gutter-signs` values](#gutter-signs-values) |
 | `indent-guides` | bool | `true` | Draw vertical guides at each indentation level |
-| `indent-smart` | bool | `true` | Enter, `o` and `O` indent a new line from the language's syntax, or copy the current line's indent when the language has no grammar. A closing token such as `}` typed on that new line moves it back to its block's indent. `false`: new lines start at the left margin, except a line that continues a comment, and nothing moves back as you type |
+| `indent-smart` | bool | `true` | Enter, `o` and `O` indent a new line from the language's syntax, or copy the current line's indent when the language has no grammar. A closing token such as `}` typed on that new line moves it back to its block's indent. When `false`, new lines start at the left margin, except a line that continues a comment, and nothing moves back as you type |
 | `indent-style` | `hard` \| `soft` | `soft` | What `Tab` inserts: `hard` = literal `\t`; `soft` = spaces to next tab stop |
 | `indent-width` | integer, 1–255 | `4` | Spaces per indent level, and how wide a tab character is drawn |
 | `insert-auto-pairs` | bool | `true` | Enable auto-pair insertion |
 | `insert-select-on-exit` | bool | `true` | Leaving Insert mode keeps the text you typed selected, instead of leaving a plain cursor |
 | `language` | string | *(auto-detected)* | The buffer's language: picks its syntax highlighting, language server, and language-specific plugins |
-| `line-ending` | `lf` \| `crlf` | *(from the file)* | The line ending a save writes. Changing it marks the buffer modified but is not an undo step, so `u` does not revert it. Setting it back to the file's own ending makes the buffer unmodified again |
+| `line-ending` | `lf` \| `crlf` | *(from the file)* | The line ending a save writes. Changing it marks the buffer modified but is not an undo step, so `u` does not revert it. Setting it back to the file's ending makes the buffer unmodified again |
 | `read-only` | bool | `false` | Refuse every edit and every write of the buffer. Always `true` for a read-only view such as `[messages]`, which can't be made writable |
 | `reflow-width` | integer, at least 1 | `80` | The widest line `:reflow` leaves, in columns, when it is given no width. See [Editing](command-mode.md#editing) |
 | `undo-persist` | bool | `false` | Saving the file also saves its undo history, so `u` can step back through it after the file is opened again. See [Saved undo history](../files-and-buffers.md#saved-undo-history) |
@@ -138,7 +145,7 @@ The characters count as part of a word for `w`/`b`, `m m`, `m i w`/`m a w`, the 
 
 They don't affect `W`/`B`/`M M`, which already treat punctuation as part of an uppercase word. Whitespace and newline characters are rejected.
 
-Characters the terminal cannot show (control characters, and invisible ones such as a zero-width space or a bidirectional override) always display as their codepoint (`<200b>`), whatever the options above say. They are styled with the [theme](../themes.md#scopes-hume-adds)'s `ui.virtual.invisible` scope. You can't hide them as you can whitespace.
+Characters the terminal cannot show (control characters, and invisible ones such as a zero-width space or a bidirectional override) always display as their codepoint (`<200b>`), regardless of the options above. They are styled with the [theme](../themes.md#scopes-hume-adds)'s `ui.virtual.invisible` scope. Unlike whitespace, they can't be hidden.
 
 ## Text wrap
 
@@ -149,11 +156,11 @@ Three layers control text wrap: a global default, a per-buffer override and a pe
 - `:wrap` (alias of `:toggle-soft-wrap`) **toggles** wrapping on or off for the current pane and buffer.
 
 ::: details How pins and `:wrap` work together
-Switching a pinned pane to a different buffer uses the new buffer's own setting; switching back returns the pin. No command makes a pinned pane follow the buffer/global setting again. To move on from a pin, pin a different value or close the buffer.
+Switching a pinned pane to a different buffer uses the new buffer's setting; switching back returns the pin. No command makes a pinned pane follow the buffer/global setting again. To move on from a pin, pin a different value or close the buffer.
 
 Turning wrapping off with `:wrap` pins the pane to no wrap.
 
-Turning it back on restores what the pane did before: the buffer/global setting if the pane wasn't pinned, or the style you pinned with `:set pane wrap-mode=…`. If that setting doesn't wrap, `:wrap` pins the configured global style instead (or `indent`, if the global itself is `none`). So turning it on always visibly wraps.
+Turning it back on restores what the pane did before: the buffer/global setting if the pane wasn't pinned, or the style you pinned with `:set pane wrap-mode=…`. If that setting doesn't wrap, `:wrap` pins the configured global style instead (or `indent`, if the global style is `none`), so turning it on always visibly wraps.
 
 Two panes showing the same buffer wrap independently once one of them is pinned with `:set pane` or `:wrap`.
 :::

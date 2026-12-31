@@ -40,7 +40,7 @@ duplicated code.
 The built-in Word/Punctuation split above is a default, not a universal
 truth: whether a hyphen belongs *inside* a word depends on the language you
 are editing. In CSS, `foo-bar` is one identifier; in most other languages
-it is a subtraction. HUME lets a buffer widen its own Word class with extra
+it is a subtraction. HUME lets a buffer widen its Word class with extra
 characters (typically configured per language), so the same four-class
 model still applies and only the boundary a hyphen draws changes.
 
