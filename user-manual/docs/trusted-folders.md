@@ -21,6 +21,8 @@ One rule applies whatever you are viewing: a plugin never starts a program in an
 
 Everything also works in a buffer with no file, such as a scratch buffer or `[messages]`, in the files of HUME's own config and data folders, and in the `:tutor` lesson.
 
+A file you open through a link counts as being in the folder the link leads to. If your `init.scm` or a plugin is a link into a repository, such as your dotfiles, HUME still loads it, but run `:trust` in that repository to have everything work while you edit it.
+
 With `--config`, the folder that holds the config file counts as HUME's too, except the git repositories below it. A config file directly in your home directory doesn't make your home directory HUME's. HUME warns at startup, and the code beside the file follows the rules above.
 
 ## Trusting and untrusting
