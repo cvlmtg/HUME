@@ -55,7 +55,7 @@ impl ReadOnly {
 /// A session's read-only span, and the first write refused in it.
 struct Scope {
     read_only: ReadOnly,
-    refused: Cell<Option<Refused>>,
+    refused: Cell<Option<RefusedWrite>>,
 }
 
 impl Scope {
@@ -70,14 +70,14 @@ impl Scope {
 /// What a refusal says cannot happen. It names no write: a builtin that
 /// raises it puts its own name in front.
 #[derive(Clone, Copy)]
-enum Refused {
+enum RefusedWrite {
     EditorChange,
     /// Reached through an internal builtin, whose name tells a plugin
     /// author nothing.
     PluginLoad,
 }
 
-impl Refused {
+impl RefusedWrite {
     fn message(self, read_only: ReadOnly) -> String {
         let subject = match self {
             Self::EditorChange => "the editor cannot be changed",
@@ -265,7 +265,7 @@ impl<'h> SessionHost<'h> {
 
     /// Records `what` as the scope's refusal unless an earlier one is, and
     /// returns its text.
-    fn refuse_as(&self, scope: &Scope, what: Refused) -> String {
+    fn refuse_as(&self, scope: &Scope, what: RefusedWrite) -> String {
         if scope.refused.get().is_none() {
             scope.refused.set(Some(what));
         }
@@ -287,7 +287,7 @@ impl<'h> SessionHost<'h> {
     /// that does not go through the host.
     pub(crate) fn check_write(&self) -> Result<(), String> {
         match &self.scope {
-            Some(scope) => Err(self.refuse_as(scope, Refused::EditorChange)),
+            Some(scope) => Err(self.refuse_as(scope, RefusedWrite::EditorChange)),
             None => Ok(()),
         }
     }
@@ -299,7 +299,7 @@ impl<'h> SessionHost<'h> {
     /// plugin it depends on has activated.
     pub(crate) fn permit_plugin_activation(&self) -> Result<(), String> {
         match &self.scope {
-            Some(scope) => Err(self.refuse_as(scope, Refused::PluginLoad)),
+            Some(scope) => Err(self.refuse_as(scope, RefusedWrite::PluginLoad)),
             None => Ok(()),
         }
     }
@@ -349,7 +349,7 @@ impl<'h> SessionHost<'h> {
     pub(crate) fn background(&mut self) -> Result<Background<'_>, String> {
         self.check_live()?;
         if let Some(scope) = &self.scope {
-            self.refuse_as(scope, Refused::EditorChange);
+            self.refuse_as(scope, RefusedWrite::EditorChange);
             return Err(gates::absent(Some(scope.read_only)));
         }
         Ok(Background::new(&mut *self.host))
