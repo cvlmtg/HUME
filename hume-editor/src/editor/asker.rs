@@ -13,7 +13,6 @@
 
 use hume_platform::path::AbsolutePath;
 use hume_scripting::Standing;
-use hume_scripting::host::UntrustedFolder;
 
 pub(in crate::editor) use hume_scripting::Restricted;
 
@@ -41,12 +40,12 @@ impl Asker {
         Self(Who::Script(standing))
     }
 
-    /// The folder that restricts whoever asked, which restricts the scripts
-    /// the command runs too.
-    pub(in crate::editor) fn restricted_by(&self) -> Option<&UntrustedFolder> {
+    /// How the script that asked stood, which restricts the scripts the
+    /// command runs too. `None` when the user asked.
+    pub(in crate::editor) fn script_standing(&self) -> Option<&Standing> {
         match &self.0 {
             Who::User => None,
-            Who::Script(standing) => standing.restricted_by(),
+            Who::Script(standing) => Some(standing),
         }
     }
 

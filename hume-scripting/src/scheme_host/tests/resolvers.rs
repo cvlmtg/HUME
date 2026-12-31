@@ -63,7 +63,7 @@ fn refused_to_restricted(config: &std::path::Path, file: &std::path::Path) -> bo
     let name = file.to_str().expect("a UTF-8 path");
     let outside = crate::outside::Outside::default();
     outside.start_run(vec![config]);
-    let untrusted = UntrustedFolder::new(AbsolutePath::rooted("/untrusted"));
+    let untrusted = crate::host::UntrustedFolder::new(AbsolutePath::rooted("/untrusted"));
     outside.code_stands(
         crate::Standing::for_test(Some(untrusted)),
         Rc::new(Owner::User),

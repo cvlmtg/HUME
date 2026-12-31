@@ -4,7 +4,7 @@ use super::{ReadOnly, ReadOnlySession, SessionHost};
 use crate::attribution::{EntryFile, EntryId, Owner, PluginId};
 use crate::outside::Outside;
 use crate::rooted::Callback;
-use crate::run_state::{EffectMark, EvalSession};
+use crate::run_state::{EffectMark, EvalSession, Standing};
 use crate::testing::null_host::{EmptyLspHost, NullHost};
 use crate::testing::test_support::{RunHarness, untrusted_folder};
 use crate::types::Effect;
@@ -91,7 +91,7 @@ fn leaving_frames_keeps_a_session_read_only_from_its_start() {
         &mut host,
         EvalSession::Runtime,
         Rc::new(Owner::User),
-        None,
+        Standing::of(None),
         Outside::default(),
     )
     .read_only(ReadOnlySession::Rendering);
@@ -122,7 +122,7 @@ fn the_first_refusal_of_a_scope_is_the_one_taken() {
         &mut host,
         EvalSession::Runtime,
         Rc::new(Owner::User),
-        None,
+        Standing::of(None),
         Outside::default(),
     );
     session.enter_paste_handler_call(Rc::new(Owner::User));
@@ -228,7 +228,7 @@ fn ask(scope: Scope, mode: Mode, gate: Gate) -> (Outcome, Option<String>) {
         &mut host,
         session,
         Rc::new(Owner::User),
-        None,
+        Standing::of(None),
         Outside::default(),
     );
     let mut host = match scope {
@@ -381,11 +381,14 @@ fn work_handed_over_in_a_restricted_run_stays_restricted_and_a_bodys_does_not() 
     let mut ctx = h.restricted_run(EvalSession::Runtime, untrusted_folder());
     let proc = || crate::rooted::Rooted::for_test(crate::ScriptValue::ABSENT);
     assert_eq!(
-        Callback::capture(&ctx, proc()).restricted_by(),
+        Callback::capture(&ctx, proc()).standing().restricted_by(),
         Some(&untrusted_folder())
     );
     ctx.host.push_body(body(), EffectMark::for_test());
-    assert_eq!(Callback::capture(&ctx, proc()).restricted_by(), None);
+    assert_eq!(
+        Callback::capture(&ctx, proc()).standing().restricted_by(),
+        None
+    );
 }
 
 /// The interpreter's own gate refuses and credits as the natives do: it

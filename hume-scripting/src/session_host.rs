@@ -15,7 +15,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::attribution::{AttributionStack, EntryId, Left, Opened, Owner, PluginId};
-use crate::host::{EditorHost, UntrustedFolder};
+use crate::host::EditorHost;
 use crate::outside::Outside;
 use crate::run_state::{EffectMark, EvalMode, EvalSession, Standing};
 
@@ -108,9 +108,9 @@ pub(crate) struct SessionHost<'h> {
     base: Rc<Owner>,
     /// Which entry point started the session.
     session: EvalSession,
-    /// The untrusted folder that restricts the session, fixed when it
-    /// starts, so moving focus during the run changes nothing.
-    restricted_by: Option<UntrustedFolder>,
+    /// How the session's code stands, fixed when it starts, so moving focus
+    /// during the run changes nothing.
+    standing: Standing,
     /// Where every refusal to reach outside the editor is made, told how
     /// the code running stands and whose it is whenever a frame opens or
     /// closes.
@@ -118,12 +118,12 @@ pub(crate) struct SessionHost<'h> {
 }
 
 impl<'h> SessionHost<'h> {
-    /// A session of code credited to `base` that `restricted_by` restricts.
+    /// A session of code credited to `base` that stands as `standing`.
     pub(crate) fn new(
         host: &'h mut dyn EditorHost,
         session: EvalSession,
         base: Rc<Owner>,
-        restricted_by: Option<UntrustedFolder>,
+        standing: Standing,
         outside: Outside,
     ) -> Self {
         let made = Self {
@@ -132,7 +132,7 @@ impl<'h> SessionHost<'h> {
             attribution: AttributionStack::default(),
             base,
             session,
-            restricted_by,
+            standing,
             outside,
         };
         made.tell_outside();
@@ -145,26 +145,19 @@ impl<'h> SessionHost<'h> {
         self
     }
 
-    /// The untrusted folder that keeps the code running from reaching
-    /// outside the editor (starting a program, changing a file, loading
-    /// outside code), which restricts the work that code schedules too.
-    /// `None` where the code may: only the code of a command, a hook or a
-    /// callback in a restricted session is kept from it. `init.scm` and a
+    /// Whether the code running may reach outside the editor (start a
+    /// program, change a file, load outside code), and the work it
+    /// schedules with it. Only the code of a command, a hook or a callback
+    /// in a restricted session is kept from it. `init.scm` and a
     /// plugin's body are setup code, which runs the same whatever file is
     /// in view, and so does every command a body calls while it loads: an
     /// activation must not succeed or fail by the file the user happens to
     /// have open.
-    pub(crate) fn refusing_folder(&self) -> Option<&UntrustedFolder> {
-        match self.mode() {
-            EvalMode::Command => self.restricted_by.as_ref(),
-            _ => None,
-        }
-    }
-
-    /// How the code running stands now, as [`Self::refusing_folder`]
-    /// answers.
     pub(crate) fn standing(&self) -> Standing {
-        Standing::of(self.refusing_folder().cloned())
+        match self.mode() {
+            EvalMode::Command => self.standing.clone(),
+            _ => Standing::of(None),
+        }
     }
 
     /// Whose code is running: the innermost plugin body or `call!`ed

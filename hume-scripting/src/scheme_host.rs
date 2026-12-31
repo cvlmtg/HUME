@@ -60,7 +60,7 @@ use resolvers::{include_source, library_source};
 use crate::attribution::{EntryId, Owner, PluginId, Provenance};
 use crate::command_procs::CommandProc;
 use crate::dirs::ScriptDirs;
-use crate::host::{EditorHost, RowDisplay, RunSubject, UntrustedFolder};
+use crate::host::{EditorHost, RowDisplay, RunSubject};
 use crate::ids::ParsedText;
 use crate::lazy::{PluginState, PluginStatus};
 use crate::outside::Outside;
@@ -68,7 +68,7 @@ use crate::procedures::fs::under_cwd;
 use crate::procedures::label::ItemLabel;
 use crate::procedures::plugins::{OpenActivations, end_session, path_exists};
 use crate::rooted::Held;
-use crate::run_state::{EvalSession, RunState};
+use crate::run_state::{EvalSession, RunState, Standing};
 use crate::session_host::ReadOnlySession;
 use crate::types::{EvalError, QueuedEffect, TextFormatSpec, take_effects};
 use crate::visibility::Audience;
@@ -250,39 +250,42 @@ impl Embedding for ScriptEmbedding {
 /// What decides whether a run is restricted by an untrusted folder.
 #[derive(Clone, Debug)]
 enum About {
-    /// The file in view when the run starts, or the one this names.
-    View(Option<RunSubject>),
-    /// The folder that restricted the run this one's work was scheduled in,
-    /// for as long as it is untrusted, then the file in view or the one
-    /// this names.
-    Marked(UntrustedFolder, Option<RunSubject>),
+    /// The folder that restricted the code this run's work comes from, for
+    /// as long as it is untrusted, else the file in view when the run
+    /// starts, or the one this names.
+    Work(Standing, Option<RunSubject>),
     /// Nothing: the run sets HUME up, whatever file is in view. It
     /// evaluates `init.scm`, a runtime file or a plugin's body.
     Setup,
 }
 
 impl About {
-    /// What decides for a run of work `marked_by` restricted when it was
-    /// handed over or asked for: that folder, else the file in view and
-    /// `about`.
-    fn marked(marked_by: Option<UntrustedFolder>, about: Option<RunSubject>) -> Self {
-        match marked_by {
-            Some(folder) => Self::Marked(folder, about),
-            None => Self::View(about),
-        }
+    /// The file in view when the run starts, or the one `about` names.
+    fn view(about: Option<RunSubject>) -> Self {
+        Self::Work(Standing::of(None), about)
     }
 
-    /// The folder that restricts a run about this, asked of `host` as the
-    /// run starts.
-    fn restricted_by(self, host: &mut dyn EditorHost) -> Option<UntrustedFolder> {
+    /// What the script that stood as `asked_by` asked for, or the user when
+    /// `None`.
+    fn asked_by(asked_by: Option<Standing>) -> Self {
+        Self::Work(asked_by.unwrap_or(Standing::of(None)), None)
+    }
+
+    /// How the code of a run about this stands, asked of `host` as the run
+    /// starts.
+    fn standing(self, host: &mut dyn EditorHost) -> Standing {
         match self {
-            Self::Marked(folder, _) if !host.workspace().folder_trusted(folder.folder()) => {
-                Some(folder)
+            Self::Work(standing, about) => {
+                let untrusted = standing
+                    .restricted_by()
+                    .is_some_and(|by| !host.workspace().folder_trusted(by.folder()));
+                if untrusted {
+                    standing
+                } else {
+                    Standing::of(host.workspace().restricting_folder(about.as_ref()))
+                }
             }
-            Self::View(about) | Self::Marked(_, about) => {
-                host.workspace().restricting_folder(about.as_ref())
-            }
-            Self::Setup => None,
+            Self::Setup => Standing::of(None),
         }
     }
 }
@@ -675,18 +678,19 @@ impl SchemeHost {
     /// editor resolved, so no second lookup can disagree with it.
     ///
     /// The run has `host.script_command_budget_ms()`: a script that runs
-    /// past it is stopped. `asked_by` is the folder that restricts whoever
-    /// asked for the command, which restricts the run too.
+    /// past it is stopped. `asked_by` is how the script that asked for the
+    /// command stood, which restricts the run too, `None` when the user
+    /// asked.
     pub fn call_script_cmd(
         &mut self,
         proc: CommandProc,
         args: Vec<ScriptValue>,
-        asked_by: Option<UntrustedFolder>,
+        asked_by: Option<Standing>,
         host: &mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
         let base = Provenance::invoked_by_user(Rc::clone(proc.owner()));
         let mut effects = Vec::new();
-        let about = About::marked(asked_by, None);
+        let about = About::asked_by(asked_by);
         let outcome = self.call_proc(proc.proc(self), args, None, about, base, host, &mut effects);
         settle(effects, outcome)
     }
@@ -739,11 +743,11 @@ impl SchemeHost {
     /// Runs the `on-paste` handlers for the paste `host` has parked and
     /// lands it: the finish of a paste asked for outside a script. A paste
     /// the run leaves parked, because the budget stopped it, is the caller's
-    /// to land. `asked_by` is the folder that restricts whoever asked for
-    /// the paste, which restricts the handlers too.
+    /// to land. `asked_by` is how the script that asked for the paste stood,
+    /// which restricts the handlers too, `None` when the user asked.
     pub fn finish_paste(
         &mut self,
-        asked_by: Option<UntrustedFolder>,
+        asked_by: Option<Standing>,
         host: &mut dyn EditorHost,
     ) -> Result<Vec<Effect>, EvalError> {
         let budget_ms = host.settings().script_command_budget_ms();
@@ -752,7 +756,7 @@ impl SchemeHost {
             budget_ms,
             EvalSession::Runtime,
             None,
-            About::marked(asked_by, None),
+            About::asked_by(asked_by),
             Provenance::own(Owner::Core),
             host,
             &mut effects,
@@ -978,7 +982,7 @@ impl SchemeHost {
             budget_ms,
             EvalSession::Runtime,
             Some(ReadOnlySession::LanguageConfig),
-            About::View(None),
+            About::view(None),
             Provenance::own(Owner::Core),
             host,
             &mut effects,
@@ -1009,7 +1013,7 @@ impl SchemeHost {
         host: &mut dyn EditorHost,
     ) -> Result<hume_scheme::Rooted, String> {
         let mut effects = Vec::new();
-        let about = About::marked(callback.restricted_by().cloned(), None);
+        let about = About::Work(callback.standing().clone(), None);
         let proc = callback.proc();
         let outcome = self.call_proc(proc, args, Some(why), about, base, host, &mut effects);
         read_only_value(&effects, outcome)
@@ -1068,7 +1072,7 @@ impl SchemeHost {
         for (index, call) in calls.into_iter().enumerate() {
             let (callback, args) = call.into_parts();
             let base = callback.provenance().clone();
-            let about = About::marked(callback.restricted_by().cloned(), about.clone());
+            let about = About::Work(callback.standing().clone(), about.clone());
             let called =
                 self.call_proc(callback.proc(), args, None, about, base, host, &mut effects);
             let halted = match called {
@@ -1170,7 +1174,7 @@ impl SchemeHost {
             None,
             match session {
                 EvalSession::Init => About::Setup,
-                EvalSession::Runtime | EvalSession::LanguageScript(_) => About::View(None),
+                EvalSession::Runtime | EvalSession::LanguageScript(_) => About::view(None),
             },
             base,
             host,
@@ -1182,7 +1186,7 @@ impl SchemeHost {
     /// The one path of every run. `start` runs the interpreter with the
     /// run's context, which lends the natives `host` and the [`RunState`] of
     /// a `session` credited as `base`, read-only for `read_only`'s reason
-    /// when given, and restricted by the untrusted folder `about` comes to.
+    /// when given, and standing as `about` comes to.
     /// On the host's first run the user's environment imports
     /// the layers before `start` runs. Whatever the outcome, the budget is
     /// cancelled and the interrupt cleared once the result has been read, the
@@ -1213,7 +1217,7 @@ impl SchemeHost {
             self.interpreter.interrupter(),
             Duration::from_millis(budget_ms),
         );
-        let restricted_by = about.restricted_by(host);
+        let standing = about.standing(host);
         let import = (!self.layered).then(|| self.layers.import_text());
         let mut output = HeldRunOutput(&self.output);
         let bundle = HostBundle {
@@ -1225,7 +1229,7 @@ impl SchemeHost {
             outside: &self.outside,
         };
         let mut ctx = ScriptCtx {
-            run: RunState::new(host, read_only, bundle, base, session, restricted_by),
+            run: RunState::new(host, read_only, bundle, base, session, standing),
             failed_activations: Vec::new(),
             environments: &mut self.environments,
             layers: &mut self.layers,

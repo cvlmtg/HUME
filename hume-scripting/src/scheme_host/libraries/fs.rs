@@ -118,12 +118,12 @@ fn trust_folder(
 }
 
 /// `(trust-code?)`: whether the code running may reach outside the editor,
-/// as [`SessionHost::refusing_folder`] answers. Where it may not, every
+/// as [`SessionHost::standing`] answers. Where it may not, every
 /// program and file change it tries is refused, whatever folder it names.
 ///
-/// [`SessionHost::refusing_folder`]: crate::session_host::SessionHost::refusing_folder
+/// [`SessionHost::standing`]: crate::session_host::SessionHost::standing
 fn trust_code(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    Ok(Value::Bool(ctx.host.refusing_folder().is_none()))
+    Ok(Value::Bool(ctx.host.standing().outside().is_ok()))
 }
 
 /// `(trust-program? dir)`: whether the code running may start a program in

@@ -87,7 +87,7 @@ impl SchemeHost {
             budget_ms,
             EvalSession::LanguageScript(buffer),
             None,
-            About::View(Some(RunSubject::Buffer(buffer))),
+            About::view(Some(RunSubject::Buffer(buffer))),
             Provenance::own(script.owner()),
             host,
             &mut effects,

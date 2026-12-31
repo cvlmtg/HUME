@@ -376,7 +376,7 @@ impl Editor {
         self.state.park(plan);
         let result = {
             let (host, mut impl_host) = self.scripting_with_host().expect("checked above");
-            host.finish_paste(asker.restricted_by().cloned(), &mut impl_host)
+            host.finish_paste(asker.script_standing().cloned(), &mut impl_host)
         };
         let finished = result.is_ok();
         self.apply_script_result(result);

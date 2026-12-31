@@ -28,7 +28,8 @@ impl Standing {
         Self(restricted_by)
     }
 
-    pub fn restricted_by(&self) -> Option<&UntrustedFolder> {
+    /// The folder that restricts the code, if one does.
+    pub(crate) fn restricted_by(&self) -> Option<&UntrustedFolder> {
         self.0.as_ref()
     }
 
@@ -167,7 +168,7 @@ impl ProgramSite {
 
 impl RunState<'_> {
     /// How the code running stands now (see
-    /// [`SessionHost::refusing_folder`](crate::session_host::SessionHost::refusing_folder)).
+    /// [`SessionHost::standing`](crate::session_host::SessionHost::standing)).
     pub(crate) fn standing(&self) -> Standing {
         self.host.standing()
     }

@@ -5,7 +5,7 @@ use hume_core::Severity;
 use crate::attribution::{Owner, Provenance};
 use crate::dirs::ScriptDirs;
 use crate::host::EditorHost;
-use crate::run_state::{EvalSession, RunState};
+use crate::run_state::{EvalSession, RunState, Standing};
 use crate::session_host::ReadOnlySession;
 use crate::testing::null_host::NullHost;
 use crate::types::QueuedEffect;
@@ -97,7 +97,14 @@ impl RunHarness {
     /// harness's own.
     pub(crate) fn run_on<'a>(&'a mut self, host: &'a mut dyn EditorHost) -> RunState<'a> {
         let (_, bundle) = self.parts();
-        RunState::new(host, None, bundle, user(), EvalSession::Runtime, None)
+        RunState::new(
+            host,
+            None,
+            bundle,
+            user(),
+            EvalSession::Runtime,
+            Standing::of(None),
+        )
     }
 
     /// The state of a run of `session` credited as `base`, read-only from
@@ -109,7 +116,7 @@ impl RunHarness {
         read_only: Option<ReadOnlySession>,
     ) -> RunState<'_> {
         let (host, bundle) = self.parts();
-        RunState::new(host, read_only, bundle, base, session, None)
+        RunState::new(host, read_only, bundle, base, session, Standing::of(None))
     }
 
     /// The state of a run of `session` by the user's own code that `folder`
@@ -120,7 +127,14 @@ impl RunHarness {
         folder: crate::host::UntrustedFolder,
     ) -> RunState<'_> {
         let (host, bundle) = self.parts();
-        RunState::new(host, None, bundle, user(), session, Some(folder))
+        RunState::new(
+            host,
+            None,
+            bundle,
+            user(),
+            session,
+            Standing::of(Some(folder)),
+        )
     }
 
     /// The harness's host and what a run borrows of the rest.

@@ -414,7 +414,7 @@ impl Editor {
 
         let result = {
             let (scripting, mut impl_host) = self.scripting_with_host().expect("checked above");
-            let asked_by = asker.restricted_by().cloned();
+            let asked_by = asker.script_standing().cloned();
             scripting.call_script_cmd(proc, effective_args, asked_by, &mut impl_host)
         };
         self.finish_script_session(result)

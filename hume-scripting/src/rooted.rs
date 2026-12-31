@@ -8,7 +8,7 @@
 
 use crate::ScriptValue;
 use crate::attribution::Provenance;
-use crate::host::UntrustedFolder;
+use crate::run_state::Standing;
 
 /// A script value that stays valid across collections for as long as Rust
 /// holds it.
@@ -103,7 +103,7 @@ impl std::fmt::Debug for Rooted {
 pub struct Callback {
     proc: Rooted,
     provenance: Provenance,
-    restricted_by: Option<UntrustedFolder>,
+    standing: Standing,
 }
 
 impl Callback {
@@ -111,7 +111,7 @@ impl Callback {
         Self {
             proc,
             provenance,
-            restricted_by: None,
+            standing: Standing::of(None),
         }
     }
 
@@ -119,15 +119,15 @@ impl Callback {
     /// code is, and restricted as that code is.
     pub(crate) fn capture(run: &crate::run_state::RunState<'_>, proc: Rooted) -> Self {
         Self {
-            restricted_by: run.host.refusing_folder().cloned(),
+            standing: run.host.standing(),
             ..Self::new(proc, run.provenance())
         }
     }
 
-    /// The untrusted folder that restricted the run this was handed over
-    /// in, and restricts its call while it is untrusted.
-    pub(crate) fn restricted_by(&self) -> Option<&UntrustedFolder> {
-        self.restricted_by.as_ref()
+    /// How the code that handed this over stood. The folder that restricted
+    /// it restricts the call while it is untrusted.
+    pub(crate) fn standing(&self) -> &Standing {
+        &self.standing
     }
 
     /// `proc`, as the user's own, for a test that builds a callback no

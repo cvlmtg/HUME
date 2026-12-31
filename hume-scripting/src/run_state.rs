@@ -4,7 +4,7 @@ mod permits;
 use std::rc::Rc;
 
 use super::attribution::{EntryId, Opened, Owner, PluginId, Provenance};
-use super::host::{ClaimRefused, EditorHost, UntrustedFolder};
+use super::host::{ClaimRefused, EditorHost};
 use super::procedures::fs::FileLocks;
 use super::procedures::process::claim_terminal;
 use super::rooted::Callback;
@@ -152,20 +152,20 @@ pub(crate) struct SessionEnd {
 
 impl<'a> RunState<'a> {
     /// A run state over `host`, read-only from its start for `read_only`'s
-    /// reason when given, whose code is credited as `base`, restricted by
-    /// `restricted_by`.
+    /// reason when given, whose code is credited as `base` and stands as
+    /// `standing`.
     pub(crate) fn new(
         host: &'a mut dyn EditorHost,
         read_only: Option<ReadOnlySession>,
         host_bundle: HostBundle<'a>,
         base: Provenance,
         session: EvalSession,
-        restricted_by: Option<UntrustedFolder>,
+        standing: Standing,
     ) -> Self {
         let outside = host_bundle.outside;
         outside.start_run(host.workspace().own_folders());
         let owner = Rc::clone(&base.owner);
-        let host = SessionHost::new(host, session, owner, restricted_by, outside.clone());
+        let host = SessionHost::new(host, session, owner, standing, outside.clone());
         let host = match read_only {
             Some(why) => host.read_only(why),
             None => host,

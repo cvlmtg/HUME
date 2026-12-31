@@ -25,10 +25,11 @@ fn a_restricted_script_may_not_change_a_file_and_is_told_the_folder() {
 
 #[test]
 fn only_a_script_carries_a_restriction_to_the_scripts_its_command_runs() {
-    assert_eq!(Asker::user().restricted_by(), None);
-    assert_eq!(script(None).restricted_by(), None);
+    let handed_on = |asker: Asker| asker.script_standing().map(Standing::outside);
+    assert_eq!(handed_on(Asker::user()), None);
+    assert_eq!(handed_on(script(None)), Some(Ok(())));
     assert_eq!(
-        script(Some(untrusted())).restricted_by(),
-        Some(&untrusted())
+        handed_on(script(Some(untrusted()))),
+        Some(Err(Restricted::By(untrusted())))
     );
 }
