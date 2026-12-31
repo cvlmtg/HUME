@@ -205,6 +205,7 @@ fn goto_next_prev_buffer_cycle() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-next must not error");
     assert_eq!(ed.focused_buffer_id(), bid_b, "advances to b");
@@ -217,6 +218,7 @@ fn goto_next_prev_buffer_cycle() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-next must not error");
     assert_eq!(ed.focused_buffer_id(), bid_c, "advances to c");
@@ -229,6 +231,7 @@ fn goto_next_prev_buffer_cycle() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-next must not error");
     assert_eq!(ed.focused_buffer_id(), bid_a, "wraps to a");
@@ -242,6 +245,7 @@ fn goto_next_prev_buffer_cycle() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-prev must not error");
     assert_eq!(ed.focused_buffer_id(), bid_c, "wraps to c");
@@ -254,6 +258,7 @@ fn goto_next_prev_buffer_cycle() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-prev must not error");
     assert_eq!(ed.focused_buffer_id(), bid_b, "back to b");

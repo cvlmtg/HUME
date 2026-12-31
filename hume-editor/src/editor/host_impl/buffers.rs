@@ -15,6 +15,7 @@ use crate::editor::commands::{
     CommandPane, FocusedPane, effective_word_chars, open_pane_as_new_tab, split_pane_onto,
     word_search_input,
 };
+use crate::editor::error::named;
 use crate::editor::jump_list::{JumpRule, with_jump};
 use hume_scripting::host::{
     BufferReads, BufferWrites, FocusedHandle, PaneSplit, ShownHandle, StoredLanguage, TabScope,
@@ -173,6 +174,9 @@ impl<'a> BufferReads for EditorHostImpl<'a> {
 }
 
 impl<'a> BufferWrites for EditorHostImpl<'a> {
+    fn ask_trust(&mut self, buffer: BufferId) {
+        self.state.ask_trust(buffer);
+    }
     // ── Buffer lifecycle ─────────────────────────────────────────────────────
     fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String> {
         // A missing path is openable here as `:e` opens one; see
@@ -184,7 +188,7 @@ impl<'a> BufferWrites for EditorHostImpl<'a> {
             self.state,
             path.clone(),
         )
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+        .map_err(|e| named(&path, e))?;
         Ok(bid)
     }
     fn close_buffer(&mut self, id: BufferId, on_unsaved: OnUnsaved) -> Result<(), String> {

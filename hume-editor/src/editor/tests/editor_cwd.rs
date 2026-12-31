@@ -5,10 +5,6 @@ use std::path::Path;
 
 use super::*;
 
-pub(in crate::editor::tests) fn canonical(dir: &Path) -> AbsolutePath {
-    AbsolutePath::canonicalize(dir).unwrap()
-}
-
 /// An editor whose `state.cwd` is `dir` while the process cwd stays where the
 /// test binary started.
 pub(in crate::editor::tests) fn editor_in(dir: &Path) -> Editor {

@@ -54,6 +54,7 @@ fn one_instance_serves_every_language_of_the_same_name_and_root() {
 (set-language-servers! "typescript" '("tsls"))
 (set-language-servers! "tsx" '("tsls"))"#,
         dirs: hume_platform::dirs::Dirs::none(),
+        trust: crate::editor::trust::FolderTrust::of_everything(),
     };
     let mut rig = LspRig::drained(tmp.path(), spec, answering(1));
 
@@ -370,6 +371,7 @@ fn a_language_change_reopens_the_document_on_the_same_instance() {
 (set-language-servers! "typescript" '("tsls"))
 (set-language-servers! "tsx" '("tsls"))"#,
         dirs: hume_platform::dirs::Dirs::none(),
+        trust: crate::editor::trust::FolderTrust::of_everything(),
     };
     let mut rig = LspRig::drained(tmp.path(), spec, answering(1));
     let sid = rig.sid("tsls");
@@ -410,8 +412,10 @@ fn rust_rig(tmp: &tempfile::TempDir) -> LspRig {
 }
 
 fn restart(rig: &mut LspRig, target: LspServerTarget) {
-    rig.ed
-        .apply_lsp_server_op(PendingLspServerOp::Restart { target });
+    rig.ed.apply_lsp_server_op(PendingLspServerOp::Restart {
+        target,
+        permit: hume_scripting::OutsidePermit::for_test(),
+    });
 }
 
 #[test]
@@ -542,6 +546,7 @@ fn a_user_list_attaches_a_registered_server_the_default_does_not_name() {
 (set-default-language-servers! "jsx" '("tsls"))
 (set-language-servers! "jsx" '("tsls" "eslint"))"#,
         dirs: hume_platform::dirs::Dirs::none(),
+        trust: crate::editor::trust::FolderTrust::of_everything(),
     };
     let rig = LspRig::drained(tmp.path(), spec, answering(2));
 
@@ -579,6 +584,7 @@ fn a_servers_root_comes_from_its_languages_roots() {
 (register-lsp-server! "rust-analyzer" #:command "rust-analyzer")
 (set-language-servers! "rust" '("rust-analyzer"))"#,
         dirs: hume_platform::dirs::Dirs::none(),
+        trust: crate::editor::trust::FolderTrust::of_everything(),
     };
     let mut rig = LspRig::drained(tmp.path(), spec, answering(1));
 

@@ -4,7 +4,6 @@
 //! one, which no procedure treats as an error.
 
 use std::fmt;
-use std::path::PathBuf;
 
 use hume_core::{HostToken, NonEmpty, PopupLayout, TruncateEnd};
 use hume_platform::path::AbsolutePath;
@@ -14,7 +13,6 @@ use crate::host::{
     PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiWrites,
 };
 use crate::procedures::label::spanned_text;
-use crate::procedures::process::program_cwd;
 use crate::procedures::shapes::{END_CHAR, START_CHAR};
 use crate::run_state::RunState;
 use crate::{Callback, Rooted};
@@ -230,9 +228,9 @@ pub(crate) fn picker_source_spawn(
     if cmd.trim().is_empty() {
         return Err("cmd must not be empty".to_owned());
     }
-    let cwd: PathBuf = program_cwd(run.host.read().workspace(), cwd).to_path_buf();
+    let site = run.permit_program("picker-source-spawn!", cwd)?;
     let opts = PickerSourceOpts {
-        cwd,
+        site,
         nul,
         ok_exit_codes,
     };

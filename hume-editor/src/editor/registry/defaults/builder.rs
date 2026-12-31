@@ -4,8 +4,9 @@ use crate::editor::commands::NativeBody;
 use crate::editor::jump_list::JumpRule;
 use crate::editor::registry::{
     CommandRegistry, EditorCmdBody, FocusedCmdFn, MappableCommand, NativeCommand, NativeTyped,
-    PaneCharCmdFn, PaneCmdFn, PaneTextCmdFn, PasteCmdFn, PickedWordFn, SelectionEffect,
-    SelectionRole, TextPrompt, TypedBody, TypedCommand,
+    OutsideBody, OutsidePaneCmdFn, PaneCharCmdFn, PaneCmdFn, PaneTextCmdFn, PasteCmdFn,
+    PickedWordFn, ProgramTextCmdFn, SelectionEffect, SelectionRole, TextPrompt, TypedBody,
+    TypedCommand,
 };
 
 // Builder for EditorCmd registration. Each method sets one field, except the
@@ -193,6 +194,28 @@ pub(super) fn ecmd_pane_text(
     prompt: TextPrompt,
 ) -> EditorCmdBuilder {
     ecmd_builder(name, doc, EditorCmdBody::PaneText(fun, prompt))
+}
+
+/// A command on any pane that changes a file. See
+/// [`crate::editor::registry::OutsideBody::Pane`].
+pub(super) fn ecmd_pane_outside(
+    name: &'static str,
+    doc: &'static str,
+    fun: OutsidePaneCmdFn,
+) -> EditorCmdBuilder {
+    ecmd_builder(name, doc, EditorCmdBody::Outside(OutsideBody::Pane(fun)))
+}
+
+/// A command on any pane that starts a program from the text it reads at
+/// `prompt`. See [`crate::editor::registry::OutsideBody::PaneText`].
+pub(super) fn ecmd_program_text(
+    name: &'static str,
+    doc: &'static str,
+    fun: ProgramTextCmdFn,
+    prompt: TextPrompt,
+) -> EditorCmdBuilder {
+    let body = OutsideBody::PaneText(fun, prompt);
+    ecmd_builder(name, doc, EditorCmdBody::Outside(body))
 }
 
 /// A command that runs on any pane and acts on a word the user picks in

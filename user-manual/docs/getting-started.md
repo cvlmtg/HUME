@@ -12,6 +12,8 @@ hume path/to/file.txt
 
 Or run `hume` with no arguments to open a scratch buffer.
 
+When HUME asks you to run `:trust`, type it if you trust the project the file is in: until you do, no language server and no git command runs for its files. See [Trusted Folders](trusted-folders.md).
+
 ## The first minute
 
 1. **Learn the keys:** type `:tutor` and press `Enter` to open the interactive tutorial. It is your own copy, so edit it freely.

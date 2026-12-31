@@ -337,15 +337,85 @@ pub fn write_private_file(content: &[u8], path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The nearest of `path` and its ancestors where someone other than the
+/// current user and root can put a file or folder of their own, or move the
+/// one that is there. Always `None` on Windows, whose access lists this does
+/// not read.
+pub fn writable_by_others(path: &Path) -> io::Result<Option<std::path::PathBuf>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let me = nix::unistd::geteuid();
+        for dir in path.ancestors() {
+            let meta = fs::metadata(dir)?;
+            if open_to_others(meta.mode(), nix::unistd::Uid::from_raw(meta.uid()), me) {
+                return Ok(Some(dir.to_path_buf()));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(None)
+}
+
+/// Whether a folder with `mode` that `owner` owns takes writes from a user
+/// other than `me` and root: its group or every user may write to it, or its
+/// owner is someone else. A group counts even when the user is its only
+/// listed member: the list leaves out the users who have it as their primary
+/// group.
+#[cfg(unix)]
+fn open_to_others(mode: u32, owner: nix::unistd::Uid, me: nix::unistd::Uid) -> bool {
+    mode & 0o022 != 0 || (owner != me && !owner.is_root())
+}
+
+/// Whether `path` is a folder only the current user and root can put a file
+/// in, whatever is above it. A symlink is none, wherever it leads. On
+/// Windows, whose access lists this does not read, every folder is one.
+pub fn is_own_folder(path: &Path) -> io::Result<bool> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Ok(false);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let owner = nix::unistd::Uid::from_raw(meta.uid());
+        Ok(!open_to_others(meta.mode(), owner, nix::unistd::geteuid()))
+    }
+    #[cfg(not(unix))]
+    Ok(true)
+}
+
+/// `removed`, the outcome of a removal, with a path that was already gone
+/// counted as removed.
+pub fn removed_or_absent(removed: io::Result<()>) -> io::Result<()> {
+    match removed {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        outcome => outcome,
+    }
+}
+
+/// Create the directory `path`, whose parent exists, for the current user
+/// alone (`0700` on Unix). Fails with `AlreadyExists` when something is
+/// there, so a directory this made is new and holds nothing anyone else put
+/// in it.
+pub fn create_private_dir(path: &Path) -> io::Result<()> {
+    private_dir_builder().create(path)
+}
+
 /// Create `path` and every missing parent. On Unix each directory this
 /// creates is owner-only (`0700`); directories that already exist keep their
 /// mode.
 pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
+    private_dir_builder().recursive(true).create(path)
+}
+
+/// A builder of directories for the current user alone (`0700` on Unix).
+fn private_dir_builder() -> fs::DirBuilder {
     let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(path)
+    builder
 }
 
 #[cfg(test)]

@@ -36,6 +36,7 @@ fn buffer_goto_alternate_switches_to_alternate_and_is_involutive() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-alternate must not error");
     assert_eq!(
@@ -54,6 +55,7 @@ fn buffer_goto_alternate_switches_to_alternate_and_is_involutive() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-alternate must not error");
     assert_eq!(
@@ -82,6 +84,7 @@ fn buffer_goto_alternate_pushes_jump_entry() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-alternate must not error");
     assert_ne!(
@@ -99,6 +102,7 @@ fn buffer_goto_alternate_pushes_jump_entry() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("jump-backward must not error");
     assert_eq!(
@@ -176,6 +180,7 @@ fn alternate_follows_focus_order_not_open_order() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-alternate must not error");
     ed.settle();
@@ -197,6 +202,7 @@ fn alternate_follows_focus_order_not_open_order() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-alternate must not error");
     ed.settle();

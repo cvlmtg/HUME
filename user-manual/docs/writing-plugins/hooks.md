@@ -25,6 +25,7 @@ A `buffer` below is a buffer value and a `pane` a pane value (see [Buffer and pa
 | `on-buffer-save` | `(buffer)` | A buffer has been written to its file |
 | `on-buffer-enter` | `(pane)` | The focused buffer changes |
 | `on-focus-gained` | `()` | The terminal regains focus |
+| `on-trust-changed` | `()` | The user trusts a folder with `:trust`, or stops trusting one with `:untrust`. Either covers the folders below it too |
 | `on-mode-changed` | `(old new)`: mode symbols (`'normal`, `'insert`, `'extend`, `'command`, `'search`, `'sift`); compare with `eq?` | The editor mode changes |
 | `on-language-set` | `(buffer lang)`: `lang` is the language name, or `""` when the buffer has none | A buffer's language is detected or changed |
 | `on-diagnostics-changed` | `(buffer)`: pull details with `buffer-diagnostics` | A buffer's LSP diagnostics change |
@@ -75,7 +76,7 @@ Closing the buffer while its save waits drops the save; `:reload-config` lets it
 
 A plugin declared with `#:languages` (see [Limiting a plugin to some languages](packaging.md#limiting-a-plugin-to-some-languages)) hears only about buffers of those languages: none of its hooks fire for any other buffer.
 
-- **Hooks about no buffer** (`on-focus-gained`, `on-mode-changed`, `on-option-changed` and `on-lsp-notification`) fire as usual. In one of them, take the buffer to act on with `(focused-pane #:in-scope #t)`, which is `#f` when the focused buffer is of another language. Plain `(focused-pane)` names whatever buffer the user is on.
+- **Hooks about no buffer** (`on-focus-gained`, `on-trust-changed`, `on-mode-changed`, `on-option-changed` and `on-lsp-notification`) fire as usual. In one of them, take the buffer to act on with `(focused-pane #:in-scope #t)`, which is `#f` when the focused buffer is of another language. Plain `(focused-pane)` names whatever buffer the user is on.
 - **A language in the list:** when a buffer's language changes to one in the list, the plugin gets `on-language-set` and then `on-buffer-open` for it, as for a buffer just opened.
 - **A language outside the list:** when it changes to one outside the list, the plugin gets `on-buffer-close`, as for a buffer just closed.
 

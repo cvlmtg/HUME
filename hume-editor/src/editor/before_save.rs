@@ -14,8 +14,10 @@ use std::time::Duration;
 use hume_core::{BufferId, HostToken, PaneId, PaneRef, Severity};
 use rustc_hash::FxHashSet;
 
+use super::asker::FilePermit;
 use super::buffer::Buffer;
-use super::commands::{WriteError, WriteKind, WriteRefusal, shown_through, write_and_continue};
+use super::buffer::write::WriteError;
+use super::commands::{WriteKind, WriteRefusal, shown_through, write_and_continue};
 use super::error::CommandError;
 use super::event::{BEFORE_BUFFER_SAVE, HeldEvent};
 use super::timer_bridge::TimerPayload;
@@ -74,17 +76,27 @@ pub(super) struct PendingWrite {
     force: bool,
     after: AfterWrite,
     holds: Holds,
+    /// The proof that whoever asked for the write may have the file
+    /// changed, which the commit hands to the write.
+    permit: FilePermit,
 }
 
 impl PendingWrite {
     /// A write `requester` asked for, whose event is still to be raised.
-    fn unraised(requester: PaneId, arg: Option<&str>, force: bool, after: AfterWrite) -> Self {
+    fn unraised(
+        permit: FilePermit,
+        requester: PaneId,
+        arg: Option<&str>,
+        force: bool,
+        after: AfterWrite,
+    ) -> Self {
         Self {
             arg: arg.map(str::to_owned),
             requester,
             force,
             after,
             holds: Holds::NotRaised,
+            permit,
         }
     }
 
@@ -259,10 +271,13 @@ impl PendingWrites {
 
 impl EditorState {
     /// Requests the write of `bid` that a command run in `requester` asked
-    /// for, by parking it for the next drain pass. `Err` for a write
-    /// [`WriteKind`] refuses, and for a buffer whose write is already parked.
+    /// for, by parking it for the next drain pass. `permit` is the proof
+    /// that whoever asked for the command may have a file changed. `Err`
+    /// for a write [`WriteKind`] refuses, and for a buffer whose write is
+    /// already parked.
     pub(in crate::editor) fn park_write(
         &mut self,
+        permit: FilePermit,
         bid: BufferId,
         requester: PaneId,
         arg: Option<&str>,
@@ -276,7 +291,7 @@ impl EditorState {
         if self.pending_writes.contains(bid) {
             return Err(CommandError::transient(SAVE_IN_PROGRESS));
         }
-        let write = PendingWrite::unraised(requester, arg, force, after);
+        let write = PendingWrite::unraised(permit, requester, arg, force, after);
         self.pending_writes.park(bid, write);
         Ok(())
     }
@@ -290,7 +305,12 @@ impl EditorState {
     /// the batch's report, and so is a buffer whose write is already parked;
     /// a buffer with no file is not this command's to write. `force` writes
     /// each member as `:w!` does.
-    pub(in crate::editor) fn park_write_all(&mut self, requester: PaneId, force: bool) {
+    pub(in crate::editor) fn park_write_all(
+        &mut self,
+        permit: &FilePermit,
+        requester: PaneId,
+        force: bool,
+    ) {
         let (mut savable, mut in_progress, mut read_only) = (Vec::new(), Vec::new(), Vec::new());
         for (id, buf) in self.buffers.iter() {
             if !self.has_unsaved_changes(id) {
@@ -307,7 +327,8 @@ impl EditorState {
         }
         let batch = self.pending_writes.open_batch(read_only, in_progress);
         for bid in savable {
-            let write = PendingWrite::unraised(requester, None, force, AfterWrite::Batch(batch));
+            let after = AfterWrite::Batch(batch);
+            let write = PendingWrite::unraised(permit.clone(), requester, None, force, after);
             self.pending_writes.park(bid, write);
         }
     }
@@ -446,7 +467,7 @@ impl Editor {
         self.state.pending_writes.open_holds(bid, &holds, timeout);
         let fired = {
             let (host_scr, mut impl_host) = self.scripting_with_host().expect("checked above");
-            host_scr.fire_held_hook(handlers, args, holds, &mut impl_host)
+            host_scr.fire_held_hook(handlers, args, holds, bid, &mut impl_host)
         };
         self.apply_script_result(fired);
         self.commit_ready_writes();
@@ -487,6 +508,7 @@ impl Editor {
         }
         if let Err(e) = write_and_continue(
             self,
+            &pending.permit,
             bid,
             pending.arg.as_deref(),
             pending.force,

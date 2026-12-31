@@ -68,7 +68,8 @@
         (cond
           [(string? ref-text)
            (git-diff/apply-hunks! buffer (diff-buffer-lines buffer ref-text))]
-          [(and (not ref-text) (not (git-diff/slot-job buffer "diff")))
+          [(and (not ref-text) (not (git-diff/slot-job buffer "diff"))
+                (git-diff/ensure-trust! buffer path))
            (git-diff/entry-set! buffer set-git-diff/entry-ref-path! path)
            (git-diff/spawn-job! buffer "diff" "git"
                                 (list "cat-file" "--filters" "--end-of-options"
@@ -89,9 +90,10 @@
   (git-diff/cancel-job! buffer "diff")
   (git-diff/entry-set! buffer set-git-diff/entry-ref-text! #f))
 
-;;; Drops the cached blob and any fetch in flight, then schedules a refetch.
+;;; Schedules a refetch, first dropping the cached blob and any fetch in flight unless the run is restricted — see docs/architecture.md's "Folder trust".
 (define (git-diff/invalidate-ref! pane default-ref)
-  (git-diff/drop-ref-text! pane)
+  (when (trust-code?)
+    (git-diff/drop-ref-text! pane))
   (git-diff/schedule-refresh! pane default-ref))
 
 ;;; `debounce-by`, keyed per buffer, at 150ms — see docs/pipeline.md.

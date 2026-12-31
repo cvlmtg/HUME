@@ -12,7 +12,7 @@ use hume_platform::path::AbsolutePath;
 use crate::host::{Captures, ShownHandle};
 use crate::procedures::buffers::{content_line_arg, every_line, line_range_bounds, live_text};
 use crate::procedures::fs::{FsError, data_file_names};
-use crate::run_state::{EvalSession, RunState};
+use crate::run_state::{EvalSession, OutsidePermit, RunState};
 use crate::{Effect, GrammarReg, PendingLanguageReg};
 
 /// Queues the identity of language `name`: its file extensions, globs and
@@ -79,6 +79,7 @@ pub(crate) fn configure_language(
 /// open buffers is queued.
 pub(crate) fn register_grammar(
     run: &mut RunState<'_>,
+    permit: &OutsidePermit,
     name: String,
     source: GrammarSource,
 ) -> Result<(), String> {
@@ -86,6 +87,7 @@ pub(crate) fn register_grammar(
         name,
         source,
         origin: run.registration_origin(),
+        permit: permit.clone(),
     };
     if run.session() == EvalSession::Init {
         return run.push_effect(Effect::LanguageReg(PendingLanguageReg::Grammar(reg)));
@@ -104,10 +106,14 @@ pub(crate) fn register_grammar(
 /// load opens the library.
 pub(crate) fn check_grammar(
     run: &mut RunState<'_>,
+    permit: &OutsidePermit,
     name: &str,
     source: GrammarSource,
 ) -> Result<(), String> {
-    run.host.write()?.language().check_grammar(name, &source)
+    run.host
+        .write()?
+        .language()
+        .check_grammar(permit, name, &source)
 }
 
 /// The key of every optional query a grammar registration accepts and the

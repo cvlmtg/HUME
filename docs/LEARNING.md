@@ -75,6 +75,7 @@ text and paste.
 | Plugin Architecture: Loading, Activation, and Isolation | [learning/plugin-architecture.md](learning/plugin-architecture.md) |
 | Plugin Attribution: Who Owns What | [learning/plugin-attribution.md](learning/plugin-attribution.md) |
 | Runaway-Script Protection: The Watchdog Timer | [learning/runaway-script-protection.md](learning/runaway-script-protection.md) |
+| Folder Trust: What May Run for a File You Only Opened | [learning/folder-trust.md](learning/folder-trust.md) |
 | Gates and Halves: Narrowing a Capability with Trait Upcasting | [learning/trait-upcasting.md](learning/trait-upcasting.md) |
 | Registers, the Kill Ring, and Smart-p | [learning/kill-ring-and-smart-p.md](learning/kill-ring-and-smart-p.md) |
 

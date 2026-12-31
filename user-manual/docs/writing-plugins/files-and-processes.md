@@ -76,3 +76,44 @@ Apart from a language server registered with [`register-lsp-server!`](../referen
 A command that fails to start or exits non-zero still calls `callback` instead of raising, so there's one place to handle the outcome.
 
 `spawn-async!` returns a job: `(cancel-async! job)` kills the command and discards its callback. That helps when a newer run supersedes an older one still running, such as a debounced action from a hook that fires on every keystroke. [Async & subprocesses](../reference/plugin-api/files-and-processes.md#async-subprocesses) has the result's keys and the output limits.
+
+## Untrusted folders
+
+A user decides which folders HUME may run code from: see [Trusted Folders](../trusted-folders.md). HUME enforces it for you, in two rules.
+
+**While the file in view is in an untrusted folder**, the code of a command, a hook or a callback can't reach outside the editor:
+
+- no program starts;
+- no file is created, written, renamed or deleted, by a HUME call or a standard one such as `open-output-file`;
+- `call!` and `run-command-as-key!` refuse the commands that save a buffer, and `run-command-as-key!` refuses `pipe`. `repeat-last-action` still repeats an edit, and is refused a pipe it would repeat;
+- `register-lsp-server!`, `set-language-servers!`, `set-default-language-servers!`, `lsp-restart!`, `set-option!`, `configure-statusline!` and `set-cwd!` raise: a server's command, a language's servers, a global option such as `shell` and the working directory decide what a later program is and where it starts. `set-buffer-option!`, `lsp-stop!` and `unregister-lsp-server!` still work;
+- `register-grammar!`, `register-installed-grammar!` and `check-grammar!` raise: loading a grammar runs its library's code;
+- `load` takes only files under HUME's own config, data and runtime folders.
+
+The file in view is the one in the focused pane. A file shown in another pane restricts only the code that runs for it: the same holds when the code runs for another buffer whose file is in an untrusted folder, as a hook does for a file opened without being shown. Work you schedule while restricted, with `after!` for example, stays restricted when it runs, whatever file is in view by then, until the user trusts that folder.
+
+**A program never starts in an untrusted working directory**, whatever is in view. A program runs in HUME's working directory unless you pass `#:cwd`, and that directory is often untrusted: the user's home, or a project just cloned. Run a program that has nothing to do with the project in your plugin's own folder:
+
+```scheme
+(spawn-async! "curl" (list "-fsSL" "-o" dest "--" url) on-done #:cwd (plugin-dir))
+```
+
+Pass every path as an absolute one when you do, since a relative one is taken from the program's directory.
+
+The rule covers `pipe` too when your code runs it with `run-command-as-key!`, and a pipe that `repeat-last-action` repeats for your code: they start in HUME's working directory, so they are refused when it is untrusted. The user's own `|` and `.` are not.
+
+`init.scm` and the top level of a plugin's files are setup code, and so is every command and function they call while they load: the first rule doesn't apply to them, the second does.
+
+HUME logs each refusal itself, as a warning naming your plugin, so catching the error doesn't hide it. To show nothing instead, ask before you try:
+
+```scheme
+(let ([dir (path-parent (buffer-path buffer))])
+  (when (trust-program? dir)
+    (spawn-async! "git" args on-done #:cwd dir)))
+```
+
+`(trust-program? dir)` answers for both rules, as a program started in `dir` would be let or refused. Each rule has its own question too. `(trust-code?)` is the first: it is `#f` while your code can't reach outside the editor, even for a buffer in a trusted folder, as when a hook runs for it while another file is in view. `(trust-folder? path)` is the second.
+
+`trust-ask!` tells the user a buffer's repository is waiting for `:trust`, and the `on-trust-changed` hook runs when they trust or untrust a folder.
+
+A text taken from a file in an untrusted folder is still untrusted when you pass it on. HUME can't follow it, so check it yourself before it becomes an argument of a program, a path you write to, or code.

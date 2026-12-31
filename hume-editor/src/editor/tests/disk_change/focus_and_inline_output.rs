@@ -142,7 +142,7 @@ fn focus_gained_sweeps_every_open_buffer_not_just_the_focused_one() {
 /// pinning against a double-check regression from a direct call surviving
 /// alongside `settle()`'s event-driven diff. A second run would
 /// find the confirm already open (`confirm_permit` holds a second one
-/// back) and fall through to `report_disk_state`'s warn fallback
+/// back) and fall through to `report_behind_message`'s warn fallback
 /// instead: an extra `:messages` entry alongside the confirm.
 #[test]
 fn switching_onto_a_stale_buffer_checks_disk_state_exactly_once() {

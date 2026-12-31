@@ -63,6 +63,7 @@ fn buffer_goto_alternate_on_a_remote_pane_uses_the_global_history_and_toggles_on
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-alternate on B must not error");
     assert!(ran);
@@ -87,6 +88,7 @@ fn buffer_goto_alternate_on_a_remote_pane_uses_the_global_history_and_toggles_on
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-alternate on B must not error");
     assert!(ran);
@@ -115,6 +117,7 @@ fn buffer_goto_alternate_warns_when_no_alternate() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-alternate must not error");
     assert!(!ran, "a refusal with no alternate must report Ok(false)");

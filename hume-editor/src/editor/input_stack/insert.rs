@@ -14,6 +14,7 @@ use hume_core::{BufferId, PaneId};
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
 
+use super::super::asker::Asker;
 use super::super::edit_session::InsertSession;
 use super::super::error::CommandError;
 use super::super::paste_plan::PlannedPaste;
@@ -175,7 +176,7 @@ fn handle_insert(ed: &mut Editor, key: CanonicalKey) {
             .record_binding(name, reg_cmd.meta().repeatable)
             .unzip();
         ed.with_dot_capture(binding, |ed| {
-            dispatch_insert_key(ed, scope, reg_cmd);
+            dispatch_insert_key(ed, scope, reg_cmd, &Asker::user());
         });
         return;
     }

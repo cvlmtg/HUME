@@ -35,6 +35,7 @@ mod ids;
 pub mod json;
 pub(crate) mod keys;
 pub(crate) mod lazy;
+mod outside;
 mod plugin_record;
 mod procedures;
 mod rooted;
@@ -58,7 +59,9 @@ pub use keys::{
     parse_key_stream,
 };
 pub use lazy::PluginStatus;
+pub use outside::Restricted;
 pub use rooted::{Callback, Rooted, ScriptCall};
+pub use run_state::{OutsidePermit, ProgramSite, Standing};
 pub use scheme_host::{
     HeldHandlers, LanguageScript, RuntimeFile, SchemeHost, ScriptClock, runtime_files,
 };
@@ -106,4 +109,5 @@ pub(crate) struct HostBundle<'a> {
     effects: &'a mut Vec<types::QueuedEffect>,
     dirs: &'a dirs::ScriptDirs,
     budget: watchdog::BudgetClock<'a>,
+    outside: &'a outside::Outside,
 }

@@ -211,7 +211,8 @@ fn register_lsp_server(
         settings,
         env,
     };
-    lsp::register_lsp_server(ctx, name, config).map_err(raise)?;
+    let permit = ctx.permit_outside("register-lsp-server!").map_err(raise)?;
+    lsp::register_lsp_server(ctx, &permit, name, config).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
@@ -227,16 +228,19 @@ fn unregister_lsp_server(
 }
 
 /// The one decode behind `set-language-servers!` and
-/// `set-default-language-servers!`: they differ in the tier the list sets.
+/// `set-default-language-servers!`, the native `what`: they differ in the
+/// tier the list sets.
 fn queue_language_servers(
     ctx: &mut ScriptCtx<'_>,
     heap: &Heap,
     arguments: &[Value],
+    what: &str,
     tier: ListTier,
 ) -> Result<Value, Error> {
     let language = decode::string(heap, arguments[0], "language")?.into_owned();
     let entries = decode::lsp::server_list(heap, arguments[1], "entries")?;
-    lsp::set_language_servers(ctx, tier, language, entries).map_err(raise)?;
+    let permit = ctx.permit_outside(what).map_err(raise)?;
+    lsp::set_language_servers(ctx, &permit, tier, language, entries).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
@@ -247,7 +251,13 @@ fn set_language_servers(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    queue_language_servers(ctx, heap, arguments, ListTier::Explicit)
+    queue_language_servers(
+        ctx,
+        heap,
+        arguments,
+        "set-language-servers!",
+        ListTier::Explicit,
+    )
 }
 
 /// `(set-default-language-servers! language entries)`: the default tier of
@@ -257,7 +267,13 @@ fn set_default_language_servers(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    queue_language_servers(ctx, heap, arguments, ListTier::Default)
+    queue_language_servers(
+        ctx,
+        heap,
+        arguments,
+        "set-default-language-servers!",
+        ListTier::Default,
+    )
 }
 
 /// `(lsp-language-servers language)`: see [`lsp::lsp_language_servers`].
@@ -286,7 +302,8 @@ fn lsp_restart(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let target = decode::lsp::server_target(ctx, heap, arguments[0], "target")?;
-    lsp::lsp_restart(ctx, target).map_err(raise)?;
+    let permit = ctx.permit_outside("lsp-restart!").map_err(raise)?;
+    lsp::lsp_restart(ctx, &permit, target).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

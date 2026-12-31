@@ -2,9 +2,11 @@ use std::rc::Rc;
 
 use super::{ReadOnly, ReadOnlySession, SessionHost};
 use crate::attribution::{EntryFile, EntryId, Owner, PluginId};
+use crate::outside::Outside;
+use crate::rooted::Callback;
 use crate::run_state::{EffectMark, EvalSession};
 use crate::testing::null_host::{EmptyLspHost, NullHost};
-use crate::testing::test_support::RunHarness;
+use crate::testing::test_support::{RunHarness, untrusted_folder};
 use crate::types::Effect;
 
 fn error_text(result: Result<impl Sized, impl ToString>) -> String {
@@ -85,8 +87,14 @@ fn a_read_only_frame_outlives_a_deeper_frame_and_ends_at_its_own() {
 #[test]
 fn leaving_frames_keeps_a_session_read_only_from_its_start() {
     let mut host = EmptyLspHost::default();
-    let mut session =
-        SessionHost::read_only(&mut host, EvalSession::Runtime, ReadOnlySession::Rendering);
+    let mut session = SessionHost::new(
+        &mut host,
+        EvalSession::Runtime,
+        Rc::new(Owner::User),
+        None,
+        Outside::default(),
+    )
+    .read_only(ReadOnlySession::Rendering);
     session.leave_frames_above(0);
     assert_eq!(
         session.read_only_reason(),
@@ -110,7 +118,13 @@ fn an_effect_is_refused_inside_a_read_only_frame() {
 #[test]
 fn the_first_refusal_of_a_scope_is_the_one_taken() {
     let mut host = NullHost;
-    let mut session = SessionHost::new(&mut host, EvalSession::Runtime);
+    let mut session = SessionHost::new(
+        &mut host,
+        EvalSession::Runtime,
+        Rc::new(Owner::User),
+        None,
+        Outside::default(),
+    );
     session.enter_paste_handler_call(Rc::new(Owner::User));
     assert!(session.permit_plugin_activation().is_err());
     assert!(session.check_write().is_err());
@@ -210,12 +224,17 @@ fn ask(scope: Scope, mode: Mode, gate: Gate) -> (Outcome, Option<String>) {
         Mode::Init | Mode::PluginLoad => EvalSession::Init,
         Mode::PluginActivation | Mode::Command => EvalSession::Runtime,
     };
+    let host = SessionHost::new(
+        &mut host,
+        session,
+        Rc::new(Owner::User),
+        None,
+        Outside::default(),
+    );
     let mut host = match scope {
-        Scope::Rendering => SessionHost::read_only(&mut host, session, ReadOnlySession::Rendering),
-        Scope::LanguageConfig => {
-            SessionHost::read_only(&mut host, session, ReadOnlySession::LanguageConfig)
-        }
-        Scope::None | Scope::PasteHandler => SessionHost::new(&mut host, session),
+        Scope::Rendering => host.read_only(ReadOnlySession::Rendering),
+        Scope::LanguageConfig => host.read_only(ReadOnlySession::LanguageConfig),
+        Scope::None | Scope::PasteHandler => host,
     };
     if matches!(mode, Mode::PluginLoad | Mode::PluginActivation) {
         let entry = EntryId::new(
@@ -288,4 +307,138 @@ fn each_gate_passes_or_refuses_by_the_scope_and_the_mode() {
             }
         }
     }
+}
+
+// ── a run restricted by an untrusted folder ─────────────────────────────────
+
+fn body() -> EntryId {
+    EntryId::main(PluginId::Core("gate".into()))
+}
+
+#[test]
+fn a_restricted_run_of_a_command_may_not_reach_outside_the_editor() {
+    let mut h = RunHarness::new();
+    let mut ctx = h.restricted_run(EvalSession::Runtime, untrusted_folder());
+    let refusal = ctx.permit_outside("write-file!").unwrap_err();
+    assert!(
+        refusal.contains("write-file!") && refusal.contains(":trust"),
+        "{refusal}"
+    );
+    let folder = untrusted_folder().folder().display().to_string();
+    assert!(refusal.contains(&folder), "{refusal}");
+}
+
+#[test]
+fn a_run_no_folder_restricts_reaches_outside() {
+    let mut h = RunHarness::new();
+    let mut ctx = h.run();
+    ctx.permit_outside("write-file!")
+        .expect("the run reaches outside");
+    drop(ctx);
+    assert_eq!(h.messages, vec![]);
+}
+
+#[test]
+fn startup_code_and_a_plugin_body_reach_outside_in_a_restricted_run() {
+    let mut h = RunHarness::new();
+    let mut ctx = h.restricted_run(EvalSession::Init, untrusted_folder());
+    ctx.permit_outside("write-file!")
+        .expect("the run reaches outside");
+    drop(ctx);
+
+    let mut ctx = h.restricted_run(EvalSession::Runtime, untrusted_folder());
+    ctx.host.push_body(body(), EffectMark::for_test());
+    ctx.permit_outside("write-file!")
+        .expect("the run reaches outside");
+    ctx.host.pop_body();
+    assert!(ctx.permit_outside("write-file!").is_err());
+}
+
+/// The log is HUME's, so a script that catches the error cannot hide it,
+/// and it names a refusal once however often a handler repeats it.
+#[test]
+fn a_refusal_is_logged_once_as_a_warning_naming_who_what_and_where() {
+    let mut h = RunHarness::new();
+    for _ in 0..2 {
+        let mut ctx = h.restricted_run(EvalSession::Runtime, untrusted_folder());
+        let _ = ctx.permit_outside("write-file!");
+    }
+    let [(severity, text)] = h.messages.as_slice() else {
+        panic!("expected one message, found {:?}", h.messages);
+    };
+    assert_eq!(*severity, hume_core::Severity::Warning);
+    assert!(
+        text.starts_with("user: ") && text.contains("write-file!"),
+        "{text}"
+    );
+}
+
+/// A command's code hands its work over restricted. A plugin's body is
+/// setup code, the only code that registers a hook, and hands over none.
+#[test]
+fn work_handed_over_in_a_restricted_run_stays_restricted_and_a_bodys_does_not() {
+    let mut h = RunHarness::new();
+    let mut ctx = h.restricted_run(EvalSession::Runtime, untrusted_folder());
+    let proc = || crate::rooted::Rooted::for_test(crate::ScriptValue::ABSENT);
+    assert_eq!(
+        Callback::capture(&ctx, proc()).restricted_by(),
+        Some(&untrusted_folder())
+    );
+    ctx.host.push_body(body(), EffectMark::for_test());
+    assert_eq!(Callback::capture(&ctx, proc()).restricted_by(), None);
+}
+
+/// The interpreter's own gate refuses and credits as the natives do: it
+/// follows each frame the code running enters and leaves.
+#[test]
+fn the_interpreters_gate_follows_the_code_running() {
+    let mut h = RunHarness::new();
+    let gate = h.outside();
+    let logged = |what: &str| {
+        let mut line = None;
+        if let Some(refused) = gate.refuse(what) {
+            refused.logged(|_, logged| line = Some(logged));
+        }
+        line
+    };
+    let mut ctx = h.restricted_run(EvalSession::Runtime, untrusted_folder());
+    let line = logged("in the command").expect("a command is refused");
+    assert!(line.starts_with("user: in the command: "), "{line}");
+
+    ctx.host.push_body(body(), EffectMark::for_test());
+    assert_eq!(logged("in a body"), None);
+    ctx.host.pop_body();
+    let line = logged("after the body").expect("the command is refused again");
+    assert!(line.starts_with("user: after the body: "), "{line}");
+
+    let called = Rc::new(Owner::Plugin(body()));
+    let depth = ctx.host.enter_call(Rc::clone(&called));
+    let line = logged("in a called command").expect("a called command is refused");
+    assert!(
+        line.starts_with(&format!("{called}: in a called command: ")),
+        "{line}"
+    );
+    ctx.host.leave_frames_above(depth);
+    let line = logged("after the call").expect("the command is refused again");
+    assert!(line.starts_with("user: after the call: "), "{line}");
+}
+
+/// The wording of a refusal, with `<folder>` for the folder it names.
+#[test]
+fn a_refusal_names_what_was_refused_and_the_folder_to_trust() {
+    use crate::outside::Restricted;
+    use hume_platform::path::{AbsolutePath, display_form};
+
+    let folder = AbsolutePath::rooted("/untrusted");
+    let shown = |refusal: String| refusal.replace(&*display_form(&folder), "<folder>");
+    let by = Restricted::By(untrusted_folder());
+    insta::assert_snapshot!(
+        shown(by.refusal("write-file!")),
+        @"write-file!: refused while a file in <folder> is in view: that folder is not trusted (:trust)"
+    );
+    let cwd = Restricted::In(folder.clone());
+    insta::assert_snapshot!(
+        shown(cwd.refusal("run-capture!")),
+        @"run-capture!: refused: no program runs in <folder>, which is not in a trusted folder (:trust)"
+    );
 }

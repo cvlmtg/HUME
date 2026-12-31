@@ -395,6 +395,14 @@ fn open_buffer_opens_the_path_and_answers_its_buffer_value() {
 }
 
 #[test]
+fn ask_trust_names_the_buffer() {
+    let (mut host, mut editor) = host_reading("ab\n");
+    let lib = editor.buffers[1].id;
+    run_on(&mut host, &mut editor, "(trust-ask! (cadr (buffers)))");
+    assert_eq!(editor.calls, [Call::AskTrust { buffer: lib }]);
+}
+
+#[test]
 fn close_buffer_refuses_unsaved_changes_unless_told_to_discard_them() {
     let (mut host, mut editor) = host_reading("ab\n");
     let lib = editor.buffers[1].id;

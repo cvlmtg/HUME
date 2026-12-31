@@ -156,8 +156,8 @@ pub struct LivePickerOpts {
 /// defaults to `'(0)`, and an empty `ok_exit_codes` would count every exit
 /// as a failure.
 pub struct PickerSourceOpts {
-    /// `#:cwd`: working directory for the spawned process.
-    pub cwd: std::path::PathBuf,
+    /// Where the process starts: `#:cwd`, on the editor's search path.
+    pub site: crate::ProgramSite,
     /// `#:nul`: split stdout on NUL bytes instead of newlines.
     pub nul: bool,
     /// `#:ok-exit-codes`: the complete set of exit codes that count as a

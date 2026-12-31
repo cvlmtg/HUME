@@ -1,6 +1,12 @@
 use super::*;
 use hume_core::{FeatureFilter, ListTier, LspFeature};
 use hume_platform::path::AbsolutePath;
+use std::path::Path;
+
+/// Lets every folder be a root.
+fn any_root(_: &AbsolutePath) -> bool {
+    false
+}
 
 fn touch(path: &Path) {
     std::fs::write(path, b"").unwrap();
@@ -15,11 +21,12 @@ fn marker_in_immediate_parent_wins() {
     touch(&file);
 
     let root = resolve_root(
-        &file,
+        &AbsolutePath::rooted(&file),
         &["Cargo.toml".to_string()],
         &AbsolutePath::rooted("/should-not-be-used"),
+        any_root,
     );
-    assert_eq!(root, tmp.path());
+    assert_eq!(*root, *tmp.path());
 }
 
 #[test]
@@ -31,24 +38,31 @@ fn marker_in_grandparent_is_found_by_walking_up() {
     touch(&file);
 
     let root = resolve_root(
-        &file,
+        &AbsolutePath::rooted(&file),
         &["Cargo.toml".to_string()],
         &AbsolutePath::rooted("/cwd"),
+        any_root,
     );
-    assert_eq!(root, tmp.path());
+    assert_eq!(*root, *tmp.path());
 }
 
 #[test]
-fn no_marker_anywhere_falls_back_to_cwd() {
-    let tmp = tempfile::tempdir().unwrap();
-    let file = tmp.path().join("src/main.rs");
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    touch(&file);
-    let cwd = tmp.path().join("elsewhere");
-    std::fs::create_dir_all(&cwd).unwrap();
-
-    let root = resolve_root(&file, &["Cargo.toml".to_string()], &cwd);
+fn no_marker_anywhere_falls_back_to_a_cwd_above_the_file() {
+    let cwd = AbsolutePath::rooted("/work");
+    let file = AbsolutePath::rooted("/work/src/main.rs");
+    let root = resolve_root(&file, &["no-such-marker".to_string()], &cwd, any_root);
     assert_eq!(root, cwd);
+}
+
+#[test]
+fn a_file_outside_the_cwd_with_no_marker_is_rooted_at_its_own_folder() {
+    let root = resolve_root(
+        &AbsolutePath::rooted("/elsewhere/src/main.rs"),
+        &["no-such-marker".to_string()],
+        &AbsolutePath::rooted("/work"),
+        any_root,
+    );
+    assert_eq!(root, AbsolutePath::rooted("/elsewhere/src"));
 }
 
 #[test]
@@ -59,8 +73,44 @@ fn directory_marker_like_dot_git_is_matched() {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     touch(&file);
 
-    let root = resolve_root(&file, &[".git".to_string()], &AbsolutePath::rooted("/cwd"));
-    assert_eq!(root, tmp.path());
+    let root = resolve_root(
+        &AbsolutePath::rooted(&file),
+        &[".git".to_string()],
+        &AbsolutePath::rooted("/cwd"),
+        any_root,
+    );
+    assert_eq!(*root, *tmp.path());
+}
+
+/// A home directory's markers are no project's: the walk stops below it.
+#[test]
+fn a_marker_in_a_folder_that_is_never_a_root_is_passed_over() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = AbsolutePath::rooted(tmp.path());
+    touch(&tmp.path().join("package.json"));
+    let file = tmp.path().join("scratch/app.ts");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    touch(&file);
+
+    let root = resolve_root(
+        &AbsolutePath::rooted(&file),
+        &["package.json".to_string()],
+        &AbsolutePath::rooted("/cwd"),
+        |folder| *folder == home,
+    );
+    assert_eq!(*root, *tmp.path().join("scratch"));
+}
+
+#[test]
+fn a_cwd_that_is_never_a_root_leaves_a_file_below_it_rooted_at_its_own_folder() {
+    let cwd = AbsolutePath::rooted("/work");
+    let root = resolve_root(
+        &AbsolutePath::rooted("/work/scratch/app.ts"),
+        &["no-such-marker".to_string()],
+        &cwd,
+        |folder| *folder == cwd,
+    );
+    assert_eq!(root, AbsolutePath::rooted("/work/scratch"));
 }
 
 fn name(s: &str) -> ServerName {
@@ -423,16 +473,34 @@ fn a_root_cache_walks_once_per_directory_and_markers() {
     let markers = vec!["package.json".to_string()];
 
     let mut cache = RootCache::default();
-    assert_eq!(cache.root_for(&markers, &file, tmp.path()), project);
+    assert_eq!(
+        cache.root_for(
+            &markers,
+            &AbsolutePath::rooted(&file),
+            &AbsolutePath::rooted(tmp.path()),
+            any_root,
+        ),
+        AbsolutePath::rooted(&project)
+    );
     std::fs::remove_file(project.join("package.json")).unwrap();
     assert_eq!(
-        cache.root_for(&markers, &file, tmp.path()),
-        project,
+        cache.root_for(
+            &markers,
+            &AbsolutePath::rooted(&file),
+            &AbsolutePath::rooted(tmp.path()),
+            any_root,
+        ),
+        AbsolutePath::rooted(&project),
         "the same directory and markers reuse the first walk"
     );
     assert_eq!(
-        RootCache::default().root_for(&markers, &file, tmp.path()),
-        tmp.path(),
+        RootCache::default().root_for(
+            &markers,
+            &AbsolutePath::rooted(&file),
+            &AbsolutePath::rooted(tmp.path()),
+            any_root,
+        ),
+        AbsolutePath::rooted(tmp.path()),
         "a fresh cache walks again"
     );
 }
@@ -444,7 +512,12 @@ fn a_language_without_roots_resolves_to_the_cwd() {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     touch(&file);
     assert_eq!(
-        RootCache::default().root_for(&[], &file, tmp.path()),
-        tmp.path()
+        RootCache::default().root_for(
+            &[],
+            &AbsolutePath::rooted(&file),
+            &AbsolutePath::rooted(tmp.path()),
+            any_root,
+        ),
+        AbsolutePath::rooted(tmp.path())
     );
 }

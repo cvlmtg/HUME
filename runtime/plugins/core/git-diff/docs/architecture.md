@@ -17,6 +17,7 @@ call, versus virtual lines, word spans and a line tint.
 | `lib/state.scm` | Per-buffer state (see below) |
 | `lib/diff.scm` | Ref-content fetch, the native line-diff call, and the reconcile step that paints both renderings, debounced per buffer (see `docs/pipeline.md`) |
 | `lib/branch.scm` | Current-branch fetch, debounced per buffer, pushed to the statusline (see `docs/pipeline.md`) |
+| `lib/trust.scm` | Whether `git` may run for a file, and what changes when the answer does (see [Folder trust](#folder-trust)) |
 | `lib/render.scm` | Pure `hunks → decoration records` functions, one per rendering, and the word spans that feed the inline records. The inline renderers take their decoration source as a parameter, so `plugin.scm`'s `git-diff/render-diff` script function can draw another plugin's hunks (see `docs/rendering.md`) |
 
 ## State (`state.scm`)
@@ -48,7 +49,7 @@ call and one `*-painted` field.
 | Value | Meaning |
 |---|---|
 | a string | The cached `git cat-file` blob; a refresh is a local diff, no process |
-| `#f` | Not yet fetched, or dropped by `drop-ref-text!` (a buffer enter, focus gained, an explicit-ref toggle, a path change); the next refresh fetches |
+| `#f` | Not yet fetched, or dropped by `drop-ref-text!` (a buffer enter, focus gained, an explicit-ref toggle, a path change, a folder that stopped being trusted); the next refresh fetches where git may run |
 | `'unavailable` | The last fetch failed: a sticky negative cache, so a doomed fetch is not retried on every debounce fire |
 
 ### Tracking a buffer
@@ -76,6 +77,38 @@ is dropped. `cancel-job!` cancels a slot's job without firing its callback.
 
 `diff.scm` and `branch.scm` both go through these two, differing only in the key.
 `remove-buffer!` cancels every job in `jobs` before it drops the entry.
+
+## Folder trust
+
+`git` runs programs a repository's own configuration names (checkout filters, a file
+system monitor), so opening a file must not start it in a folder the user has not trusted.
+HUME refuses the program there itself and logs the refusal; the plugin asks first so that a
+file in an untrusted folder shows no diff instead of a refusal on every refresh.
+`lib/trust.scm`'s `git-allowed?` asks `(trust-folder? …)` about the file's directory,
+which also answers for the repository around it, and every `git` call waits for it:
+
+- the diff fetch and the branch fetch go through `ensure-trust!`, which also calls
+  `trust-ask!`, so the user is told where git would have run and nowhere else. The
+  `on-buffer-open` hook calls it too, without the debounce, so the warning comes with the
+  file;
+- ref completion answers `'()`;
+- a toggle turns its rendering on, and warns that nothing shows until `:trust`.
+
+A trusted folder is not enough. While a file in an untrusted folder is in view HUME
+refuses every program, one for a trusted buffer too, and a hook runs for such a buffer
+then: `on-focus-gained` refetches every pane, a save of all buffers reaches each one.
+`git-runs?` asks `(trust-program? …)`, which answers for the folder and for the code
+running as a program start would, and the plugin tries nothing while it is `#f`:
+
+- `ensure-trust!` answers `#f`, without `trust-ask!`, so neither fetch starts and
+  `ref-text` stays as it is;
+- `invalidate-ref!` keeps the cached blob, so the signs stay and an edit still diffs
+  against it. The next unrestricted refresh, at the buffer's next enter, refetches;
+- ref completion answers `'()`.
+
+`on-trust-changed` runs `apply-trust!` on every tracked buffer. It schedules a refresh
+where git may run, and elsewhere cancels both jobs and clears the signs, the inline diff and
+the branch text.
 
 ## Ref handling
 

@@ -22,6 +22,7 @@ use hume_treesitter::registry::LanguageRegistry;
 
 use self::keymap::{Keymap, LocalKeymaps};
 
+mod asker;
 mod async_job;
 mod async_source;
 mod before_save;
@@ -88,6 +89,8 @@ mod timer_bridge;
 mod timers;
 mod tracked_positions;
 mod triggers;
+mod trust;
+mod tutor;
 mod visual_move;
 
 // Re-export module-level helpers so sibling submodules can call `super::foo()`.
@@ -406,6 +409,8 @@ pub(crate) struct EditorState {
     /// The working directory HUME started in, which `session-root`
     /// defaults to on every reset of the settings.
     pub(in crate::editor) startup_dir: AbsolutePath,
+    /// Which folders language servers and git may run code from.
+    pub(in crate::editor) trust: trust::FolderTrust,
     /// Every overlay view shared between the per-frame write side and the
     /// engine's render side: minibuf completion, popup (cursor and docked),
     /// menu, completion menu, drawer, picker.
@@ -499,6 +504,7 @@ impl EditorState {
             last_observed_mode: Mode::Normal,
             mouse_drag: None,
             startup_dir: cwd.clone(),
+            trust: trust::FolderTrust::default(),
             cwd,
             views: hume_ui::OverlayViews::default(),
             tabline_view: hume_engine::lock::SharedSlot::default(),

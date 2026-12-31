@@ -4,6 +4,7 @@
 
 use hume_engine::pipeline::EngineView;
 
+use super::super::asker::Asker;
 use super::super::dispatch::CmdCtx;
 use super::super::error::CommandError;
 use super::super::input_stack::{open_shell_prompt, read_command_char, read_command_word};
@@ -12,8 +13,7 @@ use super::super::replay::{Answer, InputOpener, InputScope, PendingAnswer, Repla
 use super::super::{Editor, EditorState};
 use super::search::{open_search_prompt, open_sift_prompt};
 use super::{
-    BoundCommand, FocusedPane, Missing, MissingOperand, PendingDispatch, PendingWord,
-    report_arg_error,
+    BoundCommand, FocusedPane, Missing, MissingOperand, PendingDispatch, PendingWord, Unbound,
 };
 use hume_core::{CommandArg, PaneRef};
 use hume_rope::cluster::ClusterRange;
@@ -48,7 +48,7 @@ impl NoRead {
 }
 
 /// Read `missing` from the user, then run its command on `pane` as
-/// dispatched with `ctx`. Starting the read commits the open paste session
+/// dispatched with `ctx` for `asker`. Starting the read commits the open paste session
 /// as the command's keypress would, even if the read is then cancelled.
 /// Returns `false` when the read was refused, which is reported.
 pub(in crate::editor) fn collect_operand(
@@ -57,6 +57,7 @@ pub(in crate::editor) fn collect_operand(
     missing: Missing,
     pane: PaneRef,
     ctx: CmdCtx,
+    asker: Asker,
 ) -> bool {
     let Missing {
         cmd,
@@ -68,7 +69,12 @@ pub(in crate::editor) fn collect_operand(
         state.commit_paste_session();
     }
     let name = cmd.name().clone();
-    let pending = PendingDispatch { cmd, pane, ctx };
+    let pending = PendingDispatch {
+        cmd,
+        pane,
+        ctx,
+        asker,
+    };
     let opened = match operand {
         MissingOperand::Char => {
             read_command_char(state, view, pending, opener).map_err(NoRead::from)
@@ -160,7 +166,7 @@ pub(in crate::editor) fn run_picked(
     word: ClusterRange,
 ) -> bool {
     let name = pending.name().clone();
-    let bound = BoundCommand::word(&ed.state, &ed.view, pending, word);
+    let bound = BoundCommand::word(&ed.state, &ed.view, pending, word).map_err(Unbound::from);
     run_supplied(ed, &name, bound)
 }
 
@@ -173,23 +179,29 @@ pub(in crate::editor) fn run_collected(
     pending: PendingDispatch,
     arg: CommandArg,
 ) -> bool {
-    let PendingDispatch { cmd, pane, ctx } = pending;
+    let PendingDispatch {
+        cmd,
+        pane,
+        ctx,
+        asker,
+    } = pending;
     let name = cmd.name().clone();
-    let bound = BoundCommand::resolve(&ed.state, &ed.view, cmd, pane, Some(arg));
-    run_supplied(ed, &name, bound.map(|bound| (bound, ctx)))
+    let bound = BoundCommand::resolve(&ed.state, &ed.view, cmd, pane, Some(arg), &asker);
+    run_supplied(ed, &name, bound.map(|bound| (bound, ctx, asker)))
 }
 
-/// Run command `name`, bound with the operand the user supplied and the
-/// context it was dispatched with, or report why it did not bind.
+/// Run command `name`, bound with the operand the user supplied, the
+/// context it was dispatched with and who asked for it, or report why it
+/// did not bind.
 fn run_supplied(
     ed: &mut Editor,
     name: &str,
-    bound: Result<(BoundCommand, CmdCtx), impl std::fmt::Display>,
+    bound: Result<(BoundCommand, CmdCtx, Asker), Unbound>,
 ) -> bool {
     match bound {
-        Ok((bound, ctx)) => ed.run_command(bound, ctx),
-        Err(e) => {
-            report_arg_error(&mut ed.state, name, &e);
+        Ok((bound, ctx, asker)) => ed.run_command(bound, ctx, &asker),
+        Err(why) => {
+            why.report(&mut ed.state, name);
             false
         }
     }

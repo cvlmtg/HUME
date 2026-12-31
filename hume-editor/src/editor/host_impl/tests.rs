@@ -44,6 +44,7 @@ fn attach_grammar_errs_for_bad_path() {
                 ),
             },
             origin: hume_core::ConfigOrigin::User,
+            permit: hume_scripting::OutsidePermit::for_test(),
         })
         .unwrap_err();
     assert!(

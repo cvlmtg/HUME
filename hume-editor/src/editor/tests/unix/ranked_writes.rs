@@ -220,6 +220,7 @@ fn registration(by: ConfigOrigin, name: &str, command: String) -> PendingLspServ
             env: Vec::new(),
         },
         origin: by,
+        permit: hume_scripting::OutsidePermit::for_test(),
     }
 }
 
@@ -272,6 +273,7 @@ fn write_server_list(ed: &mut Editor, by: ConfigOrigin, label: u8) {
             tier: ListTier::Explicit,
             origin: by,
             entries: Some(vec![entry]),
+            permit: hume_scripting::OutsidePermit::for_test(),
         },
     )]);
 }

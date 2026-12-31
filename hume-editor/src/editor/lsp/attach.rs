@@ -1,6 +1,7 @@
 //! The one place a buffer's server attachments change. A buffer's
 //! attachments are a function of its language, its path, the registry, the
-//! language's server lists and the instances a stop ended:
+//! language's server lists, the instances a stop ended and whether the user
+//! trusts its folder:
 //! [`EditorState::lsp_reconcile_buffer`]
 //! recomputes them from those inputs, and is called whenever one of them
 //! changes. A server instance lives while some buffer is attached to it:
@@ -14,6 +15,7 @@ use rustc_hash::FxHashSet;
 use hume_core::{BufferId, FeatureFilter, ListTier, LspFeature, ServerName, Severity};
 use hume_engine::pipeline::EngineView;
 use hume_lsp::backend::ServerId;
+use hume_platform::path::AbsolutePath;
 use hume_scripting::{LspServerTarget, PendingLspServerOp};
 
 use super::LspState;
@@ -22,6 +24,7 @@ use super::document::{Attachment, OpenedAs};
 use super::registry::{RegistryWrite, RootCache};
 use crate::editor::buffer::{EditorView, ViewLabel};
 use crate::editor::event::EditorEvent;
+use crate::editor::trust::TrustedRoot;
 use crate::editor::{Editor, EditorState};
 
 /// Whether a detach fires `OnLspDetach`/`OnDiagnosticsChanged`. A buffer
@@ -69,11 +72,20 @@ impl ServerOp {
     }
 }
 
+/// What a buffer's language plans for it.
+struct Planned {
+    /// The servers, stopped ones included, in order.
+    servers: Vec<(ServerName, FeatureFilter)>,
+    root: AbsolutePath,
+    /// What the servers are told the buffer is.
+    opened: OpenedAs,
+}
+
 /// One server a buffer should be attached to, before its instance is
 /// looked up or spawned.
 struct Wanted {
     name: ServerName,
-    root: PathBuf,
+    root: TrustedRoot,
     filter: FeatureFilter,
 }
 
@@ -169,10 +181,14 @@ impl EditorState {
                 .collect(),
             LspServerTarget::Buffer(bid) => self
                 .lsp_planned(*bid, &mut RootCache::default())
-                .map(|(planned, _)| planned)
-                .unwrap_or_default()
                 .into_iter()
-                .map(|w| (w.name, w.root))
+                .flat_map(|planned| {
+                    let root = planned.root.to_path_buf();
+                    planned
+                        .servers
+                        .into_iter()
+                        .map(move |(name, _)| (name, root.clone()))
+                })
                 .filter(|key| self.lsp.stopped.contains_key(key))
                 .collect(),
         };
@@ -231,15 +247,32 @@ impl EditorState {
         if self.lsp.reconcile == ReconcilePhase::Suspended {
             return;
         }
-        let Some((mut wanted, opened)) = self.lsp_planned(bid, &mut pass.roots) else {
+        let Some(planned) = self.lsp_planned(bid, &mut pass.roots) else {
             self.lsp_detach_all(view, bid, Announce::Hooks, &mut pass.retired);
             return;
         };
-        wanted.retain(|w| {
+        let opened = planned.opened;
+        let mut servers = planned.servers;
+        servers.retain(|(name, _)| {
             !self
                 .lsp
                 .stopped
-                .contains_key(&(w.name.clone(), w.root.clone()))
+                .contains_key(&(name.clone(), planned.root.to_path_buf()))
+        });
+        let trusted = if servers.is_empty() {
+            None
+        } else {
+            self.trusted_root(bid, &planned.root)
+        };
+        let wanted: Vec<Wanted> = trusted.map_or_else(Vec::new, |root| {
+            servers
+                .into_iter()
+                .map(|(name, filter)| Wanted {
+                    name,
+                    root: root.clone(),
+                    filter,
+                })
+                .collect()
         });
         if self
             .buffer_positions
@@ -255,7 +288,7 @@ impl EditorState {
             let still_wanted = self.lsp.instances.get(sid).is_some_and(|inst| {
                 wanted
                     .iter()
-                    .any(|w| w.name == inst.name && w.root == inst.client.root())
+                    .any(|w| w.name == inst.name && w.root.path() == inst.client.root())
             });
             if !still_wanted {
                 self.lsp_detach(view, bid, sid, Announce::Hooks);
@@ -284,10 +317,17 @@ impl EditorState {
         self.buffer_positions.lsp.reorder(bid, &order);
     }
 
-    /// What `bid`'s language plans for it, stopped servers included, and what
-    /// its servers are told it is; `None` for a buffer with no language or no path that converts to
-    /// a URI, which attaches to nothing.
-    fn lsp_planned(&self, bid: BufferId, roots: &mut RootCache) -> Option<(Vec<Wanted>, OpenedAs)> {
+    /// The workspace root `bid`'s servers start at, `None` when its language
+    /// plans none.
+    pub(in crate::editor) fn lsp_root_of(&self, bid: BufferId) -> Option<AbsolutePath> {
+        self.lsp_planned(bid, &mut RootCache::default())
+            .filter(|planned| !planned.servers.is_empty())
+            .map(|planned| planned.root)
+    }
+
+    /// What `bid`'s language plans for it; `None` for a buffer with no
+    /// language or no path that converts to a URI, which attaches to nothing.
+    fn lsp_planned(&self, bid: BufferId, roots: &mut RootCache) -> Option<Planned> {
         let buf = self.buffers.try_get(bid)?;
         let path = buf.path()?;
         let lang = buf.language?;
@@ -297,19 +337,25 @@ impl EditorState {
             language_id: self.config.languages.lsp_language_id_of(lang).to_owned(),
             uri: uri.as_str().to_owned(),
         };
-        let root = roots.root_for(self.config.languages.roots_of(lang), path, &self.cwd);
-        let wanted = self
+        let home = self.home();
+        let root = roots.root_for(
+            self.config.languages.roots_of(lang),
+            path,
+            &self.cwd,
+            |dir| home.takes_no_answer(dir),
+        );
+        let servers = self
             .lsp
             .registry
             .plan(language)
             .into_iter()
-            .map(|p| Wanted {
-                name: p.name.clone(),
-                root: root.clone(),
-                filter: p.filter,
-            })
+            .map(|p| (p.name.clone(), p.filter))
             .collect();
-        Some((wanted, opened))
+        Some(Planned {
+            servers,
+            root,
+            opened,
+        })
     }
 
     /// The instance serving `wanted`, spawning it if none does. `None` when
@@ -326,10 +372,10 @@ impl EditorState {
             backend,
             ..
         } = &mut self.lsp;
-        if let Some(sid) = instances.find(&wanted.name, &wanted.root) {
+        if let Some(sid) = instances.find(&wanted.name, wanted.root.path()) {
             return Some(sid);
         }
-        let key = (wanted.name.clone(), wanted.root.clone());
+        let key = (wanted.name.clone(), wanted.root.path().to_path_buf());
         if failed.contains(&key) {
             return None;
         }
@@ -339,7 +385,7 @@ impl EditorState {
                 backend.as_mut(),
                 &wanted.name,
                 config,
-                wanted.root.clone(),
+                &wanted.root,
                 self.dirs.search_path.as_deref(),
                 self.clock.now(),
             )
@@ -582,6 +628,7 @@ impl Editor {
                 tier,
                 origin,
                 entries,
+                ..
             } => {
                 let sets = entries.is_some();
                 let op = match tier {
@@ -601,7 +648,7 @@ impl Editor {
             PendingLspServerOp::Stop { target } => {
                 self.stop_servers(&target, ServerOp::Stop);
             }
-            PendingLspServerOp::Restart { target } => {
+            PendingLspServerOp::Restart { target, .. } => {
                 self.stop_servers(&target, ServerOp::Restart);
             }
             PendingLspServerOp::ShowStatus { pane } => {

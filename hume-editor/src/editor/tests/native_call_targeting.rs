@@ -10,7 +10,16 @@ use super::*;
 use hume_core::PaneRef;
 use hume_engine::pipeline::Direction;
 use hume_scripting::host::CommandDispatch;
+use hume_scripting::host::CommandRefused;
 use hume_scripting::host::NativeCall;
+
+/// The message of a refusal that is no refusal to reach outside the editor.
+fn message(refused: CommandRefused) -> String {
+    match refused {
+        CommandRefused::Other(message) => message,
+        CommandRefused::Outside(refusal) => panic!("refused outside the editor: {refusal}"),
+    }
+}
 
 /// Open a second buffer B (`b`'s content) and split A's pane so B is shown
 /// in a non-focused pane. Returns `(pid_a, bid_a, pid_b, bid_b)`; focus
@@ -42,6 +51,7 @@ fn pane_category_remote_call_edits_target_pane_leaves_focus_untouched() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("delete on a split-shown pane must not error");
     assert!(ran, "delete must report it ran");
@@ -82,7 +92,9 @@ fn focused_pane_category_errors_on_a_non_focused_pane() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
+        .map_err(message)
         .expect_err("insert-at-selection-start on a non-focused pane must error");
     assert!(err.contains("focused pane"), "unexpected error: {err}");
 
@@ -137,7 +149,13 @@ fn focus_commands_refuse_a_non_focused_pane() {
     let tabs_before = ed.state.tabs.len();
     for name in focus_only() {
         let err = live_host!(ed)
-            .run_command_sync(name, PaneRef::new(bid_b, pid_b), NativeCall::default())
+            .run_command_sync(
+                name,
+                PaneRef::new(bid_b, pid_b),
+                NativeCall::default(),
+                hume_scripting::Standing::for_test(None),
+            )
+            .map_err(message)
             .expect_err("a non-focused pane must be refused");
         assert!(
             err.contains("focused pane"),
@@ -167,6 +185,7 @@ fn clear_search_acts_on_its_panes_buffer_even_when_remote() {
             "clear-search",
             PaneRef::new(bid_b, pid_b),
             NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
         )
         .expect("clear-search through a live remote pane must not error");
     assert!(ran);
@@ -189,7 +208,12 @@ fn tab_new_opens_a_tab_on_the_focused_buffer() {
 
     let pane = focused_pane(&ed);
     let ran = live_host!(ed)
-        .run_command_sync("tab-new", pane, NativeCall::default())
+        .run_command_sync(
+            "tab-new",
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("tab-new on the focused pane must not error");
     assert!(ran);
 
@@ -202,7 +226,12 @@ fn toggle_extend_runs_on_the_focused_pane() {
     let mut ed = editor_from("-[a]>bc\n");
     let pane = focused_pane(&ed);
     let ran = live_host!(ed)
-        .run_command_sync("toggle-extend", pane, NativeCall::default())
+        .run_command_sync(
+            "toggle-extend",
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("toggle-extend on the focused pane must not error");
     assert!(ran);
     assert_eq!(ed.state.mode(), Mode::Extend);
@@ -230,9 +259,10 @@ fn closed_buffer_errors_for_every_command() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         );
         let err = match result {
-            Err(e) => e,
+            Err(refused) => message(refused),
             Ok(_) => panic!("'{name}' on a closed buffer must error"),
         };
         assert!(
@@ -265,6 +295,7 @@ fn remote_call_leaves_focused_panes_dot_repeat_recipe_untouched() {
             "move-down",
             PaneRef::new(bid_b, pid_b),
             NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
         )
         .expect("move-down on B must not error");
 
@@ -301,6 +332,7 @@ fn remote_call_jump_list_follows_the_target_pane() {
             "goto-buffer-end",
             PaneRef::new(bid_b, pid_b),
             NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
         )
         .expect("goto-buffer-end on B must not error");
 
@@ -334,6 +366,7 @@ fn mock_host_records_a_non_focused_pane_unchanged() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("MockHost must accept any pane: it has no pane model to resolve against");
     assert!(ran);
@@ -375,6 +408,7 @@ fn remote_edit_is_refused_while_another_pane_has_an_open_insert_session() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("a refused command is still a successful dispatch, not an error");
     assert!(
@@ -424,6 +458,7 @@ fn remote_undo_is_refused_while_another_pane_has_an_open_insert_session() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("a refused command is still a successful dispatch, not an error");
     assert!(
@@ -466,6 +501,7 @@ fn try_ensure_errors_instead_of_panicking_once_the_pane_s_slot_is_reused() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("pane-close must succeed");
     assert_ne!(
@@ -557,6 +593,7 @@ fn a_refused_delete_writes_nothing_and_its_register_ends_with_it() {
                 register: Some('3'),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("a refused command is still a successful dispatch");
 
@@ -570,6 +607,7 @@ fn a_refused_delete_writes_nothing_and_its_register_ends_with_it() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("a yank dispatches");
     assert!(ran, "setup: the yank must run");

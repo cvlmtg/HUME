@@ -1797,6 +1797,8 @@ pub(crate) struct TestHost {
     pub(crate) input: Rc<InputLog>,
     pub(crate) output: Rc<StreamLog>,
     pub(crate) error: Rc<StreamLog>,
+    /// Why the host refuses every change to the files, when it does.
+    pub(crate) file_changes: Rc<RefCell<Option<String>>>,
 }
 
 impl Host for TestHost {
@@ -1828,6 +1830,10 @@ impl Host for TestHost {
         [("HOME", "/home/test"), ("EDITOR", "hume")]
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
             .to_vec()
+    }
+
+    fn permit_file_change(&self) -> Result<(), String> {
+        self.file_changes.borrow().clone().map_or(Ok(()), Err)
     }
 }
 

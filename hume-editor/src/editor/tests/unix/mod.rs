@@ -133,6 +133,47 @@ const STDLIB_PLUGIN: &str = include_str!(concat!(
     "/../runtime/plugins/core/stdlib/plugin.scm"
 ));
 
+/// Every core plugin, in an order that loads `stdlib` before the plugins
+/// that call it.
+const CORE_PLUGINS: &[&str] = &[
+    "stdlib",
+    "lsp",
+    "lsp-install",
+    "plum",
+    "help",
+    "git-diff",
+    "markdown",
+    "colorizer",
+    "undotree",
+    "buffer-words",
+    "classic-paste",
+    "pickers",
+    "vim-keybind",
+];
+
+/// The `init.scm` lines that load every core plugin HUME ships.
+fn core_plugins_init() -> String {
+    let mut shipped: Vec<String> = std::fs::read_dir(repo_runtime_dir().join("plugins/core"))
+        .expect("the core plugins are readable")
+        .map(|entry| entry.expect("a core plugin entry is readable").path())
+        .filter(|path| path.is_dir())
+        .map(|path| {
+            path.file_name()
+                .expect("a plugin dir has a name")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    shipped.sort();
+    let mut listed = CORE_PLUGINS.to_vec();
+    listed.sort_unstable();
+    assert_eq!(listed, shipped, "CORE_PLUGINS names every core plugin");
+    CORE_PLUGINS
+        .iter()
+        .map(|name| format!("(load-plugin! \"core:{name}\")\n"))
+        .collect()
+}
+
 /// Stage a real shipped core plugin's source into `dirs`' isolated
 /// `<runtime>/plugins/core/<name>/plugin.scm`, so `load-plugin!` resolves it
 /// as a core plugin during the test.
@@ -745,6 +786,56 @@ impl Sandbox {
     }
 }
 
+/// A folder holding a `git` that notes each call's subcommand before it
+/// runs the real one.
+struct RecordedGit {
+    bin: tempfile::TempDir,
+    calls: PathBuf,
+    process_path: String,
+}
+
+impl RecordedGit {
+    fn new() -> Self {
+        let bin = tempfile::tempdir().unwrap();
+        let calls = bin.path().join("calls");
+        let process_path = std::env::var("PATH").unwrap();
+        hume_platform::path::test_support::write_script(
+            bin.path(),
+            "git",
+            &format!(
+                "echo \"$1\" >> '{}'\nPATH='{process_path}' exec git \"$@\"\n",
+                calls.display()
+            ),
+            0o755,
+        );
+        Self {
+            bin,
+            calls,
+            process_path,
+        }
+    }
+
+    /// The folder the recording `git` is in, for a test that puts another
+    /// program beside it.
+    fn bin(&self) -> &Path {
+        self.bin.path()
+    }
+
+    /// A search path that finds the recording `git` before the real one.
+    fn search_path(&self) -> std::ffi::OsString {
+        format!("{}:{}", self.bin.path().display(), self.process_path).into()
+    }
+
+    /// The `git` subcommands run so far.
+    fn calls(&self) -> Vec<String> {
+        std::fs::read_to_string(&self.calls)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
 /// Create a user plugin at `plugins/user/tp/plugin.scm`, write `init.scm`,
 /// evaluate it and apply its effects, as startup does, and wire the host
 /// into an editor over `text`. The caller keeps the `TempDir` alive.
@@ -838,6 +929,7 @@ mod editor_cwd;
 mod file_io;
 mod git_branch_element;
 mod git_diff_plugin;
+mod git_trust;
 mod help_plugin;
 mod injections_editor;
 mod language_config;
@@ -852,6 +944,7 @@ mod plugins;
 mod plum_grammars;
 mod ranked_writes;
 mod reload_config;
+mod restricted;
 mod scope_styles;
 mod scripting_effects;
 mod scripting_grammar;

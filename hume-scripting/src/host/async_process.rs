@@ -2,7 +2,6 @@
 //! (`spawn-async!`) and program scans (`path-programs`), both stopped with
 //! `cancel-async!`.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use hume_platform::process::decode_lossy;
@@ -66,7 +65,7 @@ impl JobHandle {
 /// extensions callback)` and `(cancel-async! job)`, which share one kind of
 /// handle.
 pub trait AsyncProcessHost {
-    /// Spawns `cmd` with `args` (direct argv, no shell) in `cwd`, capturing its whole stdout/stderr to
+    /// Spawns `cmd` with `args` (direct argv, no shell) at `site`, capturing its whole stdout/stderr to
     /// completion. Always returns a job, even if the spawn itself fails;
     /// `callback` still fires exactly once either way, unless cancelled, with
     /// [`async_callback_args`]: `'exit` is `#f` for a signal-killed
@@ -79,9 +78,14 @@ pub trait AsyncProcessHost {
         &mut self,
         cmd: &str,
         args: Vec<String>,
-        cwd: PathBuf,
+        site: crate::ProgramSite,
         callback: crate::Callback,
     ) -> JobHandle;
+
+    /// A job for a program that was refused before it could start.
+    /// `callback` fires once, unless cancelled, as it does for a program
+    /// that failed to start, with `refusal` as its error output.
+    fn refused_async(&mut self, refusal: String, callback: crate::Callback) -> JobHandle;
 
     /// Lists the programs on the editor's search path whose names start
     /// with `prefix`, on a background thread, and returns the scan.

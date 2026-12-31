@@ -3,7 +3,7 @@
 //! attachment and stops it when its last attachment detaches.
 
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -17,6 +17,7 @@ use hume_scripting::ServerRef;
 
 use super::progress::ProgressTask;
 use super::registry::Registry;
+use crate::editor::trust::TrustedRoot;
 use hume_core::{LspServerConfig, ServerName};
 
 /// One running server process: its protocol client (which holds the
@@ -73,16 +74,16 @@ impl Instances {
         backend: &mut dyn LspBackend,
         name: &ServerName,
         config: &Arc<LspServerConfig>,
-        root: PathBuf,
+        root: &TrustedRoot,
         search_path: Option<&OsStr>,
         now: Instant,
     ) -> std::io::Result<ServerId> {
         let launch = Launch {
-            cwd: &root,
+            cwd: root.path(),
             search_path,
         };
-        let sid = backend.start(&config.command, &config.args, launch, &config.env)?;
-        let mut client = LspClient::new(sid, root, Arc::clone(config));
+        let sid = backend.start_server(&config.command, &config.args, launch, &config.env)?;
+        let mut client = LspClient::new(sid, root.path().to_path_buf(), Arc::clone(config));
         client.start_handshake(backend, now);
         self.map.insert(
             sid,

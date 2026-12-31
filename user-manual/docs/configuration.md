@@ -92,7 +92,7 @@ For a buffer option (see [Buffer options](reference/settings.md#buffer-options))
 (set-option! "indent-width" 2)
 ```
 
-`(set-option! "option-name" value)` sets the global default. It works anywhere Scheme code runs: `init.scm`, a plugin body, or a command or hook body.
+`(set-option! "option-name" value)` sets the global default. It works in `init.scm` and in a plugin body. In a command or a hook body it works too, except while the file in view is in a folder you haven't [trusted](trusted-folders.md).
 
 The value has the type `get-option` returns for that option, and any other type raises an error:
 

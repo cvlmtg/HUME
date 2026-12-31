@@ -24,7 +24,7 @@ pub trait LspBackend {
     /// Spawn (threaded) or register (inline) a server from `launch`. Handshake
     /// is the client layer's job; this is transport-level only. `env` is
     /// applied additively to the spawned process's inherited environment.
-    fn start(
+    fn start_server(
         &mut self,
         cmd: &str,
         args: &[String],
@@ -58,7 +58,7 @@ impl ThreadedLspBackend {
 }
 
 impl LspBackend for ThreadedLspBackend {
-    fn start(
+    fn start_server(
         &mut self,
         cmd: &str,
         args: &[String],

@@ -290,7 +290,7 @@ fn macro_replay_onto_an_already_warned_stale_buffer_still_warns() {
 /// message itself is long gone from `status_msg` by the time the replayed
 /// keys finish; what must survive is the *shadowing flag*, not the message
 /// text. `drain_replay_queue` saves the flag and ORs it back after every
-/// replayed key, so `report_disk_state` pushes to `message_log` alone rather
+/// replayed key, so `report_behind_message` pushes to `message_log` alone rather
 /// than calling `Editor::report`, which writes the disk warning over whatever
 /// the last replayed key left in `status_msg`. No built-in mapping both logs
 /// a message and enqueues a replay in the same dispatch, so this drives
@@ -338,7 +338,7 @@ fn message_logged_before_a_macro_replay_survives_its_trailing_settle() {
     assert_eq!(
         ed.state.status_msg.text(),
         None,
-        "the disk warning must land in :messages only (report_disk_state's \
+        "the disk warning must land in :messages only (report_behind_message's \
          silent-push branch), not overwrite status_msg via Editor::report. \
          status_msg must stay whatever the last replayed key (`:b #`'s own \
          Enter, which reports nothing on success) left it as"
@@ -402,7 +402,7 @@ fn quit_all_error_is_not_shadowed_by_a_disk_confirm() {
 /// status line but the change is still discoverable, matching every other
 /// blocked-confirm case (mode-blocked, mid-replay).
 ///
-/// While `message_logged_this_input` is set, `report_disk_state` uses the
+/// While `message_logged_this_input` is set, `report_behind_message` uses the
 /// log-only `message_log.push` in place of `Editor::report`, which also
 /// writes `status_msg`.
 #[test]

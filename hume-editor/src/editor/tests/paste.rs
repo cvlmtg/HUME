@@ -1424,6 +1424,7 @@ fn paste_after_with_register(ed: &mut Editor, register: char) {
             register: Some(register),
             extend: false,
         },
+        &crate::editor::asker::Asker::user(),
     );
 }
 
@@ -1527,6 +1528,7 @@ fn plain_paste_with_an_empty_kill_ring_is_refused() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("a refused command is still a successful dispatch");
 
@@ -1619,7 +1621,12 @@ fn paste_during_an_open_insert_session_is_refused_and_leaves_the_session_intact(
 
     let pane = focused_pane(&ed);
     let ran = live_host!(ed)
-        .run_command_sync("paste-after", pane, NativeCall::default())
+        .run_command_sync(
+            "paste-after",
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("a refused paste reports through its return value, not Err");
     assert!(!ran, "paste-after must report that it refused");
     assert_eq!(
@@ -1654,7 +1661,12 @@ fn paste_during_an_empty_open_insert_session_is_refused_and_leaves_the_session_i
 
     let pane = focused_pane(&ed);
     let ran = live_host!(ed)
-        .run_command_sync("paste-after", pane, NativeCall::default())
+        .run_command_sync(
+            "paste-after",
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("a refused paste reports through its return value, not Err");
     assert!(!ran, "paste-after must report that it refused");
     assert_eq!(

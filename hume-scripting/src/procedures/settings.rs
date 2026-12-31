@@ -6,7 +6,7 @@ use hume_core::{
 };
 
 use super::label::key_label;
-use crate::run_state::RunState;
+use crate::run_state::{OutsidePermit, RunState};
 use crate::types::Effect;
 
 /// The keys of the statusline's sections hashmap, each a list of element names.
@@ -26,6 +26,7 @@ pub(crate) const UNDERLINE_KEYS: &[&str; 2] = &["style", "color"];
 /// `line-ending`) has no global value and is refused there.
 pub(crate) fn set_option(
     run: &mut RunState<'_>,
+    permit: &OutsidePermit,
     key: &str,
     value: OptionInput,
 ) -> Result<(), String> {
@@ -33,7 +34,7 @@ pub(crate) fn set_option(
     run.host
         .write()?
         .settings()
-        .set_global_option(key, value, origin)
+        .set_global_option(permit, key, value, origin)
 }
 
 /// Sets the styles of `styles`, refused whole for an empty scope or a scope

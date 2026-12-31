@@ -12,9 +12,11 @@ use super::libraries::{self, HumeLibrary};
 /// absolute path, which names the file in reports, and the file's text.
 /// A relative name resolves against the directory of `including` when that
 /// is an absolute path, and as the OS resolves a relative path otherwise.
+/// A file `permit` refuses is not read.
 pub(super) fn include_source(
     name: &str,
     including: Option<&str>,
+    permit: impl FnOnce(&AbsolutePath) -> Result<(), String>,
 ) -> Result<(String, String), String> {
     let name = Path::new(name);
     let path = match including.map(Path::new) {
@@ -27,6 +29,7 @@ pub(super) fn include_source(
         .map_err(|error| format!("the working directory is unavailable: {error}"))?;
     let absolute = AbsolutePath::from_path(&path, &cwd)
         .map_err(|error| format!("{}: {error}", path.display()))?;
+    permit(&absolute)?;
     let text = absolute.as_path().to_str().ok_or_else(|| {
         format!(
             "{}: the path is not UTF-8 text",

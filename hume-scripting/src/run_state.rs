@@ -1,9 +1,10 @@
 mod pending;
+mod permits;
 
 use std::rc::Rc;
 
 use super::attribution::{EntryId, Opened, Owner, PluginId, Provenance};
-use super::host::{ClaimRefused, EditorHost};
+use super::host::{ClaimRefused, EditorHost, UntrustedFolder};
 use super::procedures::fs::FileLocks;
 use super::procedures::process::claim_terminal;
 use super::rooted::Callback;
@@ -12,6 +13,7 @@ use super::types::{Effect, QueuedEffect};
 use super::{HostBundle, ScriptingRegistries};
 use hume_core::{BufferId, Severity};
 use pending::Pending;
+pub use permits::{OutsidePermit, ProgramSite, Standing};
 
 /// Where a run's messages go and what releases the terminal to a program the
 /// run starts.
@@ -150,17 +152,23 @@ pub(crate) struct SessionEnd {
 
 impl<'a> RunState<'a> {
     /// A run state over `host`, read-only from its start for `read_only`'s
-    /// reason when given, whose code is credited as `base`.
+    /// reason when given, whose code is credited as `base`, restricted by
+    /// `restricted_by`.
     pub(crate) fn new(
         host: &'a mut dyn EditorHost,
         read_only: Option<ReadOnlySession>,
         host_bundle: HostBundle<'a>,
         base: Provenance,
         session: EvalSession,
+        restricted_by: Option<UntrustedFolder>,
     ) -> Self {
+        let outside = host_bundle.outside;
+        outside.start_run(host.workspace().own_folders());
+        let owner = Rc::clone(&base.owner);
+        let host = SessionHost::new(host, session, owner, restricted_by, outside.clone());
         let host = match read_only {
-            Some(why) => SessionHost::read_only(host, session, why),
-            None => SessionHost::new(host, session),
+            Some(why) => host.read_only(why),
+            None => host,
         };
         Self {
             host,
@@ -238,10 +246,7 @@ impl<'a> RunState<'a> {
     /// command this session entered, else the code the session was started
     /// for.
     pub(crate) fn owner(&self) -> &Rc<Owner> {
-        self.host
-            .attribution()
-            .top_owner()
-            .unwrap_or(&self.base.owner)
+        self.host.owner()
     }
 
     /// The plugin body a registration made now belongs to: rolled back with

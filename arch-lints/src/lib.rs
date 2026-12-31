@@ -221,9 +221,19 @@ impl std::fmt::Display for Violation {
     }
 }
 
+/// `violations`, one to a line, for a lint's failure message.
+pub fn listed<'a>(violations: impl IntoIterator<Item = &'a Violation>) -> String {
+    violations
+        .into_iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The lines of `src` a lint checks, as `(0-based line index, line)`:
 /// everything outside `#[cfg(test)] mod tests { … }` blocks, except whole-
-/// line comments and lines a `marker` opt-out exempts.
+/// line comments and lines a `marker` opt-out exempts. A lint with no
+/// opt-out passes `None`.
 ///
 /// **Opt-out**: a comment containing `marker` (e.g. `"// test-global-safe:"`)
 /// exempts the line it is on; on the line *above*, only when the marker
@@ -232,7 +242,7 @@ impl std::fmt::Display for Violation {
 /// pattern rather than beside it, but a marker merely *appearing* somewhere
 /// on an unrelated previous line must not silently exempt code it was never
 /// meant to.
-fn eligible_lines<'a>(src: &'a str, marker: &str) -> Vec<(usize, &'a str)> {
+fn eligible_lines<'a>(src: &'a str, marker: Option<&str>) -> Vec<(usize, &'a str)> {
     let mut eligible = Vec::new();
     let mut in_test_block = false;
     let mut brace_depth: i64 = 0;
@@ -263,12 +273,14 @@ fn eligible_lines<'a>(src: &'a str, marker: &str) -> Vec<(usize, &'a str)> {
             in_test_block = false;
         }
 
-        if in_test_block || trimmed.starts_with("//") || line.contains(marker) {
+        if in_test_block || trimmed.starts_with("//") {
             continue;
         }
         // A *trailing* marker on the line above exempts only its own line;
         // only a marker occupying that whole line reaches down to this one.
-        if prev_for_exempt.trim_start().starts_with(marker) {
+        if marker.is_some_and(|marker| {
+            line.contains(marker) || prev_for_exempt.trim_start().starts_with(marker)
+        }) {
             continue;
         }
         eligible.push((index, line));
@@ -302,7 +314,7 @@ fn read_source(path: &std::path::Path) -> String {
 pub fn scan_lines(
     paths: &[std::path::PathBuf],
     display_root: &std::path::Path,
-    marker: &str,
+    marker: Option<&str>,
     mut find: impl FnMut(&str) -> usize,
 ) -> Vec<Violation> {
     scan_files(
@@ -320,7 +332,7 @@ pub fn scan_lines(
 pub fn scan_type_bodies(
     paths: &[std::path::PathBuf],
     display_root: &std::path::Path,
-    marker: &str,
+    marker: Option<&str>,
     hits: impl FnMut(&str) -> Vec<usize>,
 ) -> Vec<Violation> {
     scan_files(paths, display_root, marker, hits, |hits, index, _| {
@@ -335,7 +347,7 @@ pub fn scan_type_bodies(
 fn scan_files<S>(
     paths: &[std::path::PathBuf],
     display_root: &std::path::Path,
-    marker: &str,
+    marker: Option<&str>,
     mut per_file: impl FnMut(&str) -> S,
     mut count: impl FnMut(&S, usize, &str) -> usize,
 ) -> Vec<Violation> {

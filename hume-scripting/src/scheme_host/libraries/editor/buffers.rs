@@ -98,6 +98,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("buffer-read-only?", Arity::Exactly(1), buffer_read_only),
     HostNative::new("buffer-live?", Arity::Exactly(1), buffer_live),
     HostNative::new("pane-live?", Arity::Exactly(1), pane_live),
+    HostNative::new("trust-ask!", Arity::Exactly(1), trust_ask),
     HostNative::with_parameters("buffer-text", &BUFFER_TEXT),
     HostNative::new("buffer-line-count", Arity::Exactly(1), buffer_line_count),
     HostNative::new("buffer-char-count", Arity::Exactly(1), buffer_char_count),
@@ -677,6 +678,22 @@ fn close_buffer(
         discard_unsaved,
     )
     .map_err(raise)?;
+    Ok(Value::Unspecified)
+}
+
+/// `(trust-ask! buffer)`: see
+/// [`BufferWrites::ask_trust`](crate::host::BufferWrites::ask_trust).
+fn trust_ask(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let buffer = decode::live_buffer(heap, ctx, arguments[0], "buffer")?;
+    ctx.host
+        .live_write()
+        .map_err(raise)?
+        .buffers()
+        .ask_trust(buffer);
     Ok(Value::Unspecified)
 }
 

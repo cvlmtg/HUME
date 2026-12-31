@@ -25,6 +25,7 @@ use hume_ops::register::{Piece, Pieces, Placed};
 use hume_scripting::Audience;
 use hume_scripting::host::{PasteAudience, PasteQuestion};
 
+use super::asker::Asker;
 use super::buffer::store::BufferStore;
 use super::commands::{RegisterLanding, RegisterPaste};
 use super::error::CommandError;
@@ -339,14 +340,16 @@ impl EditorState {
 }
 
 impl Editor {
-    /// Finish the paste `planned` asks for, or report why it was refused.
+    /// Finish the paste `planned` asks for, which `asker` asked for, or
+    /// report why it was refused.
     pub(in crate::editor) fn finish_planned_paste(
         &mut self,
         planned: Result<PlannedPaste, CommandError>,
+        asker: &Asker,
     ) {
         match planned {
             Ok(planned) => {
-                self.finish_paste(planned);
+                self.finish_paste(planned, asker);
             }
             Err(e) => self.state.report_error(&e),
         }
@@ -354,9 +357,10 @@ impl Editor {
 
     /// Run the `on-paste` handlers for `planned`, if it is a paste, and land
     /// it: outside a script, the finish of every paste a command, a key or
-    /// the terminal asked for. `false` when the paste was dropped or its
+    /// the terminal asked for. The handlers are restricted as `asker`, who
+    /// asked for the paste, is. `false` when the paste was dropped or its
     /// handlers' script failed, either reported.
-    pub(in crate::editor) fn finish_paste(&mut self, planned: PlannedPaste) -> bool {
+    pub(in crate::editor) fn finish_paste(&mut self, planned: PlannedPaste, asker: &Asker) -> bool {
         let Some(plan) = planned.0 else {
             return true;
         };
@@ -372,7 +376,7 @@ impl Editor {
         self.state.park(plan);
         let result = {
             let (host, mut impl_host) = self.scripting_with_host().expect("checked above");
-            host.finish_paste(&mut impl_host)
+            host.finish_paste(asker.restricted_by().cloned(), &mut impl_host)
         };
         let finished = result.is_ok();
         self.apply_script_result(result);

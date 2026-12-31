@@ -1,6 +1,8 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+use hume_platform::path::test_support::write_script;
+
 use super::*;
 
 mod commands;
@@ -851,6 +853,115 @@ fn git_modified_picker_not_a_repo_names_git() {
         .expect("error must surface as a status message");
     assert!(msg.contains("git"), "error must name git; got: {msg}");
     assert!(ed.state.input.picker().is_none());
+}
+
+/// A repository the user has not trusted as the working directory, with a
+/// `git` that notes its calls and an `fd` beside it that notes its own.
+/// `extra_source` is evaluated after the plugins load.
+fn untrusted_repository(
+    guard: &RuntimeDirs,
+    tmp: &Path,
+    extra_source: &str,
+) -> (Editor, Sandbox, RecordedGit) {
+    let sandbox = Sandbox::new();
+    git_init(sandbox.raw());
+    std::fs::write(sandbox.raw().join("one.txt"), "").unwrap();
+    let recorded = RecordedGit::new();
+    write_script(
+        recorded.bin(),
+        "fd",
+        &format!(
+            "echo fd >> '{}'\nprintf 'one.txt'\n",
+            recorded.calls.display()
+        ),
+        0o755,
+    );
+    let mut ed = setup(guard, tmp, "-[h]>ello\n", extra_source);
+    ed.state.trust = crate::editor::trust::FolderTrust::default();
+    ed.state.dirs.search_path = Some(recorded.search_path());
+    ed.state
+        .set_cwd(&hume_platform::path::AbsolutePath::rooted(sandbox.path()))
+        .unwrap();
+    (ed, sandbox, recorded)
+}
+
+/// In a repository the user has not trusted, neither picker opens, each
+/// names `:trust`, and no program runs. Once trusted, the files picker
+/// lists with git.
+#[test]
+fn an_untrusted_repository_is_listed_by_no_program_until_it_is_trusted() {
+    let guard = RuntimeDirs::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut ed, sandbox, recorded) = untrusted_repository(&guard, tmp.path(), "");
+
+    for picker in ["pickers/git-modified", "pickers/files"] {
+        ed.state.status_msg.clear();
+        call(&mut ed, picker);
+        let msg = ed.state.status_msg.text().map(str::to_owned).unwrap();
+        assert!(msg.contains(":trust"), "{picker}: {msg}");
+        assert!(ed.state.input.picker().is_none(), "{picker}");
+    }
+    assert_eq!(recorded.calls(), Vec::<String>::new());
+
+    let root = hume_platform::path::AbsolutePath::rooted(sandbox.path());
+    ed.state.trust.trust_in_test(&root);
+    call(&mut ed, "pickers/files");
+    drain_until_picker_total(&mut ed, 1);
+    assert_eq!(recorded.calls(), vec!["rev-parse", "ls-files"]);
+}
+
+/// While a file in an untrusted folder is in view no program starts, in a
+/// trusted working directory too: the probes answer `#f` there without
+/// trying, so nothing is refused or logged.
+#[test]
+fn the_git_probes_answer_quietly_while_an_untrusted_file_is_in_view() {
+    let guard = RuntimeDirs::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let probe = r#"(define-command! "probe" "Report whether this is a repository."
+      (lambda (pane) (log! 'info (if (call! "stdlib/git-repo?") "repo=yes" "repo=no"))))"#;
+    let (mut ed, sandbox, recorded) = untrusted_repository(&guard, tmp.path(), probe);
+    let root = hume_platform::path::AbsolutePath::rooted(sandbox.path());
+    ed.state.trust.trust_in_test(&root);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let untrusted = elsewhere.path().join("a.txt");
+    std::fs::write(&untrusted, "text\n").unwrap();
+    ed.execute_typed("e", Some(untrusted.to_str().unwrap()))
+        .unwrap();
+    ed.settle();
+
+    call(&mut ed, "probe");
+
+    assert_eq!(ed.state.status_msg.text(), Some("repo=no"));
+    assert_eq!(recorded.calls(), Vec::<String>::new());
+    assert_eq!(refusals(&ed), Vec::<String>::new());
+}
+
+/// `core:stdlib`'s git probes answer `#f` without running git until the
+/// user trusts the working directory.
+#[test]
+fn the_git_probes_run_git_only_in_a_trusted_folder() {
+    let guard = RuntimeDirs::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let probe = r#"(define-command! "probe" "Report the git probes."
+      (lambda (pane)
+        (log! 'info (string-append
+                      "repo=" (if (call! "stdlib/git-repo?") "yes" "no")
+                      " top=" (or (call! "stdlib/git-toplevel") "none")))))"#;
+    let (mut ed, sandbox, recorded) = untrusted_repository(&guard, tmp.path(), probe);
+
+    call(&mut ed, "probe");
+    assert_eq!(ed.state.status_msg.text(), Some("repo=no top=none"));
+    assert_eq!(recorded.calls(), Vec::<String>::new());
+
+    let root = hume_platform::path::AbsolutePath::rooted(sandbox.path());
+    ed.state.trust.trust_in_test(&root);
+    call(&mut ed, "probe");
+    let top = sandbox.path();
+    assert_eq!(
+        ed.state.status_msg.text(),
+        Some(format!("repo=yes top={}", top.display()).as_str())
+    );
+    assert_eq!(recorded.calls(), vec!["rev-parse", "rev-parse"]);
 }
 
 #[test]

@@ -117,6 +117,7 @@ impl<'q> Pending<'q> {
                 tier,
                 origin,
                 entries,
+                ..
             } = op
                 && written == language
             {

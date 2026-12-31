@@ -9,6 +9,7 @@ use hume_rope::spanned::SpannedText;
 
 use crate::command_procs::{CallableProc, CommandProc, TypedProc};
 use crate::host::{CommandHolder, MarkedLines, TypedNames};
+use crate::run_state::OutsidePermit;
 
 mod lsp;
 pub use lsp::{
@@ -192,6 +193,9 @@ pub struct GrammarReg {
     /// Whose code registered it: it never replaces a grammar a higher
     /// origin registered ([`hume_core::Ranked::rank`]).
     pub origin: ConfigOrigin,
+    /// Proof that the code that registered it may reach outside the editor:
+    /// loading the grammar opens its library, which runs the library's code.
+    pub permit: OutsidePermit,
 }
 
 /// One `(set-virtual-lines! …)` entry but its line, decoded from its Scheme

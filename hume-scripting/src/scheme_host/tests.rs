@@ -132,6 +132,7 @@ impl SchemeHost {
             args,
             budget_ms,
             None,
+            About::View(None),
             base,
             host,
             &mut effects,

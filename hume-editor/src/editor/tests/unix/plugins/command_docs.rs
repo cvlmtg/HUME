@@ -3,47 +3,11 @@
 
 use super::*;
 
-/// Every core plugin, in an order that loads `stdlib` before the plugins
-/// that call it.
-const CORE_PLUGINS: &[&str] = &[
-    "stdlib",
-    "lsp",
-    "lsp-install",
-    "plum",
-    "help",
-    "git-diff",
-    "markdown",
-    "colorizer",
-    "undotree",
-    "buffer-words",
-    "classic-paste",
-    "pickers",
-    "vim-keybind",
-];
-
 /// Every core plugin, loaded, and each lazy one activated, so each of its
 /// commands carries the doc its definition gives.
 fn editor_with_every_core_command() -> (Editor, Vec<tempfile::TempDir>) {
     let runtime_dir = repo_runtime_dir();
-    let mut shipped: Vec<String> = std::fs::read_dir(runtime_dir.join("plugins").join("core"))
-        .expect("the core plugins are readable")
-        .map(|entry| entry.expect("a core plugin entry is readable").path())
-        .filter(|path| path.is_dir())
-        .map(|path| {
-            path.file_name()
-                .expect("a plugin dir has a name")
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    shipped.sort();
-    let mut listed = CORE_PLUGINS.to_vec();
-    listed.sort_unstable();
-    assert_eq!(listed, shipped, "CORE_PLUGINS names every core plugin");
-    let init: String = CORE_PLUGINS
-        .iter()
-        .map(|name| format!("(load-plugin! \"core:{name}\")\n"))
-        .collect();
+    let init = core_plugins_init();
     let (mut ed, dirs) = setup_editor_with_init_scripting(&init, Some(&runtime_dir));
     for (name, plugin, _) in ed.state.config.registry.lazy_stubs() {
         ed.activate_lazy_plugin(&plugin, &name);

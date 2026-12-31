@@ -19,33 +19,38 @@
 
 ;; ── Git probes ───────────────────────────────────────────────────────────────
 
-(define (stdlib/run-stdout cmd args)
-  (let ([result (run-capture! cmd args)])
-    (and (equal? (hashmap-ref result 'exit) 0) (string-trim-both (hashmap-ref result 'stdout)))))
+;;; See README.md's "Git".
+(define (stdlib/git-stdout args)
+  (and (find-program "git")
+       (trust-program? (cwd))
+       (let ([result (run-capture! "git" args)])
+         (and (equal? (hashmap-ref result 'exit) 0)
+              (string-trim-both (hashmap-ref result 'stdout))))))
 
 (define (stdlib/git-repo?)
-  (and (find-program "git")
-       (equal? "true" (stdlib/run-stdout "git" '("rev-parse" "--is-inside-work-tree")))))
+  (equal? "true" (stdlib/git-stdout '("rev-parse" "--is-inside-work-tree"))))
 
 (define (stdlib/git-toplevel)
-  (and (find-program "git")
-       (stdlib/run-stdout "git" '("rev-parse" "--show-toplevel"))))
+  (stdlib/git-stdout '("rev-parse" "--show-toplevel")))
 
 ;; ── System apps ───────────────────────────────────────────────────────────────
 
 ;;; See README.md's "System apps".
 (define (stdlib/open-externally! target)
-  (let ([command (case (platform-os)
-                   [(macos) (list "open" target)]
-                   [(windows) (list "rundll32" "url.dll,FileProtocolHandler" target)]
-                   [else (list "xdg-open" target)])])
+  (let* ([here (path-join (cwd) target)]
+         [target (if (file-exists? here) here target)]
+         [command (case (platform-os)
+                    [(macos) (list "open" target)]
+                    [(windows) (list "rundll32" "url.dll,FileProtocolHandler" target)]
+                    [else (list "xdg-open" target)])])
     (spawn-async!
       (car command)
       (cdr command)
       (lambda (result)
         (unless (equal? (hashmap-ref result 'exit) 0)
           (log! 'warning (string-append "stdlib/open-externally!: could not open " target ": "
-                                        (string-trim-both (hashmap-ref result 'stderr)))))))))
+                                        (string-trim-both (hashmap-ref result 'stderr))))))
+      #:cwd (plugin-dir))))
 
 ;; ── Picker keymap ─────────────────────────────────────────────────────────────
 

@@ -80,6 +80,10 @@
       {
         "text": "Language Servers",
         "link": "/lsp"
+      },
+      {
+        "text": "Trusted Folders",
+        "link": "/trusted-folders"
       }
     ]
   },

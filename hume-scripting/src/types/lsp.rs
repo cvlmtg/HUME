@@ -7,6 +7,7 @@ use hume_core::{
 };
 
 use crate::host::FocusedHandle;
+use crate::run_state::OutsidePermit;
 
 /// What `(lsp-capability …)` asks a server for: the capability of a feature,
 /// or the one a request method needs.
@@ -29,6 +30,9 @@ pub struct PendingLspServerReg {
     /// Whose code registered it: a registration never replaces one from a
     /// higher origin ([`hume_core::Ranked::rank`]).
     pub origin: ConfigOrigin,
+    /// Proof that the code that registered it may reach outside the editor:
+    /// the registration names a program that starts later.
+    pub permit: OutsidePermit,
 }
 
 /// `(lsp-stop! target)` / `(lsp-restart! target)`'s target: one running
@@ -68,12 +72,19 @@ pub enum PendingLspServerOp {
         tier: ListTier,
         origin: ConfigOrigin,
         entries: Option<Vec<ListEntry>>,
+        /// Proof that the code that set it may reach outside the editor:
+        /// the list decides which program starts for the language's next
+        /// file.
+        permit: OutsidePermit,
     },
     Stop {
         target: LspServerTarget,
     },
     Restart {
         target: LspServerTarget,
+        /// Proof that the code that asked may reach outside the editor: the
+        /// respawn starts a program.
+        permit: OutsidePermit,
     },
     /// Opens the `[lsp-status]` view on `pane`, if it is still the focused
     /// pane when the op applies.

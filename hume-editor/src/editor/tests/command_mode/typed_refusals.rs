@@ -10,6 +10,8 @@ const TAKES_ARG: &[&str] = &[
     "tabmove",
     "theme",
     "change-directory",
+    "trust",
+    "untrust",
     "buffer",
     "goto",
     "sort",

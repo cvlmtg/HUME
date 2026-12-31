@@ -6,7 +6,9 @@
 //! `jiffies-per-second`, which is a constant.
 
 use std::fmt;
-use std::io::{Read, Write};
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -57,6 +59,34 @@ pub trait Host: 'static {
 
     /// Every environment variable, as a name and its value.
     fn environment_variables(&self) -> Vec<(String, String)>;
+
+    /// Asked before a procedure creates, truncates or deletes a file. `Err`
+    /// refuses the change for the reason given, and the procedure raises a
+    /// file error with it.
+    fn permit_file_change(&self) -> Result<(), String>;
+}
+
+/// Proof that the host lets a procedure change a file: only
+/// [`permit_file_change`] makes one, and the changes are its methods.
+pub(crate) struct FileChange(());
+
+impl FileChange {
+    /// Creates the file at `path`, or truncates it.
+    pub(crate) fn create(&self, path: &Path) -> io::Result<File> {
+        File::create(path)
+    }
+
+    /// Deletes the file at `path`.
+    pub(crate) fn delete(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_file(path)
+    }
+}
+
+/// `Err`, with the reason, when `host` refuses a change to a file. An
+/// interpreter without a host refuses none.
+pub(crate) fn permit_file_change(host: Option<&dyn Host>) -> Result<FileChange, String> {
+    host.map_or(Ok(()), Host::permit_file_change)?;
+    Ok(FileChange(()))
 }
 
 /// What a call can need of the host, which an interpreter built without one

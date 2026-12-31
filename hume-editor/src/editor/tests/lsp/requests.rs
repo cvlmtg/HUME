@@ -598,6 +598,7 @@ fn a_restart_applies_the_registration_and_ends_the_drift() {
             target: hume_scripting::LspServerTarget::Name(
                 hume_core::ServerName::parse("rust-analyzer").unwrap(),
             ),
+            permit: hume_scripting::OutsidePermit::for_test(),
         });
     rig.eval(RA_WITH_COMMAND);
 

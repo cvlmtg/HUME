@@ -991,7 +991,12 @@ fn assert_buffer_switch_records_every_selection(name: &str) {
 
     let pane = focused_pane(&ed);
     live_host!(ed)
-        .run_command_sync(name, pane, NativeCall::default())
+        .run_command_sync(
+            name,
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .unwrap_or_else(|e| panic!("{name} must not error: {e:?}"));
     assert_ne!(ed.focused_buffer_id(), first, "setup: {name} switched away");
 
@@ -1063,7 +1068,12 @@ fn assert_goto_records_every_selection(name: &str, initial: &str) {
 
     let pane = focused_pane(&ed);
     live_host!(ed)
-        .run_command_sync(name, pane, NativeCall::default())
+        .run_command_sync(
+            name,
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .unwrap_or_else(|e| panic!("{name} must not error: {e:?}"));
     assert_ne!(state(&ed), before, "setup: {name} moved");
 

@@ -4,7 +4,7 @@
 use hume_core::{FeatureFilter, ListEntry, ListTier, LspFeatureSet, LspServerConfig, ServerName};
 
 use crate::host::FocusedHandle;
-use crate::run_state::RunState;
+use crate::run_state::{OutsidePermit, RunState};
 use crate::types::{Effect, LspServerTarget, PendingLspServerOp};
 use crate::{PendingLspServerReg, ScriptValue};
 
@@ -27,9 +27,12 @@ pub(crate) fn server_name(text: &str, ctx_name: &str) -> Result<ServerName, Stri
 /// through the effect log, so it reports this registration as live at once,
 /// within the same eval.
 ///
-/// Callable from init, plugin activation, or a command or hook body.
+/// Callable from init, plugin activation, or a command or hook body. The
+/// program the registration names starts later, for a buffer of a trusted
+/// folder.
 pub(crate) fn register_lsp_server(
     run: &mut RunState<'_>,
+    permit: &OutsidePermit,
     name: ServerName,
     config: LspServerConfig,
 ) -> Result<(), String> {
@@ -39,6 +42,7 @@ pub(crate) fn register_lsp_server(
             name,
             config,
             origin,
+            permit: permit.clone(),
         },
     )))
 }
@@ -99,6 +103,7 @@ pub(crate) fn list_entry(
 /// whichever origins wrote them. Among defaults the highest origin's applies.
 pub(crate) fn set_language_servers(
     run: &mut RunState<'_>,
+    permit: &OutsidePermit,
     tier: ListTier,
     language: String,
     entries: Option<Vec<ListEntry>>,
@@ -120,6 +125,7 @@ pub(crate) fn set_language_servers(
             tier,
             origin,
             entries,
+            permit: permit.clone(),
         },
     ))
 }
@@ -169,8 +175,15 @@ pub(crate) fn lsp_stop(run: &mut RunState<'_>, target: LspServerTarget) -> Resul
 
 /// Queues a stop-then-respawn of `target`, applied at the end of the current
 /// eval.
-pub(crate) fn lsp_restart(run: &mut RunState<'_>, target: LspServerTarget) -> Result<(), String> {
-    run.push_effect(Effect::LspServerOp(PendingLspServerOp::Restart { target }))
+pub(crate) fn lsp_restart(
+    run: &mut RunState<'_>,
+    permit: &OutsidePermit,
+    target: LspServerTarget,
+) -> Result<(), String> {
+    run.push_effect(Effect::LspServerOp(PendingLspServerOp::Restart {
+        target,
+        permit: permit.clone(),
+    }))
 }
 
 /// Queues opening the `[lsp-status]` read-only view on `pane`, applied at

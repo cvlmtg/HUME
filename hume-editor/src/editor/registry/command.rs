@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use crate::editor::asker::{Asker, FilePermit, ProgramDir, Restricted};
 use crate::editor::commands::{CommandPane, FocusedPane, NativeBody};
 use crate::editor::error::CommandError;
 use crate::editor::jump_list::JumpRule;
@@ -79,6 +80,30 @@ pub(in crate::editor) type PaneTextCmdFn = fn(
     &str,
 ) -> Result<(), CommandError>;
 
+/// Function pointer for an [`OutsideBody::Pane`] handler: a [`PaneCmdFn`]
+/// that changes a file, with the proof that whoever asked may.
+pub(in crate::editor) type OutsidePaneCmdFn = fn(
+    &mut super::super::EditorState,
+    &mut EngineView,
+    CommandPane,
+    Count,
+    MotionMode,
+    FilePermit,
+) -> Result<(), CommandError>;
+
+/// Function pointer for an [`OutsideBody::PaneText`] handler: a
+/// [`PaneTextCmdFn`] that starts a program, with the directory it starts
+/// in.
+pub(in crate::editor) type ProgramTextCmdFn = fn(
+    &mut super::super::EditorState,
+    &mut EngineView,
+    CommandPane,
+    Count,
+    MotionMode,
+    &str,
+    ProgramDir,
+) -> Result<(), CommandError>;
+
 /// Function pointer for an [`EditorCmdBody::PaneWord`] body: the selections
 /// once the user picked a word of their text. The word takes the whitespace
 /// the buffer's `word-selects-whitespace` names.
@@ -122,6 +147,39 @@ pub(in crate::editor) enum EditorCmdBody {
     PaneChar(PaneCharCmdFn),
     PaneText(PaneTextCmdFn, TextPrompt),
     PaneWord(PickedWordFn),
+    Outside(OutsideBody),
+}
+
+/// The body of a command that changes a file or starts a program. Its
+/// handler takes a proof only the [`Asker`]
+/// of a dispatch gives, so it runs for nobody who may not reach outside the
+/// editor, and the shape is what tells a script's `call!` so.
+#[derive(Clone, Copy)]
+pub(in crate::editor) enum OutsideBody {
+    Pane(OutsidePaneCmdFn),
+    PaneText(ProgramTextCmdFn, TextPrompt),
+}
+
+/// An [`OutsideBody`] with the proof its handler takes.
+pub(in crate::editor) enum Permitted {
+    Pane(OutsidePaneCmdFn, FilePermit),
+    PaneText(ProgramTextCmdFn, TextPrompt, ProgramDir),
+}
+
+impl OutsideBody {
+    /// This body with the proof `asker`, who asked for its command, gets
+    /// for it from `state`: the one place that says which proof a body
+    /// takes. `Err` where whoever asked may not reach outside the editor.
+    pub(in crate::editor) fn permitted(
+        self,
+        state: &super::super::EditorState,
+        asker: &Asker,
+    ) -> Result<Permitted, Restricted> {
+        Ok(match self {
+            Self::Pane(f) => Permitted::Pane(f, asker.file_permit()?),
+            Self::PaneText(f, prompt) => Permitted::PaneText(f, prompt, state.program_dir(asker)?),
+        })
+    }
 }
 
 // ── Command metadata for dispatch bookkeeping ────────────────────────────────
@@ -962,13 +1020,18 @@ pub(in crate::editor) enum NativeTyped {
         NativeArg,
     ),
     Force(fn(&mut super::super::Editor, FocusedPane, bool) -> NativeResult),
-    ArgForce(
-        fn(&mut super::super::Editor, FocusedPane, Option<&str>, bool) -> NativeResult,
-        NativeArg,
-    ),
     /// An argument, or a `!` on a line with none.
     ArgOrForce(
         fn(&mut super::super::Editor, FocusedPane, ArgOrForceInput<'_>) -> NativeResult,
+        NativeArg,
+    ),
+    /// [`Self::Force`] for a body that changes a file, with the proof that
+    /// whoever typed the line may.
+    OutsideForce(fn(&mut super::super::Editor, FocusedPane, bool, FilePermit) -> NativeResult),
+    /// An optional argument and a `!`, for a body that changes a file,
+    /// with the same proof.
+    OutsideArgForce(
+        fn(&mut super::super::Editor, FocusedPane, Option<&str>, bool, FilePermit) -> NativeResult,
         NativeArg,
     ),
 }
@@ -1023,24 +1086,34 @@ impl NativeTyped {
                 },
                 ForceTaken::Never,
             ),
-            Self::Force(_) => (ArgTaken::Never, ForceTaken::Always),
-            Self::ArgForce(_, arg) => (optional(arg), ForceTaken::Always),
+            Self::Force(_) | Self::OutsideForce(_) => (ArgTaken::Never, ForceTaken::Always),
+            Self::OutsideArgForce(_, arg) => (optional(arg), ForceTaken::Always),
             Self::ArgOrForce(_, arg) => (optional(arg), ForceTaken::WithoutArg),
         };
         Takes { arg, force }
     }
 
     /// Runs the body of the typed command `name` with the inputs its shape
-    /// takes, `input` having been accepted by [`Self::takes`].
+    /// takes, `input` having been accepted by [`Self::takes`]. A body that
+    /// changes a file gets its proof from `asker`, who typed the line, and
+    /// is refused without one.
     pub(in crate::editor) fn run(
         self,
         name: &str,
         ed: &mut super::super::Editor,
         fp: FocusedPane,
         input: &Accepted,
+        asker: &Asker,
     ) -> NativeResult {
         let (arg, force) = (input.arg(), input.force());
+        let permit = || {
+            asker
+                .file_permit()
+                .map_err(|why| CommandError::new(why.refusal(name)))
+        };
         match self {
+            Self::OutsideForce(f) => f(ed, fp, force, permit()?),
+            Self::OutsideArgForce(f, _) => f(ed, fp, arg, force, permit()?),
             Self::Bare(f) => f(ed, fp),
             Self::Arg(f, _) => f(ed, fp, arg),
             Self::ArgRequired(f, _) => f(ed, fp, arg.expect("a missing argument is refused"))
@@ -1049,7 +1122,6 @@ impl NativeTyped {
                     ArgError::Failed(e) => e,
                 }),
             Self::Force(f) => f(ed, fp, force),
-            Self::ArgForce(f, _) => f(ed, fp, arg, force),
             Self::ArgOrForce(f, _) => {
                 debug_assert!(arg.is_none() || !force, "`!` with an argument is refused");
                 f(

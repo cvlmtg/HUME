@@ -30,6 +30,11 @@ pub(crate) fn content_lines(lines: usize) -> hume_rope::line::ContentLineCount {
     hume_editing::text::BufferText::from("x\n".repeat(lines).as_str()).content_line_count()
 }
 
+/// An untrusted folder for a test to restrict a run by.
+pub(crate) fn untrusted_folder() -> crate::host::UntrustedFolder {
+    crate::host::UntrustedFolder::new(hume_platform::path::AbsolutePath::rooted("/untrusted"))
+}
+
 /// Backing storage for a [`RunState`] in unit tests of the code a run
 /// shares with every other, over a [`NullHost`].
 pub(crate) struct RunHarness {
@@ -41,6 +46,7 @@ pub(crate) struct RunHarness {
     pub(crate) effects: Vec<QueuedEffect>,
     dirs: ScriptDirs,
     watchdog: EvalWatchdog,
+    outside: crate::outside::Outside,
 }
 
 impl RunHarness {
@@ -52,7 +58,14 @@ impl RunHarness {
             effects: Vec::new(),
             dirs: ScriptDirs::new(&hume_platform::dirs::Dirs::none()),
             watchdog: EvalWatchdog::new(),
+            outside: crate::outside::Outside::default(),
         }
+    }
+
+    /// What the interpreter's own gate reads, which every run of the
+    /// harness tells.
+    pub(crate) fn outside(&self) -> crate::outside::Outside {
+        self.outside.clone()
     }
 
     /// The state of a run of a procedure `init.scm` defined.
@@ -84,7 +97,7 @@ impl RunHarness {
     /// harness's own.
     pub(crate) fn run_on<'a>(&'a mut self, host: &'a mut dyn EditorHost) -> RunState<'a> {
         let (_, bundle) = self.parts();
-        RunState::new(host, None, bundle, user(), EvalSession::Runtime)
+        RunState::new(host, None, bundle, user(), EvalSession::Runtime, None)
     }
 
     /// The state of a run of `session` credited as `base`, read-only from
@@ -96,7 +109,18 @@ impl RunHarness {
         read_only: Option<ReadOnlySession>,
     ) -> RunState<'_> {
         let (host, bundle) = self.parts();
-        RunState::new(host, read_only, bundle, base, session)
+        RunState::new(host, read_only, bundle, base, session, None)
+    }
+
+    /// The state of a run of `session` by the user's own code that `folder`
+    /// restricts.
+    pub(crate) fn restricted_run(
+        &mut self,
+        session: EvalSession,
+        folder: crate::host::UntrustedFolder,
+    ) -> RunState<'_> {
+        let (host, bundle) = self.parts();
+        RunState::new(host, None, bundle, user(), session, Some(folder))
     }
 
     /// The harness's host and what a run borrows of the rest.
@@ -107,6 +131,7 @@ impl RunHarness {
             effects: &mut self.effects,
             dirs: &self.dirs,
             budget: self.watchdog.clock(),
+            outside: &self.outside,
         };
         (&mut self.host, bundle)
     }

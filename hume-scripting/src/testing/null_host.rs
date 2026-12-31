@@ -127,10 +127,26 @@ impl WorkspaceReads for NullHost {
     fn search_path(&self) -> Option<std::ffi::OsString> {
         None
     }
+    fn folder_trusted(&self, _folder: &AbsolutePath) -> bool {
+        true
+    }
+    fn own_folders(&self) -> Vec<AbsolutePath> {
+        Vec::new()
+    }
+    fn restricting_folder(
+        &self,
+        _about: Option<&crate::host::RunSubject>,
+    ) -> Option<crate::host::UntrustedFolder> {
+        None
+    }
 }
 
 impl WorkspaceWrites for NullHost {
-    fn set_cwd(&mut self, _path: &AbsolutePath) -> Result<AbsolutePath, String> {
+    fn set_cwd(
+        &mut self,
+        _permit: &crate::OutsidePermit,
+        _path: &AbsolutePath,
+    ) -> Result<AbsolutePath, String> {
         Err("NullHost: set_cwd not available".into())
     }
 }
@@ -200,6 +216,7 @@ impl BufferReads for NullHost {
 }
 
 impl BufferWrites for NullHost {
+    fn ask_trust(&mut self, _buffer: BufferId) {}
     fn open_buffer(&mut self, _path: &AbsolutePath) -> Result<BufferId, String> {
         Err("NullHost: open_buffer not available".into())
     }
@@ -244,6 +261,7 @@ impl SettingsReads for NullHost {
 impl SettingsWrites for NullHost {
     fn set_global_option(
         &mut self,
+        _permit: &crate::OutsidePermit,
         _key: &str,
         _value: OptionInput,
         _origin: ConfigOrigin,
@@ -289,6 +307,7 @@ impl LanguageWrites for NullHost {
     }
     fn check_grammar(
         &mut self,
+        _permit: &crate::OutsidePermit,
         _name: &str,
         _source: &hume_core::GrammarSource,
     ) -> Result<(), String> {
@@ -358,15 +377,17 @@ impl CommandDispatch for NullHost {
         _name: &str,
         _pane: PaneRef,
         _call: crate::host::NativeCall,
-    ) -> Result<bool, String> {
-        Err("stub host has no native command registry".into())
+        _standing: crate::Standing,
+    ) -> Result<bool, crate::host::CommandRefused> {
+        Err("stub host has no native command registry".to_owned().into())
     }
     fn queue_command_as_key(
         &mut self,
         _pane: crate::host::FocusedHandle,
         _name: &str,
-    ) -> Result<(), String> {
-        Err("stub host has no command registry".into())
+        _standing: crate::Standing,
+    ) -> Result<(), crate::host::CommandRefused> {
+        Err("stub host has no command registry".to_owned().into())
     }
 }
 
@@ -715,7 +736,8 @@ impl CommandDispatch for CommandStoreHost {
         name: &str,
         pane: PaneRef,
         call: crate::host::NativeCall,
-    ) -> Result<bool, String> {
+        _standing: crate::Standing,
+    ) -> Result<bool, crate::host::CommandRefused> {
         self.native_calls.push((name.to_owned(), pane, call));
         Ok(true)
     }
@@ -723,8 +745,9 @@ impl CommandDispatch for CommandStoreHost {
         &mut self,
         pane: crate::host::FocusedHandle,
         name: &str,
-    ) -> Result<(), String> {
-        self.inner.queue_command_as_key(pane, name)
+        standing: crate::Standing,
+    ) -> Result<(), crate::host::CommandRefused> {
+        self.inner.queue_command_as_key(pane, name, standing)
     }
 }
 

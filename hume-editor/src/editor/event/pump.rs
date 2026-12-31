@@ -63,6 +63,10 @@ impl Editor {
         );
         self.drain_async_sources();
         if self.drain_pending_work() {
+            // Behind the disk and crash-dump prompts of a buffer just
+            // entered, and before the flag that keeps a warning off this
+            // input's own message is cleared.
+            self.name_untrusted_folder();
             // The span `Editor::handle_input` opened ("this input's own
             // dispatch just logged a message") closes here, once this
             // settle() has run the buffer-enter disk check that span exists
@@ -315,7 +319,9 @@ impl Editor {
                     }
                     self.fire_one_event(event);
                 }
-                PendingWork::CommandAsKey { pane, name } => self.run_command_as_key(pane, &name),
+                PendingWork::CommandAsKey { pane, name, asker } => {
+                    self.run_command_as_key(pane, &name, &asker);
+                }
                 PendingWork::Call {
                     call,
                     guard: Some(guard),
@@ -378,7 +384,12 @@ impl Editor {
     fn react_to_event(&mut self, event: &EditorEvent) {
         match event {
             EditorEvent::OnBufferEnter { target } => self.enter_buffer_disk_check(target.buffer()),
-            EditorEvent::OnFocusGained => self.check_all_disk_state(DiskCheckTrigger::Ambient),
+            EditorEvent::OnFocusGained => {
+                if self.state.answers_changed_elsewhere() {
+                    self.answers_changed();
+                }
+                self.check_all_disk_state(DiskCheckTrigger::Ambient);
+            }
             EditorEvent::OnLanguageSet {
                 buffer,
                 language: Some(language),
@@ -396,6 +407,7 @@ impl Editor {
             | EditorEvent::OnTriggerChar { .. }
             | EditorEvent::OnCompletionAccept { .. }
             | EditorEvent::OnOptionChanged { .. }
+            | EditorEvent::OnTrustChanged
             | EditorEvent::OnLspNotification { .. }
             | EditorEvent::OnTextChanged { .. }
             | EditorEvent::OnUndoHistoryChanged { .. }
@@ -440,6 +452,7 @@ impl Editor {
                     EditorEvent::OnBufferClose {
                         buffer,
                         language: from.clone(),
+                        folder: None,
                     },
                     Audience::Crossing {
                         sees: from_lang,
@@ -480,10 +493,11 @@ impl Editor {
         // Built only once a handler is confirmed registered, so an event
         // nobody subscribes to never builds its args.
         let key = key.map(str::to_owned);
+        let about = event.subject();
         let args = event.into_script_args();
         let result = {
             let (host_scr, mut impl_host) = self.scripting_with_host().expect("checked above");
-            host_scr.fire_hook(name, key.as_deref(), audience, args, &mut impl_host)
+            host_scr.fire_hook(name, key.as_deref(), audience, args, about, &mut impl_host)
         };
         // A hook body's own `call!` to an `#:inline-output` command is
         // closed here too.

@@ -7,7 +7,7 @@ use super::jump::goto_buffer_in_order;
 use super::{FocusedPane, land_pane_at};
 use crate::cli::PathPosition;
 use crate::editor::buffer::{DiskCheckTrigger, ReloadError, lifecycle};
-use crate::editor::error::CommandError;
+use crate::editor::error::{CommandError, named};
 use crate::editor::registry::{ArgError, ArgOrForceInput};
 use crate::editor::scripting::NO_CONFIG_DIR;
 
@@ -133,7 +133,7 @@ pub(in crate::editor) fn typed_edit_config(
         .ok_or_else(|| CommandError::new(NO_CONFIG_DIR))?;
     AbsolutePath::from_path(&path, &ed.state.cwd)
         .and_then(|typed| edit_file(ed, fp, typed, None))
-        .map_err(|e| CommandError::new(format!("{}: {e}", path.display())))
+        .map_err(|e| CommandError::new(named(&path, e)))
 }
 
 /// `:checktime`: check every open buffer against its backing file, right

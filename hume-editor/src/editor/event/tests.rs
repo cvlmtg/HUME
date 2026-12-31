@@ -15,10 +15,12 @@ fn all_variants() -> Vec<EditorEvent> {
         EditorEvent::OnBufferClose {
             buffer,
             language: None,
+            folder: None,
         },
         EditorEvent::OnBufferSave { buffer },
         EditorEvent::OnBufferEnter { target },
         EditorEvent::OnFocusGained,
+        EditorEvent::OnTrustChanged,
         EditorEvent::OnModeChanged {
             from: Mode::Insert,
             to: Mode::Normal,
@@ -233,6 +235,7 @@ fn buffer_only_events_carry_one_buffer_value() {
         EditorEvent::OnBufferClose {
             buffer,
             language: None,
+            folder: None,
         },
         EditorEvent::OnBufferSave { buffer },
         EditorEvent::OnDiagnosticsChanged { buffer },

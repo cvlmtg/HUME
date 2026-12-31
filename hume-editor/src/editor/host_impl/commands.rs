@@ -6,10 +6,12 @@ use crate::editor::registry::{
 };
 
 use super::EditorHostImpl;
+use crate::editor::asker::Asker;
+use crate::editor::commands::Unbound;
 use hume_scripting::CommandProc;
 use hume_scripting::host::{
-    CallTarget, CommandDispatch, CommandHolder, CommandReads, CommandWrites, DeclaredNames,
-    DispatchGroup, KeyCommand, KeyCommandReads, check_lazy_claim,
+    CallTarget, CommandDispatch, CommandHolder, CommandReads, CommandRefused, CommandWrites,
+    DeclaredNames, DispatchGroup, KeyCommand, KeyCommandReads, check_lazy_claim,
 };
 
 impl<'a> CommandReads for EditorHostImpl<'a> {
@@ -176,13 +178,16 @@ impl<'a> CommandDispatch for EditorHostImpl<'a> {
             register,
             arg,
         }: hume_scripting::host::NativeCall,
-    ) -> Result<bool, String> {
+        standing: hume_scripting::Standing,
+    ) -> Result<bool, CommandRefused> {
         let MappableCommand::Native(cmd) = self.state.config.registry.callable_by_script(name)?
         else {
             return Err(format!(
                 "{name} is not a native command; use call! instead of call-native!"
-            ));
+            )
+            .into());
         };
+        let asker = Asker::script(standing);
         let cmd = cmd.clone();
         // A `call!` that names no count, or a count of 0, arrives as
         // `Count::UNTYPED`: "as if no count was typed", which
@@ -196,14 +201,19 @@ impl<'a> CommandDispatch for EditorHostImpl<'a> {
         // Resolve `cmd` against `pane`, per `cmd`'s own body; see
         // `commands::BoundCommand::resolve`.
         let bound = match crate::editor::commands::BoundCommand::resolve(
-            self.state, self.view, cmd, pane, arg,
+            self.state, self.view, cmd, pane, arg, &asker,
         ) {
             Ok(bound) => bound,
+            Err(Unbound::Restricted(why)) => {
+                return Err(CommandRefused::Outside(why.refusal(name)));
+            }
             // A missing operand is refused too: a script passes the operand
             // it got from `on-next-char!` or `prompt-show!`, as reading it here
             // would return before the command ran, so the script's next call
             // would run first.
-            Err(e) => return Err(format!("'{name}': {e}")),
+            Err(Unbound::Unfit(unfit)) => {
+                return Err(format!("'{name}': {unfit}").into());
+            }
         };
         if bound.plans_paste() {
             self.state
@@ -227,11 +237,18 @@ impl<'a> CommandDispatch for EditorHostImpl<'a> {
         &mut self,
         pane: hume_scripting::host::FocusedHandle,
         name: &str,
-    ) -> Result<(), String> {
+        standing: hume_scripting::Standing,
+    ) -> Result<(), CommandRefused> {
         let pane = self.focused(pane)?.handle(self.view);
-        let name = self.state.config.registry.mappable(name)?.name().clone();
+        let asker = Asker::script(standing);
+        let cmd = self.state.config.registry.mappable(name)?;
+        if let MappableCommand::Native(native) = cmd {
+            crate::editor::commands::permit(self.state, native, &asker)
+                .map_err(|why| CommandRefused::Outside(why.refusal(name)))?;
+        }
+        let name = cmd.name().clone();
         self.state
-            .push_work(crate::editor::event::PendingWork::CommandAsKey { pane, name });
+            .push_work(crate::editor::event::PendingWork::CommandAsKey { pane, name, asker });
         Ok(())
     }
 }

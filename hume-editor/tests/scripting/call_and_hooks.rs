@@ -174,6 +174,7 @@ fn register_hook_fires_on_buffer_open() {
         None,
         Audience::Everyone,
         vec![val],
+        None,
         &mut mock,
     )
     .unwrap();
@@ -202,6 +203,7 @@ fn register_hook_fires_on_buffer_close() {
         None,
         Audience::Everyone,
         vec![val],
+        None,
         &mut mock,
     )
     .unwrap();
@@ -230,6 +232,7 @@ fn register_hook_fires_on_buffer_save() {
         None,
         Audience::Everyone,
         vec![val],
+        None,
         &mut mock,
     )
     .unwrap();
@@ -259,6 +262,7 @@ fn register_hook_fires_on_mode_changed() {
         None,
         Audience::Everyone,
         vec![old_val, new_val],
+        None,
         &mut mock,
     )
     .unwrap();
@@ -280,6 +284,7 @@ fn register_hook_no_fire_if_no_handlers() {
         None,
         Audience::Everyone,
         vec![],
+        None,
         &mut mock,
     )
     .unwrap();
@@ -311,6 +316,7 @@ fn register_hook_multiple_handlers_all_fire() {
         None,
         Audience::Everyone,
         vec![val],
+        None,
         &mut mock,
     )
     .unwrap();
@@ -378,6 +384,7 @@ fn fire_hook_globals_cleared_between_fires() {
         None,
         Audience::Everyone,
         vec![old_val.clone(), new_val],
+        None,
         &mut mock,
     )
     .unwrap();
@@ -394,6 +401,7 @@ fn fire_hook_globals_cleared_between_fires() {
         None,
         Audience::Everyone,
         vec![old_val, new_val2],
+        None,
         &mut mock,
     )
     .unwrap();

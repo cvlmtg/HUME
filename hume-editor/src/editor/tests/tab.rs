@@ -94,7 +94,12 @@ fn tab_new_mappable_command_opens_a_fresh_tab_viewing_the_focused_buffer() {
 
     let pane = focused_pane(&ed);
     live_host!(ed)
-        .run_command_sync("tab-new", pane, NativeCall::default())
+        .run_command_sync(
+            "tab-new",
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("tab-new must not error");
 
     assert_eq!(ed.state.tabs.len(), 2, "tab-new must add a tab");
@@ -580,7 +585,12 @@ fn tab_goto_next_via_call_while_in_insert_exits_insert_and_commits_the_outgoing_
 
     let pane = focused_pane(&ed);
     live_host!(ed)
-        .run_command_sync("tab-goto-next", pane, NativeCall::default())
+        .run_command_sync(
+            "tab-goto-next",
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("tab-goto-next must not error");
 
     assert_eq!(

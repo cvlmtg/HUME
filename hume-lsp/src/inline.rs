@@ -32,7 +32,7 @@ pub struct InlineLspBackend {
     pub sent: Vec<(ServerId, Message)>,
     queue: VecDeque<(ServerId, InboundEvent)>,
     next: u32,
-    /// Commands `start` fails for, as a missing executable does.
+    /// Commands `start_server` fails for, as a missing executable does.
     refused: Vec<String>,
 }
 
@@ -48,7 +48,7 @@ impl InlineLspBackend {
         }
     }
 
-    /// Makes `start` fail for `command`.
+    /// Makes `start_server` fail for `command`.
     pub fn refuse_start(&mut self, command: &str) {
         self.refused.push(command.to_string());
     }
@@ -112,7 +112,7 @@ impl Default for InlineLspBackend {
 }
 
 impl LspBackend for InlineLspBackend {
-    fn start(
+    fn start_server(
         &mut self,
         cmd: &str,
         _args: &[String],

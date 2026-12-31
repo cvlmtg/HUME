@@ -8,13 +8,15 @@ use std::rc::Rc;
 use hume_engine::pipeline::EngineView;
 
 use crate::editor::EditorState;
+use crate::editor::asker::{Asker, FilePermit, ProgramDir, Restricted};
 use crate::editor::dispatch::CmdCtx;
 use crate::editor::error::CommandError;
 use crate::editor::jump_list::with_jump;
 use crate::editor::paste_plan::PlannedPaste;
 use crate::editor::registry::{
-    CmdMeta, EditFn, EditorCmdBody, FocusedCmdFn, NativeCommand, PaneCharCmdFn, PaneCmdFn,
-    PaneTextCmdFn, PasteCmdFn, PickedWordFn, SelectionBody, TextPrompt,
+    CmdMeta, EditFn, EditorCmdBody, FocusedCmdFn, NativeCommand, OutsidePaneCmdFn, PaneCharCmdFn,
+    PaneCmdFn, PaneTextCmdFn, PasteCmdFn, Permitted, PickedWordFn, ProgramTextCmdFn, SelectionBody,
+    TextPrompt,
 };
 use crate::editor::replay::{Answer, InputOpener, NewChange, SelectionStep, record_change};
 use crate::editor::selection_history::Record;
@@ -153,6 +155,12 @@ enum Bound {
     PaneText(PaneTextCmdFn, Target, String),
     /// `EditorCmdBody::PaneWord`, with the word the user picked.
     PaneWord(PickedWordFn, Target, ClusterRange),
+    /// `OutsideBody::Pane`, with the proof that whoever asked may change a
+    /// file.
+    OutsidePane(OutsidePaneCmdFn, Target, FilePermit),
+    /// `OutsideBody::PaneText`, with the text its operand named and the
+    /// directory its program starts in.
+    Program(ProgramTextCmdFn, Target, String, ProgramDir),
 }
 
 impl Bound {
@@ -164,7 +172,9 @@ impl Bound {
             | Self::Pane(_, t)
             | Self::PaneChar(_, t, _)
             | Self::PaneText(_, t, _)
-            | Self::PaneWord(_, t, _) => t.pane(),
+            | Self::PaneWord(_, t, _)
+            | Self::OutsidePane(_, t, _)
+            | Self::Program(_, t, _, _) => t.pane(),
             Self::FocusedCmd(_, fp) | Self::Paste(_, fp) => fp.pane(),
         }
     }
@@ -178,7 +188,9 @@ impl Bound {
             | Self::Pane(_, t)
             | Self::PaneChar(_, t, _)
             | Self::PaneText(_, t, _)
-            | Self::PaneWord(_, t, _) => t.focused(),
+            | Self::PaneWord(_, t, _)
+            | Self::OutsidePane(_, t, _)
+            | Self::Program(_, t, _, _) => t.focused(),
             Self::FocusedCmd(_, fp) | Self::Paste(_, fp) => Some(*fp),
         }
     }
@@ -189,13 +201,16 @@ impl Bound {
     fn operand(&self) -> Option<CommandArg> {
         match self {
             Self::PaneChar(_, _, ch) => Some(CommandArg::Char(*ch)),
-            Self::PaneText(_, _, text) => Some(CommandArg::Text(text.clone())),
+            Self::PaneText(_, _, text) | Self::Program(_, _, text, _) => {
+                Some(CommandArg::Text(text.clone()))
+            }
             Self::Selection(..)
             | Self::Edit(..)
             | Self::Pane(..)
             | Self::FocusedCmd(..)
             | Self::Paste(..)
-            | Self::PaneWord(..) => None,
+            | Self::PaneWord(..)
+            | Self::OutsidePane(..) => None,
         }
     }
 }
@@ -285,6 +300,9 @@ pub(in crate::editor) struct PendingDispatch {
     pub(in crate::editor) cmd: NativeCommand,
     pub(in crate::editor) pane: PaneRef,
     pub(in crate::editor) ctx: CmdCtx,
+    /// Who asked for the command, which the operand's arrival does not
+    /// change.
+    pub(in crate::editor) asker: Asker,
 }
 
 /// A word command waiting for the word a label read picks, run on `pane`
@@ -297,18 +315,25 @@ pub(in crate::editor) struct PendingWord {
     body: PickedWordFn,
     pub(in crate::editor) pane: PaneRef,
     ctx: CmdCtx,
+    asker: Asker,
 }
 
 impl PendingWord {
     /// `pending`, whose command's body is `body`.
     pub(super) fn new(pending: PendingDispatch, body: PickedWordFn) -> Self {
-        let PendingDispatch { cmd, pane, ctx } = pending;
+        let PendingDispatch {
+            cmd,
+            pane,
+            ctx,
+            asker,
+        } = pending;
         Self {
             name: cmd.name().clone(),
             meta: cmd.meta(),
             body,
             pane,
             ctx,
+            asker,
         }
     }
 
@@ -325,53 +350,86 @@ fn no_operand(arg: Option<CommandArg>) -> Result<(), ArgError> {
     }
 }
 
-/// Why [`BoundCommand::resolve`] could not bind `cmd` to a `handle`: the
-/// handle itself didn't resolve ([`TargetError`]), the operand doesn't fit
-/// `cmd` ([`ArgError`]), or `cmd` was given no operand and is to read one.
-pub(in crate::editor) enum BindError {
+/// Why a command's body does not fit what it was dispatched with: its
+/// handle didn't resolve ([`TargetError`]), its operand doesn't fit it
+/// ([`ArgError`]), or it takes one and was given none where none is read
+/// ([`Missing`]).
+pub(in crate::editor) enum Unfit {
     Target(TargetError),
     Arg(ArgError),
-    NeedsOperand(Missing),
+    Missing(Missing),
 }
 
-impl std::fmt::Display for BindError {
+impl std::fmt::Display for Unfit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Target(e) => e.fmt(f),
             Self::Arg(e) => e.fmt(f),
-            Self::NeedsOperand(missing) => missing.fmt(f),
+            Self::Missing(missing) => missing.fmt(f),
         }
     }
 }
 
-impl From<TargetError> for BindError {
-    fn from(e: TargetError) -> Self {
-        Self::Target(e)
+/// Why a command did not bind.
+pub(in crate::editor) enum Unbound {
+    Unfit(Unfit),
+    /// The command reaches outside the editor and whoever asked for it may
+    /// not.
+    Restricted(Restricted),
+}
+
+impl Unbound {
+    /// Report why command `name` did not bind, for a dispatch with no
+    /// script caller to raise to (a keypress, a dot-repeat replay, a
+    /// collected operand). A refusal to reach outside the editor is worded
+    /// as a script's own call is refused.
+    pub(in crate::editor) fn report(&self, state: &mut EditorState, name: &str) {
+        match self {
+            Self::Restricted(why) => state.report(Severity::Warning, why.refusal(name)),
+            Self::Unfit(unfit) => state.report(Severity::Error, format!("{name}: {unfit}")),
+        }
     }
 }
 
-impl From<ArgError> for BindError {
+impl From<Restricted> for Unbound {
+    fn from(why: Restricted) -> Self {
+        Self::Restricted(why)
+    }
+}
+
+impl From<TargetError> for Unbound {
+    fn from(e: TargetError) -> Self {
+        Self::Unfit(Unfit::Target(e))
+    }
+}
+
+impl From<ArgError> for Unbound {
     fn from(e: ArgError) -> Self {
-        Self::Arg(e)
+        Self::Unfit(Unfit::Arg(e))
     }
 }
 
 /// Why [`BoundCommand::focused`] could not bind `cmd`: it was given no
-/// operand and is to read one, or its operand doesn't fit it.
+/// operand and is to read one, or it did not bind for `why`.
 pub(in crate::editor) enum FocusedBindError {
     NeedsOperand(Missing),
-    Arg { name: Rc<str>, error: ArgError },
+    Unbound { name: Rc<str>, why: Unbound },
 }
 
 /// Bind `cmd`'s body to its target, then to its operand `arg`: `any`
 /// resolves the target of a body that runs on any pane, `focused` that of a
-/// body bound to the focused pane. `Err` when `cmd` takes an operand it was
-/// given none of, once its target resolved.
-fn bind_body<E: From<ArgError>>(
+/// body bound to the focused pane. A body that reaches outside the editor
+/// is bound to the proof `asker`, who asked for `cmd`, gets for it from
+/// `state`, and refused without one before its target is resolved. `Err`
+/// when `cmd` takes an operand it was given none of, once its target
+/// resolved.
+fn bind_body<E: From<ArgError> + From<Restricted>>(
     cmd: NativeCommand,
     arg: Option<CommandArg>,
     any: impl FnOnce() -> Result<Target, E>,
     focused: impl FnOnce() -> Result<FocusedPane, E>,
+    state: &EditorState,
+    asker: &Asker,
 ) -> Result<Result<Bound, E>, Missing> {
     let body = match cmd {
         NativeCommand::Motion { fun, .. } | NativeCommand::Selection { fun, .. } => {
@@ -407,15 +465,23 @@ fn bind_body<E: From<ArgError>>(
                     Err(e) => Err(e),
                 },
             },
-            EditorCmdBody::PaneText(f, prompt) => match arg {
-                Some(arg) => any().and_then(|t| Ok(Bound::PaneText(f, t, text_operand(arg)?))),
-                // The prompt opens in the focused pane.
-                None => match focused() {
-                    Ok(fp) => {
-                        return Err(missing(&cmd, true, MissingOperand::Text { prompt, fp }));
-                    }
-                    Err(e) => Err(e),
-                },
+            EditorCmdBody::PaneText(f, prompt) => {
+                bind_text(&cmd, arg, prompt, any, focused, |t, text| {
+                    Bound::PaneText(f, t, text)
+                })?
+            }
+            EditorCmdBody::Outside(body) => match body.permitted(state, asker) {
+                Err(why) => Err(why.into()),
+                Ok(Permitted::Pane(f, permit)) => any().and_then(|t| {
+                    no_operand(arg)?;
+                    Ok(Bound::OutsidePane(f, t, permit))
+                }),
+                // The prompt opens once the program is known to be let.
+                Ok(Permitted::PaneText(f, prompt, dir)) => {
+                    bind_text(&cmd, arg, prompt, any, focused, |t, text| {
+                        Bound::Program(f, t, text, dir)
+                    })?
+                }
             },
             EditorCmdBody::PaneWord(body) => {
                 let target = any().and_then(|t| {
@@ -438,6 +504,26 @@ fn bind_body<E: From<ArgError>>(
     Ok(body)
 }
 
+/// Bind a body of `cmd` that takes text: `bound` makes it of the target
+/// `any` resolves and the text `arg` holds. Given no `arg`, `Err` for the
+/// text to be read from `prompt`, which opens in the focused pane.
+fn bind_text<E: From<ArgError>>(
+    cmd: &NativeCommand,
+    arg: Option<CommandArg>,
+    prompt: TextPrompt,
+    any: impl FnOnce() -> Result<Target, E>,
+    focused: impl FnOnce() -> Result<FocusedPane, E>,
+    bound: impl FnOnce(Target, String) -> Bound,
+) -> Result<Result<Bound, E>, Missing> {
+    match arg {
+        Some(arg) => Ok(any().and_then(|t| Ok(bound(t, text_operand(arg)?)))),
+        None => match focused() {
+            Ok(fp) => Err(missing(cmd, true, MissingOperand::Text { prompt, fp })),
+            Err(e) => Ok(Err(e)),
+        },
+    }
+}
+
 /// `cmd` needs `operand` read before it runs, on the focused pane when
 /// `focused`.
 fn missing(cmd: &NativeCommand, focused: bool, operand: MissingOperand) -> Missing {
@@ -454,14 +540,22 @@ fn missing(cmd: &NativeCommand, focused: bool, operand: MissingOperand) -> Missi
     }
 }
 
-/// Report why command `name` refused to bind, for a dispatch with no script
-/// caller to raise to (a keypress, a dot-repeat replay, a collected operand).
-pub(in crate::editor) fn report_arg_error(
-    state: &mut EditorState,
-    name: &str,
-    error: &impl std::fmt::Display,
-) {
-    state.report(Severity::Error, format!("{name}: {error}"));
+/// Whether whoever `asker` names may have the command `cmd` run: `Err`
+/// for one that reaches outside the editor when they may not, as binding
+/// it would refuse. Asked when a command is queued, so the code that asked
+/// hears the refusal.
+pub(in crate::editor) fn permit(
+    state: &EditorState,
+    cmd: &NativeCommand,
+    asker: &Asker,
+) -> Result<(), Restricted> {
+    match cmd {
+        NativeCommand::EditorCmd { fun, .. } => match fun.0 {
+            EditorCmdBody::Outside(body) => body.permitted(state, asker).map(drop),
+            _ => Ok(()),
+        },
+        _ => Ok(()),
+    }
 }
 
 /// A native command resolved against its target: the single value
@@ -480,15 +574,24 @@ impl BoundCommand {
     /// Bind `cmd` and its operand `arg` to the focused pane, the shape every
     /// keypress and dot-repeat replay dispatch through.
     pub(in crate::editor) fn focused(
+        state: &EditorState,
         cmd: NativeCommand,
         fp: FocusedPane,
         arg: Option<CommandArg>,
+        asker: &Asker,
     ) -> Result<Self, FocusedBindError> {
         let name = cmd.name().clone();
         let meta = cmd.meta();
-        match bind_body(cmd, arg, || Ok(Target::Focused(fp)), || Ok(fp)) {
+        match bind_body(
+            cmd,
+            arg,
+            || Ok(Target::Focused(fp)),
+            || Ok(fp),
+            state,
+            asker,
+        ) {
             Ok(Ok(body)) => Ok(Self { name, meta, body }),
-            Ok(Err(error)) => Err(FocusedBindError::Arg { name, error }),
+            Ok(Err(why)) => Err(FocusedBindError::Unbound { name, why }),
             Err(missing) => Err(FocusedBindError::NeedsOperand(missing)),
         }
     }
@@ -504,16 +607,19 @@ impl BoundCommand {
         cmd: NativeCommand,
         handle: PaneRef,
         arg: Option<CommandArg>,
-    ) -> Result<Self, BindError> {
+        asker: &Asker,
+    ) -> Result<Self, Unbound> {
         let name = cmd.name().clone();
         let meta = cmd.meta();
         let body = bind_body(
             cmd,
             arg,
-            || Target::resolve(state, view, handle).map_err(BindError::from),
-            || FocusedPane::resolve(state, view, handle).map_err(BindError::from),
+            || Target::resolve(state, view, handle).map_err(Unbound::from),
+            || FocusedPane::resolve(state, view, handle).map_err(Unbound::from),
+            state,
+            asker,
         )
-        .map_err(BindError::NeedsOperand)??;
+        .map_err(|missing| Unbound::Unfit(Unfit::Missing(missing)))??;
         Ok(Self { name, meta, body })
     }
 
@@ -525,17 +631,18 @@ impl BoundCommand {
         view: &EngineView,
         pending: PendingWord,
         word: ClusterRange,
-    ) -> Result<(Self, CmdCtx), TargetError> {
+    ) -> Result<(Self, CmdCtx, Asker), TargetError> {
         let PendingWord {
             name,
             meta,
             body,
             pane,
             ctx,
+            asker,
         } = pending;
         let target = Target::resolve(state, view, pane)?;
         let body = Bound::PaneWord(body, target, word);
-        Ok((Self { name, meta, body }, ctx))
+        Ok((Self { name, meta, body }, ctx, asker))
     }
 
     fn pane(&self) -> CommandPane {
@@ -658,6 +765,18 @@ pub(in crate::editor) fn run_body(
         Bound::PaneText(f, target, text) => {
             no_paste(f(state, view, target.pane(), count, motion_mode, &text))
         }
+        Bound::OutsidePane(f, target, permit) => {
+            no_paste(f(state, view, target.pane(), count, motion_mode, permit))
+        }
+        Bound::Program(f, target, text, dir) => no_paste(f(
+            state,
+            view,
+            target.pane(),
+            count,
+            motion_mode,
+            &text,
+            dir,
+        )),
         Bound::PaneWord(f, target, word) => {
             let t = target.pane();
             let whitespace =

@@ -94,6 +94,7 @@ fn setup_with_init(tmp: &Path, source: &str) -> (Editor, RealRuntimeDirs) {
         test_cwd(),
     )
     .unwrap();
+    ed.state.trust = crate::editor::trust::FolderTrust::of_everything();
     let mut host = new_host(&ed);
     // core:git-diff's config validation depends on core:stdlib (see
     // plugin.scm's header); load it first, same as the shipped init.scm.example.
@@ -119,7 +120,7 @@ pub(super) fn settle_until_fetch_in_flight(ed: &mut Editor) {
 
 /// `signs_for(SOURCE, bid)` as line numbers, sorted by line: the shape a fixture's hand-derived
 /// expectation can be written against directly.
-fn signs(ed: &Editor, bid: BufferId) -> Vec<(usize, String, String)> {
+pub(super) fn signs(ed: &Editor, bid: BufferId) -> Vec<(usize, String, String)> {
     let mut v: Vec<_> = ed
         .state
         .config

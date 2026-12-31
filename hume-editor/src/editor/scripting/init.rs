@@ -113,6 +113,7 @@ impl Editor {
                     Severity::Trace,
                     format!("scripting: config file = {}", path.display()),
                 );
+                self.state.own_config_file(&path);
                 let init_budget = self.state.settings.script_init_budget_ms as u64;
                 let evaluated = {
                     let mut ih =

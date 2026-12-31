@@ -331,6 +331,7 @@ fn a_language_server_list_is_queued_at_its_tier_and_false_clears_it() {
             tier,
             origin,
             entries,
+            ..
         }),
         Effect::LspServerOp(PendingLspServerOp::SetLanguageServers {
             tier: default_tier,
@@ -1042,7 +1043,7 @@ fn targets(
         .into_iter()
         .map(|effect| match (restarts, server_op(effect)) {
             (false, PendingLspServerOp::Stop { target })
-            | (true, PendingLspServerOp::Restart { target }) => target,
+            | (true, PendingLspServerOp::Restart { target, .. }) => target,
             (_, op) => panic!("{source} queues {op:?}"),
         })
         .collect()

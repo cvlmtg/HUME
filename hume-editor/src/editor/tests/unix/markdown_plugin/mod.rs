@@ -63,6 +63,9 @@ fn preview_with(config: Option<&str>, grammars: Grammars) -> Preview {
         test_cwd(),
     )
     .unwrap();
+    // The files are in a temp dir nobody answered for, and the plugin's
+    // subject here is Markdown: a test of trust sets its own store.
+    ed.state.trust = crate::editor::trust::FolderTrust::of_everything();
     ed.state
         .config
         .languages

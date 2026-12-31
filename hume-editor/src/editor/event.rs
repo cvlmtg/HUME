@@ -7,7 +7,8 @@
 use hume_core::OptionValue;
 use hume_core::{BufferId, BufferTarget, PaneRef};
 use hume_editing::hunk::ChangeHunk;
-use hume_scripting::host::{EventShape, EventSubject};
+use hume_platform::path::AbsolutePath;
+use hume_scripting::host::{EventShape, EventSubject, RunSubject};
 use hume_scripting::json::JsonHandle;
 use hume_scripting::{ScriptValue, ServerRef};
 use std::rc::Rc;
@@ -30,10 +31,14 @@ pub(in crate::editor) enum EditorEvent {
     },
     /// `language` is the one the buffer's plugins were last told of
     /// (`Buffer::plugin_view`), read before the buffer's slot is freed: it
-    /// decides which plugins see the close.
+    /// decides which plugins see the close. `folder` is the folder of the
+    /// file a closed buffer held, read then too, which restricts the
+    /// handlers as the buffer did. `None` for a buffer that had no file, and
+    /// for one that stays open and only leaves a language.
     OnBufferClose {
         buffer: BufferId,
         language: Option<Rc<str>>,
+        folder: Option<AbsolutePath>,
     },
     OnBufferSave {
         buffer: BufferId,
@@ -58,6 +63,10 @@ pub(in crate::editor) enum EditorEvent {
     /// focused one. Payload-free by design: contrast `OnBufferEnter`, which
     /// names the one buffer that changed focus.
     OnFocusGained,
+    /// Fires when the user answers whether a folder is trusted. No payload:
+    /// an answer covers every folder below it, so a handler asks
+    /// `(trust-folder? …)` about the ones it works in.
+    OnTrustChanged,
     OnModeChanged {
         from: Mode,
         to: Mode,
@@ -268,9 +277,23 @@ impl HeldEvent {
 }
 
 impl EditorEvent {
+    /// What the runs of this event's handlers are about besides the file in
+    /// view: the folder of the file a close left, else the event's buffer.
+    pub(in crate::editor) fn subject(&self) -> Option<RunSubject> {
+        match self {
+            EditorEvent::OnBufferClose {
+                folder: Some(folder),
+                ..
+            } => Some(RunSubject::Folder(folder.clone())),
+            _ => self
+                .handle()
+                .map(|target| RunSubject::Buffer(target.buffer())),
+        }
+    }
+
     /// The buffer (and, where the variant carries one, pane) this event
     /// concerns, if any: `None` for a buffer-less event (`OnFocusGained`,
-    /// `OnModeChanged`, `OnOptionChanged`). A buffer-only variant wraps its
+    /// `OnModeChanged`, `OnOptionChanged`, `OnTrustChanged`). A buffer-only variant wraps its
     /// `buffer` in [`BufferTarget::buffer_only`] rather than exposing it bare,
     /// so every caller checking event staleness (`Editor::run_pending_batch`)
     /// runs the same liveness check regardless of which shape a given
@@ -299,6 +322,7 @@ impl EditorEvent {
             EditorEvent::OnFocusGained
             | EditorEvent::OnModeChanged { .. }
             | EditorEvent::OnOptionChanged { .. }
+            | EditorEvent::OnTrustChanged
             | EditorEvent::OnLspNotification { .. } => None,
         }
     }
@@ -325,6 +349,7 @@ impl EditorEvent {
             | EditorEvent::OnTriggerChar { .. }
             | EditorEvent::OnCompletionAccept { .. }
             | EditorEvent::OnOptionChanged { .. }
+            | EditorEvent::OnTrustChanged
             | EditorEvent::OnTextChanged { .. }
             | EditorEvent::OnUndoHistoryChanged { .. }
             | EditorEvent::OnSyntaxChanged { .. } => None,
@@ -354,6 +379,7 @@ impl EditorEvent {
             | EditorEvent::OnTriggerChar { .. }
             | EditorEvent::OnCompletionAccept { .. }
             | EditorEvent::OnOptionChanged { .. }
+            | EditorEvent::OnTrustChanged
             | EditorEvent::OnTextChanged { .. }
             | EditorEvent::OnUndoHistoryChanged { .. }
             | EditorEvent::OnSyntaxChanged { .. } => None,
@@ -446,6 +472,7 @@ editor_event_names! {
         OnBufferSave => "on-buffer-save" (1, Buffer),
         OnBufferEnter => "on-buffer-enter" (1, Buffer),
         OnFocusGained => "on-focus-gained" (0, Editor),
+        OnTrustChanged => "on-trust-changed" (0, Editor),
         OnModeChanged => "on-mode-changed" (2, Editor),
         OnLanguageSet => "on-language-set" (2, Buffer),
         OnLspAttach => "on-lsp-attach" (2, Buffer),
@@ -492,7 +519,7 @@ impl EditorEvent {
                 ]
             }
             EditorEvent::OnBufferEnter { target } => vec![ScriptValue::Pane(target)],
-            EditorEvent::OnFocusGained => vec![],
+            EditorEvent::OnFocusGained | EditorEvent::OnTrustChanged => vec![],
             EditorEvent::OnModeChanged { from, to } => {
                 vec![
                     ScriptValue::Symbol(mode_name(from)),

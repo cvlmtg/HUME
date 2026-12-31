@@ -89,6 +89,7 @@ const EDITOR_GROUPS: &[(&str, &[&str])] = &[
             "buffer-read-only?",
             "buffer-live?",
             "pane-live?",
+            "trust-ask!",
         ],
     ),
     (

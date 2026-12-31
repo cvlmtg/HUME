@@ -8,9 +8,10 @@ use hume_ops::register::Placed;
 use hume_platform::process::batch::Captured;
 
 use super::super::EditorState;
+use super::super::asker::ProgramDir;
 use super::super::doc_ops;
 use super::super::error::CommandError;
-use super::super::pipe_run::{Launch, PipeEnd, PipeKind};
+use super::super::pipe_run::{PipeEnd, PipeKind, PipeRequest};
 use super::{CommandPane, ensure_writable};
 use hume_core::{Count, Severity};
 
@@ -26,6 +27,7 @@ pub(in crate::editor) fn cmd_pipe(
     _count: Count,
     _mode: MotionMode,
     command: &str,
+    dir: ProgramDir,
 ) -> Result<(), CommandError> {
     if command.trim().is_empty() {
         return Err(CommandError::transient("pipe: no command to run"));
@@ -38,7 +40,7 @@ pub(in crate::editor) fn cmd_pipe(
         PipeKind::Replace
     };
     let settles = state.defer_change();
-    state.start_pipe_run(pid, bid, command.to_string(), kind, settles);
+    state.start_pipe_run(dir, pid, bid, command.to_string(), kind, settles);
     Ok(())
 }
 
@@ -66,17 +68,17 @@ pub(in crate::editor) fn cmd_cancel_pipe(
 /// reported, when it did not.
 pub(in crate::editor) fn apply_pipe_output(
     state: &mut EditorState,
-    launch: Launch,
+    request: PipeRequest,
     outputs: Vec<Captured>,
 ) -> PipeEnd {
-    let Launch {
+    let PipeRequest {
         buffer,
         pane,
         selections,
         input_ends_line,
         kind,
         ..
-    } = launch;
+    } = request;
     let mut values = Vec::with_capacity(outputs.len());
     for (&ends_line, Captured { stdout, stderr }) in input_ends_line.iter().zip(outputs) {
         if !stderr.is_empty() {

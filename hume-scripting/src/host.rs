@@ -42,8 +42,8 @@ pub use buffers::{
 pub(crate) use commands::check_name_free;
 pub use commands::{
     CallTarget, CommandDispatch, CommandHolder, CommandHost, CommandKind, CommandReads,
-    CommandWrites, DeclaredNames, DispatchGroup, KeyCommand, KeyCommandReads, NativeCall,
-    TypedNames, check_lazy_claim,
+    CommandRefused, CommandWrites, DeclaredNames, DispatchGroup, KeyCommand, KeyCommandReads,
+    NativeCall, TypedNames, check_lazy_claim,
 };
 pub use completion::{
     CompletionHost, CompletionReads, CompletionSourceTarget, CompletionWrites, EmittedWord,
@@ -77,7 +77,7 @@ pub use ui::{
     PickerProc, PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiHost,
     UiReads, UiWrites, display_item,
 };
-pub use workspace::{WorkspaceHost, WorkspaceReads, WorkspaceWrites};
+pub use workspace::{RunSubject, UntrustedFolder, WorkspaceHost, WorkspaceReads, WorkspaceWrites};
 
 /// Which keymap a bind or unbind changes: the global one, or the keymap a
 /// `#:keymap` name names.

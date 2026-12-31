@@ -471,7 +471,7 @@ pub(in crate::editor) use pipe::{apply_pipe_output, cmd_cancel_pipe, cmd_pipe};
 use pipeline::MissingOperand;
 pub(in crate::editor) use pipeline::{
     BoundCommand, CommandOutcome, FocusedBindError, Missing, NativeBody, PendingDispatch,
-    PendingWord, report_arg_error, run, run_body, step_paste_commit,
+    PendingWord, Unbound, permit, run, run_body, step_paste_commit,
 };
 pub(in crate::editor) use target::{CommandPane, FocusedPane, TargetError, shown_through};
 

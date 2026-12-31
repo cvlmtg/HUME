@@ -33,6 +33,7 @@ impl<'a> SettingsReads for EditorHostImpl<'a> {
 impl<'a> SettingsWrites for EditorHostImpl<'a> {
     fn set_global_option(
         &mut self,
+        _permit: &hume_scripting::OutsidePermit,
         key: &str,
         value: OptionInput,
         origin: hume_core::ConfigOrigin,

@@ -3,6 +3,7 @@
 use hume_core::{GrammarSource, HostToken};
 
 use super::Captures;
+use crate::run_state::OutsidePermit;
 use crate::types::GrammarReg;
 
 /// Which languages have a grammar.
@@ -27,8 +28,14 @@ pub trait LanguageWrites {
     /// Load `source` as `name`'s grammar would load, registering nothing,
     /// so a grammar that cannot load fails the call in init and at runtime
     /// alike, whatever origin holds `name`. A write: loading opens the
-    /// grammar's library.
-    fn check_grammar(&mut self, name: &str, source: &GrammarSource) -> Result<(), String>;
+    /// grammar's library, which runs the library's code. `permit` is the
+    /// proof that the run may.
+    fn check_grammar(
+        &mut self,
+        permit: &OutsidePermit,
+        name: &str,
+        source: &GrammarSource,
+    ) -> Result<(), String>;
 }
 
 /// Queries over the text a text formatter's call is lent. Live: only

@@ -21,7 +21,10 @@ fn stop(ed: &mut Editor, target: LspServerTarget) {
 }
 
 fn restart(ed: &mut Editor, target: LspServerTarget) {
-    ed.apply_lsp_server_op(PendingLspServerOp::Restart { target });
+    ed.apply_lsp_server_op(PendingLspServerOp::Restart {
+        target,
+        permit: hume_scripting::OutsidePermit::for_test(),
+    });
 }
 
 fn name(s: &str) -> ServerName {

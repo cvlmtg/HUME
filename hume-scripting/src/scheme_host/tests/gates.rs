@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::testing::recording_host::RecordingHost;
+use crate::testing::test_support::untrusted_folder;
 
 pub(super) mod list;
 
@@ -132,6 +133,7 @@ const CMD: &[&str] = &[
     "syntax-captures",
     "track-position!",
     "tracked-position-params",
+    "trust-ask!",
     "unregister-sign-source!",
     "untrack-position!",
     "drawer-update-list!",
@@ -214,9 +216,182 @@ fn the_list_calls_each_name_once_and_every_gated_name() {
             "{call} does not call {name}"
         );
     }
-    for gated in CMD.iter().chain(PRIVATE_CMD).chain(CONFIG) {
+    for gated in CMD.iter().chain(PRIVATE_CMD).chain(CONFIG).chain(OUTSIDE) {
         assert!(listed.contains(gated), "the list has no call of {gated}");
     }
+}
+
+/// The procedures that reach outside the editor: each starts a program,
+/// changes a file or loads a library, or decides what a later run starts
+/// or writes, or where: a server's command, the list of a language's
+/// servers, a global option, the working directory.
+const OUTSIDE: &[&str] = &[
+    "%check-grammar!",
+    "lsp-restart!",
+    "make-dir!",
+    "picker-source-spawn!",
+    "register-grammar!",
+    "register-lsp-server!",
+    "remove-dir!",
+    "remove-file!",
+    "rename-file!",
+    "replace-dir!",
+    "run-capture!",
+    "run-inline-output!",
+    "set-cwd!",
+    "set-default-language-servers!",
+    "set-language-servers!",
+    "set-option!",
+    "spawn-async!",
+    "try-lock-file!",
+    "write-file!",
+];
+
+/// The calls of [`OUTSIDE`] that answer a refusal in what they return, as
+/// they answer a program that failed to start, where the others raise.
+const REFUSED_IN_THE_RESULT: &[&str] = &["run-capture!", "spawn-async!"];
+
+/// A run restricted by an untrusted folder refuses a command's code every
+/// call that reaches outside the editor: it raises or answers the refusal,
+/// and logs it. A plugin's body is refused none, and no other call is
+/// refused.
+#[test]
+fn a_restricted_run_refuses_a_command_the_calls_that_reach_outside_and_no_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut host = matrix_host();
+    let untrusted = untrusted_folder();
+    let mut wrong = Vec::new();
+    for &(_, call) in CALLS {
+        let mut editor = recording(&mut host, &dir);
+        editor.restricted_by = Some(untrusted.clone());
+        let reaches_outside = OUTSIDE
+            .iter()
+            .any(|outside| call.contains(&format!("({outside} ")));
+        let answers_in_its_result = REFUSED_IN_THE_RESULT
+            .iter()
+            .any(|quiet| call.contains(&format!("({quiet} ")));
+        for mode in [Mode::PluginActivation, Mode::Command] {
+            host.take_pending_messages();
+            host.forget_refusals();
+            let ended = ending(&mut host, &mut editor, mode, call);
+            let refused = host.take_pending_messages().iter().any(|(severity, text)| {
+                *severity == Severity::Warning && text.contains("refused while a file in")
+            });
+            let expected = reaches_outside && matches!(mode, Mode::Command);
+            if refused != expected {
+                wrong.push(format!("{call} in {mode:?}: refused is {refused}"));
+            }
+            let raised = ended
+                .as_deref()
+                .is_some_and(|line| line.contains("refused"));
+            if expected && !answers_in_its_result && !raised {
+                wrong.push(format!("{call} in {mode:?}: ends in {ended:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The standard file procedures and `load` have no native to gate them. A
+/// restricted run still refuses them to a command's code and to no plugin
+/// body, as it does the natives.
+#[test]
+fn a_restricted_run_gates_the_standard_file_procedures_and_load_as_it_does_the_natives() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut host = matrix_host();
+    let mut editor = recording(&mut host, &dir);
+    editor.restricted_by = Some(untrusted_folder());
+    let code = dir.path().join("code.scm");
+    std::fs::write(&code, "1\n").unwrap();
+    let written = dir.path().join("written");
+    let calls = [
+        format!(
+            "(call-with-output-file {} (lambda (port) (write 7 port)))",
+            script_path_literal(&written)
+        ),
+        format!("(load {})", script_path_literal(&code)),
+    ];
+    for call in &calls {
+        let in_command = ending(&mut host, &mut editor, Mode::Command, call);
+        assert!(
+            in_command
+                .as_deref()
+                .is_some_and(|line| line.contains("refused")),
+            "{call}: {in_command:?}"
+        );
+    }
+    assert!(!written.exists());
+    for call in &calls {
+        let in_body = ending(&mut host, &mut editor, Mode::PluginActivation, call);
+        assert_eq!(in_body, None, "{call}");
+    }
+    assert_eq!(std::fs::read_to_string(&written).unwrap(), "7");
+}
+
+/// What counts as HUME's own code outside its directories is the editor's
+/// to say: a restricted run loads from a folder the editor names.
+#[test]
+fn a_restricted_run_loads_from_a_folder_the_editor_names_as_humes_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut host = matrix_host();
+    let mut editor = recording(&mut host, &dir);
+    editor.restricted_by = Some(untrusted_folder());
+    let own = AbsolutePath::canonicalize(dir.path()).unwrap();
+    let code = own.join("code.scm");
+    std::fs::write(&code, "1\n").unwrap();
+    let load = format!("(load {})", script_path_literal(&code));
+
+    let refused = ending(&mut host, &mut editor, Mode::Command, &load);
+    assert!(
+        refused
+            .as_deref()
+            .is_some_and(|line| line.contains("refused")),
+        "{refused:?}"
+    );
+
+    editor.own = vec![own];
+    assert_eq!(ending(&mut host, &mut editor, Mode::Command, &load), None);
+}
+
+/// A render procedure handed over by restricted code renders restricted,
+/// whatever file is in view by then.
+#[test]
+fn a_render_procedure_handed_over_while_restricted_renders_restricted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut host = matrix_host();
+    let mut editor = recording(&mut host, &dir);
+    editor.trusted = editor.cwd.clone();
+    editor.restricted_by = Some(untrusted_folder());
+    let written = dir.path().join("written");
+    let handed_over = host
+        .eval_as(
+            "capture",
+            &format!(
+                "(capture 2 (lambda (rows budget) (write-file! {} \"x\") rows))",
+                script_path_literal(&written)
+            ),
+            EvalSession::Runtime,
+            Provenance::own(Owner::User),
+            1000,
+            &mut editor,
+        )
+        .outcome
+        .expect("the procedure is handed over");
+    let render = read_rooted(&host, &handed_over, |heap, value| {
+        heap.opaque::<Captured>(value)
+            .expect("capture returns a captured callback")
+            .callback
+            .clone()
+    });
+    editor.restricted_by = None;
+
+    let rows = vec![(0, ScriptValue::String("row".to_owned()))];
+    let error = host
+        .render_rows(&render, rows, 5, None, &mut editor)
+        .expect_err("the write is refused");
+
+    assert!(error.contains("write-file!: refused"), "{error}");
+    assert!(!written.exists());
 }
 
 /// Where a run is, by what `EvalMode`'s table says each mode is.

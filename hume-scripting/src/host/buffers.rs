@@ -152,6 +152,13 @@ pub trait BufferReads {
 /// The changes to which buffers are open, which buffer a pane shows, and
 /// which pane has focus.
 pub trait BufferWrites {
+    /// Tells the user, once this input is handled, that the git repository
+    /// `buffer`'s file is in has no answer, and makes `:trust` in `buffer`
+    /// answer for it. Nothing to tell for a buffer with no file, a
+    /// file outside a repository, or one already answered for. Backs
+    /// `(trust-ask! buffer)`.
+    fn ask_trust(&mut self, buffer: BufferId);
+
     /// Open a file at `path`, deduplicating if already open.
     /// Returns the `BufferId` (new or existing).
     fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String>;

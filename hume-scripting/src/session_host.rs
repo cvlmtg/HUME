@@ -15,8 +15,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::attribution::{AttributionStack, EntryId, Left, Opened, Owner, PluginId};
-use crate::host::EditorHost;
-use crate::run_state::{EffectMark, EvalMode, EvalSession};
+use crate::host::{EditorHost, UntrustedFolder};
+use crate::outside::Outside;
+use crate::run_state::{EffectMark, EvalMode, EvalSession, Standing};
 
 pub(crate) use gates::{Background, Brackets, Live, LiveWrites, Reads, Writes};
 
@@ -100,31 +101,96 @@ pub(crate) struct SessionHost<'h> {
     host: &'h mut dyn EditorHost,
     scope: Option<Scope>,
     /// The frames of attributed code running: plugin bodies, manifests and
-    /// `call!`ed commands. See `RunState::owner`.
+    /// `call!`ed commands. Changed only through [`Self::frames`]. See
+    /// [`Self::owner`].
     attribution: AttributionStack,
+    /// Whose code the session was started for.
+    base: Rc<Owner>,
     /// Which entry point started the session.
     session: EvalSession,
+    /// The untrusted folder that restricts the session, fixed when it
+    /// starts, so moving focus during the run changes nothing.
+    restricted_by: Option<UntrustedFolder>,
+    /// Where every refusal to reach outside the editor is made, told how
+    /// the code running stands and whose it is whenever a frame opens or
+    /// closes.
+    outside: Outside,
 }
 
 impl<'h> SessionHost<'h> {
-    pub(crate) fn new(host: &'h mut dyn EditorHost, session: EvalSession) -> Self {
-        Self {
+    /// A session of code credited to `base` that `restricted_by` restricts.
+    pub(crate) fn new(
+        host: &'h mut dyn EditorHost,
+        session: EvalSession,
+        base: Rc<Owner>,
+        restricted_by: Option<UntrustedFolder>,
+        outside: Outside,
+    ) -> Self {
+        let made = Self {
             host,
             scope: None,
             attribution: AttributionStack::default(),
+            base,
             session,
+            restricted_by,
+            outside,
+        };
+        made.tell_outside();
+        made
+    }
+
+    /// The session, read-only from its start to its end, for `why`.
+    pub(crate) fn read_only(mut self, why: ReadOnlySession) -> Self {
+        self.scope = Some(Scope::new(ReadOnly::Session(why)));
+        self
+    }
+
+    /// The untrusted folder that keeps the code running from reaching
+    /// outside the editor (starting a program, changing a file, loading
+    /// outside code), which restricts the work that code schedules too.
+    /// `None` where the code may: only the code of a command, a hook or a
+    /// callback in a restricted session is kept from it. `init.scm` and a
+    /// plugin's body are setup code, which runs the same whatever file is
+    /// in view, and so does every command a body calls while it loads: an
+    /// activation must not succeed or fail by the file the user happens to
+    /// have open.
+    pub(crate) fn refusing_folder(&self) -> Option<&UntrustedFolder> {
+        match self.mode() {
+            EvalMode::Command => self.restricted_by.as_ref(),
+            _ => None,
         }
     }
 
-    /// A session read-only from its start to its end, for `why`.
-    pub(crate) fn read_only(
-        host: &'h mut dyn EditorHost,
-        session: EvalSession,
-        why: ReadOnlySession,
-    ) -> Self {
-        let mut session = Self::new(host, session);
-        session.scope = Some(Scope::new(ReadOnly::Session(why)));
-        session
+    /// How the code running stands now, as [`Self::refusing_folder`]
+    /// answers.
+    pub(crate) fn standing(&self) -> Standing {
+        Standing::of(self.refusing_folder().cloned())
+    }
+
+    /// Whose code is running: the innermost plugin body or `call!`ed
+    /// command this session entered, else the code the session was started
+    /// for.
+    pub(crate) fn owner(&self) -> &Rc<Owner> {
+        self.attribution.top_owner().unwrap_or(&self.base)
+    }
+
+    /// Where every refusal to reach outside the editor is made.
+    pub(crate) fn outside(&self) -> &Outside {
+        &self.outside
+    }
+
+    /// Tells [`Outside`] how the code running stands and whose it is.
+    fn tell_outside(&self) {
+        self.outside
+            .code_stands(self.standing(), Rc::clone(self.owner()));
+    }
+
+    /// Changes the attribution frames with `change`, then tells
+    /// [`Outside`]: a frame can change both the mode and the owner.
+    fn frames<R>(&mut self, change: impl FnOnce(&mut AttributionStack) -> R) -> R {
+        let changed = change(&mut self.attribution);
+        self.tell_outside();
+        changed
     }
 
     pub(crate) fn session(&self) -> EvalSession {
@@ -150,7 +216,7 @@ impl<'h> SessionHost<'h> {
     /// Enters a `call!` frame run as `owner`, returning the depth
     /// [`Self::leave_frames_above`] restores.
     pub(crate) fn enter_call(&mut self, owner: Rc<Owner>) -> usize {
-        self.attribution.enter_call(owner, false)
+        self.frames(|frames| frames.enter_call(owner, false))
     }
 
     /// [`Self::enter_call`] for an `on-paste` handler: the session is
@@ -161,28 +227,28 @@ impl<'h> SessionHost<'h> {
         if opens {
             self.scope = Some(Scope::new(ReadOnly::PasteHandler));
         }
-        self.attribution.enter_call(owner, opens)
+        self.frames(|frames| frames.enter_call(owner, opens))
     }
 
     pub(crate) fn push_body(&mut self, id: EntryId, mark: EffectMark) {
-        self.attribution.push_body(id, mark);
+        self.frames(|frames| frames.push_body(id, mark));
     }
 
     /// Leaves the innermost frame when it is a plugin body; see
     /// [`AttributionStack::pop_body`]. A body never opens a read-only
     /// scope, so none ends here.
     pub(crate) fn pop_body(&mut self) -> Option<(EntryId, EffectMark)> {
-        self.attribution.pop_body()
+        self.frames(AttributionStack::pop_body)
     }
 
     pub(crate) fn push_manifest(&mut self, plugin: PluginId, mark: EffectMark) {
-        self.attribution.push_manifest(plugin, mark);
+        self.frames(|frames| frames.push_manifest(plugin, mark));
     }
 
     /// Leaves the innermost frame when it is a manifest; see
     /// [`AttributionStack::pop_manifest`].
     pub(crate) fn pop_manifest(&mut self) -> Option<(PluginId, EffectMark)> {
-        self.attribution.pop_manifest()
+        self.frames(AttributionStack::pop_manifest)
     }
 
     /// Leaves every frame above `depth`, ending the read-only scope one of
@@ -192,7 +258,7 @@ impl<'h> SessionHost<'h> {
         let Left {
             opened,
             read_only_ended,
-        } = self.attribution.drain_above(depth);
+        } = self.frames(|frames| frames.drain_above(depth));
         if read_only_ended {
             self.scope = None;
         }

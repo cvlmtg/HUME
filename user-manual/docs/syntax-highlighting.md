@@ -29,6 +29,8 @@ Open a file in the language you want highlighted, then run:
 
 When it finishes, the current buffer is highlighted immediately, and other open buffers in the same language pick it up right away.
 
+While you view a file in a folder you haven't [trusted](trusted-folders.md), the install is refused: run `:trust` first.
+
 You don't need to open a file in that language first: name the language directly. Tab completes the languages that have a grammar:
 
 ```

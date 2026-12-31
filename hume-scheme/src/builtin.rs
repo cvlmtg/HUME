@@ -569,6 +569,9 @@ pub(crate) fn standard_variables(
         error: host.error(),
     });
     let host: Option<Rc<dyn Host>> = host.map(Rc::from);
+    if let Some(host) = &host {
+        heap.set_host(Rc::clone(host));
+    }
     let natives = ports::natives(heap, streams)
         .into_iter()
         .chain(host::natives(heap, host));

@@ -26,4 +26,5 @@ mod signs;
 mod status;
 mod statusline;
 mod sync;
+mod trust;
 mod virtual_lines;

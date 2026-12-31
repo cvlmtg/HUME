@@ -147,6 +147,7 @@ fn did_open_carries_the_lsp_language_id_override_not_the_hume_name() {
                                        #:command "typescript-language-server")
                  (set-language-servers! "tsx" '("typescript-language-server"))"#,
         dirs: hume_platform::dirs::Dirs::none(),
+        trust: crate::editor::trust::FolderTrust::of_everything(),
     };
     let _rig = LspRig::drained(tmp.path(), spec, backend);
 

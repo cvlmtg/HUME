@@ -177,8 +177,8 @@ fn written(heap: &Heap, value: Value) -> String {
 }
 
 /// The host of the runner's interpreter: a fixed clock, a one-element
-/// command line, an environment holding `PATH`, an empty input and an output
-/// that discards what it receives.
+/// command line, an environment holding `PATH`, an empty input, an output
+/// that discards what it receives, and leave to change any file.
 struct RunnerHost;
 
 impl Host for RunnerHost {
@@ -208,6 +208,11 @@ impl Host for RunnerHost {
 
     fn environment_variables(&self) -> Vec<(String, String)> {
         vec![("PATH".to_owned(), "/usr/local/bin:/usr/bin".to_owned())]
+    }
+
+    /// The suite's file tests create and delete their own files.
+    fn permit_file_change(&self) -> Result<(), String> {
+        Ok(())
     }
 }
 

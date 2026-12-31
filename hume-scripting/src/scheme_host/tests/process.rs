@@ -5,6 +5,7 @@ use hume_platform::process::job::JobResult;
 use super::*;
 use crate::host::{JobHandle, async_callback_args};
 use crate::scheme_host::capabilities::write_held;
+use crate::testing::recording_host::RecordingHost;
 use crate::testing::test_support::exit_status;
 
 /// A host whose interaction environment imports `(hume process)`.
@@ -14,6 +15,52 @@ fn process_host() -> SchemeHost {
         .outcome
         .expect("the library imports");
     host
+}
+
+/// The refusals to start a program that the runs logged since the last call.
+fn program_refusals(host: &mut SchemeHost) -> Vec<String> {
+    host.take_pending_messages()
+        .into_iter()
+        .filter(|(severity, text)| *severity == Severity::Warning && text.contains("refused"))
+        .map(|(_, text)| text)
+        .collect()
+}
+
+/// A program is let or refused by the directory it starts in, which `#:cwd`
+/// names, whatever the editor's working directory is.
+#[test]
+fn a_program_is_let_or_refused_by_the_directory_it_starts_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = AbsolutePath::canonicalize(dir.path()).unwrap();
+    let (mine, other) = (root.join("mine"), root.join("other"));
+    for folder in [&mine, &other] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    let mut host = process_host();
+    let mut editor = RecordingHost::new();
+    editor.trusted = Some(AbsolutePath::rooted(&mine));
+    let run_in = |cwd: &std::path::Path| {
+        format!(
+            "(run-capture! \"no-such-program-xyz\" '() #:cwd {})",
+            script_path_literal(cwd)
+        )
+    };
+
+    editor.cwd = Some(root.clone());
+    run_on(&mut host, &mut editor, &run_in(&mine));
+    assert_eq!(program_refusals(&mut host), Vec::<String>::new());
+
+    editor.cwd = Some(AbsolutePath::rooted(&mine));
+    run_on(&mut host, &mut editor, &run_in(&other));
+    let refusals = program_refusals(&mut host);
+    let [refusal] = refusals.as_slice() else {
+        panic!("expected one refusal, found {refusals:?}");
+    };
+    let shown = hume_platform::path::display_form(&AbsolutePath::rooted(&other));
+    assert!(
+        refusal.contains("run-capture!: refused: no program runs in") && refusal.contains(&*shown),
+        "{refusal}"
+    );
 }
 
 #[test]

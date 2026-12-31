@@ -1164,3 +1164,149 @@ fn core_stdlib_extract_archive_returns_the_extracted_files() {
         "(x) @y\n"
     );
 }
+
+/// Makes `work` the editor's working directory and gives it as the editor
+/// holds it, with its symlinks resolved.
+fn work_in(ed: &mut Editor, work: &std::path::Path) -> AbsolutePath {
+    ed.state
+        .set_cwd(&AbsolutePath::rooted(work))
+        .expect("the working directory moves")
+}
+
+/// `curl` starts in the plugin's folder, so `stdlib/download!` hands it a
+/// relative destination as the path it is under the working directory.
+#[test]
+fn core_stdlib_download_takes_a_destination_relative_to_the_working_directory() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    let (bin, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let argv_log = bin.path().join("argv");
+    hume_platform::path::test_support::write_script(
+        bin.path(),
+        "curl",
+        &format!(
+            "PATH=/usr/bin:/bin\n\
+             printf '%s\\n' \"$@\" >> '{log}'\n\
+             out=''; prev=''\n\
+             for a in \"$@\"; do [ \"$prev\" = -o ] && out=\"$a\"; prev=\"$a\"; done\n\
+             printf x > \"$out\"\n",
+            log = argv_log.display(),
+        ),
+        0o755,
+    );
+    ed.state.dirs.search_path = Some(format!("{}:/usr/bin:/bin", bin.path().display()).into());
+    let cwd = work_in(&mut ed, work.path());
+    let define_probe = r#"
+(define-typed-command! "probe-download" ""
+  (lambda () (call! "stdlib/download!" "https://example.invalid/a" "fetched"))
+  #:inline-output #t)
+"#;
+    eval(&mut ed, &mut host, define_probe).expect("define probe-download command");
+    ed.scripting = Some(host);
+
+    type_cmd(&mut ed, ":probe-download");
+
+    assert_eq!(error_log(&ed), Vec::<String>::new());
+    let fetched = cwd.join("fetched");
+    assert_eq!(
+        std::fs::read_to_string(&argv_log)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "-fsSL",
+            "-o",
+            &fetched.display().to_string(),
+            "--",
+            "https://example.invalid/a",
+        ]
+    );
+    assert_eq!(std::fs::read_to_string(&fetched).unwrap(), "x");
+}
+
+/// The digest tool starts in the plugin's folder and still reads a file
+/// named relative to the working directory. The digest of `abc` is the
+/// FIPS 180-2 test vector.
+#[test]
+fn core_stdlib_verify_sha256_takes_a_file_relative_to_the_working_directory() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    let work = tempfile::tempdir().unwrap();
+    std::fs::write(work.path().join("abc.txt"), b"abc").unwrap();
+    work_in(&mut ed, work.path());
+
+    let result = eval(
+        &mut ed,
+        &mut host,
+        r#"(call! "stdlib/verify-sha256!" "abc.txt"
+       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")"#,
+    );
+
+    assert!(result.is_ok(), "{result:?}");
+}
+
+/// The extractor starts in the plugin's folder and still takes an archive
+/// and a target directory named relative to the working directory.
+#[test]
+fn core_stdlib_extract_archive_takes_paths_relative_to_the_working_directory() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    let work = tempfile::tempdir().unwrap();
+    let payload = work.path().join("payload");
+    std::fs::create_dir_all(&payload).unwrap();
+    std::fs::write(payload.join("manifest.scm"), b"()\n").unwrap();
+    tar_gz(
+        &payload,
+        &["manifest.scm"],
+        &work.path().join("member.tar.gz"),
+    );
+    let cwd = work_in(&mut ed, work.path());
+    let define_probe = r#"
+(define-typed-command! "probe-extract" ""
+  (lambda () (call! "stdlib/extract-archive!" "tar" "member.tar.gz" "out/member"))
+  #:inline-output #t)
+"#;
+    eval(&mut ed, &mut host, define_probe).expect("define probe-extract command");
+    ed.scripting = Some(host);
+
+    type_cmd(&mut ed, ":probe-extract");
+
+    assert_eq!(error_log(&ed), Vec::<String>::new());
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("out/member/manifest.scm")).unwrap(),
+        "()\n"
+    );
+}
+
+/// The system's opener starts in the plugin's folder, so
+/// `stdlib/open-externally!` hands it a file named relative to the working
+/// directory as the path it is under that directory.
+#[test]
+fn core_stdlib_open_externally_takes_a_file_relative_to_the_working_directory() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    let (bin, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let opened = bin.path().join("opened");
+    for opener in ["open", "xdg-open"] {
+        hume_platform::path::test_support::write_script(
+            bin.path(),
+            opener,
+            &format!("printf '%s' \"$1\" > '{}'\n", opened.display()),
+            0o755,
+        );
+    }
+    ed.state.dirs.search_path = Some(bin.path().as_os_str().to_owned());
+    std::fs::write(work.path().join("note.txt"), "note\n").unwrap();
+    let cwd = work_in(&mut ed, work.path());
+    let define_probe = r#"
+(define-typed-command! "probe-open" ""
+  (lambda () (call! "stdlib/open-externally!" "note.txt")))
+"#;
+    eval(&mut ed, &mut host, define_probe).expect("define probe-open command");
+    ed.scripting = Some(host);
+
+    type_cmd(&mut ed, ":probe-open");
+    drain_until(&mut ed, |_| opened.exists());
+
+    assert_eq!(error_log(&ed), Vec::<String>::new());
+    assert_eq!(
+        std::fs::read_to_string(&opened).unwrap(),
+        cwd.join("note.txt").display().to_string()
+    );
+}

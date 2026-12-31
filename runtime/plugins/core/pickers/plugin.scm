@@ -27,10 +27,16 @@
 
 ;; ── Files picker ──────────────────────────────────────────────────────────────
 
+;;; See README.md's "Untrusted folders".
+(define (pickers/require-trust! who)
+  (unless (trust-program? (cwd))
+    (error (string-append who ": lists nothing while the working directory or the file in view is in a folder you have not trusted: use :trust"))))
+
 ;;; See README.md's "File source".
 (define-command! "pickers/files"
   "Pick a file in the current directory and open it."
   (lambda (pane)
+    (pickers/require-trust! "pickers/files")
     (if (call! "stdlib/git-repo?")
         (pickers/source-picker! pane "files: " pickers/open-file!
                                 "git" '("ls-files" "-z" "--cached" "--others" "--exclude-standard"))
@@ -65,6 +71,7 @@
 (define-command! "pickers/git-modified"
   "Pick a file with git changes and open it."
   (lambda (pane)
+    (pickers/require-trust! "pickers/git-modified")
     (let ([root (call! "stdlib/git-toplevel")])
       (if root
           (pickers/source-picker!

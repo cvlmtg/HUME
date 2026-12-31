@@ -36,6 +36,7 @@ use hume_scripting::ScriptValue;
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
+use super::asker::Asker;
 use super::dispatch::CmdCtx;
 use super::edit_session::InsertSession;
 use super::input_stack::char::{AfterRead, CharRead};
@@ -280,15 +281,20 @@ pub(in crate::editor) fn dispatch_insert_key(
     ed: &mut Editor,
     scope: Option<RecordingScope>,
     cmd: Dispatchable,
+    asker: &Asker,
 ) -> bool {
-    dispatch_key_binding(ed, Running::InsertKey(scope), cmd)
+    dispatch_key_binding(ed, Running::InsertKey(scope), cmd, asker)
 }
 
 /// Dispatches `cmd` as a key's binding in the command mode prompt, with
 /// [`Running::CommandLineKey`] set for the whole dispatch. Always with no
 /// count, never extending.
-pub(in crate::editor) fn dispatch_command_line_key(ed: &mut Editor, cmd: Dispatchable) {
-    dispatch_key_binding(ed, Running::CommandLineKey, cmd);
+pub(in crate::editor) fn dispatch_command_line_key(
+    ed: &mut Editor,
+    cmd: Dispatchable,
+    asker: &Asker,
+) {
+    dispatch_key_binding(ed, Running::CommandLineKey, cmd, asker);
 }
 
 /// Runs `f`, a picker keymap binding's queued call, with `run` set for the
@@ -306,13 +312,18 @@ pub(in crate::editor) fn run_picker_key(
 /// Dispatches `cmd` with no count, never extending, with `running` set for
 /// the whole dispatch. Neither Insert mode nor the prompt reads a count
 /// prefix, so `move-down`/`move-up` walk display lines as a bare `j` does.
-fn dispatch_key_binding(ed: &mut Editor, running: Running, cmd: Dispatchable) -> bool {
+fn dispatch_key_binding(
+    ed: &mut Editor,
+    running: Running,
+    cmd: Dispatchable,
+    asker: &Asker,
+) -> bool {
     let ctx = CmdCtx {
         count: Count::UNTYPED,
         register: None,
         extend: false,
     };
-    with_running(ed, Some(running), |ed| ed.dispatch(cmd, ctx))
+    with_running(ed, Some(running), |ed| ed.dispatch(cmd, ctx, asker))
 }
 
 /// A fresh change a repeatable command starts, as [`record_change`] records
@@ -1311,10 +1322,11 @@ impl Editor {
 
     /// Replay the change the command a key just ran queued with
     /// `repeat-last-action`, if it did: the tail of every key press, and of
-    /// a command run as its key would.
-    pub(in crate::editor) fn replay_pending_repeat(&mut self) {
+    /// a command run as its key would. `asker` is who asked for that
+    /// command, so for the replay.
+    pub(in crate::editor) fn replay_pending_repeat(&mut self, asker: &Asker) {
         if let Some(pending) = self.state.pending_repeat.take() {
-            self.replay_dot(pending);
+            self.replay_dot(pending, asker);
         }
     }
 
@@ -1326,6 +1338,7 @@ impl Editor {
     pub(in crate::editor) fn replay_dot(
         &mut self,
         PendingRepeat { count, register }: PendingRepeat,
+        asker: &Asker,
     ) {
         let Some(recording) = self.state.recording.take() else {
             return;
@@ -1343,7 +1356,7 @@ impl Editor {
             stopped: false,
         };
         let prev = self.state.dot_replay.replace(replay);
-        self.replay_action(&recording.action, count, register);
+        self.replay_action(&recording.action, count, register, asker);
         self.state.dot_replay = prev;
         self.state.recording = Some(recording);
     }
@@ -1356,7 +1369,12 @@ impl Editor {
     /// first ran with: `ScriptBacked`/`Lazy` are never a recipe step, native
     /// entries can never be unregistered, so the lookup and bind always
     /// succeed.
-    fn replay_recipe(&mut self, fp: commands::FocusedPane, recipe: &[SelectionStep]) -> bool {
+    fn replay_recipe(
+        &mut self,
+        fp: commands::FocusedPane,
+        recipe: &[SelectionStep],
+        asker: &Asker,
+    ) -> bool {
         let live_find = self.state.last_find;
         let rebuilt = recipe.iter().all(|step| {
             let Some(MappableCommand::Native(cmd)) = self
@@ -1368,14 +1386,16 @@ impl Editor {
             else {
                 unreachable!("a dot-repeat selection-recipe step always names a native command");
             };
-            let Ok(bound) = commands::BoundCommand::focused(cmd, fp, step.operand.clone()) else {
+            let bound =
+                commands::BoundCommand::focused(&self.state, cmd, fp, step.operand.clone(), asker);
+            let Ok(bound) = bound else {
                 unreachable!(
                     "a dot-repeat selection-recipe step is bound with the operand it first ran with"
                 )
             };
             self.state.last_find = step.last_find;
             let outcome = commands::run_body(&mut self.state, &mut self.view, bound, &step.ctx);
-            self.finish_command(outcome)
+            self.finish_command(outcome, asker)
         });
         self.state.last_find = live_find;
         rebuilt
@@ -1388,7 +1408,14 @@ impl Editor {
     /// [`Editor::dispatch`], the funnel their live keypress went through.
     ///
     /// `register`, typed before `.`, replaces the one the change was given.
-    fn replay_action(&mut self, action: &RepeatableAction, count: Count, register: Option<char>) {
+    /// Every command of the replay runs for `asker`, who asked for it.
+    fn replay_action(
+        &mut self,
+        action: &RepeatableAction,
+        count: Count,
+        register: Option<char>,
+        asker: &Asker,
+    ) {
         // Read once, at entry: recipe steps never move focus.
         let fp = commands::FocusedPane::current(&self.view);
         let pid = fp.pid();
@@ -1403,20 +1430,18 @@ impl Editor {
         // needs no carry.
         let mut pre_recipe = PaneSnapshot::new(pid);
         pre_recipe.capture(&self.state, &self.view);
-        if !self.replay_recipe(fp, &action.selection_recipe) {
+        if !self.replay_recipe(fp, &action.selection_recipe, asker) {
             pre_recipe.take_restore(&mut self.state.panes.entries, &self.state.buffers);
             return;
         }
 
         let register = register.or(action.register);
-        let dispatched = self.dispatch(
-            edit_cmd,
-            CmdCtx {
-                count,
-                register,
-                extend: false,
-            },
-        );
+        let ctx = CmdCtx {
+            count,
+            register,
+            extend: false,
+        };
+        let dispatched = self.dispatch(edit_cmd, ctx, asker);
         let ran = self.finish_replayed_answers(dispatched);
         if !ran {
             // An Insert session the command opened before it failed ends
@@ -1444,7 +1469,7 @@ impl Editor {
                 }
                 Input::Paste(text) => {
                     let planned = self.state.plan_insert_mode_paste(&self.view, text);
-                    self.finish_planned_paste(planned);
+                    self.finish_planned_paste(planned, asker);
                 }
                 Input::Result(r) => {
                     if let Err(msg) = self.state.apply_cursor_replacement(&self.view, fp, r) {
@@ -1466,7 +1491,7 @@ impl Editor {
                     // replay recreates the same context. An interactive input
                     // the body reaches with no answer for it (it decided
                     // differently than it did live) refuses loudly instead.
-                    let ran = dispatch_insert_key(self, None, cmd);
+                    let ran = dispatch_insert_key(self, None, cmd, asker);
                     self.finish_replayed_answers(ran);
                     if self.state.mode() != Mode::Insert || self.state.dot_replay_stopped() {
                         break;

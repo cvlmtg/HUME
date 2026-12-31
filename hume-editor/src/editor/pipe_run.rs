@@ -20,6 +20,7 @@ use hume_scripting::CanonicalKey;
 use termina::EventReader;
 use termina::event::{Event as TerminalEvent, KeyCode, Modifiers};
 
+use super::asker::ProgramDir;
 use super::buffer::TextHold;
 use super::commands;
 use super::frame::{FramePacer, InputBacklog};
@@ -58,7 +59,7 @@ impl PipeRefusal for PipeRunning {
 pub(in crate::editor) struct RunId(u64);
 
 /// What a run needs to land its output.
-pub(in crate::editor) struct Launch {
+pub(in crate::editor) struct PipeRequest {
     pub(in crate::editor) buffer: BufferId,
     /// The pane the run started from: its selections for `buffer` take the
     /// result.
@@ -82,7 +83,7 @@ type Outcome = Result<Vec<Captured>, ShellFailure>;
 
 struct PipeRun {
     id: RunId,
-    launch: Launch,
+    request: PipeRequest,
     hold: TextHold,
     state: RunState,
     started: Instant,
@@ -128,11 +129,11 @@ impl PipeRun {
         }
     }
 
-    /// The launch and, once the processes are done, their outcome, with the
+    /// The request and, once the processes are done, their outcome, with the
     /// hold released and every process still running killed.
-    fn into_parts(self) -> (Launch, Option<Outcome>) {
+    fn into_parts(self) -> (PipeRequest, Option<Outcome>) {
         let Self {
-            launch,
+            request,
             hold,
             state,
             ..
@@ -142,7 +143,7 @@ impl PipeRun {
             RunState::Ended(outcome) => Some(outcome),
             RunState::Running(_) => None,
         };
-        (launch, outcome)
+        (request, outcome)
     }
 }
 
@@ -188,7 +189,7 @@ impl PipeRuns {
     pub(in crate::editor) fn foreground(&self) -> Option<RunId> {
         self.runs
             .iter()
-            .find(|run| run.launch.foreground)
+            .find(|run| run.request.foreground)
             .map(|run| run.id)
     }
 
@@ -199,7 +200,7 @@ impl PipeRuns {
             .iter_mut()
             .find(|run| run.id == id)
             .expect("a claimed run is in flight");
-        run.launch.foreground = true;
+        run.request.foreground = true;
     }
 
     /// The buffer of the oldest run in flight that one of `panes` started:
@@ -207,8 +208,8 @@ impl PipeRuns {
     pub(in crate::editor) fn launched_from(&self, panes: &[PaneId]) -> Option<BufferId> {
         self.runs
             .iter()
-            .find(|run| panes.contains(&run.launch.pane))
-            .map(|run| run.launch.buffer)
+            .find(|run| panes.contains(&run.request.pane))
+            .map(|run| run.request.buffer)
     }
 
     /// The oldest run in flight started at or after `mark`.
@@ -221,30 +222,36 @@ impl PipeRuns {
     pub(crate) fn progress(&self, bid: BufferId, now: Instant) -> Option<PipeProgress<'_>> {
         self.runs
             .iter()
-            .find(|run| run.launch.buffer == bid)
+            .find(|run| run.request.buffer == bid)
             .filter(|run| {
                 matches!(run.state, RunState::Running(_)) && now >= run.started + PROGRESS_GRACE
             })
             .map(|run| PipeProgress {
-                command: &run.launch.command,
+                command: &run.request.command,
                 done: run.done,
-                total: run.launch.input_ends_line.len(),
+                total: run.request.input_ends_line.len(),
             })
     }
 
-    /// Start a run of `batch` for `launch` at `now`.
-    fn start(&mut self, launch: Launch, hold: TextHold, batch: ShellBatch, now: Instant) -> RunId {
+    /// Start a run of `batch` for `request` at `now`.
+    fn start(
+        &mut self,
+        request: PipeRequest,
+        hold: TextHold,
+        batch: ShellBatch,
+        now: Instant,
+    ) -> RunId {
         debug_assert!(
             self.runs
                 .iter()
-                .all(|run| run.launch.buffer != launch.buffer),
+                .all(|run| run.request.buffer != request.buffer),
             "a held buffer starts no second run"
         );
         let id = RunId(self.next);
         self.next += 1;
         self.runs.push(PipeRun {
             id,
-            launch,
+            request,
             hold,
             state: RunState::Running(batch),
             started: now,
@@ -270,7 +277,7 @@ impl PipeRuns {
             })
             .sum();
         let mut free = self.limit.get() - held;
-        let polled = |run: &&mut PipeRun| !run.launch.foreground || waited == Some(run.id);
+        let polled = |run: &&mut PipeRun| !run.request.foreground || waited == Some(run.id);
         for run in self.runs.iter_mut().filter(polled) {
             run.collect(&mut free);
         }
@@ -279,7 +286,7 @@ impl PipeRuns {
             .iter_mut()
             .find(|run| waited == Some(run.id))
             .map(|run| run.fill(&mut free, wake));
-        for run in self.runs.iter_mut().filter(|run| !run.launch.foreground) {
+        for run in self.runs.iter_mut().filter(|run| !run.request.foreground) {
             run.fill(&mut free, wake);
         }
         waited_poll
@@ -287,23 +294,26 @@ impl PipeRuns {
 
     /// Take the oldest run matching `pred` out of the registry, as
     /// [`PipeRun::into_parts`] does.
-    fn take_where(&mut self, pred: impl Fn(&PipeRun) -> bool) -> Option<(Launch, Option<Outcome>)> {
+    fn take_where(
+        &mut self,
+        pred: impl Fn(&PipeRun) -> bool,
+    ) -> Option<(PipeRequest, Option<Outcome>)> {
         let i = self.runs.iter().position(pred)?;
         Some(self.runs.remove(i).into_parts())
     }
 
     /// Take out the oldest background run whose processes are done.
-    fn take_ended_background(&mut self) -> Option<(Launch, Outcome)> {
-        let (launch, outcome) = self
-            .take_where(|run| !run.launch.foreground && matches!(run.state, RunState::Ended(_)))?;
-        Some((launch, outcome.expect("an ended run has its outcome")))
+    fn take_ended_background(&mut self) -> Option<(PipeRequest, Outcome)> {
+        let (request, outcome) = self
+            .take_where(|run| !run.request.foreground && matches!(run.state, RunState::Ended(_)))?;
+        Some((request, outcome.expect("an ended run has its outcome")))
     }
 
     /// `bid`'s run, if any, taken out as [`Self::take_where`] does.
     #[cfg(test)]
-    pub(in crate::editor) fn take_buffer(&mut self, bid: BufferId) -> Option<Launch> {
-        self.take_where(|run| run.launch.buffer == bid)
-            .map(|(launch, _)| launch)
+    pub(in crate::editor) fn take_buffer(&mut self, bid: BufferId) -> Option<PipeRequest> {
+        self.take_where(|run| run.request.buffer == bid)
+            .map(|(request, _)| request)
     }
 }
 
@@ -313,7 +323,7 @@ impl super::async_source::AsyncSource for PipeRuns {
     fn next_wake(&self, now: Instant) -> Option<Instant> {
         self.runs
             .iter()
-            .filter(|run| !run.launch.foreground)
+            .filter(|run| !run.request.foreground)
             .filter_map(|run| match run.state {
                 RunState::Ended(_) => Some(now),
                 RunState::Running(_) => {
@@ -490,6 +500,7 @@ impl EditorState {
     /// Panics when `buffer`'s text may not change now.
     pub(in crate::editor) fn start_pipe_run(
         &mut self,
+        dir: ProgramDir,
         pane: PaneId,
         buffer: BufferId,
         command: String,
@@ -505,7 +516,7 @@ impl EditorState {
                 PipeKind::Insert => vec![String::new(); view.len()],
             }
         };
-        let launch = Launch {
+        let request = PipeRequest {
             buffer,
             pane,
             selections,
@@ -516,23 +527,23 @@ impl EditorState {
             foreground: kind == PipeKind::Insert || self.macros.recording_register().is_some(),
         };
         let from = hume_platform::process::Launch {
-            cwd: &self.cwd,
+            cwd: dir.path(),
             search_path: self.dirs.search_path.as_deref(),
         };
-        let batch = ShellBatch::new(&self.settings.shell, &launch.command, from, inputs);
+        let batch = ShellBatch::new(&self.settings.shell, &request.command, from, inputs);
         let hold = self.buffers.get_mut(buffer).hold_text();
-        self.pipe_runs.start(launch, hold, batch, self.clock.now())
+        self.pipe_runs.start(request, hold, batch, self.clock.now())
     }
 
     /// Land a run that ended with `outcome`, or report its failure and
     /// change nothing. The change the `pipe` started is kept only when the
     /// output lands.
-    fn finish_pipe_run(&mut self, mut launch: Launch, outcome: Outcome) -> PipeEnd {
-        let settles = launch.settles.take();
+    fn finish_pipe_run(&mut self, mut request: PipeRequest, outcome: Outcome) -> PipeEnd {
+        let settles = request.settles.take();
         let end = match outcome {
-            Ok(outputs) => commands::apply_pipe_output(self, launch, outputs),
+            Ok(outputs) => commands::apply_pipe_output(self, request, outputs),
             Err(ShellFailure(msg)) => {
-                let msg = match self.background_name(&launch) {
+                let msg = match self.background_name(&request) {
                     Some(name) => format!("pipe in {name}: {msg}"),
                     None => msg,
                 };
@@ -552,22 +563,22 @@ impl EditorState {
 
     /// End a run taken out unfinished: report it cancelled and put back the
     /// change it replaced.
-    fn withdraw_pipe_run(&mut self, launch: Launch) {
-        let msg = match self.background_name(&launch) {
+    fn withdraw_pipe_run(&mut self, request: PipeRequest) {
+        let msg = match self.background_name(&request) {
             Some(name) => format!("pipe in {name} cancelled"),
             None => "pipe cancelled".to_string(),
         };
         self.report(Severity::Info, msg);
-        if let Some(change) = launch.settles {
+        if let Some(change) = request.settles {
             self.settle_deferred(change, DeferredOutcome::Withdrawn);
         }
     }
 
-    /// The name a message about `launch`'s run gives its buffer: a
+    /// The name a message about `request`'s run gives its buffer: a
     /// background run can end while another buffer is in view. `None` for a
     /// run its starter waits for.
-    fn background_name(&self, launch: &Launch) -> Option<String> {
-        (!launch.foreground).then(|| self.buffers.get(launch.buffer).display_name())
+    fn background_name(&self, request: &PipeRequest) -> Option<String> {
+        (!request.foreground).then(|| self.buffers.get(request.buffer).display_name())
     }
 
     /// Whether pressing [`STOP_KEY`] in `bid` in Normal mode runs
@@ -589,17 +600,17 @@ impl EditorState {
     /// nothing, report it and put back the change it replaced. Whether there
     /// was one.
     pub(in crate::editor) fn cancel_pipe_run(&mut self, bid: BufferId) -> bool {
-        let Some((launch, _)) = self.pipe_runs.take_where(|run| run.launch.buffer == bid) else {
+        let Some((request, _)) = self.pipe_runs.take_where(|run| run.request.buffer == bid) else {
             return false;
         };
-        self.withdraw_pipe_run(launch);
+        self.withdraw_pipe_run(request);
         true
     }
 
     /// Withdraw every run started at or after `mark`.
     fn withdraw_pipe_runs_from(&mut self, mark: RunId) {
-        while let Some((launch, _)) = self.pipe_runs.take_where(|run| run.id >= mark) {
-            self.withdraw_pipe_run(launch);
+        while let Some((request, _)) = self.pipe_runs.take_where(|run| run.id >= mark) {
+            self.withdraw_pipe_run(request);
         }
     }
 
@@ -607,8 +618,8 @@ impl EditorState {
     /// processes are done.
     pub(in crate::editor) fn drain_pipe_runs(&mut self) {
         self.pipe_runs.poll(None, &self.wake);
-        while let Some((launch, outcome)) = self.pipe_runs.take_ended_background() {
-            self.finish_pipe_run(launch, outcome);
+        while let Some((request, outcome)) = self.pipe_runs.take_ended_background() {
+            self.finish_pipe_run(request, outcome);
         }
     }
 }
@@ -654,20 +665,20 @@ impl Editor {
         self.state.pipe_runs.claim(id);
         let waited = self.wait_until_ended(id, console);
         self.input_backlog.extend(console.take_deferred());
-        let Some((launch, outcome)) = self.state.pipe_runs.take_where(|run| run.id == id) else {
+        let Some((request, outcome)) = self.state.pipe_runs.take_where(|run| run.id == id) else {
             return waited.map(|_| PipeEnd::Cancelled);
         };
         match waited {
             Ok(Waited::Ended) => {
                 let outcome = outcome.expect("an ended run has its outcome");
-                Ok(self.state.finish_pipe_run(launch, outcome))
+                Ok(self.state.finish_pipe_run(request, outcome))
             }
             Ok(Waited::Cancelled) => {
-                self.state.withdraw_pipe_run(launch);
+                self.state.withdraw_pipe_run(request);
                 Ok(PipeEnd::Cancelled)
             }
             Err(e) => {
-                self.state.withdraw_pipe_run(launch);
+                self.state.withdraw_pipe_run(request);
                 Err(e)
             }
         }

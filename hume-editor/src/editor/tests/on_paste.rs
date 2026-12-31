@@ -591,7 +591,8 @@ fn planned_by(ed: &mut Editor, name: &str) -> PlannedPaste {
         panic!("'{name}' is a native command");
     };
     let fp = FocusedPane::current(&ed.view);
-    let Ok(bound) = commands::BoundCommand::focused(cmd, fp, None) else {
+    let user = crate::editor::asker::Asker::user();
+    let Ok(bound) = commands::BoundCommand::focused(&ed.state, cmd, fp, None, &user) else {
         panic!("'{name}' takes no operand");
     };
     let ctx = CmdCtx {

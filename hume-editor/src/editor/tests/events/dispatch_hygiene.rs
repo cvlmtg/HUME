@@ -158,6 +158,7 @@ fn pane_scoped_event_is_skipped_once_its_pane_has_closed() {
             "pane-close",
             PaneRef::new(bid, pid_b),
             NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
         )
         .expect("pane-close must succeed");
     ed.settle();

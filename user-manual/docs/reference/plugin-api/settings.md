@@ -6,7 +6,7 @@ Every call here follows the Plugin API's [Conventions](../plugin-api.md#conventi
 
 | Call | Effect |
 |------|--------|
-| `set-option!` | `(set-option! key value)`{.sig} Set a global option, in the type `get-option` returns for it. Raises for the per-buffer `language`, `line-ending` and `read-only` |
+| `set-option!` | `(set-option! key value)`{.sig} Set a global option, in the type `get-option` returns for it. Raises for the per-buffer `language`, `line-ending` and `read-only`, and while the file in view is in an [untrusted folder](../../writing-plugins/files-and-processes.md#untrusted-folders) |
 | `set-buffer-option!` | `(set-buffer-option! buffer key value)`{.sig} Set an option on `buffer` only. The overrides of one buffer rank among themselves as global values do, and an override beats the global value, whoever set either. Raises for a global-only option |
 | `get-option` | `(get-option key)`{.sig} Read an option's global value, ignoring any buffer override. Raises for the per-buffer `language`, `line-ending` and `read-only` |
 | `get-buffer-option` | `(get-buffer-option buffer key)`{.sig} Read `buffer`'s effective value: its own override if set, else the global default (`language`, `line-ending` and `read-only` have no global default). Raises for a global-only option |

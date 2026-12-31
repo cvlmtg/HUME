@@ -40,11 +40,14 @@ fn process_result(call_args: &[ScriptValue]) -> (&str, &str, Option<i32>) {
 }
 
 fn spawn_async(ed: &mut Editor, cmd: &str, args: Vec<String>, callback: ScriptValue) -> JobHandle {
-    let cwd = ed.state.cwd.to_path_buf();
+    let site = hume_scripting::ProgramSite::for_test(
+        ed.state.cwd.clone(),
+        ed.state.dirs.search_path.clone(),
+    );
     EditorHostImpl::new(&mut ed.state, &mut ed.view).spawn_async(
         cmd,
         args,
-        cwd,
+        site,
         hume_scripting::Callback::for_test(callback),
     )
 }

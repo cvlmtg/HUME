@@ -46,6 +46,7 @@ use crate::host::{
     TimerHost, TrackedFate, TrackedHold, UiHost, UiReads, UiWrites, UndoNode, ViewportLines,
     WireTextEdit, WorkspaceHost, WorkspaceReads, WorkspaceWrites,
 };
+use crate::host::{RunSubject, UntrustedFolder};
 use crate::json::JsonHandle;
 use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
 use crate::types::{
@@ -62,6 +63,9 @@ pub(crate) const PASTE_EVENT: &str = LSP_NOTIFICATION_EVENT;
 /// A call a native made on the host.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Call {
+    AskTrust {
+        buffer: BufferId,
+    },
     SetGlobalOption {
         key: String,
         value: OptionInput,
@@ -487,6 +491,12 @@ pub(crate) struct RecordingHost {
     pub(crate) calls: Vec<Call>,
     /// The editor's working directory, the test process's when `None`.
     pub(crate) cwd: Option<AbsolutePath>,
+    /// The one folder the user trusts, every folder for `None`.
+    pub(crate) trusted: Option<AbsolutePath>,
+    /// The folders outside HUME's directories that hold its own code.
+    pub(crate) own: Vec<AbsolutePath>,
+    /// The untrusted folder that restricts every run, when one does.
+    pub(crate) restricted_by: Option<UntrustedFolder>,
     buffer_ids: slotmap::SlotMap<BufferId, ()>,
     pane_ids: slotmap::SlotMap<PaneId, ()>,
     /// The open buffers, in open order. [`Self::new`] opens one.
@@ -596,6 +606,9 @@ impl RecordingHost {
             null: NullHost,
             calls: Vec::new(),
             cwd: None,
+            trusted: None,
+            restricted_by: None,
+            own: Vec::new(),
             buffer_ids: slotmap::SlotMap::with_key(),
             pane_ids: slotmap::SlotMap::with_key(),
             buffers: Vec::new(),
@@ -846,6 +859,7 @@ impl SettingsReads for RecordingHost {
 impl SettingsWrites for RecordingHost {
     fn set_global_option(
         &mut self,
+        _permit: &crate::OutsidePermit,
         key: &str,
         value: OptionInput,
         origin: ConfigOrigin,
@@ -985,7 +999,12 @@ impl LanguageWrites for RecordingHost {
         Ok(true)
     }
 
-    fn check_grammar(&mut self, name: &str, source: &GrammarSource) -> Result<(), String> {
+    fn check_grammar(
+        &mut self,
+        _permit: &crate::OutsidePermit,
+        name: &str,
+        source: &GrammarSource,
+    ) -> Result<(), String> {
         self.calls
             .push(Call::CheckGrammar(GrammarFiles::of(name, source)));
         Ok(())
@@ -1063,11 +1082,26 @@ impl WorkspaceReads for RecordingHost {
     fn search_path(&self) -> Option<OsString> {
         self.null.search_path()
     }
+    fn folder_trusted(&self, folder: &AbsolutePath) -> bool {
+        self.trusted
+            .as_ref()
+            .is_none_or(|trusted| trusted == folder)
+    }
+    fn own_folders(&self) -> Vec<AbsolutePath> {
+        self.own.clone()
+    }
+    fn restricting_folder(&self, _about: Option<&RunSubject>) -> Option<UntrustedFolder> {
+        self.restricted_by.clone()
+    }
 }
 
 impl WorkspaceWrites for RecordingHost {
-    fn set_cwd(&mut self, path: &AbsolutePath) -> Result<AbsolutePath, String> {
-        self.null.set_cwd(path)
+    fn set_cwd(
+        &mut self,
+        permit: &crate::OutsidePermit,
+        path: &AbsolutePath,
+    ) -> Result<AbsolutePath, String> {
+        self.null.set_cwd(permit, path)
     }
 }
 
@@ -1154,6 +1188,9 @@ impl BufferReads for RecordingHost {
 }
 
 impl BufferWrites for RecordingHost {
+    fn ask_trust(&mut self, buffer: BufferId) {
+        self.calls.push(Call::AskTrust { buffer });
+    }
     fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String> {
         self.calls.push(Call::OpenBuffer(path.clone()));
         if let Some(open) = self
@@ -1291,14 +1328,20 @@ impl CommandDispatch for RecordingHost {
         name: &str,
         pane: PaneRef,
         call: crate::host::NativeCall,
-    ) -> Result<bool, String> {
-        let ran = self.commands.run_command_sync(name, pane, call)?;
+        standing: crate::Standing,
+    ) -> Result<bool, crate::host::CommandRefused> {
+        let ran = self.commands.run_command_sync(name, pane, call, standing)?;
         if let Some(paste) = self.pasting.get(name) {
             self.parked = Some(paste.clone());
         }
         Ok(ran)
     }
-    fn queue_command_as_key(&mut self, pane: FocusedHandle, name: &str) -> Result<(), String> {
+    fn queue_command_as_key(
+        &mut self,
+        pane: FocusedHandle,
+        name: &str,
+        _standing: crate::Standing,
+    ) -> Result<(), crate::host::CommandRefused> {
         let pane = self.focused(pane)?;
         self.calls.push(Call::RunCommandAsKey {
             pane,
@@ -2000,7 +2043,7 @@ impl UiWrites for RecordingHost {
             token,
             cmd: cmd.to_owned(),
             args,
-            cwd: opts.cwd,
+            cwd: opts.site.cwd().to_path_buf(),
             nul: opts.nul,
             ok_exit_codes: opts.ok_exit_codes,
         });

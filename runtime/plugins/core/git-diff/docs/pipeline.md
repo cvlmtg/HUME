@@ -33,11 +33,12 @@ handle-fetch-result! ──▶ diff-buffer-lines                       │
 
 | Hook | Action |
 |---|---|
-| `on-buffer-open` | Track the buffer, schedule a refresh |
+| `on-buffer-open` | Track the buffer, ask about its folder when it is not trusted, schedule a refresh |
 | `on-buffer-enter` | Cancel any in-flight fetch, clear `ref-text`, schedule a refresh and a branch refresh |
 | `on-focus-gained` | The same for every buffer a pane shows, with the branch refresh for the focused one when the plugin works in it |
 | `on-text-changed` | Schedule a refresh when the buffer can diff |
 | `on-buffer-save` | Schedule a refresh and a branch refresh |
+| `on-trust-changed` | `apply-trust!` on every tracked buffer, and a branch refresh for the focused one (see [Folder trust](architecture.md#folder-trust)) |
 | `on-buffer-close` | `remove-buffer!` cancels any in-flight diff and branch fetch and drops the entry. A buffer still open, one whose language left the plugin's `#:languages`, also loses its signs and sign slot, its inline diff and its branch text |
 
 A commit or checkout in another terminal moves the ref without any event, so
@@ -45,7 +46,8 @@ A commit or checkout in another terminal moves the ref without any event, so
 cached `ref-text` and cancels any fetch already in flight before it schedules the refresh.
 Without the cancel, a fetch spawned just before could land inside the debounce window and
 repopulate `ref-text` with the stale blob, which `refresh!` would treat as a valid cache
-and never re-fetch.
+and never re-fetch. A restricted run keeps the cache, since it could not fetch another
+(see [Folder trust](architecture.md#folder-trust)).
 
 `on-focus-gained` fires when the terminal regains focus and when an inline shell command
 returns, so a commit made with `:!git commit` is seen too. A terminal that does not report
@@ -118,7 +120,7 @@ The `ref-text` value decides the rest:
 | `ref-text` | `refresh!` does |
 |---|---|
 | a string | A local diff, no git process |
-| `#f`, no fetch in flight | Fetches |
+| `#f`, no fetch in flight | Fetches, or asks about the folder when it is not trusted, or does nothing in a restricted run |
 | `#f`, a fetch in flight | Nothing: the fetch's callback diffs the live text when it lands |
 | `'unavailable` | Nothing |
 
@@ -129,8 +131,9 @@ fetch failed. Turning a rendering on paints nothing itself: it waits for the ref
 fresh diff.
 
 `drop-ref-text!` cancels any in-flight fetch for a buffer without firing its callback and
-clears `ref-text`. It is called from `invalidate-ref!`, the explicit-ref toggle, and
-`refresh!` when the cache belongs to another path.
+clears `ref-text`. It is called from `invalidate-ref!` outside a restricted run, the
+explicit-ref toggle, `refresh!` when the cache belongs to another path, and `apply-trust!`
+when git may not run for the buffer's folder.
 
 ### Applying hunks
 

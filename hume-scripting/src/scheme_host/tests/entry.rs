@@ -513,6 +513,7 @@ fn an_event_with_no_handler_runs_nothing() {
             None,
             Audience::Everyone,
             vec![ScriptValue::Int(1)],
+            None,
             &mut NullHost,
         )
         .expect("no handler is no error");
@@ -538,6 +539,7 @@ fn every_handler_of_an_event_runs_in_registration_order() {
             None,
             Audience::Everyone,
             vec![ScriptValue::Int(1)],
+            None,
             &mut NullHost,
         )
         .expect("the handlers run");
@@ -563,6 +565,7 @@ fn an_event_converts_its_arguments_once_for_all_its_handlers() {
         vec![ScriptValue::Pane(
             crate::testing::test_support::default_pane(),
         )],
+        None,
         &mut NullHost,
     )
     .expect("the handlers run");
@@ -590,6 +593,7 @@ fn a_failed_handler_is_a_hook_error_and_the_handlers_after_it_run() {
             None,
             Audience::Everyone,
             vec![ScriptValue::Int(7)],
+            None,
             &mut NullHost,
         )
         .expect_err("the first handler raises");
@@ -670,6 +674,7 @@ fn a_held_event_gives_done_to_the_handlers_that_take_it() {
             handlers,
             vec![ScriptValue::Int(5)],
             vec![released, waiting],
+            hume_core::BufferId::default(),
             &mut editor,
         )
         .expect("the handlers run");
@@ -703,6 +708,7 @@ fn a_held_event_converts_its_arguments_once_for_all_its_handlers() {
             crate::testing::test_support::default_pane(),
         )],
         vec![HostToken::from_script(11)],
+        hume_core::BufferId::default(),
         &mut editor,
     )
     .expect("the handlers run");
@@ -731,6 +737,7 @@ fn a_held_handler_that_raises_has_its_hold_released_for_it() {
             handlers,
             vec![ScriptValue::Int(5)],
             vec![raised, holding],
+            hume_core::BufferId::default(),
             &mut editor,
         )
         .expect_err("the first handler raises");
@@ -752,7 +759,13 @@ fn done_given_an_argument_raises_and_the_hold_is_released() {
     let handlers = host.held_handlers(HELD_EVENT, Audience::Everyone);
     let hold = HostToken::from_script(31);
     let error = host
-        .fire_held_hook(handlers, vec![ScriptValue::Int(5)], vec![hold], &mut editor)
+        .fire_held_hook(
+            handlers,
+            vec![ScriptValue::Int(5)],
+            vec![hold],
+            hume_core::BufferId::default(),
+            &mut editor,
+        )
         .expect_err("done takes no argument");
     assert!(
         error.message.starts_with("hook error: "),
@@ -776,6 +789,7 @@ fn a_handler_taking_done_is_never_fired_as_a_queued_hook() {
         None,
         Audience::Everyone,
         vec![ScriptValue::Int(0)],
+        None,
         &mut NullHost,
     );
 }
@@ -864,11 +878,12 @@ impl SettingsReads for HurriedHost {
 impl SettingsWrites for HurriedHost {
     fn set_global_option(
         &mut self,
+        permit: &crate::OutsidePermit,
         key: &str,
         value: hume_core::OptionInput,
         origin: hume_core::ConfigOrigin,
     ) -> Result<(), String> {
-        self.null.set_global_option(key, value, origin)
+        self.null.set_global_option(permit, key, value, origin)
     }
     fn set_scope_styles(
         &mut self,
@@ -927,7 +942,7 @@ fn a_call_its_budget_stopped_ends_the_batch() {
 fn a_paste_finish_with_no_paste_parked_does_nothing() {
     let mut host = plain_host(&Dirs::none());
     let effects = host
-        .finish_paste(&mut NullHost)
+        .finish_paste(None, &mut NullHost)
         .expect("no parked paste is no error");
     assert!(effects.is_empty());
 }

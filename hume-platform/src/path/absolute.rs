@@ -2,12 +2,12 @@
 
 use std::io;
 use std::ops::Deref;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// A path that is absolute on this platform. Minted only from a typed or
 /// given path made absolute against a working directory, from a
-/// canonicalized path, from the process working directory, or from another
-/// `AbsolutePath`.
+/// canonicalized path, from the process working directory, from the mirror
+/// of one, or from another `AbsolutePath`.
 ///
 /// It never carries a Windows verbatim drive prefix (`\\?\C:\`), which
 /// `canonicalize` adds and many consumers mishandle; the standard library
@@ -64,6 +64,11 @@ impl AbsolutePath {
         Ok(canonical)
     }
 
+    /// The directory this path is in, `None` for a filesystem root.
+    pub fn parent_dir(&self) -> Option<Self> {
+        self.0.parent().map(|parent| Self(parent.to_path_buf()))
+    }
+
     /// The file this path names, with every symlink resolved: its canonical
     /// form when it exists. A dangling symlink is followed to the missing
     /// path it names, and a missing path is its longest existing ancestor,
@@ -105,10 +110,67 @@ impl AbsolutePath {
         &self.0
     }
 
+    /// The path [`super::mirrored_under`] mirrors to the file `mirror` under
+    /// `base` with `suffix`, a `.` and an extension. `None` for a file that
+    /// is no such mirror. A Windows drive comes back as its upper-case
+    /// letter, which is how it is mirrored.
+    pub fn mirrored_at(base: &Path, mirror: &Path, suffix: &str) -> Option<Self> {
+        let relative = mirror.strip_prefix(base).ok()?;
+        if relative.extension()? != suffix.strip_prefix('.')? {
+            return None;
+        }
+        let relative = relative.with_extension("");
+        let mut components = relative.components();
+        let mut path = mirror_root(&mut components)?;
+        for component in components {
+            let Component::Normal(name) = component else {
+                return None;
+            };
+            path.push(name);
+        }
+        Some(Self(path))
+    }
+
     /// `path`, already absolute, less a verbatim drive prefix.
     fn stripped(path: PathBuf) -> Self {
         Self(super::strip_unc_prefix(path))
     }
+}
+
+/// The root of the path a mirror's `components` name, taking the components
+/// that spell it: a drive letter, or `UNC`, a server and a share.
+#[cfg(windows)]
+fn mirror_root<'a>(components: &mut impl Iterator<Item = Component<'a>>) -> Option<PathBuf> {
+    let Component::Normal(first) = components.next()? else {
+        return None;
+    };
+    let first = first.to_str()?;
+    if first == "UNC" {
+        let (Component::Normal(server), Component::Normal(share)) =
+            (components.next()?, components.next()?)
+        else {
+            return None;
+        };
+        return Some(PathBuf::from(format!(
+            r"\\{}\{}\",
+            server.to_str()?,
+            share.to_str()?
+        )));
+    }
+    let mut letters = first.chars();
+    match (letters.next(), letters.next()) {
+        (Some(letter), None) if letter.is_ascii_alphabetic() => {
+            Some(PathBuf::from(format!(r"{letter}:\")))
+        }
+        _ => None,
+    }
+}
+
+/// The root of the path a mirror's components name: `/`, which takes none of
+/// them.
+#[cfg(not(windows))]
+fn mirror_root<'a>(_: &mut impl Iterator<Item = Component<'a>>) -> Option<PathBuf> {
+    Some(PathBuf::from("/"))
 }
 
 /// The path at the end of the chain of symlinks `path` starts, read without

@@ -3,6 +3,7 @@
 use hume_engine::pipeline::ScreenLayout;
 use hume_engine::types::EditorMode;
 
+use super::super::asker::Asker;
 use super::super::completion::CommandLineHelp;
 use super::super::dispatch::unknown_command_text;
 use super::super::error::CommandError;
@@ -246,6 +247,7 @@ fn run_command_line(ed: &mut Editor, input: &str) -> Result<(), CommandError> {
         return Err(ed.unknown_command(named, unknown_command_text(cmd)));
     };
 
+    let asker = Asker::user();
     let (name, body) = match &tc.body {
         TypedBody::Native { native, jump } => {
             let name = tc.name.clone();
@@ -254,7 +256,7 @@ fn run_command_line(ed: &mut Editor, input: &str) -> Result<(), CommandError> {
                 .takes()
                 .accept(&name, arg, force, |a| expand_command_arg(ed, a))?;
             let fp = commands::FocusedPane::current(&ed.view);
-            let run = |ed: &mut Editor| native.run(&name, ed, fp, &input);
+            let run = |ed: &mut Editor| native.run(&name, ed, fp, &input, &asker);
             return match jump {
                 Some(rule) => ed.with_jump(fp.pane(), rule, run),
                 None => run(ed),
@@ -270,7 +272,7 @@ fn run_command_line(ed: &mut Editor, input: &str) -> Result<(), CommandError> {
         }
     };
     let input = Takes::of_script(&body).accept(&name, arg, force, |a| expand_command_arg(ed, a))?;
-    ed.run_typed_script_command(&name, body, &input)
+    ed.run_typed_script_command(&name, body, &input, &asker)
 }
 
 // ── Typed-command helpers ─────────────────────────────────────────────────────

@@ -25,6 +25,7 @@ use crate::editor::EditorState;
 use crate::editor::buffer::Buffer;
 use crate::editor::commands::{FocusedPane, shown_through};
 use crate::editor::doc_ops;
+use crate::editor::error::named;
 use crate::editor::jump_list::{JumpRule, with_jump};
 
 /// Shared precondition check for every edit entry point in this module: the
@@ -297,7 +298,7 @@ fn resolve_or_open(
         .and_then(|typed| {
             crate::editor::buffer::lifecycle::open_or_dedup_and_notify(view, state, typed)
         })
-        .map_err(|e| format!("{}: {e}", path.display()))
+        .map_err(|e| named(path, e))
 }
 
 /// `(apply-workspace-edit! edit)`: validates and builds every file's
@@ -354,13 +355,14 @@ pub(in crate::editor) fn apply_workspace_edit(
         // fail to apply against the wrong text (they can silently produce
         // corrupted content instead of erroring), so this must be rejected
         // before any commit, not left to a downstream length coincidence.
-        let display = || {
-            state
+        let failed = |why: &dyn std::fmt::Display| {
+            let file = state
                 .buffers
                 .get(bid)
                 .display_path()
                 .map(str::to_owned)
-                .unwrap_or_else(|| path.display().to_string())
+                .unwrap_or_else(|| path.display().to_string());
+            format!("{file}: {why}")
         };
         // Checked here, ahead of every file's own changeset build, not left
         // to `commit_changeset`'s own check at the bottom of this function:
@@ -370,11 +372,10 @@ pub(in crate::editor) fn apply_workspace_edit(
         // must not do.
         let target = shown_through(&view.panes, requester.pane(), bid);
         crate::editor::edit_session::check_no_conflicting_session(state.open_session(), target)
-            .map_err(|e| format!("{}: {e}", display()))?;
+            .map_err(|e| failed(&e))?;
         if planned.iter().any(|(t, _)| t.buffer() == bid) {
-            return Err(format!(
-                "{}: workspace edit contains more than one entry for this file",
-                display()
+            return Err(failed(
+                &"workspace edit contains more than one entry for this file",
             ));
         }
         let expect_gen = version.map(|v| v as u64);
@@ -385,7 +386,7 @@ pub(in crate::editor) fn apply_workspace_edit(
             )
         });
         let cs = build_edit_changeset(state, bid, &wire_edits, expect_gen, encoding)
-            .map_err(|e| format!("{}: {e}", display()))?;
+            .map_err(|e| failed(&e))?;
         planned.push((target, cs));
     }
     let buffers_modified = planned.len();
@@ -493,7 +494,7 @@ fn resolve_goto_target(
                 state,
                 path.clone(),
             )
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+            .map_err(|e| named(&path, e))?;
             let landed = char_indexed_to_cluster(state, bid, line, char_col);
             Ok(settle_opened(state, view, bid, opened, landed))
         }

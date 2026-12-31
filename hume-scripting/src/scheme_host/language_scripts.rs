@@ -5,11 +5,12 @@ use std::path::PathBuf;
 
 use hume_core::BufferId;
 
-use super::{SchemeHost, settle};
+use super::{About, SchemeHost, settle};
 use crate::Effect;
 use crate::attribution::{Owner, Provenance};
 use crate::dirs::ScriptDirs;
 use crate::host::EditorHost;
+use crate::host::RunSubject;
 use crate::procedures::fs::lists_entry;
 use crate::run_state::EvalSession;
 use crate::types::EvalError;
@@ -86,6 +87,7 @@ impl SchemeHost {
             budget_ms,
             EvalSession::LanguageScript(buffer),
             None,
+            About::View(Some(RunSubject::Buffer(buffer))),
             Provenance::own(script.owner()),
             host,
             &mut effects,

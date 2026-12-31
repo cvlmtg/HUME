@@ -442,6 +442,7 @@ fn close_pane_under_open_session(ed: &mut Editor, keys: &str) -> PaneId {
             "pane-close",
             PaneRef::new(bid, pid_b),
             NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
         )
         .expect("pane-close must succeed");
     ed.settle();

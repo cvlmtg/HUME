@@ -794,6 +794,45 @@ fn warning_log(ed: &Editor) -> Vec<String> {
     log_at(ed, Severity::Warning)
 }
 
+/// The warnings logged that refuse something outside the editor.
+fn refusals(ed: &Editor) -> Vec<String> {
+    warning_log(ed)
+        .into_iter()
+        .filter(|warning| warning.contains("refused"))
+        .collect()
+}
+
+/// Whether `call` was refused for a file of an untrusted folder in view.
+fn refused(ed: &Editor, call: &str) -> bool {
+    let refusal = format!("{call}: refused while a file in");
+    refusals(ed).iter().any(|logged| logged.contains(&refusal))
+}
+
+/// `path`, which exists, with its symlinks resolved, as a buffer's path is.
+fn canonical(path: &std::path::Path) -> AbsolutePath {
+    AbsolutePath::canonicalize(path).unwrap()
+}
+
+/// `base/relative`, created with its missing parents, as the canonical path
+/// a buffer's folder is.
+pub(in crate::editor) fn made_folder(base: &std::path::Path, relative: &str) -> AbsolutePath {
+    let folder = base.join(relative);
+    std::fs::create_dir_all(&folder).unwrap();
+    canonical(&folder)
+}
+
+/// Makes `folder` the root of a git repository, creating it when absent.
+pub(in crate::editor) fn make_repository(folder: &std::path::Path) {
+    std::fs::create_dir_all(folder.join(".git")).unwrap();
+}
+
+/// Shows `file` in the focused pane, as `:e` does, and settles.
+fn view_file(ed: &mut Editor, file: &std::path::Path) {
+    ed.execute_typed("e", Some(file.to_str().unwrap()))
+        .expect(":e opens the file");
+    ed.settle();
+}
+
 fn log_at(ed: &Editor, severity: Severity) -> Vec<String> {
     ed.state
         .message_log
@@ -1571,6 +1610,7 @@ fn vsplit_focused(ed: &mut Editor) -> PaneId {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("pane-vsplit succeeds");
     ed.view.focused_pane()
@@ -1602,6 +1642,7 @@ pub(super) fn close_pane_leaving_slot_vacant(ed: &mut Editor) -> (PaneId, Buffer
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("pane-close must succeed");
     assert_ne!(
@@ -1741,6 +1782,7 @@ impl Editor {
                 buffers,
                 clock,
                 lsp: super::lsp::LspState::new_inline(),
+                trust: super::trust::FolderTrust::of_everything(),
                 settings,
                 panes,
                 history: super::minibuf::history::HistoryStore::new(history_capacity),
@@ -1937,6 +1979,7 @@ fn load_with_init_in_runtime(
         state: None,
         runtime: Some(runtime_dir.to_path_buf()),
         tmp: None,
+        home: None,
         search_path: ed.state.dirs.search_path.clone(),
     };
     ed.init_scripting(ed.read_config(), &mut Default::default());
@@ -2458,6 +2501,7 @@ mod registers_script;
 mod reload_config;
 mod reload_scroll;
 mod render_snapshot;
+mod restricted;
 mod run_as_key;
 mod scope_headers;
 mod scope_limit;

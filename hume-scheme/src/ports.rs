@@ -40,7 +40,7 @@
 //! [`DefaultingRow`]: the VM supplies the current port where it resolves a
 //! call that leaves it out, so the procedure always receives its port.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, BufWriter, ErrorKind, Read, Write};
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -1191,7 +1191,8 @@ fn open_input(path: &Path, content: Content) -> io::Result<Port> {
 }
 
 /// The one open of a file: a port of `direction` and `content` over the file
-/// `filename` names. An output port creates the file or truncates it.
+/// `filename` names. An output port creates the file or truncates it, when
+/// the host lets it.
 pub(crate) fn open_file(
     heap: &mut Heap,
     filename: Value,
@@ -1202,7 +1203,12 @@ pub(crate) fn open_file(
     let opened = match direction {
         Direction::Input => open_input(&path, content),
         Direction::Output => {
-            File::create(&path).map(|file| Port::buffering(Box::new(file), content))
+            let permit = heap
+                .permit_file_change()
+                .map_err(|refusal| Error::open_failed(filename, refusal))?;
+            permit
+                .create(&path)
+                .map(|file| Port::buffering(Box::new(file), content))
         }
     };
     let port = opened.map_err(|error| Error::open_failed(filename, reason(heap, &error)))?;
@@ -1214,7 +1220,12 @@ fn file_exists(heap: &mut Heap, a: Value) -> Result<Value, Error> {
 }
 
 fn delete_file(heap: &mut Heap, a: Value) -> Result<Value, Error> {
-    fs::remove_file(file_path(heap, a)?)
+    let path = file_path(heap, a)?;
+    let permit = heap
+        .permit_file_change()
+        .map_err(|refusal| Error::delete_failed(a, refusal))?;
+    permit
+        .delete(&path)
         .map_err(|error| Error::delete_failed(a, reason(heap, &error)))?;
     Ok(Value::Unspecified)
 }

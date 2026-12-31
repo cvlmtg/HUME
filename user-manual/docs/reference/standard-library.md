@@ -53,6 +53,8 @@ The digest and the archives use the platform's own tools: `shasum` on macOS, `sh
 
 Both answer for HUME's own working directory (`:pwd`), not necessarily the current buffer's. `git-repo?` is `#f` inside a bare repository.
 
+Both are `#f` where HUME starts no program for a plugin: when the working directory or the file in view is in a folder you haven't [trusted](../trusted-folders.md).
+
 ## System apps
 
 | Call | Effect |

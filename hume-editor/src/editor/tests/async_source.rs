@@ -106,7 +106,7 @@ fn scripted_initialize_round_trip_through_editor() {
 
     let backend = ed.state.lsp.backend_mut();
     let server = backend
-        .start(
+        .start_server(
             "rust-analyzer",
             &[],
             hume_platform::process::Launch::with_process_path(std::path::Path::new(".")),

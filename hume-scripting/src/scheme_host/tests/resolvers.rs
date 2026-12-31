@@ -51,6 +51,65 @@ fn a_load_of_an_absent_file_is_a_file_error() {
     );
 }
 
+/// Whether a restricted run is refused the load of `file`, with `config`
+/// the folder of the config file in use.
+fn refused_to_restricted(config: &std::path::Path, file: &std::path::Path) -> bool {
+    use crate::scheme_host::capabilities::{HeldOutput, permit_load};
+
+    let config = AbsolutePath::canonicalize(config).expect("the config folder resolves");
+    std::fs::create_dir_all(file.parent().expect("a file has a folder"))
+        .expect("the folder is made");
+    std::fs::write(file, "1\n").expect("the file writes");
+    let name = file.to_str().expect("a UTF-8 path");
+    let outside = crate::outside::Outside::default();
+    outside.start_run(vec![config]);
+    let untrusted = UntrustedFolder::new(AbsolutePath::rooted("/untrusted"));
+    outside.code_stands(
+        crate::Standing::for_test(Some(untrusted)),
+        Rc::new(Owner::User),
+    );
+    let output = RefCell::new(HeldOutput::default());
+    let taken = crate::scheme_host::resolvers::include_source(name, None, |file| {
+        permit_load(&outside, &output, &Dirs::none(), file)
+    });
+    match taken {
+        Ok((_, text)) => {
+            assert_eq!(text, "1\n");
+            false
+        }
+        Err(refusal) => {
+            assert!(refusal.starts_with("load: refused"), "{refusal}");
+            true
+        }
+    }
+}
+
+/// The folder of the config file in use holds the user's own code down to
+/// a git repository, which is outside code wherever the config file sits.
+#[test]
+fn a_file_below_the_config_files_folder_is_own_down_to_a_repository() {
+    let dir = tempfile::tempdir().expect("a temp directory");
+    let config = dir.path().join("config");
+    std::fs::create_dir_all(config.join("cloned").join(".git")).expect("the folders are made");
+    assert!(!refused_to_restricted(&config, &config.join("helper.scm")));
+    assert!(!refused_to_restricted(
+        &config,
+        &config.join("lib").join("helper.scm")
+    ));
+    assert!(refused_to_restricted(
+        &config,
+        &config.join("cloned").join("run.scm")
+    ));
+    assert!(refused_to_restricted(
+        &config,
+        &config.join("cloned").join("src").join("run.scm")
+    ));
+    assert!(refused_to_restricted(
+        &config,
+        &dir.path().join("other.scm")
+    ));
+}
+
 static GREETING: &[HumeLibrary] = &[HumeLibrary::new(LibraryParts::Source(SourceLibrary {
     name: &["hume", "greeting"],
     text: SourceText::Embedded(

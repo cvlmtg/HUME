@@ -103,15 +103,19 @@ impl AsyncProcessHost for SiteHost {
         &mut self,
         cmd: &str,
         args: Vec<String>,
-        cwd: PathBuf,
+        site: crate::ProgramSite,
         callback: Callback,
     ) -> JobHandle {
         self.spawns.push(Spawn {
             cmd: cmd.to_owned(),
             args,
-            cwd,
+            cwd: site.cwd().to_path_buf(),
             callback,
         });
+        self.mint_job()
+    }
+
+    fn refused_async(&mut self, _refusal: String, _callback: Callback) -> JobHandle {
         self.mint_job()
     }
 
@@ -141,10 +145,26 @@ impl WorkspaceReads for SiteHost {
     fn search_path(&self) -> Option<OsString> {
         self.search_path.clone()
     }
+    fn folder_trusted(&self, _folder: &AbsolutePath) -> bool {
+        true
+    }
+    fn own_folders(&self) -> Vec<AbsolutePath> {
+        Vec::new()
+    }
+    fn restricting_folder(
+        &self,
+        _about: Option<&crate::host::RunSubject>,
+    ) -> Option<crate::host::UntrustedFolder> {
+        None
+    }
 }
 
 impl WorkspaceWrites for SiteHost {
-    fn set_cwd(&mut self, path: &AbsolutePath) -> Result<AbsolutePath, String> {
+    fn set_cwd(
+        &mut self,
+        _permit: &crate::OutsidePermit,
+        path: &AbsolutePath,
+    ) -> Result<AbsolutePath, String> {
         self.set_cwds.push(path.clone());
         Ok(path.clone())
     }

@@ -10,6 +10,7 @@ use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
 use hume_ops::MotionMode;
 
+use super::super::asker::Asker;
 use super::super::commands::cmd_clear_search;
 use super::super::dispatch::CmdCtx;
 use super::super::error::CommandError;
@@ -273,14 +274,12 @@ fn handle_normal(ed: &mut Editor, key: CanonicalKey) {
     match press {
         Some(Press::Run { name, extend }) => {
             let prefix = ed.state.pending.finish();
-            ed.run_keymap_command(
-                &name,
-                CmdCtx {
-                    count: prefix.count,
-                    register: prefix.register,
-                    extend,
-                },
-            );
+            let ctx = CmdCtx {
+                count: prefix.count,
+                register: prefix.register,
+                extend,
+            };
+            ed.run_keymap_command(&name, ctx, &Asker::user());
         }
         Some(Press::Group(group)) => ed.state.pending.enter(group, buffer),
         None => ed.state.pending.clear(),

@@ -10,7 +10,9 @@ use crate::Rooted;
 use crate::ScriptValue;
 use crate::attribution::{EntryId, Owner};
 use crate::command_procs::{CallableProc, TypedProc};
-use crate::host::{CallTarget, CommandHolder, CommandReads, FocusedHandle, NativeCall, TypedNames};
+use crate::host::{
+    CallTarget, CommandHolder, CommandReads, CommandRefused, FocusedHandle, NativeCall, TypedNames,
+};
 use crate::procedures::plugins::{self, Failures};
 use crate::run_state::RunState;
 use crate::types::{
@@ -45,16 +47,28 @@ pub(crate) fn key_commands(
     ))
 }
 
+/// What the editor answered a command the code running asked it for, with
+/// a refusal to reach outside the editor logged as every other is.
+fn heard<T>(run: &mut RunState<'_>, answer: Result<T, CommandRefused>) -> Result<T, String> {
+    answer.map_err(|refused| match refused {
+        CommandRefused::Outside(refusal) => run.refused(refusal),
+        CommandRefused::Other(message) => message,
+    })
+}
+
 /// `run-command-as-key!`: [`CommandDispatch::queue_command_as_key`](crate::host::CommandDispatch::queue_command_as_key).
 pub(crate) fn run_command_as_key(
     run: &mut RunState<'_>,
     pane: FocusedHandle,
     name: &str,
 ) -> Result<(), String> {
-    run.host
+    let standing = run.standing();
+    let queued = run
+        .host
         .live_write()?
         .commands()
-        .queue_command_as_key(pane, name)
+        .queue_command_as_key(pane, name, standing);
+    heard(run, queued)
 }
 
 /// The first argument of an editor command called through `call!`.
@@ -250,17 +264,19 @@ pub(crate) fn call_native(
             ));
         }
     };
-    let register = run.current_register_prefix;
-    run.host.live_write()?.commands().run_command_sync(
-        name,
-        pane,
-        NativeCall {
-            count,
-            extend,
-            register,
-            arg,
-        },
-    )
+    let call = NativeCall {
+        count,
+        extend,
+        register: run.current_register_prefix,
+        arg,
+    };
+    let standing = run.standing();
+    let ran = run
+        .host
+        .live_write()?
+        .commands()
+        .run_command_sync(name, pane, call, standing);
+    heard(run, ran)
 }
 
 /// Arms the alt-screen bracket for a `call!`-dispatched `name` if it is a

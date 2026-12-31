@@ -146,7 +146,12 @@ fn buffer_new_opens_the_next_scratch_buffer_and_records_a_jump() {
 
     let pane = focused_pane(&ed);
     live_host!(ed)
-        .run_command_sync("buffer-new", pane, NativeCall::default())
+        .run_command_sync(
+            "buffer-new",
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("buffer-new must not error");
     assert_eq!(display_name(&ed, ed.focused_buffer_id()), "*scratch-2*");
 

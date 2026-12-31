@@ -254,13 +254,7 @@ fn lsp_install_allows_a_server_whose_platform_list_includes_this_one() {
 
 /// Layout of a real `gem install --bindir <dir>`: `<dir>/<bin_name>`.
 fn gem_layout(bin_name: &str) -> String {
-    format!(
-        "bindir=\"\"; prev=\"\"\n\
-         for a in \"$@\"; do [ \"$prev\" = \"--bindir\" ] && bindir=\"$a\"; prev=\"$a\"; done\n\
-         mkdir -p \"$bindir\"\n\
-         printf '#!/bin/sh\\n' > \"$bindir/{bin_name}\"\n\
-         chmod +x \"$bindir/{bin_name}\""
-    )
+    layout_under_flag("--bindir", "", bin_name)
 }
 
 #[test]
@@ -368,13 +362,7 @@ fn lsp_install_gem_requires_gem_on_path() {
 
 /// Layout of a real `dotnet tool install --tool-path <dir>`: `<dir>/<bin_name>`.
 fn dotnet_layout(bin_name: &str) -> String {
-    format!(
-        "tp=\"\"; prev=\"\"\n\
-         for a in \"$@\"; do [ \"$prev\" = \"--tool-path\" ] && tp=\"$a\"; prev=\"$a\"; done\n\
-         mkdir -p \"$tp\"\n\
-         printf '#!/bin/sh\\n' > \"$tp/{bin_name}\"\n\
-         chmod +x \"$tp/{bin_name}\""
-    )
+    layout_under_flag("--tool-path", "", bin_name)
 }
 
 #[test]
@@ -471,13 +459,7 @@ fn lsp_install_nuget_requires_dotnet_on_path() {
 
 /// Layout of a real `npm install --prefix <dir>`: `<dir>/node_modules/.bin/<bin_name>`.
 fn npm_layout(bin_name: &str) -> String {
-    format!(
-        "prefix=\"\"; prev=\"\"\n\
-         for a in \"$@\"; do [ \"$prev\" = \"--prefix\" ] && prefix=\"$a\"; prev=\"$a\"; done\n\
-         mkdir -p \"$prefix/node_modules/.bin\"\n\
-         printf '#!/bin/sh\\n' > \"$prefix/node_modules/.bin/{bin_name}\"\n\
-         chmod +x \"$prefix/node_modules/.bin/{bin_name}\""
-    )
+    layout_under_flag("--prefix", "/node_modules/.bin", bin_name)
 }
 
 /// A fake tool's layout for a server's binary, given where the venv's own

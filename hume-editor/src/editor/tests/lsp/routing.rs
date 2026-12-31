@@ -1482,6 +1482,7 @@ fn request_with_to_a_server_value_from_before_a_restart_says_it_is_stale() {
             target: hume_scripting::LspServerTarget::Name(
                 hume_core::ServerName::parse("rust-analyzer").unwrap(),
             ),
+            permit: hume_scripting::OutsidePermit::for_test(),
         });
     rig.ed.drain_lsp();
 

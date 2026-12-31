@@ -3,32 +3,47 @@
 //! process state. A registration says how to launch a server; only a
 //! language's list makes a server serve that language.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use hume_core::{
     Claim, ConfigOrigin, LanguageLists, ListEntry, ListTier, LspServerConfig, Ranked, ServerName,
     Written,
 };
+use hume_platform::path::AbsolutePath;
 use rustc_hash::FxHashMap;
 
 /// Walks up from `file`'s directory to the first ancestor containing any of
-/// `markers` (a file or a directory, `.git` included); falls back to `cwd`
-/// if none match. `Path::ancestors()` yields `file`'s parent first, then
-/// each successively shorter prefix up to (and including) the filesystem
-/// root, so the nearest marker wins.
+/// `markers` (a file or a directory, `.git` included), the nearest one
+/// winning. With no match the root is `cwd` when `file` is below it, else
+/// `file`'s own directory, so a root always holds its file: a file opened
+/// from an unrelated folder never joins the project HUME was started in.
+///
+/// A folder `never_a_root` holds for is no project: the walk stops below
+/// it and it is not taken as `cwd`. The home directory is one, where a
+/// server could never start (see `trust::HomeDir::takes_no_answer`).
+/// `file`'s own directory is still the root when nothing else is.
 pub(in crate::editor::lsp::registry) fn resolve_root(
-    file: &Path,
+    file: &AbsolutePath,
     markers: &[String],
-    cwd: &Path,
-) -> PathBuf {
-    let start = file.parent().unwrap_or(cwd);
-    for dir in start.ancestors() {
+    cwd: &AbsolutePath,
+    never_a_root: impl Fn(&AbsolutePath) -> bool,
+) -> AbsolutePath {
+    let Some(start) = file.parent_dir() else {
+        return cwd.clone();
+    };
+    let mut at = Some(start.clone());
+    while let Some(dir) = at.filter(|dir| !never_a_root(dir)) {
         if markers.iter().any(|m| dir.join(m).exists()) {
-            return dir.to_path_buf();
+            return dir;
         }
+        at = dir.parent_dir();
     }
-    cwd.to_path_buf()
+    if start.starts_with(cwd) && !never_a_root(cwd) {
+        cwd.clone()
+    } else {
+        start
+    }
 }
 
 /// Every server registration and per-language list: pure policy, no
@@ -166,22 +181,23 @@ impl Registry {
 /// seen by the rest of it.
 #[derive(Default)]
 pub(in crate::editor::lsp) struct RootCache {
-    roots: rustc_hash::FxHashMap<(PathBuf, Vec<String>), PathBuf>,
+    roots: rustc_hash::FxHashMap<(PathBuf, Vec<String>), AbsolutePath>,
 }
 
 impl RootCache {
     /// The workspace root for a buffer at `file` whose language has the root
-    /// markers `language_roots`.
+    /// markers `language_roots`, as [`resolve_root`] finds it.
     pub(in crate::editor::lsp) fn root_for(
         &mut self,
         language_roots: &[String],
-        file: &Path,
-        cwd: &Path,
-    ) -> PathBuf {
+        file: &AbsolutePath,
+        cwd: &AbsolutePath,
+        never_a_root: impl Fn(&AbsolutePath) -> bool,
+    ) -> AbsolutePath {
         let dir = file.parent().unwrap_or(cwd).to_path_buf();
         self.roots
             .entry((dir, language_roots.to_vec()))
-            .or_insert_with_key(|(_, markers)| resolve_root(file, markers, cwd))
+            .or_insert_with_key(|(_, markers)| resolve_root(file, markers, cwd, never_a_root))
             .clone()
     }
 }

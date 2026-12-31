@@ -3,7 +3,8 @@ use crate::editor::jump_list::JumpRule;
 use crate::editor::registry::CommandRegistry;
 
 use super::builder::{
-    ecmd_focused, ecmd_pane, ecmd_pane_char, ecmd_pane_text, ecmd_pane_word, ecmd_paste,
+    ecmd_focused, ecmd_pane, ecmd_pane_char, ecmd_pane_outside, ecmd_pane_text, ecmd_pane_word,
+    ecmd_paste, ecmd_program_text,
 };
 use crate::editor::registry::{SelectionEffect, TextPrompt};
 use hume_ops::motion::{add_selection_at_word, goto_word};
@@ -414,7 +415,9 @@ impl CommandRegistry {
         // the actual replay with &mut Editor after handle_key returns. The
         // handler itself still takes only a native EditorCmd's shape, no &mut Editor.
         // So only a key runs it: a script's `call!` would return before the
-        // replay ran (`.key_only()`).
+        // replay ran (`.key_only()`). Each command of the replay is bound
+        // for whoever asked for this one, so a `pipe` in it takes its own
+        // proof.
         ecmd_focused(
             "repeat-last-action",
             "Repeat the last editing action.",
@@ -471,7 +474,7 @@ impl CommandRegistry {
         // ── Editor commands — shell ───────────────────────────────────────────
         // The output lands after this dispatch returns, so a script's `call!`
         // would return before it (`.key_only()`).
-        ecmd_pane_text(
+        ecmd_program_text(
             "pipe",
             "Pipe each selection through a shell command.",
             cmd_pipe,
@@ -566,13 +569,13 @@ impl CommandRegistry {
         )
         .jump(JumpRule::Selections)
         .reg(self);
-        ecmd_pane(
+        ecmd_pane_outside(
             "buffer-write",
             "Write the buffer to its file.",
             cmd_buffer_write,
         )
         .reg(self);
-        ecmd_pane(
+        ecmd_pane_outside(
             "buffer-write-all",
             "Write all modified buffers to disk.",
             cmd_buffer_write_all,

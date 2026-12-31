@@ -36,6 +36,7 @@ const PANE_PROBES: &[(PaneNeed, &str)] = &[
     (PaneNeed::Buffer, "(char-offset->line p 0)"),
     (PaneNeed::Buffer, "(line->char-offset p 0)"),
     (PaneNeed::Buffer, "(close-buffer! p)"),
+    (PaneNeed::Buffer, "(trust-ask! p)"),
     (
         PaneNeed::Buffer,
         r#"(set-buffer-option! p "indent-width" 4)"#,

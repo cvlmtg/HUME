@@ -142,6 +142,7 @@ Some commands open read-only views for inspecting the editor's state:
 |---------|--------|----------|
 | `:messages` | `[messages]` | Message log |
 | `:plugin-status` | `[plugin-status]` | Plugin states |
+| `:trusted-folders` | `[trusted-folders]` | The folders you have [trusted](trusted-folders.md) |
 | `:lsp-status` (`core:lsp`) | `[lsp-status]` | Language server status |
 | `:lsp-catalog` (`core:lsp-install`) | `[lsp-catalog]` | Language servers HUME can install |
 | `:help` (`core:help`) | `[help]` | This manual |
@@ -236,6 +237,8 @@ Other open files, scratch buffers, read-only views such as `[messages]`, unsaved
   (set-option! "session-root" (or (call! "stdlib/git-toplevel") (cwd)))
   ```
 
+  In a repository you haven't [trusted](trusted-folders.md), HUME doesn't run git, so the session is keyed by the starting directory until you trust it.
+
   Only the value `init.scm` sets decides which session comes back. `:reload-config` runs `init.scm` again, so a root worked out from the current directory, as this one is, follows a `:cd` made before the reload.
 
   A session root that isn't a directory is reported at startup, and nothing is saved to it.
@@ -254,6 +257,10 @@ Each session sits at its root's own full path with `.session` added, so the sess
 On Linux and macOS its files and the folders HUME creates for them are readable only by you.
 
 Nothing removes old sessions. To forget one, delete its `.session` file.
+
+### Trusted folders
+
+Which folders you let run code is saved too, in the `trust` folder of the same state directory. See [Trusted Folders](trusted-folders.md).
 
 ### Crash recovery
 

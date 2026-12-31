@@ -173,7 +173,12 @@ fn read_only_buffer_blocks_undo_and_redo() {
 
         let pane = focused_pane(&ed);
         let ran = live_host!(ed)
-            .run_command_sync(name, pane, hume_scripting::host::NativeCall::default())
+            .run_command_sync(
+                name,
+                pane,
+                hume_scripting::host::NativeCall::default(),
+                hume_scripting::Standing::for_test(None),
+            )
             .expect("the command must dispatch");
         assert!(!ran, "a refused {name} reports the dispatch as refused");
     }

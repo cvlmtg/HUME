@@ -1,8 +1,6 @@
 //! `EditorHostImpl`'s background work with a script callback
 //! (`spawn-async!`, `path-programs`, `cancel-async!`).
 
-use std::path::PathBuf;
-
 use super::EditorHostImpl;
 use crate::editor::async_job::{AsyncWork, NameListing, PendingJob};
 use hume_platform::process::job::JobResult;
@@ -14,6 +12,29 @@ impl EditorHostImpl<'_> {
         self.state.config.next_async_job_id += 1;
         JobHandle::from_raw(id)
     }
+
+    /// Ends job `id`, whose program never started for `reason`: the callback
+    /// is queued right here, with no output and no exit code, as for a
+    /// signal-killed child, and the entry waits for it like any job's last
+    /// callback, so `cancel-async!` can still drop it.
+    fn end_unstarted(&mut self, id: JobHandle, reason: String, callback: hume_scripting::Callback) {
+        self.state.config.async_jobs.insert(id, PendingJob::Ended);
+        self.state.queue_job_callback(
+            id,
+            hume_scripting::ScriptCall::new(
+                callback,
+                async_callback_args(JobResult::failed(reason)),
+            ),
+        );
+        // A started job's thread wakes the loop itself on completion. This
+        // callback has no background thread behind it. `settle()`'s fixpoint
+        // does pick it up within the same `settle()` call even when
+        // `spawn-async!` was itself invoked from a queued script call, but
+        // this wake is kept anyway: cheap, harmless if the loop is already
+        // awake, and the one thing standing between "unfired" and "fired
+        // eventually" if that invariant ever changes.
+        (self.state.wake)();
+    }
 }
 
 impl<'a> AsyncProcessHost for EditorHostImpl<'a> {
@@ -21,19 +42,15 @@ impl<'a> AsyncProcessHost for EditorHostImpl<'a> {
         &mut self,
         cmd: &str,
         args: Vec<String>,
-        cwd: PathBuf,
+        site: hume_scripting::ProgramSite,
         callback: hume_scripting::Callback,
     ) -> JobHandle {
         let id = self.next_async_job();
 
-        let launch = hume_platform::process::Launch {
-            cwd: &cwd,
-            search_path: self.state.dirs.search_path.as_deref(),
-        };
         match hume_platform::process::job::spawn_job(
             cmd,
             &args,
-            launch,
+            site.launch(),
             Vec::new(),
             std::sync::Arc::clone(&self.state.wake),
         ) {
@@ -46,30 +63,14 @@ impl<'a> AsyncProcessHost for EditorHostImpl<'a> {
                     },
                 );
             }
-            // Spawn failed: the callback is queued right here, with no
-            // output and no exit code, as for a signal-killed child, and
-            // the entry waits for it like any job's last callback, so
-            // `cancel-async!` can still drop it.
-            Err(e) => {
-                self.state.config.async_jobs.insert(id, PendingJob::Ended);
-                self.state.queue_job_callback(
-                    id,
-                    hume_scripting::ScriptCall::new(
-                        callback,
-                        async_callback_args(JobResult::failed(e.to_string())),
-                    ),
-                );
-                // The `Ok` arm needs no wake: the job thread wakes the loop
-                // itself on completion. This callback has no background
-                // thread behind it. `settle()`'s fixpoint does pick it up
-                // within the same `settle()` call even when `spawn-async!`
-                // was itself invoked from a queued script call, but this
-                // wake is kept anyway: cheap, harmless if the loop is already
-                // awake, and the one thing standing between "unfired" and
-                // "fired eventually" if that invariant ever changes.
-                (self.state.wake)();
-            }
+            Err(e) => self.end_unstarted(id, e.to_string(), callback),
         }
+        id
+    }
+
+    fn refused_async(&mut self, refusal: String, callback: hume_scripting::Callback) -> JobHandle {
+        let id = self.next_async_job();
+        self.end_unstarted(id, refusal, callback);
         id
     }
 

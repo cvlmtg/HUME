@@ -26,7 +26,7 @@ impl CommandRegistry {
             "write",
             "Write changes to disk.",
             &["w"],
-            NativeTyped::ArgForce(
+            NativeTyped::OutsideArgForce(
                 typed_write,
                 NativeArg::new("[<path>]").completer(completion::PATH_SOURCE),
             ),
@@ -36,7 +36,7 @@ impl CommandRegistry {
             "write-quit",
             "Write changes and quit.",
             &["wq"],
-            NativeTyped::ArgForce(
+            NativeTyped::OutsideArgForce(
                 typed_write_quit,
                 NativeArg::new("[<path>]").completer(completion::PATH_SOURCE),
             ),
@@ -46,7 +46,7 @@ impl CommandRegistry {
             "write-all",
             "Write all modified buffers to disk.",
             &["wa"],
-            NativeTyped::Force(typed_write_all),
+            NativeTyped::OutsideForce(typed_write_all),
         )
         .reg(self);
         typed(
@@ -238,6 +238,33 @@ impl CommandRegistry {
                 typed_cd,
                 NativeArg::new("[<dir>]").completer(completion::PATH_DIRS_ONLY_SOURCE),
             ),
+        )
+        .reg(self);
+        typed(
+            "trust",
+            "Trust a folder, so language servers, git and plugins work on its files.",
+            &[],
+            NativeTyped::Arg(
+                crate::editor::trust::typed_trust,
+                NativeArg::new("[<dir>]").completer(completion::PATH_DIRS_ONLY_SOURCE),
+            ),
+        )
+        .reg(self);
+        typed(
+            "untrust",
+            "Stop trusting a folder.",
+            &[],
+            NativeTyped::Arg(
+                crate::editor::trust::typed_untrust,
+                NativeArg::new("[<dir>]").completer(completion::PATH_DIRS_ONLY_SOURCE),
+            ),
+        )
+        .reg(self);
+        typed(
+            "trusted-folders",
+            "List the folders you have trusted.",
+            &[],
+            NativeTyped::Bare(crate::editor::trust::typed_trusted_folders),
         )
         .reg(self);
         typed(

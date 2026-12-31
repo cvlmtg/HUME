@@ -46,7 +46,8 @@ impl Site {
         std::fs::write(file, text).unwrap();
     }
 
-    /// The session `hume <files>` starts with `config`, settled.
+    /// The session `hume <files>` starts with `config`, settled. The user
+    /// trusts the folder of the files, so no script runs restricted.
     fn start_with(&self, files: &[&str], config: ConfigSource) -> Editor {
         let files: Vec<PathBuf> = files
             .iter()
@@ -61,9 +62,13 @@ impl Site {
         let dirs = Dirs {
             config: Some(self.path("config")),
             data: Some(self.path("data")),
+            state: Some(self.path("state")),
             runtime: Some(self.path("runtime")),
             ..process_dirs()
         };
+        std::fs::create_dir_all(self.path("files")).unwrap();
+        let trusted = canonical(&self.path("files"));
+        crate::editor::trust::save_trusted(&self.path("state"), &trusted);
         let mut ed = start_headless(&files, &test_cwd(), dirs, config);
         ed.settle();
         ed
@@ -803,4 +808,34 @@ fn ctrl_a_reads_the_minus_sign_of_a_css_value() {
     );
     ed.feed_key(key_ctrl('a'));
     assert_eq!(ed.doc().text().to_string(), "margin: -3px\n");
+}
+
+/// A language script runs for its buffer: one for a file in a folder the
+/// user has not trusted reaches nothing outside the editor, whatever file
+/// is in view.
+#[test]
+fn a_script_for_a_file_in_an_untrusted_folder_runs_restricted_whatever_is_in_view() {
+    let site = Site::new(&[("files/a.mk", "x\n"), ("elsewhere/b.css", "x\n")]);
+    let marks = site.path("marks");
+    std::fs::create_dir(&marks).unwrap();
+    site.write(
+        "config/languages/css.scm",
+        &format!(
+            "(write-file! (path-join {} (buffer-name (language-script-buffer))) \"x\")",
+            script_path(&marks)
+        ),
+    );
+    let mut ed = site.start(&["a.mk", "c.css"]);
+    assert!(marks.join("c.css").is_file(), "sanity: the script marks");
+
+    let untrusted = canonical(&site.path("elsewhere/b.css"));
+    ed.open_extra_file(&untrusted).expect("the file opens");
+    ed.settle();
+
+    assert!(!marks.join("b.css").exists());
+    let refused: Vec<String> = log_at(&ed, Severity::Warning)
+        .into_iter()
+        .filter(|warning| warning.contains("write-file!: refused"))
+        .collect();
+    assert_eq!(refused.len(), 1, "{refused:?}");
 }

@@ -9,6 +9,8 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use super::error::named;
+
 /// What identifies one kind of stamped file.
 pub(in crate::editor) struct Stamp {
     pub(in crate::editor) magic: &'static [u8; 8],
@@ -68,11 +70,6 @@ pub(in crate::editor) fn write(path: &Path, bytes: &[u8]) -> Result<(), String> 
         hume_platform::io::write_private_file(bytes, path)
     };
     write().map_err(|e| named(path, e))
-}
-
-/// `e` as the error of the file at `path`.
-fn named(path: &Path, e: impl std::fmt::Display) -> String {
-    format!("{}: {e}", path.display())
 }
 
 /// Decode `bytes` as one postcard value that takes all of them.

@@ -18,7 +18,7 @@
 //! **Opt-out**: `// real-clock: <reason>`, for one read that times a real
 //! wait on a process or thread.
 
-use arch_lints::{scan_lines, workspace_root, workspace_source_paths};
+use arch_lints::{listed, scan_lines, workspace_root, workspace_source_paths};
 
 const OPT_OUT_MARKER: &str = "// real-clock:";
 const READS: &[&str] = &["Instant::now()", "SystemTime::now()", ".elapsed()"];
@@ -70,7 +70,7 @@ fn no_direct_clock_reads() {
         }
     }
 
-    let violations = scan_lines(&paths, &workspace_root, OPT_OUT_MARKER, clock_reads);
+    let violations = scan_lines(&paths, &workspace_root, Some(OPT_OUT_MARKER), clock_reads);
 
     assert!(
         violations.is_empty(),
@@ -80,10 +80,6 @@ fn no_direct_clock_reads() {
          Opt out with `// real-clock: <reason>` only for a read that times a \
          real wait on a process or thread.\n\
          Violations:\n{}\n",
-        violations
-            .iter()
-            .map(|v| v.to_string())
-            .collect::<Vec<_>>()
-            .join("\n")
+        listed(&violations)
     );
 }

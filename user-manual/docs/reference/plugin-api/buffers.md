@@ -29,6 +29,7 @@ Only `pane-buffer`, `buffer-live?`, `pane-live?`, `buffer-diagnostic-counts`, an
 | `pane-buffer` | `(pane-buffer pane)`{.sig} The buffer value of the buffer `pane` was made on. Two panes on one buffer give equal buffer values, so use it to compare buffers and to key a hashmap of per-buffer plugin state. A buffer value is returned as it is, so a procedure of your own can take either, as a `buffer` parameter does |
 | `buffer-live?` | `(buffer-live? buffer)`{.sig} `#t` if `buffer` is still open, `#f` otherwise; never raises. A timer, debounce, or async callback whose captured value may have closed should check this before calling anything that raises on a closed buffer |
 | `pane-live?` | `(pane-live? pane)`{.sig} `#t` if `pane` still exists and still shows the buffer it was made on, `#f` otherwise; never raises for a closed pane or buffer. Use it like `buffer-live?`, in a callback that goes on to call something that takes a `pane` |
+| `trust-ask!` | `(trust-ask! buffer)`{.sig} Tell the user that the git repository `buffer`'s file is in is not trusted, and that `:trust` changes it, as HUME does before starting a language server. A repository is named once until HUME restarts. Does nothing outside a repository, or once the user has run `:trust` or `:untrust` for it. `on-trust-changed` runs when they do |
 | `pane?`<br>`buffer?` | `(pane? v)`{.sig} `(buffer? v)`{.sig} `#t` if `v` is a pane value, or a buffer value |
 
 ## Buffer name, path and state
@@ -39,7 +40,7 @@ Only `pane-buffer`, `buffer-live?`, `pane-live?`, `buffer-diagnostic-counts`, an
 | `buffer-path` | `(buffer-path buffer)`{.sig} The buffer's absolute path, or `#f` for an unsaved buffer |
 | `buffer-display-path` | `(buffer-display-path buffer [#:relative dir])`{.sig} A path for display (absolute, home directory as `~`), or `#f` for an unsaved buffer. With `#:relative dir`, relative to `dir` when the file is inside it, such as `#:relative (cwd)` for the working directory. For printing only, never for file access |
 | `buffer-dirty?` | `(buffer-dirty? buffer)`{.sig} `#t` if the buffer has unsaved edits |
-| `buffer-read-only?` | `(buffer-read-only? buffer)`{.sig} `#t` for a read-only view (`[messages]`, `[plugin-status]`, `[lsp-status]`, or one `read-only-buffer!` fills) and for a buffer whose `read-only` option is on. A buffer where a `\|` is running is busy, not read-only |
+| `buffer-read-only?` | `(buffer-read-only? buffer)`{.sig} `#t` for a read-only view (`[messages]`, `[plugin-status]`, `[lsp-status]`, `[trusted-folders]`, or one `read-only-buffer!` fills) and for a buffer whose `read-only` option is on. A buffer where a `\|` is running is busy, not read-only |
 
 ## Buffer text
 
@@ -99,7 +100,7 @@ A cursor on an empty line counts for neither `pane-selections-linewise?` nor `pa
 | `open-tab!` | `(open-tab! target)`{.sig} Open a new tab after the current one, its one pane on the buffer `target` names, a buffer or pane value, switch to it, and return the pane value for that pane |
 | `focus-pane!` | `(focus-pane! pane)`{.sig} Focus `pane`, switching to its tab when it is in another one |
 
-- `read-only-buffer!` raises for the names `messages`, `plugin-status` and `lsp-status`, which HUME's own commands use. When a second call replaces a buffer's text, every pane that showed it starts again at its first line.
+- `read-only-buffer!` raises for the names `messages`, `plugin-status`, `lsp-status` and `trusted-folders`, which HUME's own commands use. When a second call replaces a buffer's text, every pane that showed it starts again at its first line.
 - The pane `split-pane!` or `open-tab!` makes has shown no other buffer, so `:q` on a read-only buffer there closes the pane, or the tab.
 
 ## Text versions and undo history

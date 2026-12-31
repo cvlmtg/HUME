@@ -2,6 +2,7 @@
 //! command at once, any command queued to run as its key would), and Scheme
 //! command registration.
 
+use crate::Standing;
 use crate::attribution::EntryId;
 use crate::command_procs::{CallableProc, CommandProc};
 use crate::procedures::panes::FocusedHandle;
@@ -301,18 +302,47 @@ pub trait CommandDispatch {
     /// `call.arg` doesn't match what the command takes.
     ///
     /// Valid only in command mode, which the caller checks first.
+    ///
+    /// `standing` is the calling code's. [`CommandRefused::Outside`] for a
+    /// command that changes a file or starts a program when that code may
+    /// not.
     fn run_command_sync(
         &mut self,
         name: &str,
         pane: PaneRef,
         call: NativeCall,
-    ) -> Result<bool, String>;
+        standing: Standing,
+    ) -> Result<bool, CommandRefused>;
 
     /// Queues the editor command `name` to run at `pane` as a key press
-    /// bound to it would run it, once the calling code has returned. `Err`
-    /// when `pane` no longer shows its buffer or is not the focused pane,
-    /// or `name` names no editor command.
-    fn queue_command_as_key(&mut self, pane: FocusedHandle, name: &str) -> Result<(), String>;
+    /// bound to it would run it, once the calling code has returned, for
+    /// code that stands as `standing` says: what the command runs is
+    /// restricted as the calling code is. `Err` when `pane` no longer shows
+    /// its buffer or is not the focused pane, or `name` names no editor
+    /// command, and [`CommandRefused::Outside`] as
+    /// [`Self::run_command_sync`] refuses.
+    fn queue_command_as_key(
+        &mut self,
+        pane: FocusedHandle,
+        name: &str,
+        standing: Standing,
+    ) -> Result<(), CommandRefused>;
+}
+
+/// Why the editor did not run or queue a command a script asked for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CommandRefused {
+    /// The command reaches outside the editor and the calling code may not:
+    /// the refusal, which the run logs.
+    Outside(String),
+    /// Any other reason, as its message.
+    Other(String),
+}
+
+impl From<String> for CommandRefused {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
 }
 
 /// The group a session's native commands run in, which only the session

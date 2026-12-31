@@ -16,7 +16,7 @@
 //! **Opt-out**: `// absent-marker-safe: <reason>`, for a line where `#f` is
 //! a boolean's own value and not an absent one.
 
-use arch_lints::{crate_source_paths, scan_lines, workspace_root};
+use arch_lints::{crate_source_paths, listed, scan_lines, workspace_root};
 
 const OPT_OUT_MARKER: &str = "// absent-marker-safe:";
 
@@ -40,7 +40,7 @@ fn absent_marker_lives_in_its_homes() {
     let paths = crate_source_paths(&root, "hume-scripting", &homes);
     assert!(!paths.is_empty(), "the scan found no source files");
 
-    let violations = scan_lines(&paths, &root, OPT_OUT_MARKER, literal_absents);
+    let violations = scan_lines(&paths, &root, Some(OPT_OUT_MARKER), literal_absents);
 
     assert!(
         violations.is_empty(),
@@ -50,11 +50,7 @@ fn absent_marker_lives_in_its_homes() {
          Opt out a line with `// absent-marker-safe: <reason>` only when `#f` \
          is a boolean's own value.\n\
          Violations:\n{}\n",
-        violations
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n")
+        listed(&violations)
     );
 }
 

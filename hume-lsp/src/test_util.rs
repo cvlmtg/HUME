@@ -155,14 +155,14 @@ impl RecordingLspBackend {
 }
 
 impl LspBackend for RecordingLspBackend {
-    fn start(
+    fn start_server(
         &mut self,
         cmd: &str,
         args: &[String],
         launch: Launch<'_>,
         env: &[(String, String)],
     ) -> std::io::Result<ServerId> {
-        let server = self.inner.start(cmd, args, launch, env)?;
+        let server = self.inner.start_server(cmd, args, launch, env)?;
         self.started.push(server);
         Ok(server)
     }

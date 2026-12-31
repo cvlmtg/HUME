@@ -3,6 +3,7 @@
 (include "lib/state.scm")
 (include "lib/render.scm")
 (include "lib/diff.scm")
+(include "lib/trust.scm")
 (include "lib/branch.scm")
 
 ;; ── Config ────────────────────────────────────────────────────────────────────
@@ -22,7 +23,17 @@
 (register-hook! 'on-buffer-open
   (lambda (buffer)
     (git-diff/track! buffer)
+    (let ([path (git-diff/diffable-path buffer (git-diff/buffer-entry buffer))])
+      (when path (git-diff/ensure-trust! buffer path)))
     (git-diff/schedule-refresh! buffer git-diff/ref)))
+
+(register-hook! 'on-trust-changed
+  (lambda ()
+    (for-each (lambda (buffer) (git-diff/apply-trust! buffer git-diff/ref))
+              (filter git-diff/buffer-entry (buffers)))
+    (let ([pane (focused-pane #:in-scope #t)])
+      (when pane
+        (git-diff/schedule-branch-refresh! pane git-diff/branch-style)))))
 
 ;;; Git can move the ref with no editor event — see docs/pipeline.md's "Hooks".
 (define (git-diff/refetch-ref! pane)
@@ -99,7 +110,7 @@
 (register-completion-source! "git-diff:refs"
   (lambda (id input cursor)
     (let ([path (buffer-path (focused-pane))])
-      (if (not path)
+      (if (not (and path (git-diff/git-runs? path)))
           (completion-emit! id '())
           (spawn-async! "git"
             '("for-each-ref" "--format=%(refname:short)" "refs/heads" "refs/tags" "refs/remotes")
@@ -122,14 +133,18 @@
              (git-diff/drop-ref-text! pane)
              #t]
             [untracked? (git-diff/entry-set! pane set-flag! #t) #t]
-            [else (git-diff/toggle-flag! pane flag set-flag!)])])
+            [else (git-diff/toggle-flag! pane flag set-flag!)])]
+         [path (buffer-path pane)])
     (if enabled?
         (git-diff/force-refresh! pane git-diff/ref
                                  (if (git-diff/entry-get pane git-diff/entry-ref) 'warning 'trace))
         (git-diff/hide-renderings! pane))
-    (log! 'info (if enabled?
-                    (string-append "git-diff: " label " on (" (git-diff/buffer-ref pane git-diff/ref) ")")
-                    (string-append "git-diff: " label " off")))))
+    (cond
+      [(not enabled?) (log! 'info (string-append "git-diff: " label " off"))]
+      [(and path (not (git-diff/git-allowed? path)))
+       (log! 'warning (string-append "git-diff: " label " on, but git does not run in a folder you have not trusted: use :trust"))]
+      [else
+       (log! 'info (string-append "git-diff: " label " on (" (git-diff/buffer-ref pane git-diff/ref) ")"))])))
 
 (define git-diff/toggle-signs-doc
   "Toggle the buffer's git diff gutter signs.")

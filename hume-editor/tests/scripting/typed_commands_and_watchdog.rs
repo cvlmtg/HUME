@@ -299,8 +299,10 @@ fn call_script_cmd_budget_does_not_count_a_wait_on_a_child() {
     h.eval_source(
         r#"(define-command! "wait-then-log" "doc"
              (lambda ()
-               (run-capture! "sleep" '("3.0"))
-               (log! 'info "after the wait")))"#,
+               (let ([waited (run-capture! "sleep" '("3.0"))])
+                 (log! 'info (string-append
+                               "after the wait: exit "
+                               (number->string (hashmap-ref waited 'exit)))))))"#,
         &mut mock,
     )
     .unwrap();
@@ -308,9 +310,10 @@ fn call_script_cmd_budget_does_not_count_a_wait_on_a_child() {
 
     h.call_script_cmd_by_name("wait-then-log", vec![], &mut mock)
         .expect("a wait on a child must not use up the budget");
-    assert!(
-        logged(&mut h).iter().any(|msg| msg == "after the wait"),
-        "the command must run past its wait"
+    assert_eq!(
+        logged(&mut h).last().map(String::as_str),
+        Some("after the wait: exit 0"),
+        "the command must run past a wait on a child that ran"
     );
 }
 

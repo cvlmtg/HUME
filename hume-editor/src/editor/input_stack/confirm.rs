@@ -1,13 +1,14 @@
-//! The disk-change confirm layer: a reusable native yes/no confirmation
+//! The confirm layer: a reusable native yes/no confirmation
 //! overlay, rendered in the statusline row. See [`ConfirmLayer`]'s own doc
 //! for why it's Rust-native rather than a script-facing primitive like the
 //! other overlay layers.
 
 use termina::event::{KeyCode, Modifiers};
 
-use hume_core::BufferId;
+use hume_core::{BufferId, TruncateEnd};
 use hume_engine::pipeline::EngineView;
 use hume_engine::types::EditorMode;
+use hume_rope::width::{chrome_width, truncate_marked};
 
 use super::super::mouse::is_fresh_gesture;
 use super::super::{Editor, EditorState};
@@ -213,17 +214,19 @@ impl ConfirmLayer {
         self.action.buffer() == id
     }
 
-    /// The line to paint in the statusline row: prompt text followed by
-    /// each choice as `[key]label`.
-    pub(crate) fn render_line(&self) -> String {
-        let mut out = self.prompt.clone();
-        for choice in self.action.choices() {
-            out.push_str("  [");
-            out.push(choice.key);
-            out.push(']');
-            out.push_str(choice.label);
-        }
-        out
+    /// The line to paint in a statusline row of `width` cells: prompt text
+    /// followed by each choice as `[key]label`. A prompt that does not fit
+    /// loses its start, so the choices always show.
+    pub(crate) fn render_line(&self, width: usize) -> String {
+        let choices: String = self
+            .action
+            .choices()
+            .iter()
+            .map(|choice| format!("  [{}]{}", choice.key, choice.label))
+            .collect();
+        let room = width.saturating_sub(chrome_width(&choices));
+        let prompt = truncate_marked(&self.prompt, room, TruncateEnd::Head);
+        format!("{prompt}{choices}")
     }
 }
 

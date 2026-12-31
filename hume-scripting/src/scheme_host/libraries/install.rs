@@ -34,7 +34,8 @@ fn replace_dir_native(
 ) -> Result<Value, Error> {
     let src = ctx.path_arg(heap, arguments[0], "src")?;
     let dest = ctx.path_arg(heap, arguments[1], "dest")?;
-    replace_dir(ctx, &src, &dest).map_err(raise_fs)?;
+    let permit = ctx.permit_outside("replace-dir!").map_err(raise)?;
+    replace_dir(ctx, &permit, &src, &dest).map_err(raise_fs)?;
     Ok(Value::Unspecified)
 }
 
@@ -59,8 +60,9 @@ fn try_lock_file(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
+    let permit = ctx.permit_outside("try-lock-file!").map_err(raise)?;
     ctx.file_locks
-        .try_lock(&path)
+        .try_lock(&permit, &path)
         .map(Value::Bool)
         .map_err(raise_fs)
 }

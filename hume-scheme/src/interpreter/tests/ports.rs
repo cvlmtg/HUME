@@ -3,8 +3,8 @@ use std::fs;
 use super::*;
 use crate::ErrorKind;
 use crate::testing::{
-    TempFile, as_port, assert_port_raises, assert_raises, defined, halt_error, string_literal,
-    string_text,
+    TempFile, TestHost, as_port, assert_port_raises, assert_raises, defined, halt_error,
+    string_literal, string_text,
 };
 
 /// The text a new string port named `out` holds once `body` has run.
@@ -1321,6 +1321,61 @@ fn a_failure_to_open_or_delete_is_a_file_error_naming_the_file() {
     assert_eq!(irritant_texts(&interpreter, &error)[0], file.literal());
     let error = eval_error(&mut interpreter, &open("delete-file", &file));
     assert_eq!(error.kind(), ErrorKind::File);
+}
+
+/// An embedder can refuse a change to the files: nothing is created,
+/// truncated or deleted, and the procedure raises a file error whose reason
+/// is the embedder's. Reading goes on as before.
+#[test]
+fn a_host_that_refuses_file_changes_keeps_every_procedure_from_writing_or_deleting() {
+    let host = TestHost::default();
+    let mut interpreter = Interpreter::with_host(host.clone());
+    let kept = TempFile::new("file_change_refused_kept");
+    std::fs::write(kept.path(), "kept").unwrap();
+    let new = TempFile::new("file_change_refused_new");
+    *host.file_changes.borrow_mut() = Some("not while restricted".to_owned());
+
+    for call in [
+        open("open-output-file", &new),
+        open("open-binary-output-file", &new),
+        format!(
+            "(call-with-output-file {} (lambda (port) 1))",
+            new.literal()
+        ),
+        format!("(with-output-to-file {} (lambda () 1))", new.literal()),
+        open("open-output-file", &kept),
+        open("delete-file", &kept),
+    ] {
+        let error = eval_error(&mut interpreter, &call);
+        assert_eq!(error.kind(), ErrorKind::File, "{call}");
+        assert_eq!(
+            irritant_texts(&interpreter, &error)[1],
+            "\"not while restricted\"",
+            "{call}"
+        );
+    }
+    assert!(!new.path().exists());
+    assert_eq!(std::fs::read_to_string(kept.path()).unwrap(), "kept");
+    assert_values(
+        &mut interpreter,
+        &[(
+            &format!("(read-string 4 (open-input-file {}))", kept.literal()),
+            "\"kept\"",
+        )],
+    );
+
+    *host.file_changes.borrow_mut() = None;
+    assert_values(
+        &mut interpreter,
+        &[(
+            &format!(
+                "(begin (delete-file {}) (file-exists? {}))",
+                kept.literal(),
+                kept.literal()
+            ),
+            "#f",
+        )],
+    );
 }
 
 #[test]

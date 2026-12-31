@@ -317,12 +317,14 @@ fn close_checked_buffer(ev: &mut EngineView, state: &mut EditorState, id: Buffer
     // Read before the slot is freed by `close_buffer` below.
     let open_announced = state.buffers.get(id).open_announced;
     let language = state.buffers.get(id).plugin_view.language.clone();
+    let folder = state.buffers.get(id).folder();
     close_buffer(state, ev, id);
     if open_announced {
         // Fire with the ID that was closed, not the new current buffer.
         state.queue_event(EditorEvent::OnBufferClose {
             buffer: id,
             language,
+            folder,
         });
     }
 }
@@ -383,6 +385,7 @@ fn forget_closed_buffer(state: &mut EditorState, ev: &mut EngineView, id: Buffer
     state.config.statusline_text.remove(&id);
     state.config.local_keymaps.forget_buffer(id);
     state.pending_writes.forget_buffer(id);
+    state.trust.forget_buffer(id);
     state.retire_stale_confirm(ev, |c| c.targets_buffer(id));
     forget_saved_views(ev, id);
     let (_, mut stores) = state.edit_parts();

@@ -19,7 +19,7 @@ fn take_run(ed: &mut Editor) -> Option<(String, PipeKind)> {
     ed.state
         .pipe_runs
         .take_buffer(bid)
-        .map(|launch| (launch.command, launch.kind))
+        .map(|request| (request.command, request.kind))
 }
 
 fn prompt_label(ed: &Editor) -> Option<String> {

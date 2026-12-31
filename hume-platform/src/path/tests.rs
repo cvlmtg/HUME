@@ -217,3 +217,29 @@ fn mirrored_under_has_no_mirror_for_a_root() {
         None
     );
 }
+
+// ── AbsolutePath::mirrored_at ─────────────────────────────────────────────
+
+#[test]
+fn a_mirror_names_the_path_it_mirrors() {
+    let base = AbsolutePath::rooted("/state/trust");
+    for path in ["/work", "/work/a.b/project", "/work/.hidden", "/work/end."] {
+        let path = AbsolutePath::rooted(path);
+        let mirror = mirrored_under(&base, &path, ".trust").unwrap();
+        assert_eq!(
+            AbsolutePath::mirrored_at(&base, &mirror, ".trust"),
+            Some(path)
+        );
+    }
+}
+
+#[test]
+fn a_file_that_mirrors_nothing_names_no_path() {
+    let base = AbsolutePath::rooted("/state/trust");
+    let mirror = mirrored_under(&base, &AbsolutePath::rooted("/work/project"), ".trust").unwrap();
+    let other_suffix = mirror.with_extension("undo");
+    let elsewhere = AbsolutePath::rooted("/other/work/project.trust");
+    for file in [other_suffix.as_path(), elsewhere.as_path()] {
+        assert_eq!(AbsolutePath::mirrored_at(&base, file, ".trust"), None);
+    }
+}

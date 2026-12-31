@@ -92,8 +92,12 @@ impl WaitConsole for ScriptedConsole {
 
 fn start_run(ed: &mut Editor, command: &str, kind: PipeKind) -> RunId {
     let (pid, bid) = (ed.view.focused_pane(), ed.focused_buffer_id());
+    let dir = ed
+        .state
+        .program_dir(&crate::editor::asker::Asker::user())
+        .expect("the user may start a program");
     ed.state
-        .start_pipe_run(pid, bid, command.to_string(), kind, None)
+        .start_pipe_run(dir, pid, bid, command.to_string(), kind, None)
 }
 
 fn progress(command: &str, done: usize, total: usize) -> Option<PipeProgress<'_>> {

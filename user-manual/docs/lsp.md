@@ -20,6 +20,10 @@ Then three steps get a language working:
 
 Neither plugin loads at startup. Each loads the first time a buffer gets a language, or when you run one of its commands. To start `core:lsp` only for some languages, or only from some commands, see [Choosing your own triggers](plugins.md#choosing-your-own-triggers).
 
+## Trusting a folder
+
+A language server can run code from the project you open: Rust's, for example, runs build scripts. So no server starts for a file until you trust its folder with `:trust`, and `:lsp-install` installs nothing while you view a file in a folder you haven't trusted. [Trusted Folders](trusted-folders.md) says what else waits for `:trust`.
+
 ## Installing servers
 
 `core:lsp-install` downloads and manages language servers for you, the same way [PLUM](core-plugins/plum.md) handles tree-sitter grammars.
@@ -109,7 +113,7 @@ For the last three, install the server yourself and [register it by hand](#regis
 
 **A server installs but fails to start.** A few servers need more than the install provides: the Java server (jdtls) needs a JDK and `python3` on your `$PATH` when it runs.
 
-**A server is on disk but nothing attaches.** `core:lsp-install` is probably not loaded. Add `(load-plugin! "core:lsp-install")` to your `init.scm`.
+**A server is on disk but nothing attaches.** You may not have trusted the folder: run `:trust`. Otherwise `core:lsp-install` is probably not loaded. Add `(load-plugin! "core:lsp-install")` to your `init.scm`.
 
 **A server on your `$PATH` isn't the one HUME runs.** `:lsp-install` always runs the managed copy, even when the same command name is also on your `$PATH`. A note after installing says so. To run your `$PATH` copy instead, [register it by hand](#registering-a-language-server) under the same name.
 
@@ -217,7 +221,7 @@ Commands for a server that's already running. To install, browse the catalog, or
 |---------|--------|
 | `:lsp-status` | Show every running server and its state, each buffer's servers, and the servers you stopped |
 | `:lsp-stop [name]` | Stop a server (default: every server on the focused buffer). With a name, every running copy of that server |
-| `:lsp-restart [name]` | Stop and restart a server, or start one that was stopped (default: every server on the focused buffer) |
+| `:lsp-restart [name]` | Stop and restart a server, or start one that was stopped (default: every server on the focused buffer). Run it with a file of a [trusted folder](trusted-folders.md) in view |
 
 A server you stop with `:lsp-stop` stays stopped, even for new buffers and server-list changes, until `:lsp-restart`, `:reload-config` or a new `register-lsp-server!` of its name.
 
@@ -235,7 +239,7 @@ Register a server by hand when you don't install it with [`:lsp-install`](#insta
 
 `register-lsp-server!` itself doesn't need `core:lsp`, but the [commands that inspect, stop or restart servers](#managing-servers) come from `core:lsp`.
 
-A registration says how to start a server. A language uses it once the language's [server list](#choosing-which-server-a-language-uses) names it. The project root comes from the language's own root markers (`Cargo.toml` for Rust, `go.mod` for Go, and so on), which the bundled languages already carry.
+A registration says how to start a server. A language uses it once the language's [server list](#choosing-which-server-a-language-uses) names it. The project root comes from the language's own root markers (`Cargo.toml` for Rust, `go.mod` for Go, and so on), which the bundled languages already carry. With no marker found, the root is HUME's working directory when the file is inside it, else the file's own folder. Your home directory and the folders above it are never a project root: a marker there is ignored, and a file with no nearer marker gets its own folder.
 
 ```scheme
 (register-lsp-server! "pyright" #:command "pyright-langserver" #:args '("--stdio"))

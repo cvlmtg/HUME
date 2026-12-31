@@ -29,6 +29,7 @@ fn run_command_sync_motion_moves_cursor() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("run_command_sync must not error for move-right");
     }
@@ -66,6 +67,7 @@ fn run_command_sync_editor_cmd_runs_sync() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("run_command_sync must not error for undo");
     }
@@ -92,6 +94,7 @@ fn run_command_sync_unknown_name_errors() {
             count: Count::typed(1),
             ..NativeCall::default()
         },
+        hume_scripting::Standing::for_test(None),
     );
     assert!(result.is_err(), "unknown command must return Err");
 }
@@ -122,6 +125,7 @@ fn run_command_sync_returns_false_when_the_split_is_refused() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("a refused split is Ok(false), not an Err")
     };
@@ -158,6 +162,7 @@ fn run_command_sync_returns_true_on_a_successful_split() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("run_command_sync must not error for a fitting split")
     };
@@ -192,6 +197,7 @@ fn current_line_number_reads_live_position() {
                     count: Count::typed(1),
                     ..NativeCall::default()
                 },
+                hume_scripting::Standing::for_test(None),
             )
             .unwrap();
     }
@@ -224,6 +230,7 @@ fn run_command_sync_selection_updates_sel() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("run_command_sync must not error for select-line");
     }

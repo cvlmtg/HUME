@@ -2,6 +2,8 @@
 
 use hume_core::{BufferId, BufferOptionWrite, OptionInput, OptionValue};
 
+use crate::run_state::OutsidePermit;
+
 /// The global settings and the script eval budget.
 pub trait SettingsReads {
     /// `(get-option key)`: `key`'s global value, ignoring any buffer
@@ -21,8 +23,12 @@ pub trait SettingsWrites {
     /// chokepoint regardless of caller.
     /// It ranks as `origin`: a value a higher origin set stays, and the
     /// write is reported at Trace instead.
+    /// A global setting decides what later runs do outside the editor, such
+    /// as the shell the user's next `|` starts: `permit` is the proof that
+    /// the run may reach there itself.
     fn set_global_option(
         &mut self,
+        permit: &OutsidePermit,
         key: &str,
         value: OptionInput,
         origin: hume_core::ConfigOrigin,

@@ -18,6 +18,7 @@ use crate::editor::registry::ArgError;
 use crate::editor::settings::{THEME, TableKey};
 use crate::editor::syntax::{SyntaxUse, ensure_syntax_current};
 use crate::editor::tab::{NoTabThere, TabPlace};
+use crate::editor::tutor;
 use hume_ops::edit::{
     ReflowOpts, SortOpts, SortRefusal, reflow_comment_sites, reflow_lines, sort_lines,
 };
@@ -435,12 +436,14 @@ pub(in crate::editor) fn typed_tutor(ed: &mut Editor, fp: FocusedPane) -> Result
     let Some(tmp_base) = ed.state.dirs.tmp.as_deref() else {
         return Err(CommandError::new("temp directory not available"));
     };
-    let tmp_dir = tmp_base.join(format!("hume-{}", std::process::id()));
-    std::fs::create_dir_all(&tmp_dir)
-        .map_err(|e| CommandError::new(format!("could not create tutor tmp dir: {e}")))?;
-    let canonical_tmp = AbsolutePath::canonicalize(&tmp_dir)
-        .and_then(|dir| AbsolutePath::from_path(std::path::Path::new("tutor.rst"), &dir))
-        .map_err(|e| CommandError::new(format!("could not canonicalize tutor tmp dir: {e}")))?;
+    let lesson = tutor::lesson_folder(tmp_base)?;
+    let unresolved = |e| CommandError::new(format!("could not name the tutor's copy: {e}"));
+    // The lesson has the user install a grammar, which a plugin does by
+    // running programs, so a folder made for it is HUME's own while HUME
+    // runs.
+    ed.state.trust.own_lesson_folder(&lesson);
+    let canonical_tmp = AbsolutePath::from_path(std::path::Path::new("tutor.rst"), lesson.dir())
+        .map_err(unresolved)?;
 
     // If a buffer is already open at the tmp path, switch. No re-copy, so that
     // unsaved in-memory edits are preserved.
@@ -451,8 +454,7 @@ pub(in crate::editor) fn typed_tutor(ed: &mut Editor, fp: FocusedPane) -> Result
 
     // No live buffer at tmp. Copy fresh source content (overwrites any stale
     // file from a prior `:bd!`), then open the copy.
-    std::fs::copy(&source, &canonical_tmp)
-        .map_err(|e| CommandError::new(format!("could not copy tutor.rst to tmp: {e}")))?;
+    tutor::copy_lesson(&source, &canonical_tmp)?;
     let (bid, _) = crate::editor::buffer::lifecycle::open_or_dedup_and_notify(
         &mut ed.view,
         &mut ed.state,

@@ -17,6 +17,8 @@ A panel for jumping to a file or an open buffer, or running a command, without l
 - **Outside a git repository**, it lists files with [`fd`](https://github.com/sharkdp/fd) (or Debian's `fdfind`) if you have it installed.
 - If neither applies, an error message tells you to install `fd`.
 
+Both run a program, so `z f` reports an error instead while the working directory, or the file you are viewing, is in a folder you haven't [trusted](trusted-folders.md).
+
 A file deleted from disk without `git rm` still appears in the list, and opens as a new, empty file.
 
 ## Picking buffers
@@ -29,7 +31,7 @@ A file deleted from disk without `git rm` still appears in the list, and opens a
 
 Each row shows the path and its two-letter status (`M ` staged, ` M` unstaged, `??` untracked, and so on). The status letters are colored, and a path too long for the panel loses its start rather than its status.
 
-Outside a git repository, `z m` reports an error instead of opening a picker. In a clean tree, the picker opens with no rows.
+Outside a git repository, or in a folder you haven't [trusted](trusted-folders.md), `z m` reports an error instead of opening a picker. In a clean tree, the picker opens with no rows.
 
 Untracked files are included by default. To leave them out, configure the plugin when loading it:
 

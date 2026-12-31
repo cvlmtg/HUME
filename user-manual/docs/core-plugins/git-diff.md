@@ -16,6 +16,10 @@ Live inline git diff. As you type, it compares the buffer against a git ref (def
 
 Requires `core:stdlib` loaded first.
 
+## Trusted folders
+
+A repository's own settings can make git run programs, so the plugin runs git only in folders you trust. HUME names the repository in a warning the first time you open a file in it; until you run `:trust`, the file shows no diff and no branch. `:untrust` undoes it. See [Trusted Folders](../trusted-folders.md).
+
 ## Commands
 
 | Command | Effect |

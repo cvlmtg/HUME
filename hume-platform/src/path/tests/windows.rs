@@ -176,3 +176,32 @@ fn mirrored_under_nests_a_unc_share_under_unc() {
         ))
     );
 }
+
+// ── AbsolutePath::mirrored_at ─────────────────────────────────────────────
+
+#[test]
+fn a_mirror_names_the_drive_or_the_share_it_mirrors() {
+    let base = Path::new(r"C:\state\trust");
+    for path in [r"D:\src\project", r"\\server\share\src\project"] {
+        let path = AbsolutePath::rooted(path);
+        let mirror = mirrored_under(base, &path, ".trust").unwrap();
+        assert_eq!(
+            AbsolutePath::mirrored_at(base, &mirror, ".trust"),
+            Some(path)
+        );
+    }
+}
+
+#[test]
+fn a_mirror_under_no_drive_or_share_names_no_path() {
+    let base = Path::new(r"C:\state\trust");
+    for mirror in [
+        r"C:\state\trust\src\project.trust",
+        r"C:\state\trust\UNC\server.trust",
+    ] {
+        assert_eq!(
+            AbsolutePath::mirrored_at(base, Path::new(mirror), ".trust"),
+            None
+        );
+    }
+}

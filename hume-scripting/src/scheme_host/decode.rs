@@ -72,8 +72,8 @@ pub(super) fn procedure(heap: &Heap, value: Value, parameter: &str) -> Result<Va
     }
 }
 
-/// A procedure for a native to call later with `arguments` arguments,
-/// rooted and credited to the code `ctx` is running.
+/// A procedure for a native to call later with `arguments` arguments:
+/// rooted, and credited and restricted as [`Callback::capture`] says.
 pub(super) fn callback(
     heap: &Heap,
     value: Value,

@@ -31,7 +31,7 @@
 (define (git-diff/refresh-branch! pane style)
   (when (and (git-diff/buffer-entry pane) (git-diff/branch-element-placed?))
     (let ([path (buffer-path pane)])
-      (when path
+      (when (and path (git-diff/ensure-trust! pane path))
         (git-diff/spawn-job! pane "branch" "git" '("rev-parse" "--abbrev-ref" "HEAD")
                              (path-parent path)
                              (lambda (result) (git-diff/handle-branch-result! pane style result)))))))

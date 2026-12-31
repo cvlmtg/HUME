@@ -18,6 +18,7 @@ Each hook calls its handlers with the arguments listed here:
 | `on-buffer-save` | `(buffer)` | A buffer has been written to its file |
 | `on-buffer-enter` | `(pane)` | The focused buffer changes |
 | `on-focus-gained` | `()` | The terminal regains focus |
+| `on-trust-changed` | `()` | The user trusts a folder with `:trust`, or stops trusting one with `:untrust`. Either covers the folders below it too |
 | `on-mode-changed` | `(old new)` | The editor mode changes. Both are mode symbols (`'normal`, `'insert`, `'extend`, `'command`, `'search`, `'sift`); compare with `eq?` |
 | `on-language-set` | `(buffer lang)` | A buffer's language is detected or changed. `lang` is the language name, or `""` when the buffer has none |
 | `on-diagnostics-changed` | `(buffer)` | A buffer's LSP diagnostics change. Pull details with `buffer-diagnostics` |

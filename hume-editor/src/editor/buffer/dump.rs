@@ -230,13 +230,11 @@ impl Editor {
 
     /// Delete `dump`; a dump that is already gone is the wanted end state.
     fn remove_dump(&mut self, name: &str, dump: &Path) {
-        match std::fs::remove_file(dump) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => self.report(
+        if let Err(e) = hume_platform::io::removed_or_absent(std::fs::remove_file(dump)) {
+            self.report(
                 Severity::Warning,
                 format!("{name}: cannot remove {}: {e}", dump.display()),
-            ),
+            );
         }
     }
 }

@@ -387,7 +387,12 @@ fn a_pane_in_another_tab_claims_after_the_shown_one() {
     let ed = &mut c.ed;
     let pane = focused_pane(ed);
     let ran = live_host!(ed)
-        .run_command_sync("tab-new", pane, NativeCall::default())
+        .run_command_sync(
+            "tab-new",
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("tab-new on the focused pane");
     assert!(ran, "premise: tab-new ran");
     seek_to_line(&mut c.ed, 150);

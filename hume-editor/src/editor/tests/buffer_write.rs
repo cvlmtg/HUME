@@ -18,7 +18,12 @@ fn press_bound(ed: &mut Editor, command: &str) {
 /// What `(call! command pane)` yields.
 fn call_command(ed: &mut Editor, command: &str, pane: hume_core::PaneRef) -> bool {
     live_host!(ed)
-        .run_command_sync(command, pane, NativeCall::default())
+        .run_command_sync(
+            command,
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("the command runs through a pane showing its buffer")
 }
 

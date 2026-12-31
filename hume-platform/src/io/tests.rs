@@ -130,5 +130,20 @@ fn create_private_dir_all_creates_every_missing_level() {
     assert!(nested.is_dir());
 }
 
+#[test]
+fn a_file_is_no_folder_of_the_users_own_and_a_missing_path_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    std::fs::write(&file, b"x").unwrap();
+
+    assert!(!is_own_folder(&file).unwrap());
+    assert_eq!(
+        is_own_folder(&dir.path().join("missing"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
 #[cfg(unix)]
 mod unix;

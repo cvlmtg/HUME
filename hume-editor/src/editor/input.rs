@@ -4,6 +4,7 @@
 use termina::event::Event as TerminalEvent;
 
 use super::Editor;
+use super::asker::Asker;
 use super::event::EditorEvent;
 use super::input_stack::{InputEvent, PastedText};
 use hume_scripting::CanonicalKey;
@@ -152,7 +153,7 @@ impl Editor {
 
         // Runs after macro recording so the `.` key itself is captured,
         // but the replayed command executes as a fresh dispatch with &mut Editor.
-        self.replay_pending_repeat();
+        self.replay_pending_repeat(&Asker::user());
         debug_assert!(
             !self.state.recording_scope.is_set(),
             "nothing in the scope slot outlives the call that set it"
@@ -176,7 +177,7 @@ impl Editor {
         // as a real input event).
         self.state.status_msg.clear();
         let planned = self.state.paste(&self.view, text);
-        self.finish_planned_paste(planned);
+        self.finish_planned_paste(planned, &Asker::user());
     }
 }
 

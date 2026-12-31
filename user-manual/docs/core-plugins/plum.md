@@ -29,6 +29,8 @@ Leaving PLUM out only removes these commands. Installed plugins, grammars and th
 
 After `:plum-install-plugins` or `:plum-update-plugins`, run `:reload-config` to load what changed.
 
+Every install, update and removal is refused while you view a file in a folder you haven't [trusted](../trusted-folders.md).
+
 ## Script functions
 
 | Call | Effect |

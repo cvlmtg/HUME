@@ -8,6 +8,7 @@
 
 use std::borrow::Cow;
 
+use super::asker::Asker;
 use super::error::CommandError;
 use super::registry::{Dispatchable, MappableCommand, ScriptCommand, TypedBody, TypedCommand};
 use super::{Editor, commands, replay};
@@ -40,23 +41,30 @@ pub(in crate::editor) struct CmdCtx {
 impl Editor {
     // ── Unified command dispatch pipeline ──────────────────────────────────────
 
-    /// Run the native command `bound` and land the paste it asked for, if
-    /// any: every native command run no script called ends here.
+    /// Run the native command `bound`, which `asker` asked for, and land
+    /// the paste it asked for, if any: every native command run no script
+    /// called ends here.
     pub(in crate::editor) fn run_command(
         &mut self,
         bound: commands::BoundCommand,
         ctx: CmdCtx,
+        asker: &Asker,
     ) -> bool {
         let outcome = commands::run(&mut self.state, &mut self.view, bound, ctx);
-        self.finish_command(outcome)
+        self.finish_command(outcome, asker)
     }
 
     /// Land the paste a native command run outside a script planned, if
-    /// any. `false` when the command refused, its paste was dropped, or its
+    /// any, its handlers restricted as `asker`, who asked for the command,
+    /// is. `false` when the command refused, its paste was dropped, or its
     /// paste's handlers' script failed and the paste landed without their
     /// text.
-    pub(in crate::editor) fn finish_command(&mut self, outcome: commands::CommandOutcome) -> bool {
-        outcome.is_ok_and(|paste| self.finish_paste(paste))
+    pub(in crate::editor) fn finish_command(
+        &mut self,
+        outcome: commands::CommandOutcome,
+        asker: &Asker,
+    ) -> bool {
+        outcome.is_ok_and(|paste| self.finish_paste(paste, asker))
     }
 
     /// Execute a resolved command through the unified dispatch pipeline.
@@ -76,13 +84,23 @@ impl Editor {
     /// operand. During `.` the recorded operand is applied once this
     /// returns, by `Editor::finish_replayed_answers`, which reports whether
     /// the command then ran.
-    pub(in crate::editor) fn dispatch(&mut self, cmd: Dispatchable, ctx: CmdCtx) -> bool {
+    ///
+    /// `asker` is who asked for the command. It decides what the command
+    /// may do outside the editor, and goes with it to whatever of it runs
+    /// later.
+    pub(in crate::editor) fn dispatch(
+        &mut self,
+        cmd: Dispatchable,
+        ctx: CmdCtx,
+        asker: &Asker,
+    ) -> bool {
         let cmd = match cmd {
             Dispatchable::Native(cmd) => {
                 // A keypress always acts at the focused pane.
                 let fp = commands::FocusedPane::current(&self.view);
-                return match commands::BoundCommand::focused(cmd, fp, None) {
-                    Ok(bound) => self.run_command(bound, ctx),
+                let bound = commands::BoundCommand::focused(&self.state, cmd, fp, None, asker);
+                return match bound {
+                    Ok(bound) => self.run_command(bound, ctx, asker),
                     Err(commands::FocusedBindError::NeedsOperand(missing)) => {
                         let pane = fp.handle(&self.view);
                         commands::collect_operand(
@@ -91,10 +109,11 @@ impl Editor {
                             missing,
                             pane,
                             ctx,
+                            asker.clone(),
                         )
                     }
-                    Err(commands::FocusedBindError::Arg { name, error }) => {
-                        commands::report_arg_error(&mut self.state, &name, &error);
+                    Err(commands::FocusedBindError::Unbound { name, why }) => {
+                        why.report(&mut self.state, &name);
                         false
                     }
                 };
@@ -117,7 +136,7 @@ impl Editor {
 
         // BODY.
         let ran = replay::record_change(self, change, ctx.register, |ed| {
-            let ran = match ed.run_script_command(&cmd, &ctx) {
+            let ran = match ed.run_script_command(&cmd, &ctx, asker) {
                 Ok(()) => true,
                 Err(e) => {
                     ed.report_error(&e);
@@ -197,9 +216,9 @@ impl Editor {
     /// Delegates to [`Editor::dispatch`] which handles all bookkeeping (paste
     /// session, jump list, dot-repeat) for both native and script-backed
     /// commands.
-    pub(in crate::editor) fn run_keymap_command(&mut self, name: &str, ctx: CmdCtx) {
+    pub(in crate::editor) fn run_keymap_command(&mut self, name: &str, ctx: CmdCtx, asker: &Asker) {
         if let Some(reg_cmd) = self.resolve_mappable(name) {
-            self.dispatch(reg_cmd, ctx);
+            self.dispatch(reg_cmd, ctx, asker);
         }
     }
 
@@ -209,11 +228,17 @@ impl Editor {
     /// says, and replaying the change a `repeat-last-action` queued. Runs
     /// nothing and reports why when `pane` was closed, shows another buffer
     /// or is no longer focused, since a key acts at the focused pane.
-    pub(in crate::editor) fn run_command_as_key(&mut self, pane: PaneRef, name: &str) {
+    /// `asker` is the script that asked for the key.
+    pub(in crate::editor) fn run_command_as_key(
+        &mut self,
+        pane: PaneRef,
+        name: &str,
+        asker: &Asker,
+    ) {
         let focused = match commands::FocusedPane::resolve(&self.state, &self.view, pane) {
             Ok(focused) => focused,
             Err(e) => {
-                commands::report_arg_error(&mut self.state, name, &e);
+                commands::Unbound::from(e).report(&mut self.state, name);
                 return;
             }
         };
@@ -221,19 +246,17 @@ impl Editor {
             self.state
                 .config
                 .extends_as_key(focused.bid(&self.view), self.state.mode(), name);
-        self.run_keymap_command(
-            name,
-            CmdCtx {
-                count: Count::UNTYPED,
-                register: None,
-                extend,
-            },
-        );
-        self.replay_pending_repeat();
+        let ctx = CmdCtx {
+            count: Count::UNTYPED,
+            register: None,
+            extend,
+        };
+        self.run_keymap_command(name, ctx, asker);
+        self.replay_pending_repeat(asker);
     }
 
-    /// [`Self::run_keymap_command`] with no register, as a key pressed
-    /// without a `"` before it runs the command.
+    /// [`Self::run_keymap_command`] with no register, as a key the user
+    /// pressed without a `"` before it runs the command.
     #[cfg(any(test, feature = "test-util"))]
     pub(in crate::editor) fn execute_keymap_command(
         &mut self,
@@ -241,14 +264,12 @@ impl Editor {
         count: Count,
         extend: bool,
     ) {
-        self.run_keymap_command(
-            name,
-            CmdCtx {
-                count,
-                register: None,
-                extend,
-            },
-        );
+        let ctx = CmdCtx {
+            count,
+            register: None,
+            extend,
+        };
+        self.run_keymap_command(name, ctx, &Asker::user());
     }
 
     /// Activates the `:` line's current target command's owning plugin, if
@@ -289,7 +310,8 @@ impl Editor {
         self.state.trigger_minibuf_completion(&self.view);
     }
 
-    /// Run the body of the script command `cmd`.
+    /// Run the body of the script command `cmd`, restricted as `asker`,
+    /// who asked for it, is.
     ///
     /// Fails, unreported, if the command aborted (scripting error, or
     /// `scripting` is `None`). On error, the caller skips AFTER stages.
@@ -297,6 +319,7 @@ impl Editor {
         &mut self,
         cmd: &ScriptCommand,
         ctx: &CmdCtx,
+        asker: &Asker,
     ) -> Result<(), CommandError> {
         let extend = ctx.extend;
 
@@ -315,6 +338,7 @@ impl Editor {
             hume_scripting::CommandProc::Mappable(cmd.body.proc.clone()),
             effective_args,
             cmd.body.inline_output,
+            asker,
         )
     }
 
@@ -330,6 +354,7 @@ impl Editor {
         name: &str,
         body: hume_scripting::ScriptTypedCmdBody,
         input: &crate::editor::registry::Accepted,
+        asker: &Asker,
     ) -> Result<(), CommandError> {
         let arg_val = input
             .arg()
@@ -347,6 +372,7 @@ impl Editor {
             hume_scripting::CommandProc::Typed(body.proc),
             effective_args,
             body.inline_output,
+            asker,
         )
     }
 
@@ -361,6 +387,7 @@ impl Editor {
         proc: hume_scripting::CommandProc,
         effective_args: Vec<ScriptValue>,
         inline_output: bool,
+        asker: &Asker,
     ) -> Result<(), CommandError> {
         if self.scripting.is_none() {
             return Err(scripting_unavailable(name));
@@ -387,7 +414,8 @@ impl Editor {
 
         let result = {
             let (scripting, mut impl_host) = self.scripting_with_host().expect("checked above");
-            scripting.call_script_cmd(proc, effective_args, &mut impl_host)
+            let asked_by = asker.restricted_by().cloned();
+            scripting.call_script_cmd(proc, effective_args, asked_by, &mut impl_host)
         };
         self.finish_script_session(result)
             .map_err(CommandError::new)

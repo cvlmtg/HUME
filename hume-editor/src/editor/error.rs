@@ -1,6 +1,12 @@
 use std::fmt;
+use std::path::Path;
 
 use hume_core::Severity;
+
+/// `e` as the error of the file or folder at `path`.
+pub(in crate::editor) fn named(path: &Path, e: impl fmt::Display) -> String {
+    format!("{}: {e}", path.display())
+}
 
 /// A user-facing error produced when a command fails to execute.
 ///

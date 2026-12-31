@@ -194,7 +194,12 @@ fn buffer_goto_alternate_call_ends_insert_session_on_focused_pane() {
 
     let pane = focused_pane(&ed);
     live_host!(ed)
-        .run_command_sync("buffer-goto-alternate", pane, NativeCall::default())
+        .run_command_sync(
+            "buffer-goto-alternate",
+            pane,
+            NativeCall::default(),
+            hume_scripting::Standing::for_test(None),
+        )
         .expect("buffer-goto-alternate must run");
 
     assert_eq!(
@@ -496,6 +501,7 @@ fn buffer_goto_next_from_an_auto_indented_blank_line_records_a_jump_back() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("buffer-goto-next must not error");
     assert_eq!(

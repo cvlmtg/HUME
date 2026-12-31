@@ -76,6 +76,11 @@ checks `dir?` first.
 
 An offset and a size fetch that byte range with `-r`, for one member of a bundle.
 
+Where the programs run: `curl`, the digest tool and the extractor all start in the plugin's
+own folder, with the paths they are given made absolute first. Their work is named by their
+arguments, and HUME starts no program in an untrusted working directory, which the folder
+HUME was started in often is.
+
 `verify-sha256!` and `extract-archive!` shell out to the platform's tools rather than
 adding hashing or archive crates; `docs/LSP-INSTALL.md` gives the reasoning.
 `verify-sha256!` compares the digests case-insensitively. `extract-archive!` walks the
@@ -99,6 +104,12 @@ the command exits non-zero. `git-repo?` compares stdout with `true` rather than 
 only the exit code: inside a bare repo, `rev-parse --is-inside-work-tree` exits 0 and
 prints `false`.
 
+Both run git through `stdlib/git-stdout`, which answers `#f` without running it unless
+`(trust-program? (cwd))`: a repository's own configuration can name programs for git to
+run, and no git command is free of them. HUME would refuse the program anyway, and log the
+refusal; the check answers quietly instead, which matters for a probe an `init.scm` calls
+at every start.
+
 ### System apps
 
 `stdlib/open-externally!` hands its target to `open` on macOS, `xdg-open` elsewhere on
@@ -106,7 +117,9 @@ Unix, and `rundll32 url.dll,FileProtocolHandler` on Windows. None of them reads 
 as shell syntax, which `cmd /c start` does, running a URL's `&` as a command separator. It
 returns at once; a non-zero exit logs a warning with the opener's stderr. Each opener runs
 a program it is handed, a `file:` URL, an `.exe` or a `.command` file alike, so the caller
-decides which targets are safe to open.
+decides which targets are safe to open. The opener runs in the plugin's own folder: the
+target says what to open, so the working directory is none of its business, and HUME starts
+no program in an untrusted one.
 
 ### Command arguments
 
@@ -198,7 +211,7 @@ index; the callback runs when the count reaches the number of requests.
 
 ## Implementation notes
 
-- **`stdlib/run-stdout` is internal.** It returns `run-capture!`'s stdout, trimmed, when the
-  command exits 0, and `#f` otherwise. Trimming is safe for a single-value probe like the
+- **`stdlib/git-stdout` is internal.** It returns the stdout of a `git` command, trimmed,
+  when the command exits 0, and `#f` otherwise. Trimming is safe for a single-value probe like the
   git commands; a `-z`-delimited multi-entry blob such as `git status` can start with
   significant whitespace in its first entry.

@@ -48,6 +48,13 @@ apply, since a binding runs before the next key is read.
 `picker-source-spawn!`, which shows the picker as pending until the command exits, stops
 the command when the picker closes, and reports a failed exit with the command's stderr.
 
+### Untrusted folders
+
+HUME starts no program for a script while the working directory, or the file in view, is
+in a folder the user has not trusted. `pickers/files` and `pickers/git-modified` would open
+an empty picker and then fail, so `pickers/require-trust!` asks `(trust-program? (cwd))`
+first, which answers for both, and raises before a picker opens.
+
 ### File source
 
 `pickers/files` picks its source per invocation, not at load time, so `:cd` re-scopes it:

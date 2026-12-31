@@ -20,7 +20,6 @@ use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 use super::{keyword, raise, raise_fs, string_list, string_or_absent, text_or_absent};
 use crate::procedures::fs::{
     FsError, data_file, data_file_names, dir_entries, path_join, path_to_display,
-    remove_dir_tree_if_present,
 };
 use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
@@ -45,6 +44,9 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("home-dir", Arity::Exactly(0), home_dir),
     HostNative::new("cwd", Arity::Exactly(0), cwd),
     HostNative::new("set-cwd!", Arity::Exactly(1), set_cwd),
+    HostNative::new("trust-folder?", Arity::Exactly(1), trust_folder),
+    HostNative::new("trust-code?", Arity::Exactly(0), trust_code),
+    HostNative::new("trust-program?", Arity::Exactly(1), trust_program),
     HostNative::new("path-join", Arity::AtLeast(1), join),
     HostNative::with_parameters("path->display", &TO_DISPLAY),
     HostNative::new("safe-path-segment?", Arity::Exactly(1), safe_path_segment),
@@ -95,16 +97,49 @@ fn cwd(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, E
     Ok(text_or_absent(heap, Some(cwd.as_path())))
 }
 
-/// `(set-cwd! path)`: moves the editor's working directory, as `:cd` does.
+/// `(set-cwd! path)`: see [`crate::procedures::fs::set_cwd`].
 fn set_cwd(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
-    ctx.host
-        .write()
-        .map_err(raise)?
-        .workspace()
-        .set_cwd(&path)
-        .map_err(raise)?;
+    let permit = ctx.permit_outside("set-cwd!").map_err(raise)?;
+    crate::procedures::fs::set_cwd(ctx, &permit, &path).map_err(raise)?;
     Ok(Value::Unspecified)
+}
+
+/// `(trust-folder? path)`: whether the user lets HUME run code from the
+/// folder at `path`.
+fn trust_folder(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = ctx.path_arg(heap, arguments[0], "path")?;
+    let trusted = ctx.host.read().workspace().folder_trusted(&path);
+    Ok(Value::Bool(trusted))
+}
+
+/// `(trust-code?)`: whether the code running may reach outside the editor,
+/// as [`SessionHost::refusing_folder`] answers. Where it may not, every
+/// program and file change it tries is refused, whatever folder it names.
+///
+/// [`SessionHost::refusing_folder`]: crate::session_host::SessionHost::refusing_folder
+fn trust_code(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    Ok(Value::Bool(ctx.host.refusing_folder().is_none()))
+}
+
+/// `(trust-program? dir)`: whether the code running may start a program in
+/// `dir`, as [`Standing::program_in`](crate::Standing::program_in) answers
+/// and a program start there would be let or refused. It refuses nothing
+/// itself, so it logs nothing.
+fn trust_program(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let dir = ctx.path_arg(heap, arguments[0], "dir")?;
+    let standing = ctx.standing();
+    let workspace = ctx.host.read().workspace();
+    let may = standing.program_in(&dir, |dir| workspace.folder_trusted(dir));
+    Ok(Value::Bool(may.is_ok()))
 }
 
 /// `(path-join segment ...)`: see [`path_join`].
@@ -195,7 +230,8 @@ fn dir_entries_native(
 /// `(make-dir! dir)`: creates `dir` and its missing parents.
 fn make_dir(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
     let dir = ctx.path_arg(heap, arguments[0], "dir")?;
-    std::fs::create_dir_all(&dir).map_err(|e| file_error(&dir, &e))?;
+    let permit = ctx.permit_outside("make-dir!").map_err(raise)?;
+    permit.make_dir(&dir).map_err(|e| file_error(&dir, &e))?;
     Ok(Value::Unspecified)
 }
 
@@ -208,7 +244,8 @@ fn remove_dir(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let dir = ctx.path_arg(heap, arguments[0], "dir")?;
-    ctx.while_waiting(|| remove_dir_tree_if_present(&dir))
+    let permit = ctx.permit_outside("remove-dir!").map_err(raise)?;
+    ctx.while_waiting(|| permit.remove_dir_tree_if_present(&dir))
         .map_err(|e| {
             let shown = convert::string(heap, dir.display().to_string());
             Error::file(e.to_string(), [shown])
@@ -223,10 +260,11 @@ fn remove_file(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
-    match std::fs::remove_file(&path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(file_error(&path, &e)),
-        _ => Ok(Value::Unspecified),
-    }
+    let permit = ctx.permit_outside("remove-file!").map_err(raise)?;
+    permit
+        .remove_file_if_present(&path)
+        .map_err(|e| file_error(&path, &e))?;
+    Ok(Value::Unspecified)
 }
 
 /// `(rename-file! from to)`: renames as the operating system does.
@@ -237,7 +275,10 @@ fn rename_file(
 ) -> Result<Value, Error> {
     let from = ctx.path_arg(heap, arguments[0], "from")?;
     let to = ctx.path_arg(heap, arguments[1], "to")?;
-    std::fs::rename(&from, &to).map_err(|e| raise_fs(FsError::between(&from, &to, &e)))?;
+    let permit = ctx.permit_outside("rename-file!").map_err(raise)?;
+    permit
+        .rename(&from, &to)
+        .map_err(|e| raise_fs(FsError::between(&from, &to, &e)))?;
     Ok(Value::Unspecified)
 }
 
@@ -261,7 +302,10 @@ fn write_file(
 ) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
     let text = decode::string(heap, arguments[1], "text")?;
-    std::fs::write(&path, &*text).map_err(|e| file_error(&path, &e))?;
+    let permit = ctx.permit_outside("write-file!").map_err(raise)?;
+    permit
+        .write_file(&path, &text)
+        .map_err(|e| file_error(&path, &e))?;
     Ok(Value::Unspecified)
 }
 

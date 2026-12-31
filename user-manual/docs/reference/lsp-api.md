@@ -12,9 +12,9 @@ The rest of what a language server plugin calls is on the Plugin API page:
 
 | Call | Effect |
 |------|--------|
-| `register-lsp-server!` | `(register-lsp-server! name #:command cmd [#:args list] [#:init-options hashmap] [#:settings hashmap] [#:env pairs])`{.sig} Register or replace the server called `name` (non-empty, no whitespace), which `#:command` starts. See [Server registrations](#server-registrations) |
+| `register-lsp-server!` | `(register-lsp-server! name #:command cmd [#:args list] [#:init-options hashmap] [#:settings hashmap] [#:env pairs])`{.sig} Register or replace the server called `name` (non-empty, no whitespace), which `#:command` starts. Raises while the file in view is in an [untrusted folder](../writing-plugins/files-and-processes.md#untrusted-folders). See [Server registrations](#server-registrations) |
 | `unregister-lsp-server!` | `(unregister-lsp-server! name)`{.sig} Queue removing `name`'s registration; removing a missing one is no error. Its buffers detach, and a server left with no buffer stops |
-| `set-language-servers!`<br>`set-default-language-servers!` | `(set-language-servers! language entries)`{.sig} `(set-default-language-servers! language entries)`{.sig} Set the ordered server list for `language`, or clear it with `#f`. See [Server lists](#server-lists) |
+| `set-language-servers!`<br>`set-default-language-servers!` | `(set-language-servers! language entries)`{.sig} `(set-default-language-servers! language entries)`{.sig} Set the ordered server list for `language`, or clear it with `#f`. Raises while the file in view is in an [untrusted folder](../writing-plugins/files-and-processes.md#untrusted-folders). See [Server lists](#server-lists) |
 | `lsp-language-servers` | `(lsp-language-servers language)`{.sig} The servers `language` uses, in order, one hashmap each with its `'name`, plus `'only-features` or `'except-features` when its entry limits it. Unregistered names are left out |
 | `lsp-server-registered?` | `(lsp-server-registered? name)`{.sig} `#t` if a server is registered under `name` |
 
@@ -58,7 +58,7 @@ A **server value** is an opaque value naming one server instance. `lsp-servers`,
 | `lsp-server-status` | `(lsp-server-status)`{.sig} A list with one hashmap per server instance, in any state, with keys `'name`, a string, `'languages`, a list of language names, `'root`, the path of its project root, `'state` (`'starting`, `'running`, `'crashed` or `'dead`) and `'pending`, the number of requests awaiting an answer |
 | `lsp-capabilities` | `(lsp-capabilities server)`{.sig} A JSON handle onto `server`'s `ServerCapabilities`, or `#f` while it is starting or after `lsp-stop!`. A crashed server keeps its last capabilities |
 | `lsp-capability` | `(lsp-capability server #:feature f)`{.sig} `(lsp-capability server #:method m)`{.sig} What `server` advertises for the feature, or for the capability the method needs: `#t`, a JSON handle onto the provider's options (its `"triggerCharacters"`, say), or `#f`, under the same conditions as `lsp-capabilities`. Give one of the two keywords |
-| `lsp-stop!`<br>`lsp-restart!` | `(lsp-stop! target)`{.sig} `(lsp-restart! target)`{.sig} Queue stopping, or stopping then restarting, a server. `target` is a server value (that running server), a buffer or pane value (every server attached to that buffer) or a server-name string (every running copy of it) |
+| `lsp-stop!`<br>`lsp-restart!` | `(lsp-stop! target)`{.sig} `(lsp-restart! target)`{.sig} Queue stopping, or stopping then restarting, a server. `target` is a server value (that running server), a buffer or pane value (every server attached to that buffer) or a server-name string (every running copy of it). `lsp-restart!` raises while the file in view is in an [untrusted folder](../writing-plugins/files-and-processes.md#untrusted-folders) |
 | `lsp-show-status!` | `(lsp-show-status! pane)`{.sig} Open the `[lsp-status]` read-only view on `pane` once the call returns, if `pane` is still the one you're looking at; otherwise report an error in `:messages`. `pane` must be the focused pane |
 
 ## Requests

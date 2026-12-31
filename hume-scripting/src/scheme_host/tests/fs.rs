@@ -6,6 +6,7 @@ use hume_platform::path::AbsolutePath;
 
 use super::*;
 use crate::scheme_host::libraries::fs;
+use crate::testing::recording_host::RecordingHost;
 
 #[cfg(unix)]
 mod unix;
@@ -16,6 +17,9 @@ pub(super) const FS_NAMES: &[&str] = &[
     "home-dir",
     "cwd",
     "set-cwd!",
+    "trust-folder?",
+    "trust-code?",
+    "trust-program?",
     "path-join",
     "path->display",
     "safe-path-segment?",
@@ -851,4 +855,73 @@ fn stems_with_suffix_cuts_the_suffix_and_sorts_after_the_cut() {
         ),
         ["a", "a-b", "x", "y"]
     );
+}
+
+/// `(trust-code?)` answers for the code running, not for the run: a
+/// command's code in a restricted run may not reach outside the editor, a
+/// plugin's body in it may.
+#[test]
+fn trust_code_says_whether_the_code_running_may_reach_outside_the_editor() {
+    let mut editor = RecordingHost::new();
+    let mut host = fs_host();
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(unless (eq? (trust-code?) #t) (error "restricted with every folder trusted"))"#,
+    );
+
+    editor.restricted_by = Some(crate::testing::test_support::untrusted_folder());
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(unless (eq? (trust-code?) #f) (error "a command is not restricted"))"#,
+    );
+    run_on(
+        &mut host,
+        &mut editor,
+        &in_body(r#"(unless (eq? (trust-code?) #t) (error "a body is restricted"))"#),
+    );
+}
+
+#[test]
+fn trust_folder_asks_about_the_absolute_path() {
+    let mut editor = RecordingHost::new();
+    editor.cwd = Some(AbsolutePath::rooted("/work"));
+    editor.trusted = Some(AbsolutePath::rooted("/work/mine"));
+    let mut host = fs_host();
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(unless (equal? (map trust-folder? '("mine" "other")) '(#t #f))
+             (error "wrong answers"))"#,
+    );
+}
+
+/// `(trust-program? dir)` answers as a program started in `dir` would be
+/// let or refused, and logs nothing.
+#[test]
+fn trust_program_answers_as_a_program_start_would_and_logs_nothing() {
+    let mut editor = RecordingHost::new();
+    editor.cwd = Some(AbsolutePath::rooted("/work"));
+    editor.trusted = Some(AbsolutePath::rooted("/work/mine"));
+    let mut host = fs_host();
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(unless (equal? (map trust-program? '("mine" "other")) '(#t #f))
+             (error "wrong answers by the folder"))"#,
+    );
+
+    editor.restricted_by = Some(crate::testing::test_support::untrusted_folder());
+    run_on(
+        &mut host,
+        &mut editor,
+        r#"(unless (eq? (trust-program? "mine") #f) (error "a restricted command starts one"))"#,
+    );
+    run_on(
+        &mut host,
+        &mut editor,
+        &in_body(r#"(unless (eq? (trust-program? "mine") #t) (error "a body starts none"))"#),
+    );
+    assert_eq!(host.take_pending_messages(), vec![]);
 }

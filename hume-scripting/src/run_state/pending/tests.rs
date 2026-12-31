@@ -28,6 +28,7 @@ fn register(server: &str, origin: ConfigOrigin) -> Effect {
             env: Vec::new(),
         },
         origin,
+        permit: crate::OutsidePermit::for_test(),
     }))
 }
 
@@ -52,6 +53,7 @@ fn list(language: &str, tier: ListTier, servers: &[&str]) -> Effect {
                 })
                 .collect(),
         ),
+        permit: crate::OutsidePermit::for_test(),
     })
 }
 

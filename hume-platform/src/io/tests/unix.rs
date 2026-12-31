@@ -110,3 +110,69 @@ fn create_private_dir_all_makes_new_levels_private_and_leaves_existing_ones() {
     assert_eq!(mode(&dir.path().join("a")), 0o700);
     assert_eq!(mode(&nested), 0o700);
 }
+
+#[test]
+fn a_folder_below_one_its_group_can_write_to_is_writable_by_others() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    let project = shared.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::set_permissions(&project, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o770)).unwrap();
+
+    assert_eq!(writable_by_others(&project).unwrap(), Some(shared));
+}
+
+#[test]
+fn a_folder_is_open_to_others_by_its_mode_or_its_owner() {
+    use nix::unistd::Uid;
+
+    let (me, root, other) = (Uid::from_raw(501), Uid::from_raw(0), Uid::from_raw(502));
+    for (mode, owner, open) in [
+        (0o755, me, false),
+        (0o700, me, false),
+        (0o755, root, false),
+        (0o755, other, true),
+        (0o700, other, true),
+        (0o775, me, true),
+        (0o775, root, true),
+        (0o757, me, true),
+        (0o1777, root, true),
+    ] {
+        assert_eq!(open_to_others(mode, owner, me), open, "{mode:o} {owner}");
+    }
+}
+
+#[test]
+fn a_folder_is_the_users_own_by_its_mode_and_a_symlink_to_one_is_not() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("folder");
+    std::fs::create_dir(&folder).unwrap();
+    for (mode, own) in [(0o700, true), (0o755, true), (0o775, false), (0o777, false)] {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(is_own_folder(&folder).unwrap(), own, "{mode:o}");
+    }
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    assert!(!is_own_folder(&link).unwrap());
+}
+
+#[test]
+fn a_private_dir_is_new_and_the_users_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let private = dir.path().join("private");
+
+    create_private_dir(&private).unwrap();
+    let mode = std::fs::metadata(&private).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+    assert_eq!(
+        create_private_dir(&private).unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+}

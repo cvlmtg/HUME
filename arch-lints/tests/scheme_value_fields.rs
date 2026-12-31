@@ -16,7 +16,7 @@
 //! values never live across a run of the interpreter.
 
 use arch_lints::{
-    crate_source_paths, scan_type_bodies, type_body_hits, word_qualifiers, workspace_root,
+    crate_source_paths, listed, scan_type_bodies, type_body_hits, word_qualifiers, workspace_root,
 };
 
 const OPT_OUT_MARKER: &str = "// scheme-value-transient:";
@@ -188,7 +188,12 @@ fn an_interpreter_value_is_never_a_stored_field() {
         }
     }
 
-    let violations = scan_type_bodies(&paths, &workspace_root, OPT_OUT_MARKER, stored_value_lines);
+    let violations = scan_type_bodies(
+        &paths,
+        &workspace_root,
+        Some(OPT_OUT_MARKER),
+        stored_value_lines,
+    );
 
     assert!(
         violations.is_empty(),
@@ -198,10 +203,6 @@ fn an_interpreter_value_is_never_a_stored_field() {
          Opt out with `// scheme-value-transient: <reason>` only for a type whose \
          values never live across a run of the interpreter.\n\
          Violations:\n{}\n",
-        violations
-            .iter()
-            .map(|v| v.to_string())
-            .collect::<Vec<_>>()
-            .join("\n")
+        listed(&violations)
     );
 }

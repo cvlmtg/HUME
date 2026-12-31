@@ -127,7 +127,7 @@ impl Editor {
                 buf.disk_state = DiskState::Vanished;
                 if !already_reported {
                     let name = self.state.buffers.get(bid).display_name();
-                    self.report_disk_state(format!("{name}: file no longer exists on disk"));
+                    self.report_behind_message(format!("{name}: file no longer exists on disk"));
                 }
             }
             DiskChange::Changed(sig) => {
@@ -138,7 +138,7 @@ impl Editor {
                     // stays, so a later check still sees it answered.
                     if trigger == DiskCheckTrigger::Explicit {
                         let name = self.state.buffers.get(bid).display_name();
-                        self.report_disk_state(format!("{name}: file has changed on disk"));
+                        self.report_behind_message(format!("{name}: file has changed on disk"));
                     }
                     return;
                 }
@@ -160,17 +160,17 @@ impl Editor {
                 {
                     self.open_disk_change_confirm(permit, bid, &name, dirty);
                 } else if !already_reported || (is_buffer_enter && promptable) {
-                    self.report_disk_state(format!("{name}: file has changed on disk"));
+                    self.report_behind_message(format!("{name}: file has changed on disk"));
                 }
             }
         }
     }
 
-    /// Report a disk-state warning. When this input already logged its own
+    /// Report a warning no key asked for. When this input already logged its own
     /// warning or error (`:qa` naming the first dirty buffer right before the
     /// focus move that lands on it), that message keeps the status line and
     /// this goes to `:messages` only.
-    fn report_disk_state(&mut self, text: String) {
+    pub(in crate::editor) fn report_behind_message(&mut self, text: String) {
         if self.state.message_logged_this_input {
             self.state.message_log.push(Severity::Warning, text);
         } else {

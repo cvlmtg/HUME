@@ -209,6 +209,8 @@ fn paging_in_the_script_call_that_showed_the_tab_bar_counts_the_tab_bar() {
     let tmp = tempfile::tempdir().unwrap();
     let (path, _f) = tall_file();
     let mut ed = open_headless(Some(path));
+    // A script sets a global option only for a file in a trusted folder.
+    ed.state.trust = crate::editor::trust::FolderTrust::of_everything();
     run(
         &mut ed,
         tmp.path(),

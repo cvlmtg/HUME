@@ -1,52 +1,15 @@
-//! The procedures that run programs, and where a script's program runs.
+//! The procedures that run programs.
 
-use std::ffi::OsString;
 use std::path::PathBuf;
 
 use hume_core::Severity;
 use hume_platform::path::AbsolutePath;
+use hume_platform::process::decode_lossy;
 use hume_platform::process::job::JobResult;
-use hume_platform::process::{Launch, decode_lossy};
 
 use crate::Callback;
 use crate::host::{ClaimRefused, JobHandle, TerminalWrites, WorkspaceReads};
 use crate::run_state::RunState;
-
-/// Where a script's program starts: its working directory, and the `PATH` it
-/// and the programs it starts get.
-pub(crate) struct ProgramSite {
-    pub(crate) cwd: AbsolutePath,
-    pub(crate) search_path: Option<OsString>,
-}
-
-impl ProgramSite {
-    /// The site of a program a script runs in `cwd`, as [`program_cwd`] takes
-    /// it, on the editor's search path.
-    pub(crate) fn new(host: &mut dyn WorkspaceReads, cwd: Option<AbsolutePath>) -> Self {
-        Self {
-            cwd: program_cwd(host, cwd),
-            search_path: host.search_path(),
-        }
-    }
-
-    /// The [`Launch`] of a program a procedure runs and waits on. A
-    /// background job's `Launch` is built by the host.
-    pub(crate) fn launch(&self) -> Launch<'_> {
-        Launch {
-            cwd: &self.cwd,
-            search_path: self.search_path.as_deref(),
-        }
-    }
-}
-
-/// The working directory of a program a script runs in `cwd`: the editor's
-/// own for `None`.
-pub(crate) fn program_cwd(
-    host: &mut dyn WorkspaceReads,
-    cwd: Option<AbsolutePath>,
-) -> AbsolutePath {
-    cwd.unwrap_or_else(|| host.cwd())
-}
 
 /// Claims the terminal for what writes to it: only an `#:inline-output`
 /// command may, its screen left first. One rule whether or not a screen is
@@ -74,13 +37,15 @@ pub(crate) fn run_capture(
     args: &[String],
     cwd: Option<AbsolutePath>,
 ) -> JobResult {
-    let site = ProgramSite::new(ctx.host.read().workspace(), cwd);
+    let site = match ctx.permit_program("run-capture!", cwd) {
+        Ok(site) => site,
+        Err(refusal) => return JobResult::failed(refusal),
+    };
     ctx.log(
         Severity::Trace,
         format!("run-capture!: running {cmd} {args:?}"),
     );
-    let captured =
-        ctx.while_waiting(|| hume_platform::process::run_capture(cmd, args, site.launch()));
+    let captured = ctx.while_waiting(|| site.run_capture(cmd, args));
     match captured {
         Ok(output) => JobResult {
             stdout: output.stdout,
@@ -96,8 +61,8 @@ pub(crate) fn run_capture(
 /// search path with git's credential prompt denied. It blocks until `cmd`
 /// exits, and the terminal is the run's to claim first: it runs only inside
 /// an `#:inline-output` command, and leaves the editor's screen before the
-/// child writes. No sandbox checks: plugins are trusted code (see
-/// `user-manual/docs/writing-plugins/files-and-processes.md`).
+/// child writes. Refused where [`RunState::permit_program`] refuses a
+/// program.
 ///
 /// `Err` when the terminal cannot be claimed, `cmd` cannot be spawned (not
 /// found on `PATH`, say), or it exited non-zero or was killed by a signal.
@@ -108,10 +73,10 @@ pub(crate) fn run_inline_output(
     cwd: Option<AbsolutePath>,
     env: &[(String, String)],
 ) -> Result<(), String> {
-    let site = ProgramSite::new(ctx.host.read().workspace(), cwd);
+    let site = ctx.permit_program("run-inline-output!", cwd)?;
     ctx.claim_terminal()?;
     let status = ctx
-        .while_waiting(|| hume_platform::process::run_inline_output(cmd, args, site.launch(), env))
+        .while_waiting(|| site.run_inline_output(cmd, args, env))
         .map_err(|e| e.to_string())?;
     if status.success() {
         Ok(())
@@ -136,12 +101,12 @@ pub(crate) fn spawn_async(
     cwd: Option<AbsolutePath>,
     callback: Callback,
 ) -> Result<JobHandle, String> {
-    let cwd = program_cwd(ctx.host.read().workspace(), cwd);
-    Ok(ctx
-        .host
-        .background()?
-        .async_process()?
-        .spawn_async(cmd, args, cwd.to_path_buf(), callback))
+    let permitted = ctx.permit_program("spawn-async!", cwd);
+    let jobs = ctx.host.background()?.async_process()?;
+    Ok(match permitted {
+        Ok(site) => jobs.spawn_async(cmd, args, site, callback),
+        Err(refusal) => jobs.refused_async(refusal, callback),
+    })
 }
 
 /// The path of the program `name` runs as, looked up on the editor's search
@@ -149,9 +114,8 @@ pub(crate) fn spawn_async(
 /// a relative entry taken from the editor's cwd. `None` when there is none,
 /// or no search path.
 pub(crate) fn find_program(host: &mut dyn WorkspaceReads, name: &str) -> Option<PathBuf> {
-    let site = ProgramSite::new(host, None);
-    site.search_path
-        .and_then(|path| which::which_in(name, Some(path), &site.cwd).ok())
+    host.search_path()
+        .and_then(|path| which::which_in(name, Some(path), host.cwd()).ok())
 }
 
 #[cfg(test)]

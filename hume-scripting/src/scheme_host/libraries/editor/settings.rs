@@ -31,7 +31,8 @@ fn set_option(
 ) -> Result<Value, Error> {
     let key = decode::string(heap, arguments[0], "key")?;
     let value = option_input(heap, arguments[1]);
-    settings::set_option(ctx, &key, value).map_err(raise)?;
+    let permit = ctx.permit_outside("set-option!").map_err(raise)?;
+    settings::set_option(ctx, &permit, &key, value).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

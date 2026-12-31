@@ -78,6 +78,7 @@ mod mock_host {
                 queries: hume_core::QueryFiles::new(highlights_path.to_path_buf()),
             },
             origin: hume_core::ConfigOrigin::User,
+            permit: hume_scripting::OutsidePermit::for_test(),
         }
     }
 

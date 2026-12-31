@@ -288,3 +288,77 @@ fn tutor_save_does_not_overwrite_source() {
         "the edited character must appear in the tmp copy after :w"
     );
 }
+
+// ── the lesson's folder and trust ─────────────────────────────────────────────
+
+/// The folder `:tutor` copies the lesson into.
+fn lesson_folder(ed: &Editor) -> AbsolutePath {
+    ed.doc().path().unwrap().parent_dir().unwrap()
+}
+
+/// The lesson has the user install a grammar, which a plugin does by
+/// running programs and writing files. The folder is one HUME has just made
+/// for itself alone, so it is one of HUME's own while HUME runs, and no
+/// answer of the user's.
+#[test]
+fn the_folder_tutor_makes_for_the_lesson_runs_code_with_no_answer() {
+    let guard = TutorGuard::new();
+    write_stub_tutor(guard.runtime());
+    let mut ed = guard.editor("-[h]>ello\n");
+    ed.state.trust = crate::editor::trust::FolderTrust::default();
+
+    ed.execute_typed("tutor", None).unwrap();
+    let lesson = ed.focused_buffer_id();
+
+    assert!(ed.state.runs_code_from(&lesson_folder(&ed)));
+    ed.execute_typed("trusted-folders", None).unwrap();
+    assert_eq!(ed.focused_buffer_id(), lesson, "no folder is listed");
+}
+
+/// A folder of that name with `mode`, there before `:tutor` runs.
+fn planted_lesson_folder(guard: &TutorGuard, mode: u32) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let planted = guard
+        .tmp
+        .path()
+        .join(format!("hume-{}", std::process::id()));
+    std::fs::create_dir(&planted).unwrap();
+    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(mode)).unwrap();
+    planted
+}
+
+/// A folder already there, the user's alone, is one an earlier HUME left.
+/// It holds what that one put in it, so it is used and not trusted.
+#[test]
+fn a_lesson_folder_tutor_did_not_make_is_not_trusted() {
+    let guard = TutorGuard::new();
+    write_stub_tutor(guard.runtime());
+    planted_lesson_folder(&guard, 0o700);
+    let mut ed = guard.editor("-[h]>ello\n");
+    ed.state.trust = crate::editor::trust::FolderTrust::default();
+
+    ed.execute_typed("tutor", None).unwrap();
+
+    assert!(!ed.state.runs_code_from(&lesson_folder(&ed)));
+}
+
+/// In a shared temp directory someone else can make the folder first and
+/// put a link in it for the lesson's copy to follow.
+#[test]
+fn tutor_writes_nothing_into_a_lesson_folder_others_can_write_to() {
+    let guard = TutorGuard::new();
+    write_stub_tutor(guard.runtime());
+    let planted = planted_lesson_folder(&guard, 0o777);
+    let victim = guard.tmp.path().join("victim.txt");
+    std::fs::write(&victim, "mine\n").unwrap();
+    std::os::unix::fs::symlink(&victim, planted.join("tutor.rst")).unwrap();
+    let mut ed = guard.editor("-[h]>ello\n");
+
+    let refused = ed
+        .execute_typed("tutor", None)
+        .expect_err("the folder is not the user's alone");
+
+    let refused = format!("{refused:?}");
+    assert!(refused.contains("hume-"), "{refused}");
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine\n");
+}

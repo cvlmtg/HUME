@@ -8,7 +8,7 @@ fn respond_to_delivers_on_next_drain_not_inline() {
     let mut backend = InlineLspBackend::new();
     backend.respond_to("textDocument/hover", serde_json::json!({"contents": "hi"}));
     let sid = backend
-        .start("x", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("x", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
 
     backend.send(
@@ -46,7 +46,7 @@ fn fail_with_delivers_error_response() {
     let mut backend = InlineLspBackend::new();
     backend.fail_with("textDocument/definition", -32601, "not found");
     let sid = backend
-        .start("x", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("x", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
     backend.send(
         sid,
@@ -73,7 +73,7 @@ fn responses_are_fifo_per_method() {
     backend.respond_to("m", serde_json::json!(1));
     backend.respond_to("m", serde_json::json!(2));
     let sid = backend
-        .start("x", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("x", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
 
     for i in 1..=2 {
@@ -106,7 +106,7 @@ fn responses_are_fifo_per_method() {
 fn request_with_no_canned_response_is_recorded_but_produces_no_event() {
     let mut backend = InlineLspBackend::new();
     let sid = backend
-        .start("x", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("x", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
     backend.send(
         sid,
@@ -124,7 +124,7 @@ fn request_with_no_canned_response_is_recorded_but_produces_no_event() {
 fn push_from_server_surfaces_on_drain() {
     let mut backend = InlineLspBackend::new();
     let sid = backend
-        .start("x", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("x", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
     backend.push_from_server(
         sid,
@@ -142,7 +142,7 @@ fn push_from_server_surfaces_on_drain() {
 fn with_default_handshake_answers_initialize() {
     let mut backend = InlineLspBackend::with_default_handshake();
     let sid = backend
-        .start("x", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("x", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
     backend.send(
         sid,
@@ -190,10 +190,10 @@ fn drained_results(backend: &mut InlineLspBackend) -> Vec<(ServerId, serde_json:
 fn respond_to_server_answers_only_that_server() {
     let mut backend = InlineLspBackend::new();
     let first = backend
-        .start("a", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("a", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
     let second = backend
-        .start("b", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("b", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
     backend.respond_to_server(second, "textDocument/hover", serde_json::json!("second"));
 
@@ -210,10 +210,10 @@ fn respond_to_server_answers_only_that_server() {
 fn method_wide_response_is_the_fallback_for_an_unscripted_server() {
     let mut backend = InlineLspBackend::new();
     let first = backend
-        .start("a", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("a", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
     let second = backend
-        .start("b", &[], Launch::with_process_path(Path::new(".")), &[])
+        .start_server("b", &[], Launch::with_process_path(Path::new(".")), &[])
         .unwrap();
     backend.respond_to("textDocument/hover", serde_json::json!("shared"));
     backend.respond_to_server(second, "textDocument/hover", serde_json::json!("second"));

@@ -34,7 +34,7 @@ fn opening_a_file_with_a_dump_asks_what_to_do_with_it() {
     let keys: Vec<char> = confirm.action.choices().iter().map(|c| c.key).collect();
     assert_eq!(keys, ['r', 'd', 'k']);
     insta::assert_snapshot!(
-        confirm.render_line(),
+        confirm.render_line(100),
         @"foo.txt: recovered unsaved changes found (foo.txt.dump).  [r]restore  [d]discard  [k]keep"
     );
 }

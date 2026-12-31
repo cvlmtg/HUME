@@ -33,6 +33,7 @@ impl<'a> LanguageWrites for EditorHostImpl<'a> {
 
     fn check_grammar(
         &mut self,
+        _permit: &hume_scripting::OutsidePermit,
         name: &str,
         source: &hume_core::GrammarSource,
     ) -> Result<(), String> {

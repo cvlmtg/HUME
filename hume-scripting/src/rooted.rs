@@ -8,6 +8,7 @@
 
 use crate::ScriptValue;
 use crate::attribution::Provenance;
+use crate::host::UntrustedFolder;
 
 /// A script value that stays valid across collections for as long as Rust
 /// holds it.
@@ -92,21 +93,41 @@ impl std::fmt::Debug for Rooted {
 /// code that handed it over was (its `Provenance`): the call runs as that
 /// code's author, so `(plugin-config)` reads that plugin's, and on the same
 /// behalf, so a registration it makes ranks as one the handing code made.
+///
+/// Work a restricted run scheduled stays restricted by the same folder when
+/// it runs, whatever file is in view by then, until the user trusts that
+/// folder. A hook, a completion source and a formatter are registered by
+/// setup code only (`RunState::require_config`), which no folder restricts,
+/// so each of their calls is judged by what is in view when it runs.
 #[derive(Clone, Debug)]
 pub struct Callback {
     proc: Rooted,
     provenance: Provenance,
+    restricted_by: Option<UntrustedFolder>,
 }
 
 impl Callback {
     pub(crate) fn new(proc: Rooted, provenance: Provenance) -> Self {
-        Self { proc, provenance }
+        Self {
+            proc,
+            provenance,
+            restricted_by: None,
+        }
     }
 
-    /// `proc`, handed over by the code `run` is running: the one answer to
-    /// whom a procedure a script hands over is credited.
+    /// `proc`, handed over by the code `run` is running: credited as that
+    /// code is, and restricted as that code is.
     pub(crate) fn capture(run: &crate::run_state::RunState<'_>, proc: Rooted) -> Self {
-        Self::new(proc, run.provenance())
+        Self {
+            restricted_by: run.host.refusing_folder().cloned(),
+            ..Self::new(proc, run.provenance())
+        }
+    }
+
+    /// The untrusted folder that restricted the run this was handed over
+    /// in, and restricts its call while it is untrusted.
+    pub(crate) fn restricted_by(&self) -> Option<&UntrustedFolder> {
+        self.restricted_by.as_ref()
     }
 
     /// `proc`, as the user's own, for a test that builds a callback no
@@ -130,7 +151,10 @@ impl Callback {
     /// A call of `proc` credited as this callback, for a helper that calls
     /// this callback's proc in turn (`%call-held-handler`).
     pub(crate) fn wrapped_by(&self, proc: Rooted) -> Self {
-        Self::new(proc, self.provenance.clone())
+        Self {
+            proc,
+            ..self.clone()
+        }
     }
 }
 

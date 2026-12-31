@@ -54,7 +54,10 @@ fn every_builtin_typed_command_has_a_usage_line() {
     :theme [<name>]
     :theme-debug
     :toggle-soft-wrap
+    :trust [<dir>]
+    :trusted-folders
     :tutor
+    :untrust [<dir>]
     :version
     :vsplit [<path>]
     :write[!] [<path>]

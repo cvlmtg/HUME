@@ -9,7 +9,7 @@ use super::*;
 /// config: `branch.scm`'s fetch is gated on the element being placed (see
 /// README's "Branch tracking"), so every branch-tracking test below needs
 /// this.
-fn setup_with_git_branch(tmp: &Path) -> (Editor, RealRuntimeDirs) {
+pub(super) fn setup_with_git_branch(tmp: &Path) -> (Editor, RealRuntimeDirs) {
     setup_with_git_branch_config(tmp, None)
 }
 

@@ -83,6 +83,7 @@ impl Heap {
             locations: _,
             roots: _,
             standard: _,
+            host: _,
             equivalences: _,
             default_comparator: _,
             registered: _,

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use hume_core::Severity;
 use hume_platform::path::AbsolutePath;
 
-use crate::run_state::RunState;
+use crate::run_state::{OutsidePermit, RunState};
 
 /// What a filesystem function refuses with.
 #[derive(Debug)]
@@ -74,12 +74,14 @@ pub(crate) fn path_to_display(path: &AbsolutePath, base: Option<&AbsolutePath>) 
         )
 }
 
-/// Deletes the directory tree at `dir`, a missing one included.
-pub(crate) fn remove_dir_tree_if_present(dir: &Path) -> io::Result<()> {
-    match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => result,
-    }
+/// Moves the editor's working directory to `path`, as `:cd` does.
+pub(crate) fn set_cwd(
+    run: &mut RunState<'_>,
+    permit: &OutsidePermit,
+    path: &AbsolutePath,
+) -> Result<(), String> {
+    run.host.write()?.workspace().set_cwd(permit, path)?;
+    Ok(())
 }
 
 /// Moves the directory `src` to `dest`, replacing whatever directory `dest`
@@ -92,6 +94,7 @@ pub(crate) fn remove_dir_tree_if_present(dir: &Path) -> io::Result<()> {
 /// warning and the call still succeeds, since `src` is in place by then.
 pub(crate) fn replace_dir(
     ctx: &mut RunState<'_>,
+    permit: &OutsidePermit,
     src: &AbsolutePath,
     dest: &AbsolutePath,
 ) -> Result<(), FsError> {
@@ -106,9 +109,9 @@ pub(crate) fn replace_dir(
     let backup = parent.join(backup_name);
     let backup_error = ctx
         .while_waiting(|| -> io::Result<Option<io::Error>> {
-            std::fs::create_dir_all(parent)?;
-            swap_dir_in(src, dest, &backup)?;
-            Ok(remove_dir_tree_if_present(&backup).err())
+            permit.make_dir(parent)?;
+            swap_dir_in(permit, src, dest, &backup)?;
+            Ok(permit.remove_dir_tree_if_present(&backup).err())
         })
         .map_err(|e| FsError::between(src, dest, &e))?;
     if let Some(e) = backup_error {
@@ -128,17 +131,17 @@ pub(crate) fn replace_dir(
 /// there for the caller to delete. A `backup` already present is deleted
 /// first. When `src` cannot move, `dest` is put back; if that fails too, the
 /// error names both failures and where the old contents are.
-fn swap_dir_in(src: &Path, dest: &Path, backup: &Path) -> io::Result<()> {
-    remove_dir_tree_if_present(backup)?;
-    let had_dest = match std::fs::rename(dest, backup) {
+fn swap_dir_in(permit: &OutsidePermit, src: &Path, dest: &Path, backup: &Path) -> io::Result<()> {
+    permit.remove_dir_tree_if_present(backup)?;
+    let had_dest = match permit.rename(dest, backup) {
         Ok(()) => true,
         Err(e) if e.kind() == io::ErrorKind::NotFound => false,
         Err(e) => return Err(e),
     };
-    let Err(e) = std::fs::rename(src, dest) else {
+    let Err(e) = permit.rename(src, dest) else {
         return Ok(());
     };
-    if had_dest && let Err(restore) = std::fs::rename(backup, dest) {
+    if had_dest && let Err(restore) = permit.rename(backup, dest) {
         return Err(io::Error::new(
             e.kind(),
             format!(
@@ -283,18 +286,19 @@ impl FileLocks {
     /// lock lasts until [`FileLocks::unlock`] or [`FileLocks::clear`], and
     /// the OS drops it when the process exits, so no lock is ever left over.
     /// Taking a lock already held is refused.
-    pub(crate) fn try_lock(&mut self, path: &AbsolutePath) -> Result<bool, FsError> {
+    pub(crate) fn try_lock(
+        &mut self,
+        permit: &OutsidePermit,
+        path: &AbsolutePath,
+    ) -> Result<bool, FsError> {
         if self.0.contains_key(path.as_path()) {
             return Err(FsError::Other(format!(
                 "this session already holds {}",
                 path.display()
             )));
         }
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path)
+        let file = permit
+            .open_lock_file(path)
             .map_err(|e| FsError::at(path, &e))?;
         match file.try_lock() {
             Ok(()) => {

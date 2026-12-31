@@ -202,6 +202,9 @@ See [Settings](settings.md) for every option.
 |---------|--------|
 | `:cd [path]`, `:change-directory [path]` | Change the working directory; with no `path`, to your home directory |
 | `:pwd`, `:print-working-directory` | Print the working directory |
+| `:trust [dir]` | Trust `dir` and the folders below it, so language servers, git and plugins work on its files; with no `dir`, the current file's project. A git repository below `dir` needs its own `:trust`. An error for your home directory and the folders above it. See [Trusted Folders](../trusted-folders.md) |
+| `:untrust [dir]` | Stop trusting `dir` and the folders below it. An error for a folder trusted through one above it |
+| `:trusted-folders` | List the folders you have trusted |
 | `:goto <n>` | Jump to line `<n>`. `:42` is shorthand. Records a jump, so `Ctrl-o` comes back |
 
 ## Config and plugins

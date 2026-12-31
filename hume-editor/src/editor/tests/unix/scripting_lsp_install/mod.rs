@@ -287,12 +287,18 @@ fn go_layout(bin_name: &str) -> String {
 
 /// Layout of a real `cargo install --root <dir>`: `<dir>/bin/<bin_name>`.
 fn cargo_layout(bin_name: &str) -> String {
+    layout_under_flag("--root", "/bin", bin_name)
+}
+
+/// A shim body that makes an executable `<dir><subdir>/<bin_name>`, `<dir>`
+/// being the argument after `flag`.
+fn layout_under_flag(flag: &str, subdir: &str, bin_name: &str) -> String {
     format!(
-        "root=\"\"; prev=\"\"\n\
-         for a in \"$@\"; do [ \"$prev\" = \"--root\" ] && root=\"$a\"; prev=\"$a\"; done\n\
-         mkdir -p \"$root/bin\"\n\
-         printf '#!/bin/sh\\n' > \"$root/bin/{bin_name}\"\n\
-         chmod +x \"$root/bin/{bin_name}\""
+        "dir=\"\"; prev=\"\"\n\
+         for a in \"$@\"; do [ \"$prev\" = \"{flag}\" ] && dir=\"$a\"; prev=\"$a\"; done\n\
+         mkdir -p \"$dir{subdir}\"\n\
+         printf '#!/bin/sh\\n' > \"$dir{subdir}/{bin_name}\"\n\
+         chmod +x \"$dir{subdir}/{bin_name}\""
     )
 }
 

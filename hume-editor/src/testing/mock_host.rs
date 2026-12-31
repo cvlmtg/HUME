@@ -143,6 +143,18 @@ impl EventWrites for MockHost {
 }
 
 impl WorkspaceReads for MockHost {
+    fn folder_trusted(&self, _folder: &hume_platform::path::AbsolutePath) -> bool {
+        true
+    }
+    fn own_folders(&self) -> Vec<hume_platform::path::AbsolutePath> {
+        Vec::new()
+    }
+    fn restricting_folder(
+        &self,
+        _about: Option<&hume_scripting::host::RunSubject>,
+    ) -> Option<hume_scripting::host::UntrustedFolder> {
+        None
+    }
     fn cwd(&self) -> hume_platform::path::AbsolutePath {
         hume_platform::path::AbsolutePath::current_dir()
             .expect("the test process has a working directory")
@@ -155,6 +167,7 @@ impl WorkspaceReads for MockHost {
 impl WorkspaceWrites for MockHost {
     fn set_cwd(
         &mut self,
+        _permit: &hume_scripting::OutsidePermit,
         _path: &hume_platform::path::AbsolutePath,
     ) -> Result<hume_platform::path::AbsolutePath, String> {
         Err("MockHost: set_cwd not available".into())
@@ -230,6 +243,7 @@ impl BufferReads for MockHost {
 }
 
 impl BufferWrites for MockHost {
+    fn ask_trust(&mut self, _buffer: BufferId) {}
     fn open_buffer(
         &mut self,
         _path: &hume_platform::path::AbsolutePath,
@@ -277,6 +291,7 @@ impl SettingsReads for MockHost {
 impl SettingsWrites for MockHost {
     fn set_global_option(
         &mut self,
+        _permit: &hume_scripting::OutsidePermit,
         key: &str,
         value: OptionInput,
         origin: hume_core::ConfigOrigin,
@@ -342,6 +357,7 @@ impl LanguageWrites for MockHost {
     // faking byte-for-byte for an existence check.
     fn check_grammar(
         &mut self,
+        _permit: &hume_scripting::OutsidePermit,
         name: &str,
         source: &hume_core::GrammarSource,
     ) -> Result<(), String> {
@@ -361,7 +377,7 @@ impl LanguageWrites for MockHost {
         Ok(())
     }
     fn attach_grammar(&mut self, reg: &hume_scripting::GrammarReg) -> Result<bool, String> {
-        self.check_grammar(&reg.name, &reg.source)?;
+        self.check_grammar(&reg.permit, &reg.name, &reg.source)?;
         self.grammars.insert(reg.name.clone());
         Ok(true)
     }
@@ -503,7 +519,8 @@ impl CommandDispatch for MockHost {
         name: &str,
         pane: PaneRef,
         call: NativeCall,
-    ) -> Result<bool, String> {
+        _standing: hume_scripting::Standing,
+    ) -> Result<bool, hume_scripting::host::CommandRefused> {
         // Unlike `EditorHostImpl::run_command_sync`, this mock has no pane
         // model at all, so it can't resolve `pane` against a command's own
         // target requirement the way the real host does. It accepts and
@@ -518,8 +535,9 @@ impl CommandDispatch for MockHost {
         &mut self,
         _pane: hume_scripting::host::FocusedHandle,
         _name: &str,
-    ) -> Result<(), String> {
-        Err("the mock host runs no command as a key".to_owned())
+        _standing: hume_scripting::Standing,
+    ) -> Result<(), hume_scripting::host::CommandRefused> {
+        Err("the mock host runs no command as a key".to_owned().into())
     }
 }
 

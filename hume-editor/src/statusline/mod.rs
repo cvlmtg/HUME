@@ -418,7 +418,7 @@ impl hume_engine::providers::ChromeProvider for HumeStatusline<'_> {
             canvas.write_text_run(
                 text.x,
                 y,
-                &confirm.render_line(),
+                &confirm.render_line(text.width.into()),
                 colors.statusline,
                 text.right(),
             );

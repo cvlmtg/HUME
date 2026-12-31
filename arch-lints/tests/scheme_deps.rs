@@ -18,7 +18,7 @@ use std::str::FromStr;
 use arch_lints::manifest::{
     DepKind, Dependency, declared_dependencies, read_manifest, workspace_members,
 };
-use arch_lints::{crate_source_paths, scan_lines, workspace_root};
+use arch_lints::{crate_source_paths, listed, scan_lines, workspace_root};
 use toml::Table;
 
 /// Whether `member` may not declare `dependency`.
@@ -75,17 +75,13 @@ fn hume_scripting_reexports_no_hume_scheme_item() {
     let root = workspace_root();
     let paths = crate_source_paths(&root, "hume-scripting", &[]);
     assert!(!paths.is_empty(), "the scan found no source files");
-    let violations = scan_lines(&paths, &root, "// scheme-reexport-allowed:", |line| {
+    let violations = scan_lines(&paths, &root, Some("// scheme-reexport-allowed:"), |line| {
         usize::from(reexports_interpreter_item(line))
     });
     assert!(
         violations.is_empty(),
         "\nhume-scripting re-exports a hume-scheme item, so a dependent crate can name it:\n{}",
-        violations
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n")
+        listed(&violations)
     );
 }
 

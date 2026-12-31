@@ -8,6 +8,10 @@
 - A `Ctrl` key with no binding of its own, followed by keys whose command can't extend the selection, such as `Ctrl-z z`, does nothing instead of running the command. Press the keys without `Ctrl`.
 - HUME no longer uses a `runtime/` folder in the directory it is started in. If it reports no runtime directory, set `HUME_RUNTIME`.
 - A relative `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` or `HUME_RUNTIME` is a startup error. Set an absolute path.
+- HUME runs nothing from a folder you haven't trusted: language servers, the git diff, the fuzzy file finder, web links and installs wait for `:trust`. Run `:trust` in each project: every git repository is trusted on its own. See [Trusted Folders](user-manual/docs/trusted-folders.md).
+- A plugin never starts a program in an untrusted working directory. A plugin that runs a program which has nothing to do with the project passes `#:cwd`, for example its own `(plugin-dir)`.
+- While the file in view is in an untrusted folder, `set-option!`, `configure-statusline!`, `set-cwd!`, `register-lsp-server!`, `set-language-servers!`, `set-default-language-servers!`, `lsp-restart!`, `register-grammar!` and `check-grammar!` raise in a command, a hook or a callback. Call them from `init.scm` or the top level of a plugin, or check `(trust-code?)` first.
+- A file with no project root, opened from a folder that doesn't contain it, gets its own folder as the language server's workspace instead of the folder HUME was started in.
 - A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the key without them. Bind the key with its other modifier, such as `shift-left`.
 
 ### Installation
@@ -29,6 +33,7 @@
 
 ### Plugins & scripting
 - `core:colorizer` paints the palette names of a theme file, such as the `sand` in `fg = "sand"`, with the color its `[palette]` table gives them.
+- `trust-folder?`, `trust-code?`, `trust-program?`, `trust-ask!` and the `on-trust-changed` hook let a plugin check whether a folder is trusted first, and show nothing instead of being refused.
 
 ### Fixes
 - The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.

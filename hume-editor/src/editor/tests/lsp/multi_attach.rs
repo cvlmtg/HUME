@@ -226,6 +226,7 @@ fn last_detach_clears_pending() {
             target: hume_scripting::LspServerTarget::Name(
                 hume_core::ServerName::parse("rust-analyzer").unwrap(),
             ),
+            permit: hume_scripting::OutsidePermit::for_test(),
         });
     let fresh = rig.sid("rust-analyzer");
     rig.ed.drain_lsp();
@@ -449,6 +450,7 @@ fn restarting_through_the_value_a_stop_used_starts_that_server_again() {
         },
         hume_scripting::PendingLspServerOp::Restart {
             target: hume_scripting::LspServerTarget::Server(lint),
+            permit: hume_scripting::OutsidePermit::for_test(),
         },
     ] {
         rig.ed.apply_lsp_server_op(op);
@@ -476,6 +478,7 @@ fn restarting_through_a_server_value_restarts_only_that_server() {
     rig.ed
         .apply_lsp_server_op(hume_scripting::PendingLspServerOp::Restart {
             target: hume_scripting::LspServerTarget::Server(lint),
+            permit: hume_scripting::OutsidePermit::for_test(),
         });
 
     assert!(

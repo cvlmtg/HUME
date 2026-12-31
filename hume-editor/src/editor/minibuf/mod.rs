@@ -9,6 +9,7 @@ use hume_rope::width::{chrome_width, fit_prompt};
 use hume_engine::pipeline::EngineView;
 
 use self::history::{HistoryKind, HistoryStore, HistoryWalk};
+use super::asker::Asker;
 use super::error::CommandError;
 use super::input_stack::{InputEvent, LayerRef, PastedText};
 use super::line_input::{LineEdit, LineInput};
@@ -299,7 +300,7 @@ pub(in crate::editor) fn command_line_input(
         && let Some(name) = ed.bound_command_line_key(key)
     {
         if let Some(cmd) = ed.resolve_mappable(name.as_ref()) {
-            dispatch_command_line_key(ed, cmd);
+            dispatch_command_line_key(ed, cmd, &Asker::user());
         }
         return None;
     }

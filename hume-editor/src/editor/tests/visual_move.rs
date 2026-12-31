@@ -1308,6 +1308,7 @@ fn run_command_sync_typed_count_moves_buffer_line() {
                 count: Count::typed(1),
                 ..NativeCall::default()
             },
+            hume_scripting::Standing::for_test(None),
         )
         .expect("run_command_sync must not error for move-down");
     }

@@ -280,7 +280,8 @@ fn register_grammar(
     arguments: GrammarArguments,
 ) -> Result<Value, Error> {
     let (name, source) = grammar(ctx, heap, arguments)?;
-    syntax::register_grammar(ctx, name, source).map_err(raise)?;
+    let permit = ctx.permit_outside("register-grammar!").map_err(raise)?;
+    syntax::register_grammar(ctx, &permit, name, source).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 
@@ -292,7 +293,8 @@ fn check_grammar(
     arguments: GrammarArguments,
 ) -> Result<Value, Error> {
     let (name, source) = grammar(ctx, heap, arguments)?;
-    syntax::check_grammar(ctx, &name, source).map_err(raise)?;
+    let permit = ctx.permit_outside("check-grammar!").map_err(raise)?;
+    syntax::check_grammar(ctx, &permit, &name, source).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

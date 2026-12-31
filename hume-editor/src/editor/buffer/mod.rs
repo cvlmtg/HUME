@@ -54,6 +54,7 @@ pub(in crate::editor) mod offsets;
 pub(in crate::editor) mod store;
 use store::ScratchNumber;
 mod undo_file;
+pub(in crate::editor) mod write;
 use hume_treesitter::layers::SyntaxLayers;
 use hume_treesitter::registry::{LanguageId, LanguageRegistry};
 use hume_treesitter::syntax::Syntax;
@@ -66,6 +67,7 @@ hume_core::named_enum! {
         Messages => "messages",
         PluginStatus => "plugin-status",
         LspStatus => "lsp-status",
+        TrustedFolders => "trusted-folders",
     }
 }
 
@@ -612,6 +614,11 @@ impl Buffer {
     /// Canonical backing-file path, or `None` for scratch buffers.
     pub(in crate::editor) fn path(&self) -> Option<&AbsolutePath> {
         self.file().map(BufferFile::resolved)
+    }
+
+    /// The folder the backing file is in, `None` for a buffer with no file.
+    pub(in crate::editor) fn folder(&self) -> Option<AbsolutePath> {
+        self.path()?.parent_dir()
     }
 
     /// The fully display-ready path string, or `None` for scratch/synthetic

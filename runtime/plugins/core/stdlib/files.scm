@@ -22,7 +22,9 @@
                                                 (number->string (+ (car range) (cadr range) -1)))))
                      (else (error "stdlib/download!: a range is an offset and a size, got"
                                   range)))))
-    (run-inline-output! "curl" (append (list "-fsSL") bytes (list "-o" dest "--" url)))))
+    (run-inline-output! "curl"
+                        (append (list "-fsSL") bytes (list "-o" (path-join (cwd) dest) "--" url))
+                        #:cwd (plugin-dir))))
 
 (define (stdlib/sha256-argv path)
   (case (platform-os)
@@ -48,8 +50,8 @@
         (and (pair? tokens) (car tokens)))))
 
 (define (stdlib/sha256-file path)
-  (let* ((argv   (stdlib/sha256-argv path))
-         (result (run-capture! (car argv) (cdr argv))))
+  (let* ((argv   (stdlib/sha256-argv (path-join (cwd) path)))
+         (result (run-capture! (car argv) (cdr argv) #:cwd (plugin-dir))))
     (unless (equal? (hashmap-ref result 'exit) 0)
       (error (string-append "stdlib/verify-sha256!: " (car argv) " failed: "
                             (string-trim-both (hashmap-ref result 'stderr)))))
@@ -121,8 +123,8 @@
 ;;; Returns the regular files under `dir` after extraction.
 (define (stdlib/extract-archive! format archive dir)
   (make-dir! dir)
-  (let ((argv (stdlib/extract-argv format archive dir)))
-    (run-inline-output! (car argv) (cdr argv)))
+  (let ((argv (stdlib/extract-argv format (path-join (cwd) archive) (path-join (cwd) dir))))
+    (run-inline-output! (car argv) (cdr argv) #:cwd (plugin-dir)))
   (let* ((entries (stdlib/tree-entries dir))
          (escaping (first-path-outside dir (extracted-tree-links entries))))
     (when escaping

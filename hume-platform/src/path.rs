@@ -262,6 +262,23 @@ pub fn relative_to(path: &AbsolutePath, base: &AbsolutePath) -> Option<PathBuf> 
     path.strip_prefix(base).ok().map(Path::to_path_buf)
 }
 
+/// Whether `folder` is the root of a git repository.
+pub fn holds_repository(folder: &AbsolutePath) -> bool {
+    folder.join(".git").exists()
+}
+
+/// `folder` and the folders above it, nearest first, up to the root of the
+/// git repository it is in: the folders that are one author's code with it.
+pub fn repository_reach(folder: AbsolutePath) -> impl Iterator<Item = AbsolutePath> {
+    std::iter::successors(Some(folder), |at| {
+        if holds_repository(at) {
+            None
+        } else {
+            at.parent_dir()
+        }
+    })
+}
+
 /// Where `path` is mirrored under `base`: each of its components as a nested
 /// directory, with `suffix` appended to the last name. A Windows drive
 /// becomes its letter and a UNC share `UNC/<server>/<share>`, so distinct

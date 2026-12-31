@@ -17,6 +17,7 @@ use hume_lsp::transport::InboundEvent;
 
 use super::{Editor, eval_with_real_host, install_source, select_marked};
 use crate::editor::lsp::LspState;
+use crate::editor::trust::FolderTrust;
 use test_fixtures::testing::parse_state;
 
 /// The `file://` URI of `path`.
@@ -76,6 +77,8 @@ pub(in crate::editor) struct RigSpec<'a> {
     pub(in crate::editor) init: &'a str,
     /// The directories the rig's editor and scripting host work from.
     pub(in crate::editor) dirs: Dirs,
+    /// The folder answers the rig's editor starts with.
+    pub(in crate::editor) trust: FolderTrust,
 }
 
 impl<'a> RigSpec<'a> {
@@ -90,6 +93,7 @@ impl<'a> RigSpec<'a> {
             markers: &["Cargo.toml"],
             init: RUST_ANALYZER,
             dirs: Dirs::none(),
+            trust: FolderTrust::of_everything(),
         }
     }
 
@@ -142,6 +146,7 @@ impl LspRig {
         )
         .expect("editor opens");
         ed.state.lsp = LspState::with_backend(Box::new(backend));
+        ed.state.trust = spec.trust;
         ed.state
             .config
             .languages

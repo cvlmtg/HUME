@@ -18,6 +18,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::path::{AbsolutePath, repository_reach};
+
 fn env_var(key: &str) -> Option<String> {
     env::var(key).ok()
 }
@@ -48,6 +50,9 @@ pub struct Dirs {
     pub runtime: Option<PathBuf>,
     /// Where `:tutor` writes its editable copy of the lesson.
     pub tmp: Option<PathBuf>,
+    /// The user's home directory, as [`home_dir`] finds it. `None` when it
+    /// is unset or relative.
+    pub home: Option<PathBuf>,
     /// `PATH` as the session started with it: every spawned child gets it, and
     /// a program named without a directory is looked up on it. `None` when
     /// `PATH` is unset, which a child then is too.
@@ -95,8 +100,8 @@ impl std::error::Error for DirsError {}
 
 impl Dirs {
     /// Resolve every directory from the process environment and the
-    /// executable. `cwd` is the startup working directory that relative values
-    /// are pinned to.
+    /// executable. `cwd` is the startup working directory a relative temp
+    /// directory is pinned to.
     pub fn from_env(cwd: &std::path::Path) -> Result<Self, DirsError> {
         Self::resolve(
             env_var,
@@ -121,12 +126,12 @@ impl Dirs {
         tmp: PathBuf,
         search_path: Option<OsString>,
     ) -> Result<Self, DirsError> {
-        let pin = |dir: PathBuf| match &cwd {
-            Some(cwd) => crate::path::absolute(&dir, cwd).map_err(|e| DirsError::Unresolvable {
-                dir,
+        let tmp = match &cwd {
+            Some(cwd) => crate::path::absolute(&tmp, cwd).map_err(|e| DirsError::Unresolvable {
+                dir: tmp,
                 kind: e.kind(),
-            }),
-            None => Ok(dir),
+            })?,
+            None => tmp,
         };
         let absolute = |dir: PathBuf| {
             if dir.is_absolute() {
@@ -142,7 +147,8 @@ impl Dirs {
             runtime: runtime_dir_with(&env, exe.as_deref())
                 .map(absolute)
                 .transpose()?,
-            tmp: Some(pin(tmp)?),
+            tmp: Some(tmp),
+            home: home_dir_with(&env).filter(|home| home.is_absolute()),
             search_path,
         };
         if let (Some(runtime), Some(data)) = (&dirs.runtime, &dirs.data)
@@ -166,8 +172,59 @@ impl Dirs {
             state: None,
             runtime: None,
             tmp: None,
+            home: None,
             search_path: None,
         }
+    }
+
+    /// Whether `place`, a folder or a file, is in a folder HUME runs its own
+    /// code from: the config, data and runtime directories with all they
+    /// hold ([`Self::holds`]), and each canonical folder `also_own` holds
+    /// for, down to a git repository. The folder of a config file in use is
+    /// one: `--config` can put that file in a folder that holds other
+    /// people's code. `place` counts as given and with its symlinks
+    /// resolved.
+    pub fn holds_own_code(
+        &self,
+        also_own: impl Fn(&AbsolutePath) -> bool,
+        place: &AbsolutePath,
+    ) -> bool {
+        if self.holds_as_given(place) {
+            return true;
+        }
+        let resolved = place.resolve().ok();
+        self.holds_resolved(place, resolved.as_ref())
+            || resolved.is_some_and(|at| repository_reach(at).any(|at| also_own(&at)))
+    }
+
+    /// Whether `place`, a folder or a file, is in the config, data or
+    /// runtime directory, each as given and with its symlinks resolved.
+    pub fn holds(&self, place: &AbsolutePath) -> bool {
+        self.holds_as_given(place) || self.holds_resolved(place, None)
+    }
+
+    /// The directories that hold only HUME's own code.
+    fn dedicated(&self) -> impl Iterator<Item = &PathBuf> {
+        [&self.config, &self.data, &self.runtime]
+            .into_iter()
+            .flatten()
+    }
+
+    /// Whether `place` is in one of [`Self::dedicated`] as written, which
+    /// reads nothing from disk.
+    fn holds_as_given(&self, place: &AbsolutePath) -> bool {
+        self.dedicated().any(|dir| place.starts_with(dir))
+    }
+
+    /// Whether `resolved`, `place` with its symlinks resolved, is in one of
+    /// [`Self::dedicated`], or either is in one with its symlinks resolved.
+    fn holds_resolved(&self, place: &AbsolutePath, resolved: Option<&AbsolutePath>) -> bool {
+        let resolved_in = |dir: &Path| resolved.is_some_and(|at| at.starts_with(dir));
+        self.dedicated().any(|dir| {
+            resolved_in(dir)
+                || AbsolutePath::canonicalize(dir)
+                    .is_ok_and(|dir| place.starts_with(&dir) || resolved_in(&dir))
+        })
     }
 }
 

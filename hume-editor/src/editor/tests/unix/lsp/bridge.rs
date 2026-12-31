@@ -440,14 +440,14 @@ impl OrderedLogBackend {
 }
 
 impl LspBackend for OrderedLogBackend {
-    fn start(
+    fn start_server(
         &mut self,
         cmd: &str,
         args: &[String],
         launch: hume_platform::process::Launch<'_>,
         env: &[(String, String)],
     ) -> std::io::Result<ServerId> {
-        self.inner.start(cmd, args, launch, env)
+        self.inner.start_server(cmd, args, launch, env)
     }
 
     fn send(&mut self, server: ServerId, msg: Message) {

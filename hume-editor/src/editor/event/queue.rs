@@ -9,6 +9,7 @@ use hume_scripting::ScriptCall;
 use hume_scripting::host::JobHandle;
 
 use super::EditorEvent;
+use crate::editor::asker::Asker;
 use crate::editor::lsp::{ResponseAnchor, SupersedeTicket};
 use crate::editor::replay::{InputScope, PickerKeyRun};
 use crate::editor::{Editor, EditorState};
@@ -48,8 +49,13 @@ pub(in crate::editor) enum PendingWork {
     Event(EditorEvent),
     /// `run-command-as-key!`'s command, run by `Editor::run_command_as_key`
     /// once the script call that queued it has returned, so it runs outside
-    /// that call's recording scope, as a key press would.
-    CommandAsKey { pane: PaneRef, name: Rc<str> },
+    /// that call's recording scope, as a key press would. It runs for
+    /// `asker`, the script that queued it.
+    CommandAsKey {
+        pane: PaneRef,
+        name: Rc<str>,
+        asker: Asker,
+    },
 }
 
 /// The condition a queued [`PendingWork::Call`] runs under. Each variant is

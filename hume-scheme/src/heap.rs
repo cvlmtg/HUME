@@ -772,6 +772,9 @@ pub struct Heap {
     /// every interaction environment imports, kept for the heap's life.
     /// `None` until the interpreter has built it.
     standard: Option<EnvironmentHandle>,
+    /// The host of the interpreter that owns the heap, which is asked
+    /// before a file is changed. `None` for an interpreter without one.
+    host: Option<Rc<dyn crate::host::Host>>,
     /// The eq, eqv and equal comparators, each made on its first request
     /// and kept for the heap's life.
     equivalences: [Option<ComparatorHandle>; Equivalence::COUNT],
@@ -862,6 +865,7 @@ impl Default for Heap {
             locations: Locations::default(),
             roots: Rc::default(),
             standard: None,
+            host: None,
             equivalences: [None; Equivalence::COUNT],
             default_comparator: None,
             registered: Vec::new(),
@@ -1856,6 +1860,18 @@ impl Heap {
         );
         let standard = self.alloc_environment(environment);
         self.standard = Some(standard);
+    }
+
+    /// Gives the heap the host its interpreter was built with.
+    pub(crate) fn set_host(&mut self, host: Rc<dyn crate::host::Host>) {
+        self.host = Some(host);
+    }
+
+    /// The host's leave to change a file. `Err`, with the reason as a new
+    /// string, when the host refuses.
+    pub(crate) fn permit_file_change(&mut self) -> Result<crate::host::FileChange, Value> {
+        crate::host::permit_file_change(self.host.as_deref())
+            .map_err(|refusal| Value::String(self.alloc_string(refusal)))
     }
 
     /// The standard environment. Panics in a heap no interpreter owns.

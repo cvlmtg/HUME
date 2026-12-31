@@ -52,21 +52,23 @@ fn stub_server(p: &mut Preview) {
 
 const OPEN_FAILED: &str = "stdlib/open-externally!: could not open ";
 
-/// What `markdown/follow-link` handed the system's opener in `p`. The
-/// editor's search path holds only `open` and `xdg-open`, each a script that
-/// prints its argument and fails, so the warning that failure logs names the
-/// argument.
-fn opened(p: &mut Preview) -> String {
+/// Makes `open` and `xdg-open`, each a script of `body`, the only programs
+/// on the search path of `p`'s editor, in the folder returned.
+fn stub_openers(p: &mut Preview, body: &str) -> tempfile::TempDir {
     let bin = tempfile::tempdir().unwrap();
     for name in ["open", "xdg-open"] {
-        hume_platform::path::test_support::write_script(
-            bin.path(),
-            name,
-            "printf '%s' \"$1\" >&2\nexit 1\n",
-            0o755,
-        );
+        hume_platform::path::test_support::write_script(bin.path(), name, body, 0o755);
     }
     p.ed.state.dirs.search_path = Some(bin.path().as_os_str().to_owned());
+    bin
+}
+
+/// What `markdown/follow-link` handed the system's opener in `p`. The
+/// editor's search path holds only `open` and `xdg-open`, each a script that
+/// prints its argument and fails, so the warning that failure logs ends with
+/// what the opener received.
+fn opened(p: &mut Preview) -> String {
+    let _bin = stub_openers(p, "printf 'got %s' \"$1\" >&2\nexit 1\n");
     assert_eq!(follow(p), "t");
     drain_until(&mut p.ed, |ed| {
         warning_log(ed).iter().any(|w| w.contains(OPEN_FAILED))
@@ -75,8 +77,10 @@ fn opened(p: &mut Preview) -> String {
         .into_iter()
         .find(|w| w.contains(OPEN_FAILED))
         .unwrap();
-    let after = warning.split_once(OPEN_FAILED).unwrap().1;
-    after.split(": ").next().unwrap().to_owned()
+    let (_, received) = warning
+        .split_once(": got ")
+        .unwrap_or_else(|| panic!("the opener did not run: {warning}"));
+    received.to_owned()
 }
 
 #[test]
@@ -550,6 +554,34 @@ fn without_the_inline_grammar_nothing_happens() {
 fn a_web_address_opens_in_the_system_app() {
     let mut p = linking("[-[s]>ite](https://example.com/a?q=1&b=2)\n", &[]);
     assert_eq!(opened(&mut p), "https://example.com/a?q=1&b=2");
+}
+
+/// A web address is text from the file handed to a program, so in a folder
+/// the user has not trusted it reaches none. A link to another file is
+/// opened by HUME itself, and still is.
+#[test]
+fn in_an_untrusted_folder_a_file_link_opens_and_a_web_address_reaches_no_program() {
+    let mut p = linking("[-[s]>ite](https://example.com/a)\n", &[]);
+    p.ed.state.trust = crate::editor::trust::FolderTrust::default();
+    let bin = stub_openers(&mut p, "touch \"$(dirname \"$0\")/ran\"\n");
+    let ran = bin.path().join("ran");
+    follow(&mut p);
+    drain_until(&mut p.ed, |ed| {
+        warning_log(ed).iter().any(|w| w.contains(OPEN_FAILED))
+    });
+    assert!(!ran.exists(), "the opener ran");
+    let warnings = warning_log(&p.ed);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("refused while a file in")),
+        "{warnings:?}"
+    );
+
+    let mut p = linking("see [-[b]>](b.md)\n", &[("b.md", "# B\n")]);
+    p.ed.state.trust = crate::editor::trust::FolderTrust::default();
+    assert_eq!(follow(&mut p), "t");
+    assert_eq!(state(&p.ed), "-[#]> B\n");
 }
 
 #[test]

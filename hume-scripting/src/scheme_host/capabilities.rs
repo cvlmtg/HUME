@@ -14,8 +14,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hume_core::Severity;
+use hume_platform::dirs::Dirs;
+use hume_platform::path::AbsolutePath;
 use hume_scheme::Host;
 
+use crate::outside::Outside;
 use crate::run_state::RunOutput;
 
 /// Where a [`SchemeHost`](super::SchemeHost) reads the time, which its
@@ -260,10 +263,15 @@ pub(super) struct ProcessHost {
     /// them.
     environment: Vec<(String, String)>,
     output: Rc<RefCell<HeldOutput>>,
+    outside: Outside,
 }
 
 impl ProcessHost {
-    pub(super) fn new(clock: impl ScriptClock, output: Rc<RefCell<HeldOutput>>) -> Self {
+    pub(super) fn new(
+        clock: impl ScriptClock,
+        output: Rc<RefCell<HeldOutput>>,
+        outside: Outside,
+    ) -> Self {
         Self {
             epoch: clock.now(),
             clock: Box::new(clock),
@@ -276,6 +284,7 @@ impl ProcessHost {
                 })
                 .collect(),
             output,
+            outside,
         }
     }
 
@@ -330,6 +339,42 @@ impl Host for ProcessHost {
     fn environment_variables(&self) -> Vec<(String, String)> {
         self.environment.clone()
     }
+
+    fn permit_file_change(&self) -> Result<(), String> {
+        refuse_outside(&self.outside, &self.output, "a file change")
+    }
+}
+
+/// `Err` where the code running now is refused `what`, which the interpreter
+/// does itself with no run to ask. The refusal is logged to `output` when
+/// it is the first of its kind.
+pub(super) fn refuse_outside(
+    outside: &Outside,
+    output: &RefCell<HeldOutput>,
+    what: &str,
+) -> Result<(), String> {
+    match outside.refuse(what) {
+        None => Ok(()),
+        Some(refused) => Err(refused.logged(|severity, line| {
+            output.borrow_mut().log(severity, line);
+        })),
+    }
+}
+
+/// `Err` where the code running now may not load `file`: it is restricted,
+/// and `file` is outside the folders HUME runs its own code from, down to a
+/// git repository, so what it holds is outside code. The disk is read only
+/// for a restricted run.
+pub(super) fn permit_load(
+    outside: &Outside,
+    output: &RefCell<HeldOutput>,
+    dirs: &Dirs,
+    file: &AbsolutePath,
+) -> Result<(), String> {
+    if !outside.restricted() || dirs.holds_own_code(|at| outside.owns(at), file) {
+        return Ok(());
+    }
+    refuse_outside(outside, output, "load")
 }
 
 #[cfg(test)]
