@@ -25,9 +25,7 @@ pub(super) fn include_source(
             .map_or_else(|| name.to_owned(), |dir| dir.join(name)),
         _ => name.to_owned(),
     };
-    let cwd = AbsolutePath::current_dir()
-        .map_err(|error| format!("the working directory is unavailable: {error}"))?;
-    let absolute = AbsolutePath::from_path(&path, &cwd)
+    let absolute = AbsolutePath::from_process_path(&path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
     permit(&absolute)?;
     let text = absolute.as_path().to_str().ok_or_else(|| {

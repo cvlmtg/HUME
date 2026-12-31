@@ -7,6 +7,9 @@ extern crate hume_editor as hume;
 
 use hume::cli::{ConfigSource, FileArg};
 
+#[cfg(unix)]
+mod unix;
+
 #[test]
 fn config_binding_takes_effect_in_headless_replay() {
     let dir = tempfile::tempdir().unwrap();
@@ -131,12 +134,18 @@ struct HeadlessRun {
     output: Option<String>,
 }
 
-/// Runs the `hume` binary in `--keys` mode on `"hello\nworld\n"` with
-/// `config` as its `--config`. `position` is appended to the input path as
+/// [`run_headless_in`] with this crate's own directory as `cwd`.
+fn run_headless(config: &str, keys: &str, position: &str) -> HeadlessRun {
+    let cwd = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    run_headless_in(cwd, config, keys, position)
+}
+
+/// Runs the `hume` binary from `cwd` in `--keys` mode on `"hello\nworld\n"`
+/// with `config` as its `--config`. `position` is appended to the input path as
 /// typed on the command line (`""`, or a suffix such as `":2"`). The config,
 /// data and runtime directories are pinned so nothing on the developer's
 /// machine is loaded or logged.
-fn run_headless(config: &str, keys: &str, position: &str) -> HeadlessRun {
+fn run_headless_in(cwd: &std::path::Path, config: &str, keys: &str, position: &str) -> HeadlessRun {
     let dir = tempfile::tempdir().expect("create temp dir");
     let input = dir.path().join("in.txt");
     let output = dir.path().join("out.txt");
@@ -147,6 +156,7 @@ fn run_headless(config: &str, keys: &str, position: &str) -> HeadlessRun {
     let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
 
     let result = std::process::Command::new(env!("CARGO_BIN_EXE_hume"))
+        .current_dir(cwd)
         .arg("--keys")
         .arg(keys)
         .arg("--output")
@@ -225,7 +235,7 @@ fn compiling_the_config_writes_nothing_to_stdout() {
 /// on the bundled runtime without a warning or an error.
 #[test]
 fn every_core_plugin_of_the_starter_config_loads_without_a_message() {
-    let example = include_str!("../../runtime/init.scm.example");
+    let example = include_str!("../../../runtime/init.scm.example");
     let loads: Vec<&str> = example
         .lines()
         .filter_map(|line| {

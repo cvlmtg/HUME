@@ -46,6 +46,7 @@
 - Diagnostic messages, inlay hints and gutter signs show at once on the lines a jump brings into view.
 - A plugin command that adds inlay hints or other decorations and then moves the cursor up or down moves it over the lines as they are now drawn.
 - `:lsp-install` no longer runs its package managers in the working directory, where a project's files could take over the install.
+- Plugins and language scripts still load after the folder HUME was started in is deleted.
 
 ## [0.25.0] - 2026-12-26
 

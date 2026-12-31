@@ -30,6 +30,24 @@ impl AbsolutePath {
         super::absolute(path, cwd).map(Self::stripped)
     }
 
+    /// [`Self::from_path`] against the process working directory, which is
+    /// read only for a relative `path`: an absolute one needs none, and the
+    /// directory can be deleted while the process runs.
+    pub fn from_process_path(path: &Path) -> io::Result<Self> {
+        let cwd = if path.is_absolute() {
+            PathBuf::new()
+        } else {
+            let cwd = Self::current_dir().map_err(|e| {
+                io::Error::new(
+                    e.kind(),
+                    format!("the working directory is unavailable: {e}"),
+                )
+            })?;
+            cwd.0
+        };
+        super::absolute(path, &cwd).map(Self::stripped)
+    }
+
     /// The process working directory, as [`std::env::current_dir`] returns
     /// it (on Unix with every symlink resolved, as `getcwd` reports it).
     /// Fails with `InvalidData` if that is not absolute.

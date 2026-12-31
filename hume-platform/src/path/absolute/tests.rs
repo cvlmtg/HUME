@@ -17,6 +17,15 @@ fn from_path_keeps_an_absolute_path() {
 }
 
 #[test]
+fn from_process_path_joins_a_relative_path_onto_the_process_cwd() {
+    let given = AbsolutePath::from_process_path(Path::new("./a/./b.txt")).unwrap();
+    assert_eq!(
+        given.as_path(),
+        std::env::current_dir().unwrap().join("a").join("b.txt")
+    );
+}
+
+#[test]
 fn from_typed_expands_a_leading_tilde() {
     let home = crate::dirs::home_dir().expect("a home directory");
     let cwd = AbsolutePath::rooted("/elsewhere");
