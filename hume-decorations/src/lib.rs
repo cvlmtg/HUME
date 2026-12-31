@@ -37,8 +37,6 @@ pub use decorations::{
 };
 pub use highlight_providers::LineHighlight;
 
-use std::cell::Cell;
-
 use rustc_hash::FxHashMap;
 
 use hume_engine::builtins::sign_column::{Sign, SignColumn, SignMap};
@@ -89,10 +87,6 @@ pub struct TextDecorationHandles {
     extra: SharedHighlights,
     line_backgrounds: LineBgMap,
     conceals: ConcealMap,
-    /// How many writes changed what the text lays out with: its conceals
-    /// and, for a pane's text, the inlay hints, EOL text and virtual lines
-    /// its [`PaneDecorationHandles`] hold.
-    layout_writes: Cell<u64>,
 }
 
 impl TextDecorationHandles {
@@ -105,16 +99,7 @@ impl TextDecorationHandles {
     }
 
     pub fn set_conceals(&self, by_line: FxHashMap<ContentLine, Vec<Conceal>>) {
-        write_layout(&self.conceals, by_line, &self.layout_writes);
-    }
-}
-
-/// Stores `value` in `slot`, a decoration the text lays out with, and counts
-/// the write in `writes` unless `slot` already holds `value`.
-fn write_layout<T: PartialEq>(slot: &SharedSlot<T>, value: T, writes: &Cell<u64>) {
-    if *slot.read() != value {
-        slot.set(value);
-        writes.set(writes.get().wrapping_add(1));
+        self.conceals.set(by_line);
     }
 }
 
@@ -133,25 +118,16 @@ impl PaneDecorationHandles {
         !self.text.conceals.read().is_empty()
     }
 
-    /// A number that changes whenever a write changes what the pane's text
-    /// lays out with: its inlay hints, EOL text, virtual lines or conceals.
-    /// The editor's layout key carries it, so a layout is always of the
-    /// decorations the key names. A write of what is already held leaves it
-    /// alone.
-    pub fn layout_version(&self) -> u64 {
-        self.text.layout_writes.get()
-    }
-
     pub fn set_inlay_hints(&self, by_line: FxHashMap<ContentLine, Vec<InlineInsert>>) {
-        write_layout(&self.inlay_hints, by_line, &self.text.layout_writes);
+        self.inlay_hints.set(by_line);
     }
 
     pub fn set_eol_text(&self, by_line: FxHashMap<ContentLine, Vec<InlineInsert>>) {
-        write_layout(&self.eol_text, by_line, &self.text.layout_writes);
+        self.eol_text.set(by_line);
     }
 
     pub fn set_virtual_lines(&self, by_line: FxHashMap<ContentLine, Vec<VirtualLine>>) {
-        write_layout(&self.virtual_lines, by_line, &self.text.layout_writes);
+        self.virtual_lines.set(by_line);
     }
 
     pub fn set_search(&self, highlights: Vec<LineHighlight>) {
@@ -315,6 +291,5 @@ pub fn build_text_providers(providers: &mut ProviderSet) -> TextDecorationHandle
         extra,
         line_backgrounds,
         conceals,
-        layout_writes: Cell::new(0),
     }
 }

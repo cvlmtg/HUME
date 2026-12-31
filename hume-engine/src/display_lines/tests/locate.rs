@@ -172,7 +172,7 @@ fn char_at_nearest_content_stays_off_the_newline_indicator() {
         &providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [0; 3],
+                buffer_tag: [0; 4],
                 wrap_mode: WrapMode::None,
                 tab_width: 4,
                 whitespace,

@@ -2,9 +2,9 @@
 //! line-background/label decoration data from editor-authoritative stores
 //! to the shared `Arc` buffers the engine's providers read.
 //!
-//! What a line is laid out with (inlay hints, EOL text, virtual lines,
-//! conceals, and whether an `auto` sign column is open) syncs before every
-//! layout ([`EditorState::sync_layout_mirrors`]) and covers the whole buffer.
+//! What a line is laid out with (inlay hints, EOL text, virtual lines and
+//! conceals) syncs before every reveal
+//! ([`EditorState::sync_layout_mirrors`]) and covers the whole buffer.
 //! A view move is computed on the layout of lines not yet in view, so a
 //! mirror of the lines in view alone would place it by the wrong rows. What
 //! only paints syncs once per frame for the lines the reveal settled on,
@@ -14,7 +14,7 @@ use std::cmp::Reverse;
 
 use hume_core::{BufferId, DiagSeverity, PaneId, PaneRef, Side};
 use hume_engine::interval_sweep::SpanSweep;
-use hume_engine::pipeline::{EngineView, PaneSize, SettledRows};
+use hume_engine::pipeline::{EngineView, SettledRows};
 use hume_engine::scope_headers::PaintedText;
 use hume_engine::theme::{CURSOR_MATCH, CURSOR_MATCH_SEARCH, diagnostic_scopes, ui_scopes};
 use hume_engine::types::EditorMode;
@@ -35,10 +35,9 @@ use hume_rope::offset::{CharOffset, ExclusiveRange, InclusiveRange};
 pub(super) struct PaintedPane<'r> {
     pub(super) pid: PaneId,
     pub(super) bid: BufferId,
-    /// The lines shown, end-exclusive, for signs and line backgrounds: a row
-    /// has both whether or not it paints any of its line's text. One buffer
-    /// line per row from the top plus one more row, skipping the lines a
-    /// closed fold hides, clamped to `bid`'s content lines.
+    /// The lines shown (`ShownLines::visible`), for signs and line
+    /// backgrounds: a row has both whether or not it paints any of its line's
+    /// text.
     pub(super) lines: ExclusiveRange<hume_rope::line::ContentLine>,
     pub(super) painted: &'r PaintedText,
     /// The primary cursor's line while this pane owns the Insert session,
@@ -48,10 +47,8 @@ pub(super) struct PaintedPane<'r> {
 }
 
 impl EditorState {
-    /// Bring everything pane `pid`'s layout reads from the decoration store
-    /// up to date: whether its sign column has a sign to show, and its
-    /// mirrors of the inlay hints, EOL text, virtual lines and conceals of
-    /// the buffer it shows.
+    /// Bring pane `pid`'s mirrors of the inlay hints, EOL text, virtual lines
+    /// and conceals of the buffer it shows up to date with the store.
     ///
     /// The mirrors cover the whole buffer and clone every entry, so they are
     /// rebuilt only when the pane's [`MirrorStamp`] changed. The stamp is
@@ -60,17 +57,11 @@ impl EditorState {
     /// every *other* buffer to resync too. A cursor moving between lines in
     /// Insert mode changes the EOL text alone.
     ///
-    /// A mirror changing above the cursor can move its display line without
-    /// the selection itself moving. A rebuild that changes a mirror moves the
-    /// pane's `PaneDecorationHandles::layout_version`, which
-    /// `EditorState::format_key` carries, so the pane's layout key changes
-    /// with it.
+    /// `EditorState::format_key` carries the stamp, so the pane's layout key
+    /// changes with its mirrors.
     pub(in crate::editor) fn sync_layout_mirrors(&mut self, view: &mut EngineView, pid: PaneId) {
-        let has_signs = self.has_sign_to_show(view, pid);
         let stamp = self.mirror_stamp(view, pid);
-        let entry = &mut self.panes.entries[pid];
-        entry.has_signs = has_signs;
-        let mirrored = entry.mirrored.replace(stamp);
+        let mirrored = self.panes.entries[pid].mirrored.replace(stamp);
         if mirrored == Some(stamp) {
             return;
         }
@@ -82,7 +73,7 @@ impl EditorState {
             self.update_virtual_line_providers(pid, bid);
             self.update_conceal_providers(pid, bid);
         }
-        self.update_eol_text_providers(pid, bid, stamp.insert_line);
+        self.update_eol_text_providers(pid, bid, stamp.hidden_eol_line);
     }
 
     /// What pane `pid`'s mirrors are of once synced from the store as it
@@ -92,7 +83,9 @@ impl EditorState {
         MirrorStamp {
             buffer,
             generation: self.config.decorations.generation(buffer),
-            insert_line: self.insert_line(view, pid),
+            hidden_eol_line: self
+                .insert_line(view, pid)
+                .filter(|&line| self.config.decorations.hides_eol_text_on(buffer, line)),
         }
     }
 
@@ -110,12 +103,13 @@ impl EditorState {
         })
     }
 
-    /// Whether the buffer pane `pid` shows has a sign its gutter can draw, in
-    /// view or not: one whose source has a slot, on a line no closed fold
-    /// hides.
-    fn has_sign_to_show(&self, view: &EngineView, pid: PaneId) -> bool {
+    /// Whether the buffer pane `pid` shows has a sign its gutter can draw,
+    /// which opens an `auto` sign column: one whose source has a slot, on a
+    /// line no closed fold hides. In view or not, because the column's width
+    /// decides where lines wrap, so it can't depend on which lines the view
+    /// shows.
+    pub(in crate::editor) fn has_sign_to_show(&self, view: &EngineView, pid: PaneId) -> bool {
         let bid = view.panes[pid].buffer_id();
-        let slots = usize::from(self.sign_slots(bid));
         let hidden = self.hidden_lines(view, pid);
         let content_end = self
             .buffers
@@ -128,47 +122,31 @@ impl EditorState {
             .signs_in_range(
                 bid,
                 ExclusiveRange::new(ContentLine::default(), content_end),
+                self.sign_slots(bid),
             )
-            .any(|(slot, sign)| slot < slots && !hidden.is_hidden(sign.line))
+            .any(|(_, sign)| !hidden.is_hidden(sign.line))
     }
 }
 
 impl Editor {
-    /// Snapshot of every pane of `shown` that `rows`, the rows the frame's
-    /// reveal settled, hold rows for, with what those rows paint: the entry
-    /// point of the paint-only bridges. A collapsed pane has no row and
-    /// paints nothing, so it gets none.
+    /// Snapshot of every pane `rows`, the rows the frame's reveal settled,
+    /// hold rows for, with what those rows paint: the entry point of the
+    /// paint-only bridges. A collapsed pane has no row and paints nothing, so
+    /// it gets none.
     pub(super) fn painted_panes<'r>(
         &self,
-        shown: &[(PaneId, PaneSize)],
         rows: &'r [(PaneId, SettledRows)],
     ) -> Vec<PaintedPane<'r>> {
-        shown
-            .iter()
-            .filter_map(|&(pid, size)| {
-                let (_, settled) = rows.iter().find(|(row_pid, _)| *row_pid == pid)?;
-                let pane = &self.view.panes[pid];
-                let bid = pane.buffer_id();
-                #[allow(clippy::disallowed_methods)] // the view the reveal settled
-                let top = pane.viewport().top().line;
-                let content_end = self
-                    .state
-                    .buffers
-                    .get(bid)
-                    .text()
-                    .content_line_count()
-                    .end_exclusive();
-                let end = self
-                    .state
-                    .hidden_lines(&self.view, pid)
-                    .line_after_shown(top, usize::from(size.height()) + 1);
-                Some(PaintedPane {
-                    pid,
+        rows.iter()
+            .map(|(pid, settled)| {
+                let (bid, shown) = self.last_shown_lines[pid];
+                PaintedPane {
+                    pid: *pid,
                     bid,
-                    lines: ExclusiveRange::new(top.min(content_end), end.min(content_end)),
+                    lines: shown.visible,
                     painted: &settled.painted,
-                    insert_line: self.state.insert_line(&self.view, pid),
-                })
+                    insert_line: self.state.insert_line(&self.view, *pid),
+                }
             })
             .collect()
     }
@@ -412,7 +390,7 @@ impl EditorState {
 
     /// Mirror `decorations.eol_text` into pane `pid`'s second
     /// inline-decoration handle (`PaneDecorationHandles::set_eol_text`),
-    /// without the entries that hide on `insert_line`. EOL text draws past
+    /// without the entries that hide on `hidden_eol_line`. EOL text draws past
     /// its line's last cell and never wraps the line, but its cells are part
     /// of the line's cached format, so it must be there before anything lays
     /// the line out.
@@ -420,39 +398,28 @@ impl EditorState {
         &mut self,
         pid: PaneId,
         bid: BufferId,
-        insert_line: Option<ContentLine>,
+        hidden_eol_line: Option<ContentLine>,
     ) {
         use hume_engine::providers::InlineInsert;
 
         let text = self.buffers.get(bid).text();
-        let per_line = self
+        let shown = self
             .config
             .decorations
             .eol_text_for_buffer(bid)
-            .filter(|&(_, e)| !(e.hide_on_insert_line && Some(e.line) == insert_line))
-            .map(|(_, e)| {
-                let line = e.line;
-                // End-of-line placement: the line's own trailing '\n'
-                // char resolves to a byte offset within `line` (never
-                // the next line; see `char_to_line_byte`'s doc comment
-                // on the same pattern used for inlay hints' `'after`
-                // anchor).
-                let line_newline = text.lines().newline(line);
-                let (_, byte_offset) = text.columns().byte_position(line_newline.offset());
-                (
-                    line,
-                    InlineInsert {
-                        byte_offset,
-                        text: e.text.clone(),
-                        scope: e.scope,
-                    },
-                )
-            });
-        let by_line: rustc_hash::FxHashMap<hume_rope::line::ContentLine, Vec<InlineInsert>> =
-            first_per_line(per_line)
-                .into_iter()
-                .map(|(line, insert)| (line, vec![insert]))
-                .collect();
+            .filter(|&(_, e)| !(e.hide_on_insert_line && Some(e.line) == hidden_eol_line))
+            .map(|(_, e)| (e.line, e));
+        let by_line = first_per_line(shown)
+            .into_iter()
+            .map(|(line, e)| {
+                let insert = InlineInsert {
+                    byte_offset: hume_rope::lines::line_bytes(text.rope(), line).end,
+                    text: e.text.clone(),
+                    scope: e.scope,
+                };
+                (line, vec![insert])
+            })
+            .collect();
 
         self.panes.entries[pid].render.set_eol_text(by_line);
     }
@@ -512,7 +479,7 @@ impl Editor {
     /// `"lsp-diagnostics"` source) to every pane's own decoration handle,
     /// read by that pane's `SignColumn`. Stays visible in Insert mode:
     /// the gutter doesn't crowd the text being typed. Which signs are drawn
-    /// has no say in the column's width (`PaneEntry::has_signs`).
+    /// has no say in the column's width ([`EditorState::has_sign_to_show`]).
     pub(super) fn update_sign_providers(&mut self, panes: &[PaintedPane<'_>]) {
         use hume_engine::builtins::sign_column::Sign;
 
@@ -527,11 +494,8 @@ impl Editor {
             // never looks a source up.
             let mut by_line: rustc_hash::FxHashMap<ContentLine, Vec<Sign>> =
                 rustc_hash::FxHashMap::default();
-            for (slot, e) in self.state.config.decorations.signs_in_range(bid, p.lines) {
-                if slot >= slots as usize {
-                    continue;
-                }
-                let slot = slot as u8;
+            let decorations = &self.state.config.decorations;
+            for (slot, e) in decorations.signs_in_range(bid, p.lines, slots) {
                 let entries = by_line.entry(e.line).or_default();
                 // A slot is a source's fixed registry rank, and the store
                 // holds one sign per line per source.

@@ -384,14 +384,14 @@ impl ConcealBench {
         decorations.set_inlay_hints(SOURCE.into(), bid, hints);
         decorations.set_eol_text(SOURCE.into(), bid, eol_text);
         let pid = self.editor.view.focused_pane();
-        let version = |bench: &Self| {
-            bench.editor.state.panes.entries[pid]
-                .render
-                .layout_version()
-        };
-        let before = version(self);
         self.draw();
-        assert_ne!(version(self), before, "the pane mirrors the new text");
+        assert!(
+            !self.editor.state.panes.entries[pid]
+                .render
+                .eol_text()
+                .is_empty(),
+            "the pane mirrors the new text"
+        );
     }
 
     /// Rebuilds the pane's mirrors of its buffer's decorations, as the next

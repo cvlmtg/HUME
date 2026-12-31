@@ -81,8 +81,8 @@ pub(crate) struct PaneBufferState {
     /// reveal pending, skips a pane whose key is unchanged
     /// (`settle::settle_pane_at`): nothing the pane is laid out by changed
     /// since that pass, so its view is the one that pass left. The key
-    /// covers a resize, a wrap-mode pin or toggle, the version of the
-    /// pane's decoration mirrors (inlay hints, EOL text, virtual lines,
+    /// covers a resize, a wrap-mode pin or toggle, the stamp of the pane's
+    /// decoration mirrors (inlay hints, EOL text, virtual lines,
     /// conceals), a sign column opening or closing, a fold opening or
     /// closing, the lines the selections touch changing in a pane holding
     /// conceals, and any edit to the buffer at all (its text generation),
@@ -405,8 +405,9 @@ pub(in crate::editor) struct MirrorStamp {
     pub(in crate::editor) buffer: BufferId,
     /// `DecorationStores::generation` of `buffer`.
     pub(in crate::editor) generation: u64,
-    /// The line whose EOL text hides while the pane types on it.
-    pub(in crate::editor) insert_line: Option<ContentLine>,
+    /// The line whose EOL text hides while the pane types on it, `None` when
+    /// it has none that hides.
+    pub(in crate::editor) hidden_eol_line: Option<ContentLine>,
 }
 
 /// One pane's editor-side state.
@@ -426,11 +427,6 @@ pub(in crate::editor) struct PaneEntry {
     /// What `render`'s inlay hints, EOL text, virtual lines and conceals were
     /// mirrored from, `None` before the first sync.
     pub(in crate::editor) mirrored: Option<MirrorStamp>,
-    /// Whether the last sync found a sign the pane's gutter can show anywhere
-    /// in its buffer, which opens an `auto` sign column. Not whether one is
-    /// in view: the column's width decides where lines wrap, so it must not
-    /// depend on which lines the view shows.
-    pub(in crate::editor) has_signs: bool,
     /// The pane's fold column, which a press on a caret toggles through.
     /// `None` for a pane drawing no gutter.
     pub(in crate::editor) fold_lane: Option<ProviderId>,
@@ -620,7 +616,6 @@ impl PaneView {
                 jumps: JumpList::new(jump_list_capacity),
                 render,
                 mirrored: None,
-                has_signs: false,
                 fold_lane,
             },
         );

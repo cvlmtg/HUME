@@ -303,11 +303,11 @@ pub struct DecorationStores {
     /// Per-buffer dirty-tracking stamp for the kinds that lay out, touched
     /// by their `set_*` and by `clear_entries` for that buffer, and by
     /// `remap_through` when a remap actually moved one of their entries.
-    /// Extra highlights and line backgrounds only paint, and the frame reads
-    /// them fresh, so they never touch it. The editor mirrors the inlay
-    /// hints, EOL text, virtual lines and conceals into per-pane maps only
-    /// when *its buffer's* stamp changed since its last sync, rather than
-    /// every frame: that sync runs before every scroll and cursor
+    /// Signs, extra highlights and line backgrounds only paint, and the
+    /// frame reads them fresh, so they never touch it. The editor mirrors
+    /// the inlay hints, EOL text, virtual lines and conceals into per-pane
+    /// maps only when *its buffer's* stamp changed since its last sync,
+    /// rather than every frame: that sync runs before every scroll and cursor
     /// computation, not just before a render.
     ///
     /// Per-buffer, not one store-wide counter: `remap_through` runs once per
@@ -389,7 +389,6 @@ impl DecorationStores {
     /// ([`SourceStore::set_one_per_line`]).
     pub fn set_signs(&mut self, source: String, bid: BufferId, signs: Vec<SignEntry>) {
         self.signs.set_one_per_line(source, bid, signs);
-        self.touch(bid);
     }
 
     #[cfg(any(test, feature = "test-util"))]
@@ -397,8 +396,8 @@ impl DecorationStores {
         self.signs.entries_for(source, bid)
     }
 
-    /// Signs for `bid` on a line in `lines`, paired with their source's
-    /// resolved gutter slot. The sign bridge never needs the source name
+    /// Signs for `bid` on a line in `lines` whose source has one of the
+    /// first `slots` gutter slots, paired with that slot. The sign bridge never needs the source name
     /// itself (unlike EOL text/line backgrounds, signs never contend for one
     /// line's cell across sources; see [`Self::sign_slot`]'s doc). Resolves
     /// [`Self::sign_slot`] once per source group via
@@ -413,16 +412,19 @@ impl DecorationStores {
         &self,
         bid: BufferId,
         lines: ExclusiveRange<ContentLine>,
-    ) -> impl Iterator<Item = (usize, &SignEntry)> {
+        slots: u8,
+    ) -> impl Iterator<Item = (u8, &SignEntry)> {
         self.signs
             .groups_in_range(bid, lines)
             .filter(|(_, es)| !es.is_empty())
-            .flat_map(move |(source, es)| {
+            .filter_map(move |(source, es)| {
                 let slot = self
                     .sign_slot(bid, source)
                     .expect("set-signs! only accepts a source registered for this buffer");
-                es.iter().map(move |e| (slot, e))
+                let slot = u8::try_from(slot).ok().filter(|&slot| slot < slots)?;
+                Some(es.iter().map(move |e| (slot, e)))
             })
+            .flatten()
     }
 
     /// Registers `source` as a sign source at `priority` for `bid`, replacing
@@ -466,7 +468,6 @@ impl DecorationStores {
             self.sign_sources.remove(&bid);
         }
         self.signs.remove_source_for_buffer(source, bid);
-        self.touch(bid);
     }
 
     /// `name`'s gutter slot in `bid` (its index in that buffer's
@@ -519,6 +520,14 @@ impl DecorationStores {
     pub fn set_eol_text(&mut self, source: String, bid: BufferId, entries: Vec<EolTextEntry>) {
         self.eol_text.set_one_per_line(source, bid, entries);
         self.touch(bid);
+    }
+
+    /// Whether `line` of `bid` has EOL text that hides while the line is
+    /// typed on.
+    pub fn hides_eol_text_on(&self, bid: BufferId, line: ContentLine) -> bool {
+        self.eol_text
+            .groups_in_range(bid, ExclusiveRange::new(line, line.advance(1)))
+            .any(|(_, es)| es.iter().any(|e| e.hide_on_insert_line))
     }
 
     /// All EOL text entries for `bid`, across every source, paired with
@@ -736,15 +745,15 @@ impl DecorationStores {
         } = self;
         // Every kind always attempts its remap; only whether to bump the
         // stamp is conditional. The array literal's eager evaluation (not
-        // the iterator adapters below) is what guarantees none of these five
-        // calls get short-circuited away. The paint-only kinds remap without
+        // the iterator adapters below) is what guarantees none of its calls
+        // get short-circuited away. The paint-only kinds remap without
         // a vote, as their setters write without one.
         let cs = change.changes();
+        signs.remap_lines(bid, change);
         line_backgrounds.remap_lines(bid, change);
         extra_highlights.remap_ranges(bid, cs);
         let touched = [
             inlay_hints.remap_points(bid, cs),
-            signs.remap_lines(bid, change),
             virtual_lines.remap_lines(bid, change),
             eol_text.remap_lines(bid, change),
             conceals.remap_conceals(bid, change),

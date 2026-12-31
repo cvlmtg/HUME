@@ -1,30 +1,16 @@
-//! A resize, a wrap-mode change, a virtual-line block appearing above the
-//! cursor, an inlay hint wrapping an earlier line, a buffer switch, an
-//! indent-width or scroll-margin change, or a gutter that widens for a
-//! longer line count must still replace the caret even though the cursor
-//! itself is unmoved between the two frames each test drives. None of these
-//! fixtures move the primary head, so `PaneBufferState::reveal_pending`
-//! alone would stay `false` for every one of them. Each instead shows up
-//! as some field of `EditorState::layout_key(pane)` differing from
-//! `PaneBufferState::last_layout_key`, which `frame.rs`'s scroll step
-//! compares every frame. Every pane in this suite is unparked throughout
-//! (its cursor is always in the scroll-margin band), the condition a changed
-//! key needs to reveal it; `virtual_line_scroll.rs`'s parked-view
-//! tests are this suite's counterpart for `PaneBufferState::parked`, where
-//! the same layout-key changes must *not* reveal. These tests pin that
-//! every layout input the mechanism is supposed to cover actually reaches
-//! it, plus (the last test) that a revisit with nothing changed does *not*:
-//! a parked view stays parked rather than snapping back onto the cursor on
-//! every buffer switch.
+//! A pane that isn't parked follows its cursor at every pass, whatever
+//! changed its layout: a resize, a wrap mode, decorations above the cursor, a
+//! buffer switch, an indent width, a scroll margin or a wider gutter. No test
+//! here but the jumps and view moves moves the primary head between its
+//! frames, so `PaneBufferState::reveal_pending` stays `false` and the caret is
+//! placed by that rule alone. `virtual_line_scroll.rs` holds the counterpart
+//! for a parked pane, which such a change must not reveal; the last test here
+//! covers a parked view across a buffer switch.
 
 use super::*;
 
-/// A resize with the cursor unmoved must still replace the caret: a pane's
-/// `height` is part of `EditorState::layout_key`, so a shrunk viewport
-/// differs from `PaneBufferState::last_layout_key` and `frame.rs`'s scroll
-/// step runs `Viewport::reveal`, scrolling the (unchanged) viewport top far
-/// enough for the shrunk height to still cover the cursor, rather than
-/// trusting a stale top left over from the taller frame.
+/// The top the taller frame left would put the cursor below a shrunk
+/// viewport.
 #[test]
 fn a_height_change_replaces_the_caret_even_when_the_cursor_has_not_moved() {
     let content: String = numbered_lines(60);
@@ -43,13 +29,8 @@ fn a_height_change_replaces_the_caret_even_when_the_cursor_has_not_moved() {
     );
 }
 
-/// A wrap-mode change with the cursor unmoved must still replace the caret:
-/// `wrap_mode` (resolved through `commands::effective_wrap_mode`, the same
-/// resolver `EditorState::layout_key` calls) is part of that key, so an
-/// actual mode change differs from `PaneBufferState::last_layout_key` and
-/// `frame.rs`'s scroll step re-places the caret against wrapping's
-/// now-different display-line layout rather than trusting the unwrapped
-/// frame's screen position.
+/// Wrapping the lines above the cursor moves its display line below the
+/// viewport the unwrapped frame left.
 #[test]
 fn a_wrap_mode_change_replaces_the_caret_even_when_the_cursor_has_not_moved() {
     let content: String = (0..60)
@@ -78,15 +59,8 @@ fn a_wrap_mode_change_replaces_the_caret_even_when_the_cursor_has_not_moved() {
     );
 }
 
-/// A virtual-line block appearing above the cursor between two frames, with
-/// no input in between, must still replace the caret: `EditorState::layout_key`'s
-/// `buffer_tag` carries the version of the pane's layout mirrors, which
-/// moves when the frame mirrors the added block, so `frame.rs`'s
-/// scroll step re-scrolls the viewport to follow the cursor's now-lower
-/// display row rather than trusting `content_pos`'s plain re-lookup against
-/// the unchanged top, which, five rows below the settled scroll-margin target
-/// in a 10-row viewport, would find the cursor's row past the bottom edge
-/// and answer `None`.
+/// Five virtual lines above the cursor put its row past the bottom edge of
+/// the view the last frame left.
 #[test]
 fn a_virtual_line_block_above_the_cursor_replaces_the_caret_even_when_the_cursor_has_not_moved() {
     let mut ed = open_headless(None);
@@ -125,18 +99,10 @@ fn a_virtual_line_block_above_the_cursor_replaces_the_caret_even_when_the_cursor
     );
 }
 
-/// Switching a pane to another buffer between two frames must still replace
-/// the caret, even in the case a purely selection-driven signal would miss:
-/// the recalled selection in the new buffer happens to have the exact same
-/// primary head `CharOffset` as the outgoing buffer's, so a head-comparison
-/// alone would see no change. `EditorState::layout_key`'s `buffer_tag` names
-/// the buffer, so switching to a different one always differs from
-/// `PaneBufferState::last_layout_key`: this pane has never viewed the
-/// second buffer before, so that field reads `None` for it, which differs
-/// from anything. `Pane::show_buffer` resets the viewport's own top to
-/// the document's first line on a pane's first visit to a buffer, so the
-/// matching head (deep in a 60-line buffer here) is left far outside it
-/// unless something re-scrolls to find it.
+/// The primary head in the new buffer has the same `CharOffset` as in the old
+/// one, so comparing heads would see no change. `Pane::show_buffer` starts a
+/// buffer the pane never showed at its first line, which leaves that head far
+/// outside the view.
 #[test]
 fn a_buffer_switch_replaces_the_caret_even_when_the_recalled_head_matches() {
     let content: String = numbered_lines(60);
@@ -204,14 +170,8 @@ fn wrap_earlier_line_fixture() -> (Editor, BufferId, hume_rope::offset::CharOffs
     (ed, bid, line19_start)
 }
 
-/// An inlay hint appearing between two frames, with no input in between,
-/// must still replace the caret: a hint that wraps an earlier line (between
-/// the settled top and the cursor) shifts the cursor's own row down by one:
-/// `EditorState::layout_key`'s `buffer_tag` carries the version of the pane's
-/// layout mirrors, the same field virtual-line blocks change, so
-/// `frame.rs`'s scroll step
-/// re-scrolls to follow rather than trusting `content_pos`'s plain
-/// re-lookup against the unchanged top.
+/// A hint that wraps a line between the top and the cursor puts the cursor's
+/// row one lower, past the bottom edge.
 #[test]
 fn an_inlay_hint_that_wraps_an_earlier_line_replaces_the_caret_even_when_the_cursor_has_not_moved()
 {
@@ -307,9 +267,9 @@ const ROWS: u16 = 16 - 1;
 /// it on: the last row less the default scroll margin of 3.
 const BOTTOM_BAND_ROW: u16 = ROWS - 1 - 3;
 
-/// The cursor's row on the next frame, `None` when it is off screen.
+/// [`super::cursor_row`] on a 40 by 16 frame.
 fn cursor_row(ed: &mut Editor) -> Option<u16> {
-    frame(ed, 40, 16).cursor_content_pos.map(|(_, row)| row)
+    super::cursor_row(ed, 40, 16)
 }
 
 /// Puts the cursor on line 64 at the top of the view, below lines 40..=59,
@@ -416,13 +376,9 @@ fn a_frame_that_changes_no_mirror_leaves_the_layout_key() {
     assert!(ed.state.layout_key(&ed.view, pid, size) == key);
 }
 
-/// A `:set buffer indent-width=` change with the cursor unmoved must still
-/// replace the caret: a tab-indented line between the settled top and the
-/// cursor that fits one display row at the default width can exceed a fixed
-/// wrap boundary once tabs render wider, pushing the cursor's own row down,
-/// the same shape as the inlay-hint/EOL-text cases above, but for a setting
-/// that has no raise site of its own: `tab_width` is part of
-/// `EditorState::layout_key`, so the derived comparison covers it without one.
+/// A tab-indented line between the top and the cursor that fits one display
+/// row at the default width wraps once tabs render wider, which puts the
+/// cursor's row past the bottom edge.
 #[test]
 fn a_tab_width_change_replaces_the_caret_even_when_the_cursor_has_not_moved() {
     let mut content = String::new();
@@ -461,15 +417,10 @@ fn a_tab_width_change_replaces_the_caret_even_when_the_cursor_has_not_moved() {
 }
 
 /// A gutter that widens for a 3-digit line count narrows every pane's
-/// `content_width` (gutter subtracted from viewport width) without touching
-/// any per-pane state directly: a gap none of the six original raise sites
-/// covered, closed for free by `content_width` being part of
-/// `EditorState::layout_key`. The growth is driven through a *second* pane
-/// on the same buffer so pane A's own cursor and selections are never
-/// touched, isolating the layout-derived comparison from the selection
-/// funnel: typing in the focused pane would move its own head and the
-/// funnel would explain the caret surviving on its own, proving nothing
-/// about the gutter.
+/// `content_width`, which wraps a line above the cursor. The growth is driven
+/// through a second pane on the same buffer, so pane A's own cursor never
+/// moves: typing in A would raise its reveal and prove nothing about the
+/// gutter.
 #[test]
 fn a_gutter_growth_replaces_the_caret_even_when_the_cursor_has_not_moved() {
     // `Editor::open` (not `for_testing`, which builds a bare `Pane::new`

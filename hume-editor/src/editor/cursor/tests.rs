@@ -38,7 +38,7 @@ fn map<'a>(
         providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [0; 3],
+                buffer_tag: [0; 4],
                 wrap_mode: wrap,
                 tab_width: 4,
                 whitespace: ws(),

@@ -280,9 +280,13 @@ fn the_frame_of_a_jump_draws_the_eol_text_of_the_lines_it_shows() {
     seek_to_line(&mut ed, 60);
     let grid = ed.render_to_buf(area);
 
-    let rows: Vec<String> = (0..area.height)
-        .map(|y| (0..area.width).map(|x| cell(&grid, x, y)).collect())
-        .collect();
+    // The frame's last row is the statusline.
+    let rows = crate::editor::tests::scope_headers::pane_rows(
+        &ed,
+        &grid,
+        ed.view.focused_pane(),
+        area.height - 1,
+    );
     let row = rows.iter().find(|row| row.contains("MESSAGE"));
     assert!(row.is_some_and(|row| row.contains("60")), "{rows:#?}");
 }

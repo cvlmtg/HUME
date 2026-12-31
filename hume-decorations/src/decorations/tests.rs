@@ -248,7 +248,6 @@ fn unregistering_a_sign_source_frees_its_slot_and_drops_its_signs() {
     store.register_sign_source("vcs".to_string(), b, 9);
     store.set_signs("vcs".to_string(), a, vec![sign(0, "+")]);
     store.set_signs("vcs".to_string(), b, vec![sign(0, "+")]);
-    let before = store.generation(a);
 
     store.unregister_sign_source("vcs", a);
 
@@ -256,7 +255,6 @@ fn unregistering_a_sign_source_frees_its_slot_and_drops_its_signs() {
     assert_eq!(store.sign_slot(a, "linter"), Some(0));
     assert_eq!(store.sign_source_count(a), 1);
     assert!(sign_lines(&store, "vcs", a).is_empty());
-    assert_ne!(store.generation(a), before, "dropped signs must redraw");
     assert_eq!(sign_lines(&store, "vcs", b), [(0, "+")], "b keeps its own");
 }
 
@@ -303,7 +301,7 @@ fn signs_in_range_yields_each_entrys_resolved_slot_filtered_to_the_range() {
     store.set_signs("linter".to_string(), a, vec![sign(0, "!")]);
 
     let mut got: Vec<_> = store
-        .signs_in_range(a, lines(0, 10))
+        .signs_in_range(a, lines(0, 10), 2)
         .map(|(slot, e)| (slot, &*e.text))
         .collect();
     got.sort();
@@ -312,6 +310,16 @@ fn signs_in_range_yields_each_entrys_resolved_slot_filtered_to_the_range() {
         vec![(0, "+"), (1, "!")],
         "vcs (priority 9) resolves to slot 0, linter (priority 3) to slot 1, \
          and vcs's out-of-range entry on line 20 must not appear"
+    );
+
+    let first_slot: Vec<_> = store
+        .signs_in_range(a, lines(0, 10), 1)
+        .map(|(slot, e)| (slot, &*e.text))
+        .collect();
+    assert_eq!(
+        first_slot,
+        [(0, "+")],
+        "linter's slot is not among the first"
     );
 }
 
@@ -336,7 +344,7 @@ fn clear_entries_keeps_sign_source_registrations() {
 
     store.clear_entries(a);
 
-    assert_eq!(store.signs_in_range(a, lines(0, 10)).count(), 0);
+    assert_eq!(store.signs_in_range(a, lines(0, 10), 2).count(), 0);
     assert_eq!(store.sign_slot(a, "linter"), Some(0));
     assert_eq!(store.sign_slot(a, "vcs"), Some(1));
     assert_eq!(store.sign_slot(b, "linter"), None);
@@ -386,8 +394,8 @@ fn clear_entries_bumps_generation() {
 #[test]
 fn remap_through_only_touches_a_buffer_that_has_decorations() {
     let mut store = DecorationStores::default();
-    let (a, b) = make_two_bids(); // a: has a sign; b: has nothing at all.
-    store.set_signs("linter".to_string(), a, vec![sign(0, "x")]);
+    let (a, b) = make_two_bids(); // a: has a virtual line; b: has nothing at all.
+    store.set_virtual_lines("linter".to_string(), a, vec![virtual_line(0)]);
     let a_generation_after_set = store.generation(a);
     let b_generation_before = store.generation(b);
 
@@ -1135,20 +1143,23 @@ fn set_conceals_bumps_the_generation() {
     assert_eq!(store.generation(b), b_before);
 }
 
-/// Extra highlights and line backgrounds only paint: nothing keyed on the
+/// Signs, extra highlights and line backgrounds only paint: nothing keyed on the
 /// stamp reads them, so writing or moving them leaves it alone.
 #[test]
 fn paint_only_kinds_leave_the_generation_alone() {
     let mut store = DecorationStores::default();
     let (a, _) = make_two_bids();
+    store.register_sign_source("vcs".to_string(), a, 1);
     let before = store.generation(a);
 
+    store.set_signs("vcs".to_string(), a, vec![sign(0, "+")]);
     store.set_extra_highlights("color".to_string(), a, vec![extra(0, 2)]);
     store.add_extra_highlights("color".to_string(), a, vec![extra(4, 6)]);
     store.set_line_backgrounds("bg".to_string(), a, vec![line_bg(0)]);
     remap(&mut store, a, BOLD, |b| {
         b.insert("z");
     });
+    store.unregister_sign_source("vcs", a);
 
     assert_eq!(store.generation(a), before);
 }

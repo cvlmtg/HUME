@@ -269,7 +269,7 @@ impl GutterCell {
 /// providers can't get that arithmetic wrong. Like a buffer line, the text wraps
 /// under the pane's wrap mode and expands tabs against its tab width; every
 /// display line it wraps into carries this line's `base_scope`.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct VirtualLine {
     /// The buffer line this virtual line is anchored to.
     pub line: hume_rope::line::ContentLine,
@@ -302,7 +302,7 @@ pub struct VirtualLine {
 /// `DecorationSource`), since the per-grapheme hot path in
 /// `format_buffer_line`/`style_display_line` must stay index-based, never touching the
 /// raw scope-name map.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct InlineInsert {
     /// Byte offset within the buffer line at which to inject the text.
     pub byte_offset: ByteCol,
@@ -314,7 +314,7 @@ pub struct InlineInsert {
 
 /// Text a [`Conceal`] draws, styled by `scope` layered over the highlight
 /// at the conceal's start (`None` keeps that highlight alone).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct ConcealText {
     pub text: Arc<str>,
     pub scope: Option<ScopeId>,
@@ -322,7 +322,7 @@ pub struct ConcealText {
 
 /// What a [`Conceal`] does to its line, in byte columns relative to the line
 /// start.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum ConcealSpan {
     /// Hide every cluster whose start byte lies in `bytes`, drawing `text`
     /// in their place when set. `bytes` is non-empty, stays on its line and
@@ -338,7 +338,7 @@ pub enum ConcealSpan {
 }
 
 /// One piece of a buffer line drawn as something other than its text.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Conceal {
     pub span: ConcealSpan,
     /// Lines revealed as one unit with this conceal's own: revealing any of

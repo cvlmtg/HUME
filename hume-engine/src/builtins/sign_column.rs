@@ -17,7 +17,7 @@ pub struct Sign {
     /// `render::compose_gutter`, same as any other gutter cell text.
     /// `Arc<str>`, not `Cow<'static, str>`: the editor's per-frame sign
     /// bridge builds a `Sign` straight from its decoration-store entry's own
-    /// `Arc<str>` text (`EditorState::update_sign_providers` in `hume-editor`),
+    /// `Arc<str>` text (`Editor::update_sign_providers` in `hume-editor`),
     /// and `render_cells` below shares it with a
     /// `GutterCellContent::Shared`. Every hop from the store to
     /// the rendered cell is a refcount bump, never a `String` allocation.
@@ -28,7 +28,7 @@ pub struct Sign {
     pub scope: ScopeId,
     /// Which slot of the column this sign occupies. Stable for the whole
     /// buffer, resolved upstream from the registered sign sources (see
-    /// `EditorState::update_sign_providers`), not recomputed here from this
+    /// `Editor::update_sign_providers`), not recomputed here from this
     /// line's signs alone. A slot `>=` the column's configured slot count is
     /// silently dropped by `SignColumn::render_cells`.
     pub slot: u8,

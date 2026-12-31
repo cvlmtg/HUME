@@ -318,7 +318,7 @@ fn wrap_width_one_emits_one_grapheme_per_display_line_without_hanging() {
         &providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [0; 3],
+                buffer_tag: [0; 4],
                 wrap_mode: WrapMode::Soft { width: 1 },
                 tab_width: 4,
                 whitespace: ws(),

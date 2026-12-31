@@ -77,7 +77,7 @@ impl SignColumnConfig {
     /// never below 1, so the column stays visible under `always` even with
     /// zero registered sources. Returns a bare slot count, not a gutter
     /// width: `EditorState::sign_slots` (its only caller) hands it to
-    /// `EditorState::update_sign_providers`, which bounds the per-line `Vec<Sign>`
+    /// `Editor::update_sign_providers`, which bounds the per-line `Vec<Sign>`
     /// it builds by it, and to `EditorState::gutter_inputs`, which converts
     /// it to a width with `SignColumn::width_for_slots`.
     pub fn slots_for(self, source_count: usize) -> u8 {

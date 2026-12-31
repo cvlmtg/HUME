@@ -25,7 +25,7 @@ use hume_ops::register::CLIPBOARD_REGISTER;
 use super::buffer::{Buffer, BufferFile};
 use super::input_stack::ResolvedPopupLayout;
 use super::minibuf::MinibufView;
-use super::settle::{settle_pane_at, sync_and_reveal};
+use super::settle::{settle_pane_at, settled_pane_view, sync_and_reveal};
 use super::{Editor, EditorState};
 
 /// Project a pane's selections into its engine mirror, in the model's start
@@ -580,9 +580,8 @@ impl Editor {
             let cursor_screen = settled.and_then(|settled| settled.cursor_screen);
 
             let text = self.state.buffers.get(buf_id).text();
-            #[allow(clippy::disallowed_methods)] // the view this frame's reveal just settled
             let (mut dlm, viewport) =
-                self.view.panes[pid].display_lines_and_viewport(text.rope(), layout_key.inputs());
+                settled_pane_view(&self.state.buffers, &mut self.view.panes, pid, &layout_key);
             if self.state.messages_view_awaits_seen(buf_id)
                 && rows.as_ref().is_some_and(|rows| {
                     let bottom = rows.bottom(&mut dlm);
@@ -629,7 +628,7 @@ impl Editor {
         // Highlights, labels, line tints and signs only affect painting, so
         // they sync after the scroll from a fresh snapshot of the final
         // viewport and its header rows.
-        let panes = self.painted_panes(&sizes, &pane_rows);
+        let panes = self.painted_panes(&pane_rows);
         self.update_highlight_providers(&panes);
         self.update_label_providers(&panes);
         self.update_line_bg_providers(&panes);

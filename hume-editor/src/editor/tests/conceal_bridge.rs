@@ -286,9 +286,7 @@ fn a_viewport_read_after_a_conceal_write_lays_out_with_it() {
     // the default scroll margin of 3 rows below it.
     let settled_row = VIEW.height - 1 - 1 - 3;
     assert_eq!(
-        frame(&mut ed, VIEW.width, VIEW.height)
-            .cursor_content_pos
-            .map(|(_, row)| row),
+        cursor_row(&mut ed, VIEW.width, VIEW.height),
         Some(settled_row),
         "premise: the cursor is on the margin's edge"
     );
@@ -304,9 +302,7 @@ fn a_viewport_read_after_a_conceal_write_lays_out_with_it() {
     crate::editor::geometry::shown_lines(&mut ed.state, &mut ed.view, pid);
 
     assert_eq!(
-        frame(&mut ed, VIEW.width, VIEW.height)
-            .cursor_content_pos
-            .map(|(_, row)| row),
+        cursor_row(&mut ed, VIEW.width, VIEW.height),
         Some(settled_row)
     );
     assert!(!ed.state.panes.entries.shown(&ed.view.panes, pid).parked);

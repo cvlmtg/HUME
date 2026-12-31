@@ -44,9 +44,6 @@ fn settled_move(
         &key,
         geo,
     );
-    // Its key is built after the move: in a buffer with conceals the moved
-    // selections reveal other lines, and recording the pre-move key would
-    // read as a layout change and reveal again before the next input.
     sync_after_move(state, view, pid, size);
 }
 

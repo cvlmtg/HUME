@@ -40,7 +40,7 @@ fn map_with<'a>(
         providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [0; 3],
+                buffer_tag: [0; 4],
                 wrap_mode: WrapMode::None,
                 tab_width: 4,
                 whitespace: ws(),

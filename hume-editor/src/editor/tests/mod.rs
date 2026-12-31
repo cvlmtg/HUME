@@ -1337,6 +1337,13 @@ fn frame(ed: &mut Editor, width: u16, height: u16) -> hume_engine::pipeline::Ren
     ctx
 }
 
+/// The cursor's row on the next frame, `None` when it is off screen.
+fn cursor_row(ed: &mut Editor, width: u16, height: u16) -> Option<u16> {
+    frame(ed, width, height)
+        .cursor_content_pos
+        .map(|(_, row)| row)
+}
+
 /// The `hide_on_insert_line` flag of every eol-text entry stored for `bid`.
 fn eol_hide_flags(ed: &Editor, bid: BufferId) -> Vec<bool> {
     ed.state

@@ -133,7 +133,7 @@ pub(crate) fn map_hiding<'a>(
         providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [0; 3],
+                buffer_tag: [0; 4],
                 wrap_mode: wrap,
                 tab_width: 4,
                 whitespace: WhitespaceConfig::default(),
@@ -151,7 +151,7 @@ pub(crate) fn map_hiding<'a>(
 pub(crate) fn pane_inputs(revealed: RevealedLines) -> DisplayLineInputs {
     DisplayLineInputs {
         format: FormatKey {
-            buffer_tag: [0; 3],
+            buffer_tag: [0; 4],
             wrap_mode: WrapMode::None,
             tab_width: 4,
             whitespace: WhitespaceConfig::default(),

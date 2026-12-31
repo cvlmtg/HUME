@@ -146,7 +146,7 @@ fn a_changed_key_drops_the_scope() {
         &providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [1; 3],
+                buffer_tag: [1; 4],
                 wrap_mode: wrap,
                 tab_width: 4,
                 whitespace: ws(),
@@ -166,7 +166,7 @@ fn a_changed_key_drops_the_scope() {
         &providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [2; 3],
+                buffer_tag: [2; 4],
                 wrap_mode: wrap,
                 tab_width: 4,
                 whitespace: ws(),
@@ -198,7 +198,7 @@ fn narrowed_map<'a>(
         providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [0; 3],
+                buffer_tag: [0; 4],
                 wrap_mode: wrap,
                 tab_width: 4,
                 whitespace: ws(),
@@ -277,7 +277,7 @@ fn a_shape_only_entry_allocates_no_format_buffers() {
         &providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [1; 3],
+                buffer_tag: [1; 4],
                 wrap_mode: WrapMode::None,
                 tab_width: 4,
                 whitespace: ws(),
@@ -358,7 +358,7 @@ fn grapheme_capacity_across_rewind(width: usize) -> (usize, usize) {
         &providers,
         DisplayLineInputs {
             format: FormatKey {
-                buffer_tag: [1; 3],
+                buffer_tag: [1; 4],
                 wrap_mode: WrapMode::None,
                 tab_width: 4,
                 whitespace: ws(),

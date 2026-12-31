@@ -50,7 +50,7 @@ fn render_test_pane(
     // out as the render pass lays this pane out, over a store of its own.
     let inputs = DisplayLineInputs {
         format: crate::display_lines::line_store::FormatKey {
-            buffer_tag: [0; 3],
+            buffer_tag: [0; 4],
             wrap_mode,
             tab_width: 4,
             whitespace: WhitespaceConfig::default(),

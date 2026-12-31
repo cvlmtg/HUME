@@ -1,6 +1,6 @@
 //! A pane's geometry between and during frames: the screen layout, each
-//! pane's size, gutter and content widths, the lines it shows, and the
-//! layout key whose change reveals the cursor.
+//! pane's size, gutter and content widths, the lines it shows, and the key
+//! of everything it is laid out by.
 
 use hume_core::{BufferId, PaneId};
 use hume_engine::builtins::sign_column::SignColumn;
@@ -152,9 +152,9 @@ impl EditorState {
     /// The gutter settings pane `pid` draws by: its buffer's line-number
     /// style, its sign column's width from the buffer's `gutter-signs`
     /// setting, its registered sign sources and, for `auto`, whether the
-    /// last sync found a sign in the buffer, and whether its fold column
-    /// shows. Every gutter width, the frame's and a between-frame reader's
-    /// alike, comes from here.
+    /// buffer has a sign to show, and whether its fold column shows. Every
+    /// gutter width, the frame's and a between-frame reader's alike, comes
+    /// from here.
     pub(in crate::editor) fn gutter_inputs(&self, view: &EngineView, pid: PaneId) -> GutterInputs {
         let bid = view.panes[pid].buffer_id();
         let doc = self.buffers.get(bid);
@@ -163,7 +163,7 @@ impl EditorState {
             || !self.hidden_lines(view, pid).is_empty();
         let collapsed = overrides.gutter_signs(&self.settings).mode
             == crate::editor::settings::SignColumnMode::Auto
-            && !self.panes.entries[pid].has_signs;
+            && !self.has_sign_to_show(view, pid);
         GutterInputs {
             line_numbers: overrides.gutter_line_numbers(&self.settings),
             sign_width: if collapsed {
@@ -210,10 +210,10 @@ impl EditorState {
     /// (see `hume_engine::display_lines::line_store::ResolvedFormatKey`'s
     /// doc).
     ///
-    /// The decorations are named by the version of the pane's own mirrors
-    /// (`PaneDecorationHandles::layout_version`), which are what a layout
-    /// reads, and not by the store's generation: a decoration set since the
-    /// last sync is in no layout of the pane until the next one.
+    /// The decorations are named by the stamp of the pane's own mirrors
+    /// (`PaneEntry::mirrored`), which are what a layout reads, and not by the
+    /// store's generation: a decoration set since the last sync is in no
+    /// layout of the pane until the next one.
     pub(in crate::editor) fn format_key(
         &self,
         view: &EngineView,
@@ -221,6 +221,7 @@ impl EditorState {
     ) -> hume_engine::display_lines::line_store::FormatKey {
         let pane = &view.panes[pid];
         let doc = self.buffers.get(pane.buffer_id());
+        let mirrored = self.panes.entries[pid].mirrored;
         hume_engine::display_lines::line_store::FormatKey {
             buffer_tag: [
                 // Not `{:?}`-formatted: this is a value to compare, not one
@@ -229,7 +230,12 @@ impl EditorState {
                 // buffer that held it before) into exactly that.
                 slotmap::Key::data(&pane.buffer_id()).as_ffi(),
                 doc.text().generation(),
-                self.panes.entries[pid].render.layout_version(),
+                // A store that never held a layout decoration is at
+                // generation 0, and so is a pane never synced.
+                mirrored.map_or(0, |stamp| stamp.generation),
+                mirrored
+                    .and_then(|stamp| stamp.hidden_eol_line)
+                    .map_or(0, |line| line.number() as u64),
             ],
             wrap_mode: commands::effective_wrap_mode(doc, &self.settings, pane),
             tab_width: doc.overrides.indent_width(&self.settings),
@@ -242,9 +248,9 @@ impl EditorState {
         self.panes.entries.shown(&view.panes, pid).folds().hidden()
     }
 
-    /// Pane `pid`'s [`LayoutKey`] at `size`. The frame's scroll pass reveals
-    /// the cursor when this changes, and the render pass draws the pane by
-    /// the [`DisplayLineInputs`] it carries.
+    /// Pane `pid`'s [`LayoutKey`] at `size`. A read between frames skips a
+    /// pane whose key is unchanged, and the render pass draws the pane by the
+    /// [`DisplayLineInputs`] it carries.
     pub(in crate::editor) fn layout_key(
         &self,
         view: &hume_engine::pipeline::EngineView,

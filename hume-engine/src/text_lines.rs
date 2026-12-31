@@ -45,7 +45,7 @@ pub fn styled_lines(
     let mut layout = HeaderLayout::default();
     let inputs = DisplayLineInputs {
         format: FormatKey {
-            buffer_tag: [0; 3],
+            buffer_tag: [0; 4],
             wrap_mode: WrapMode::None,
             tab_width: CHROME_TAB_WIDTH,
             whitespace: WhitespaceConfig::default(),

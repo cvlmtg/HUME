@@ -39,15 +39,14 @@ use crate::reveal::RevealedLines;
 use hume_rope::line::ContentLine;
 
 /// The caller's identification of a buffer *state* (which buffer, at which
-/// content generation, with which decorations) as the three numbers naming
-/// it.
+/// content generation, with which decorations) as the numbers naming it.
 ///
 /// Compared as a unit and never interpreted, so which component is which is
 /// this crate's business only insofar as the caller stays consistent about
-/// it. Three numbers rather than one the caller hashed them into: the
+/// it. Several numbers rather than one the caller hashed them into: the
 /// comparison here is exact, and a fold would trade that for a probabilistic
 /// one to buy nothing: a key this small is copied, not stored at scale.
-pub type BufferTag = [u64; 3];
+pub type BufferTag = [u64; 4];
 
 /// The formatting settings a pane views a buffer with, as the caller
 /// builds them: wrap mode raw (a `width: 0` still means "the content
