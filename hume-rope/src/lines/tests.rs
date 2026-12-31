@@ -961,7 +961,7 @@ fn char_to_byte_point_gives_the_absolute_byte_and_its_line_relative_offset() {
 }
 
 /// Line 1 is "漢xé": 3 bytes, 1 and 2. Chars 3..5 are "xé", bytes 3..6 of
-/// it, and 3..6 runs up to its `\n`.
+/// it. Chars 2..5 are the whole line up to its `\n`.
 #[test]
 fn line_byte_range_gives_both_ends_relative_to_the_one_line() {
     let buf = rope("\u{e9}\n\u{6f22}x\u{e9}\n");

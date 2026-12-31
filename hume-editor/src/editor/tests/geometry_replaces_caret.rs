@@ -227,19 +227,13 @@ fn eol_text_on_an_earlier_line_leaves_the_caret_on_its_row() {
     assert_eq!(frame(&mut ed, 40, 10).cursor_content_pos, before);
 }
 
-/// 80 numbered lines under a fixed 10-column soft wrap, the cursor on line
-/// 0 and the view on it.
-fn wrapped_numbered_lines() -> (Editor, tempfile::TempPath) {
+/// 80 numbered lines under a fixed 10-column soft wrap, the cursor on line 0
+/// and the view on it. A 9-column inlay hint at the start of lines 40..=59
+/// takes each of those two-digit lines to a second row.
+fn inlay_hints_below_the_view() -> (Editor, tempfile::TempPath, PaneId) {
     let (mut ed, file) =
         super::conceal_bridge::decorated_editor(&format!("-[0]>{}", &numbered_lines(80)[1..]));
     pin_wrap(&mut ed, hume_engine::pane::WrapMode::Soft { width: 10 });
-    (ed, file)
-}
-
-/// [`wrapped_numbered_lines`] with a 9-column inlay hint at the start of
-/// lines 40..=59, which takes each of those two-digit lines to a second row.
-fn inlay_hints_below_the_view() -> (Editor, tempfile::TempPath, PaneId) {
-    let (mut ed, file) = wrapped_numbered_lines();
     let bid = ed.focused_buffer_id();
     let hints = (40..=59)
         .map(|line| hume_decorations::InlayHintEntry {

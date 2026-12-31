@@ -212,8 +212,8 @@ fn sign_text_truncates_to_column_width_end_to_end() {
     assert_eq!(sym(2), "x");
 }
 
-/// A width-0 `SignColumn` (the `auto` collapse when no sign is in view)
-/// must render as if it weren't registered at all: the gutter composer
+/// A width-0 `SignColumn` (the `auto` collapse when the buffer has no sign to
+/// show) must render as if it weren't registered at all: the gutter composer
 /// still iterates it, but must not shift or corrupt whatever renders in the
 /// next column.
 #[test]

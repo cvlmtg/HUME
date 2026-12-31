@@ -16,7 +16,6 @@ use super::EditorState;
 use super::buffer::Buffer;
 use super::buffer::store::BufferStore;
 use super::geometry::LayoutKey;
-use super::pane_state::PaneEntries;
 
 /// The [`LayoutKey`] a pane's view was settled under: what
 /// [`settled_pane_view`] and [`settled_view_layouts`] lay it out by.
@@ -87,7 +86,10 @@ pub(in crate::editor) fn settle_pane_at(
     size: PaneSize,
 ) -> (SettledKey, Option<SettledPane>) {
     let key = state.layout_key(view, pid, size);
-    if view_settled(&state.panes.entries, &view.panes, pid, &key) {
+    // A parked pane whose key changed is not settled, though no reveal is due:
+    // the pass records the key and recomputes `parked`.
+    let pbs = state.panes.entries.shown(&view.panes, pid);
+    if !pbs.reveal_pending && pbs.last_layout_key.as_ref() == Some(&key) {
         return (SettledKey(key), None);
     }
     reveal_due_cursor(state, view, pid, key, Pass::Follow)
@@ -193,21 +195,6 @@ fn reveal_due_cursor(
     let outcome = scroll_into_view(doc, &mut view.panes[pid], cursor, &key, reveal);
     pbs.parked = outcome.parked;
     (SettledKey(key), outcome.settled)
-}
-
-/// Whether nothing [`reveal_due_cursor`] reads for pane `pid` has changed
-/// since it last ran: `reveal_pending` clear and the same `layout_key`. The
-/// view is then the one that run left, and `parked` already describes it. A
-/// parked pane whose key changed is not settled, though no reveal is due:
-/// running it records the key and recomputes `parked`.
-fn view_settled(
-    entries: &PaneEntries,
-    panes: &PanePool,
-    pid: PaneId,
-    layout_key: &LayoutKey,
-) -> bool {
-    let pbs = entries.shown(panes, pid);
-    !pbs.reveal_pending && pbs.last_layout_key.as_ref() == Some(layout_key)
 }
 
 /// A pane's view as the scroll pass leaves it: its rows, which render
