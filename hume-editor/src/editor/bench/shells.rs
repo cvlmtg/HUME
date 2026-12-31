@@ -50,7 +50,7 @@ impl ShellWordBench {
             "the bench parses every dialect shells.scm registers"
         );
         let line = SHELL_LINE.replace('\\', "\\\\").replace('"', "\\\"");
-        let mut init = format!("(define bench/line \"{line}\")\n");
+        let mut init = format!("(import (hume shells))\n(define bench/line \"{line}\")\n");
         for dialect in SHELL_DIALECTS {
             init.push_str(&format!(
                 "(define-command! \"bench/parse-{dialect}\" \"Parse the bench line.\"\n  \
