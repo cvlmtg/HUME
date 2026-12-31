@@ -105,7 +105,7 @@ impl Expander<'_> {
         }
         let compiled = Macro::compile(self, &spec);
         if let Some(entered) = entered {
-            self.leave(&entered);
+            self.path.leave(self.heap, &entered);
         }
         compiled
     }

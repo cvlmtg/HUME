@@ -1,3 +1,5 @@
+use rustc_hash::FxHashSet;
+
 use super::derived::Expansion;
 use super::*;
 use crate::compiler::IncludeResolver;

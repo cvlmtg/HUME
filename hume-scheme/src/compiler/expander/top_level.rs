@@ -69,7 +69,7 @@ impl Expander<'_> {
         ) {
             return Ok(false);
         }
-        if self.open_keywords.contains(target) {
+        if self.path.is_headed_by(target) {
             return Err(self.keyword_defined_in_use(target, site));
         }
         Ok(true)

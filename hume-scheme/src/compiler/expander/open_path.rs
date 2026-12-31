@@ -28,37 +28,134 @@
 //! acyclic. A form shared
 //! without a cycle is expanded once per occurrence.
 
+use rustc_hash::{FxBuildHasher, FxHashSet};
+
 use super::Expander;
 use super::site::Site;
 use super::stx::{Identifier, ProperRest, Stx};
 use crate::error::Error;
-use crate::heap::{HeapRef, PairHandle};
+use crate::heap::{Heap, HeapRef, PairHandle};
 
-/// A list form [`Expander::enter`] put on the open path, which
-/// [`Expander::leave`] takes off it: its spine, and its keyword when that
+/// A list form [`OpenPath::enter`] put on the open path, which
+/// [`OpenPath::leave`] takes off it: its spine, and its keyword when that
 /// names a core form or a macro.
 #[derive(Clone)]
 pub(super) struct Entered {
-    pub(super) form: Stx,
-    pub(super) keyword: Option<Identifier>,
+    form: Stx,
+    keyword: Option<Identifier>,
+}
+
+/// The open path, and the keywords of the forms on it.
+pub(super) struct OpenPath {
+    pairs: FxHashSet<HeapRef>,
+    /// The keywords of the open core forms and macro uses, innermost last.
+    keywords: Vec<Identifier>,
+}
+
+impl OpenPath {
+    /// An empty path with room for `forms` open forms.
+    pub(super) fn with_capacity(forms: usize) -> Self {
+        Self {
+            pairs: FxHashSet::with_capacity_and_hasher(forms, FxBuildHasher),
+            keywords: Vec::new(),
+        }
+    }
+
+    /// Puts `holder`, the spine pair whose car is expanded next, on the
+    /// path. It leaves with the form whose spine it is in.
+    pub(super) fn hold(&mut self, holder: PairHandle) {
+        self.pairs.insert(holder.into());
+    }
+
+    /// Whether `keyword` heads a form on the path.
+    pub(super) fn is_headed_by(&self, keyword: &Identifier) -> bool {
+        self.keywords.contains(keyword)
+    }
+
+    /// The length of the list `form`, `None` when it is improper, with the
+    /// form as it joined the open path: its first pair, when the reader read
+    /// it, and its keyword, when `keyword` names one, stay on the path until
+    /// [`OpenPath::leave`] takes them off. `None` when the list is circular
+    /// or its spine meets the open path.
+    pub(super) fn enter(
+        &mut self,
+        heap: &Heap,
+        form: &Stx,
+        keyword: Option<Identifier>,
+    ) -> Option<(Option<usize>, Entered)> {
+        let mut spine = form.spine(heap);
+        let mut count = 0;
+        let mut first = None;
+        for element in spine.by_ref() {
+            if let Some(pair) = element.holder {
+                if self.pairs.contains(&pair.into()) {
+                    return None;
+                }
+                if count == 0 {
+                    first = Some(pair);
+                }
+            }
+            count += 1;
+        }
+        let length = spine.acyclic_rest()?.is_empty_list().then_some(count);
+        if let Some(first) = first {
+            self.pairs.insert(first.into());
+        }
+        self.keywords.extend(keyword.clone());
+        let entered = Entered {
+            form: form.clone(),
+            keyword,
+        };
+        Some((length, entered))
+    }
+
+    /// Puts `entered` back on the open path as [`OpenPath::enter`] put it
+    /// there, after `holder`, the spine pair that holds it.
+    pub(super) fn rejoin(&mut self, heap: &Heap, entered: &Entered, holder: Option<PairHandle>) {
+        let first = entered
+            .form
+            .spine(heap)
+            .next()
+            .and_then(|element| element.holder);
+        self.pairs
+            .extend(holder.into_iter().chain(first).map(HeapRef::from));
+        self.keywords.extend(entered.keyword.clone());
+    }
+
+    /// Takes `entered` off the open path, with every pair of its spine that
+    /// joined it.
+    pub(super) fn leave(&mut self, heap: &Heap, entered: &Entered) {
+        for element in entered.form.spine(heap) {
+            if let Some(pair) = element.holder {
+                self.pairs.remove(&pair.into());
+            }
+        }
+        if entered.keyword.is_some() {
+            debug_assert!(
+                self.keywords.last() == entered.keyword.as_ref(),
+                "forms close in order"
+            );
+            self.keywords.pop();
+        }
+    }
 }
 
 impl Expander<'_> {
     /// Enters the macro use at `site`, which may be an improper list, on the
-    /// open path as [`Expander::enter`] has it.
+    /// open path as [`OpenPath::enter`] has it.
     pub(super) fn enter_use(
         &mut self,
         site: &Site,
         keyword: Option<Identifier>,
     ) -> Result<Entered, Error> {
-        match self.enter(&site.form, keyword) {
+        match self.path.enter(self.heap, &site.form, keyword) {
             Some((_, entered)) => Ok(entered),
             None => Err(self.malformed(site)),
         }
     }
 
     /// Enters the form at `site`, any list form but a macro use, on the open
-    /// path as [`Expander::enter`] has it, unless a rewrite built it over a
+    /// path as [`OpenPath::enter`] has it, unless a rewrite built it over a
     /// proper rest, and gives its operands, which are proper.
     pub(super) fn enter_form(
         &mut self,
@@ -72,77 +169,12 @@ impl Expander<'_> {
             let operands = ProperRest::operands(&site.form, self.heap, length);
             return Ok((None, operands));
         }
-        match self.enter(&site.form, keyword) {
+        match self.path.enter(self.heap, &site.form, keyword) {
             Some((Some(length), entered)) => {
                 let operands = ProperRest::operands(&site.form, self.heap, length);
                 Ok((Some(entered), operands))
             }
             Some((None, _)) | None => Err(self.malformed(site)),
-        }
-    }
-
-    /// The length of the list `form`, `None` when it is improper, with the
-    /// form as it joined the open path: its first pair, when the reader read
-    /// it, and its keyword, when `keyword` names one, stay on the path until
-    /// [`Expander::leave`] takes them off. `None` when the list is circular
-    /// or its spine meets the open path.
-    pub(super) fn enter(
-        &mut self,
-        form: &Stx,
-        keyword: Option<Identifier>,
-    ) -> Option<(Option<usize>, Entered)> {
-        let heap = &*self.heap;
-        let mut spine = form.spine(heap);
-        let mut count = 0;
-        let mut first = None;
-        for element in spine.by_ref() {
-            if let Some(pair) = element.holder {
-                if self.path.contains(&pair.into()) {
-                    return None;
-                }
-                if count == 0 {
-                    first = Some(pair);
-                }
-            }
-            count += 1;
-        }
-        let length = spine.acyclic_rest()?.is_empty_list().then_some(count);
-        if let Some(first) = first {
-            self.path.insert(first.into());
-        }
-        self.open_keywords.extend(keyword.clone());
-        let entered = Entered {
-            form: form.clone(),
-            keyword,
-        };
-        Some((length, entered))
-    }
-
-    /// Puts `entered` back on the open path as [`Expander::enter`] put it
-    /// there, after `holder`, the spine pair that holds it.
-    pub(super) fn rejoin(&mut self, entered: &Entered, holder: Option<PairHandle>) {
-        let first = entered
-            .form
-            .spine(self.heap)
-            .next()
-            .and_then(|element| element.holder);
-        self.path
-            .extend(holder.into_iter().chain(first).map(HeapRef::from));
-        self.open_keywords.extend(entered.keyword.clone());
-    }
-
-    pub(super) fn leave(&mut self, entered: &Entered) {
-        for element in entered.form.spine(self.heap) {
-            if let Some(pair) = element.holder {
-                self.path.remove(&pair.into());
-            }
-        }
-        if entered.keyword.is_some() {
-            debug_assert!(
-                self.open_keywords.last() == entered.keyword.as_ref(),
-                "forms close in order"
-            );
-            self.open_keywords.pop();
         }
     }
 }

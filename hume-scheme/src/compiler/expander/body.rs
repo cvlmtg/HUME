@@ -122,7 +122,7 @@ impl Expander<'_> {
             let form = match next {
                 Pending::Form(form) => form,
                 Pending::Close(entered) => {
-                    self.leave(&entered);
+                    self.path.leave(self.heap, &entered);
                     inits.push(Task::Leave(entered.clone()));
                     expressions.push(Task::Leave(entered));
                     continue;
@@ -147,7 +147,7 @@ impl Expander<'_> {
             };
             let holder = form.element.holder;
             if let Some(holder) = holder {
-                self.path.insert(holder.into());
+                self.path.hold(holder);
             }
             let headed = Some((keyword.clone(), head));
             let (definition, opened) =

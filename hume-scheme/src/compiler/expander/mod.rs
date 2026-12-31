@@ -54,7 +54,7 @@ mod top_level;
 use std::mem;
 use std::rc::Rc;
 
-use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use self::build::{Defined, Shape};
 use self::core::Core;
@@ -62,7 +62,7 @@ use self::environment::{Effects, Hold};
 use self::include::SourceRead;
 use self::lambda::{DirectLambda, identifier_formals};
 use self::lookup::{Denotation, Sight};
-use self::open_path::Entered;
+use self::open_path::{Entered, OpenPath};
 use self::report::APPLICATION;
 use self::scopes::{LocalBinding, Scope};
 use self::site::{Expanding, Site};
@@ -193,7 +193,7 @@ struct Expander<'a> {
     tasks: Vec<Task>,
     results: Vec<NodeId>,
     /// The open path.
-    path: FxHashSet<HeapRef>,
+    path: OpenPath,
     lambdas: Vec<Lambda>,
     bindings: Vec<Variable>,
     /// The open scopes, innermost last: one per open clause, and one per
@@ -205,8 +205,6 @@ struct Expander<'a> {
     /// shadows. An identifier no open scope binds has no entry or an empty
     /// one.
     shadows: FxHashMap<Identifier, Vec<(usize, LocalBinding)>>,
-    /// The keywords of the open core forms, innermost last.
-    open_keywords: Vec<Identifier>,
     /// Each keyword the open top-level definition rebinds, with that
     /// definition.
     defining: Vec<(Identifier, Site)>,
@@ -243,12 +241,11 @@ impl<'a> Expander<'a> {
             nodes: Vec::with_capacity(FORM_NODES),
             tasks: Vec::with_capacity(FORM_NODES),
             results: Vec::with_capacity(FORM_NODES),
-            path: FxHashSet::with_capacity_and_hasher(FORM_NODES, FxBuildHasher),
+            path: OpenPath::with_capacity(FORM_NODES),
             lambdas: vec![Lambda::default()],
             bindings: Vec::new(),
             scopes: Vec::new(),
             shadows: FxHashMap::default(),
-            open_keywords: Vec::new(),
             defining: Vec::new(),
             effects: Effects::default(),
             forward: FxHashMap::default(),
@@ -274,7 +271,7 @@ impl<'a> Expander<'a> {
                     origin,
                 } => {
                     if let Some(holder) = holder {
-                        self.path.insert(holder.into());
+                        self.path.hold(holder);
                     }
                     self.form(stx, span, definitions, origin)?;
                 }
@@ -296,8 +293,8 @@ impl<'a> Expander<'a> {
                     operands,
                     parameters,
                 } => self.end_scope(span, results, operands, parameters),
-                Task::Enter { entered, holder } => self.rejoin(&entered, holder),
-                Task::Leave(entered) => self.leave(&entered),
+                Task::Enter { entered, holder } => self.path.rejoin(self.heap, &entered, holder),
+                Task::Leave(entered) => self.path.leave(self.heap, &entered),
             }
         }
         let effects = mem::take(&mut self.effects);
@@ -608,7 +605,7 @@ impl Expander<'_> {
             .expect("the form is a derived form or a macro use");
         let (entered, expanded) = self.expand(expanding, &site, keyword)?;
         if let Some(entered) = entered {
-            self.leave(&entered);
+            self.path.leave(self.heap, &entered);
         }
         Ok(expanded)
     }

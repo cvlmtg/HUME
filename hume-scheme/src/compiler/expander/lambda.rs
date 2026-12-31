@@ -96,9 +96,9 @@ impl Expander<'_> {
         clause: Element,
     ) -> Result<(), Error> {
         if let Some(holder) = clause.holder {
-            self.path.insert(holder.into());
+            self.path.hold(holder);
         }
-        match self.enter(&clause.stx, None) {
+        match self.path.enter(self.heap, &clause.stx, None) {
             Some((Some(length), entered)) if length >= 2 => self.tasks.push(Task::Leave(entered)),
             _ => return Err(self.malformed(&site)),
         }
@@ -212,7 +212,7 @@ impl Expander<'_> {
             body,
         } = direct;
         if let Some(holder) = operator.holder {
-            self.path.insert(holder.into());
+            self.path.hold(holder);
         }
         let headed = Some((keyword, Head::Core(Core::Lambda)));
         let (lambda, keyword) =
