@@ -220,7 +220,10 @@ const HOMES: &[(&str, &[(&str, &str)])] = &[
                 "host.rs",
                 "the standard file procedures: the methods of `FileChange`",
             ),
-            ("testing.rs", "tests clear their own temporary files"),
+            (
+                "testing/temp_file.rs",
+                "tests clear their own temporary files",
+            ),
         ],
     ),
     (
