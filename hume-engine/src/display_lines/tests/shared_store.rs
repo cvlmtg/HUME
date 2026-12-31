@@ -235,9 +235,9 @@ fn lines_laid_out_with_conceals_only_are_not_served_to_a_full_map() {
     assert_eq!(calls.get(), 1);
 }
 
-/// Entries must not outlive the frame that produced them: the per-pane
-/// inline-insert mirrors are rebuilt each frame filtered to that frame's
-/// viewport, without bumping anything the key can see. `rewind` is what
+/// Entries must not outlive the frame that produced them: a decoration
+/// source may emit something else for a line in the next frame without
+/// changing anything the key can see. `rewind` is what
 /// `EngineView::begin_frame` calls on every pane's store to enforce that.
 #[test]
 fn rewind_drops_the_previous_frames_entries() {

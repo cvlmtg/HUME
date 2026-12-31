@@ -79,15 +79,22 @@ impl EditorState {
         let pane = self.laid_out_pane(view, pid, size);
         self.update_sign_providers(view, &pane);
         self.update_inlay_hint_providers(view, &pane);
-        self.sync_buffer_mirrors(pid, pane.bid);
+        self.sync_buffer_mirrors(view, pid);
         self.update_eol_text_providers(&pane);
     }
 
     /// Whether pane `pid`'s virtual lines and conceals are mirrored from the
     /// buffer it shows as the decoration store has it now.
     pub(in crate::editor) fn buffer_mirrors_current(&self, view: &EngineView, pid: PaneId) -> bool {
+        self.panes.entries[pid].mirrored == Some(self.buffer_mirror_stamp(view, pid))
+    }
+
+    /// What [`PaneEntry::mirrored`](super::pane_state::PaneEntry) holds once
+    /// pane `pid`'s virtual lines and conceals are mirrored from the store
+    /// as it stands.
+    fn buffer_mirror_stamp(&self, view: &EngineView, pid: PaneId) -> (BufferId, u64) {
         let bid = view.panes[pid].buffer_id();
-        self.panes.entries[pid].mirrored == Some((bid, self.config.decorations.generation(bid)))
+        (bid, self.config.decorations.generation(bid))
     }
 
     /// Snapshot of pane `pid`'s identity and the lines it shows, before a
@@ -431,13 +438,15 @@ impl EditorState {
     }
 
     /// Sync inlay-hint decorations from the `decorations.inlay_hints` store
-    /// to pane `p`'s inlay-hint decoration handle. Ungated: the store is per source, so a plugin turning its
-    /// hints off clears its own source (`core:lsp`'s `inlay.scm`). An
+    /// to pane `p`'s inlay-hint decoration handle. Ungated: the store is per
+    /// source, so a plugin turning its hints off clears its own source
+    /// (`core:lsp`'s `inlay.scm`). An
     /// inlay hint appearing or changing shape can shift a line's wrap
     /// column, moving the cursor's own display line without the selection
-    /// itself moving. `EditorState::format_key`'s `buffer_tag` carries
-    /// the generation the pane last synced at, so `settle::reveal_due_cursor`
-    /// derives the reveal from that rather than this function raising it.
+    /// itself moving. A write that changes the pane's hints moves its
+    /// `PaneDecorationHandles::layout_version`, which
+    /// `EditorState::format_key` carries, so the pane's layout key changes
+    /// with it.
     fn update_inlay_hint_providers(&mut self, view: &mut EngineView, p: &LaidOutPane) {
         use hume_engine::providers::InlineInsert;
 
@@ -492,9 +501,10 @@ impl EditorState {
     /// [`Self::laid_out_pane`]). EOL text appearing can push a line onto a
     /// further wrapped display line, moving the cursor's own row without the
     /// selection itself moving.
-    /// `EditorState::format_key`'s `buffer_tag` carries
-    /// the generation the pane last synced at, so `settle::reveal_due_cursor`
-    /// derives the reveal from that rather than this function raising it.
+    /// A write that changes the pane's EOL text moves its
+    /// `PaneDecorationHandles::layout_version`, which
+    /// `EditorState::format_key` carries, so the pane's layout key changes
+    /// with it.
     fn update_eol_text_providers(&mut self, p: &LaidOutPane) {
         use hume_engine::providers::InlineInsert;
 
@@ -533,7 +543,7 @@ impl EditorState {
     }
 
     /// Rebuild pane `pid`'s whole-buffer mirrors (virtual lines and conceals)
-    /// of `bid`, the buffer it shows, when `decorations.generation(bid)`
+    /// of the buffer it shows, when that buffer's `decorations.generation`
     /// changed since the pane's last sync, or the pane's buffer changed. They
     /// are whole-buffer rebuilds (not viewport-filtered, since
     /// `DisplayLineMap::block` needs every anchor regardless of scroll
@@ -547,17 +557,18 @@ impl EditorState {
     ///
     /// A mirror appearing or changing shape above the cursor can move its
     /// own display line relative to the viewport without the selection
-    /// itself moving. `EditorState::format_key` carries the stamp's
-    /// generation, so `settle::reveal_due_cursor` derives the reveal from
-    /// that rather than this function raising it directly.
-    pub(in crate::editor) fn sync_buffer_mirrors(&mut self, pid: PaneId, bid: BufferId) {
-        let stamp = Some((bid, self.config.decorations.generation(bid)));
-        if self.panes.entries[pid].mirrored == stamp {
+    /// itself moving. A rebuild that changes either mirror moves the pane's
+    /// `PaneDecorationHandles::layout_version`, which
+    /// `EditorState::format_key` carries, so the pane's layout key changes
+    /// with it.
+    pub(in crate::editor) fn sync_buffer_mirrors(&mut self, view: &EngineView, pid: PaneId) {
+        if self.buffer_mirrors_current(view, pid) {
             return;
         }
-        self.update_virtual_line_providers(pid, bid);
-        self.update_conceal_providers(pid, bid);
-        self.panes.entries[pid].mirrored = stamp;
+        let stamp = self.buffer_mirror_stamp(view, pid);
+        self.update_virtual_line_providers(pid, stamp.0);
+        self.update_conceal_providers(pid, stamp.0);
+        self.panes.entries[pid].mirrored = Some(stamp);
     }
 
     /// Mirror `decorations.virtual_lines` into pane `pid`'s virtual-line

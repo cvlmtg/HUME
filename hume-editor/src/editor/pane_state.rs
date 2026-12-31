@@ -57,8 +57,8 @@ pub(crate) struct PaneBufferState {
     folds: FoldSet,
     /// Per-pane cursor through the buffer's shared match list.
     pub search_cursor: SearchCursor,
-    /// A fact worth re-settling the viewport for happened since the viewport
-    /// last settled, raised at the source, not inferred from state.
+    /// This pane's own action asked for its view to follow its cursor, raised
+    /// at the source, not inferred from state.
     ///
     /// Two writers: the selection funnel [`PaneBufferState::set_selections`]
     /// (set whenever a write actually moves *this
@@ -68,34 +68,28 @@ pub(crate) struct PaneBufferState {
     /// pane makes regardless of whether it moved the head (`r` replacing the
     /// character under an unmoved cursor still deserves a reveal). A sibling
     /// pane's edit does *not* raise this: [`PaneBufferState::carry_selections`]
-    /// only remaps the position, leaving the reveal decision for such
-    /// external changes to `settle.rs`'s [`PaneBufferState::last_layout_key`]/
-    /// [`PaneBufferState::parked`] comparison instead, which is gated on this
-    /// pane's own parked state rather than firing unconditionally.
+    /// only remaps the position.
     ///
-    /// Read and cleared by `settle::reveal_due_cursor`, alongside that
-    /// comparison: either one being true means the vertical
-    /// `Viewport::reveal` correction runs in that pass; both false means
-    /// `cursor::content_pos` re-derives the caret's current position
-    /// without moving the viewport: the same "hidden caret until an
-    /// ordinary motion resyncs the view" behavior a scroll that parks a
-    /// selection behind a virtual block always could produce.
+    /// Read and cleared by `settle::reveal_due_cursor`. It is what reveals a
+    /// [`PaneBufferState::parked`] pane, and what reveals after a view move;
+    /// a pane that isn't parked follows its cursor at every other pass
+    /// without it.
     pub reveal_pending: bool,
-    /// This pane's [`LayoutKey`] as of the last read of one:
-    /// `settle::reveal_due_cursor`'s own memo, compared against a fresh
-    /// `EditorState::layout_key` each time it runs to derive reveals for
-    /// every layout change at once: a resize, a wrap-mode pin or
-    /// toggle, a buffer switch (the very first read for a `(pane, buffer)`
-    /// pair is `None`, so it always differs), a decoration-generation
-    /// change (inlay hints, EOL text, virtual lines, signs, conceals), a fold opening
-    /// or closing, the lines the selections touch changing in a buffer with
+    /// This pane's [`LayoutKey`] as of the last pass of
+    /// `settle::reveal_due_cursor`, which stores it. A read between frames
+    /// compares it against a fresh `EditorState::layout_key` and, with no
+    /// reveal pending, skips a pane whose key is unchanged
+    /// (`settle::settle_pane_at`): nothing the pane is laid out by changed
+    /// since that pass, so its view is the one that pass left. The key
+    /// covers a resize, a wrap-mode pin or toggle, the version of the
+    /// pane's decoration mirrors (inlay hints, EOL text, virtual lines,
+    /// conceals), a sign column opening or closing, a fold opening or
+    /// closing, the lines the selections touch changing in a pane holding
     /// conceals, and any edit to the buffer at all (its text generation),
-    /// including one made through a sibling pane. A changed key reveals only when [`PaneBufferState::parked`] is
-    /// `false`: a pane parked behind an unfollowable scroll must not snap
-    /// back onto its cursor just because something changed elsewhere in the
-    /// buffer it happens to be viewing. `pub(in crate::editor)`, matching
-    /// `reveal_pending`'s own visibility: `settle.rs` is its only reader, and
-    /// it is a pure memo with no invariant to funnel through a narrower API.
+    /// including one made through a sibling pane. `pub(in crate::editor)`,
+    /// matching `reveal_pending`'s own visibility: `settle.rs` is its only
+    /// reader, and it is a pure memo with no invariant to funnel through a
+    /// narrower API.
     ///
     /// Not reset on a buffer switch: a pane revisiting a
     /// buffer it showed before, with every layout input still identical to
@@ -106,16 +100,20 @@ pub(crate) struct PaneBufferState {
     /// `frame.rs`'s prune-cache doc: both die with the pane's own
     /// `SecondaryMap` entry, same as everything else on this struct).
     pub(in crate::editor) last_layout_key: Option<LayoutKey>,
-    /// Whether this pane's cursor sat outside the scroll-margin band as of the
-    /// last time `settle::reveal_due_cursor` settled it: `Viewport::settled_row`
-    /// returning `None`, the case a wheel or `Ctrl-d` scroll leaves behind
-    /// when `carry` can't fully follow it (a virtual block too tall for the
-    /// band, a document edge). Gates whether a [`PaneBufferState::last_layout_key`]
-    /// change reveals this pane; see that field's own doc. Written and read
-    /// only there, same visibility and same "dies with the pane's own entry"
-    /// lifetime as `last_layout_key`, and for the same revisit reason left
-    /// unreset on a buffer switch: a pane revisiting a buffer finds its own
-    /// prior parked state, not a fresh unparked one.
+    /// Whether a view move left this pane's cursor outside the scroll-margin
+    /// band: the case a wheel or `Ctrl-d` scroll leaves behind when `carry`
+    /// can't fully follow it (a virtual block too tall for the band, a
+    /// document edge). Raised only by the pass after a view move
+    /// (`settle::sync_after_move`). A parked pane keeps its view through
+    /// every change to its layout, so it does not snap back onto its cursor
+    /// because something changed elsewhere in the buffer it shows; a pane
+    /// that isn't parked follows its cursor at every pass. Cleared when a
+    /// reveal runs (`reveal_pending`), or when a pass finds the cursor back
+    /// inside the band. Written and read only in `settle.rs`, same
+    /// visibility and same "dies with the pane's own entry" lifetime as
+    /// `last_layout_key`, and for the same revisit reason left unreset on a
+    /// buffer switch: a pane revisiting a buffer finds its own prior parked
+    /// state, not a fresh unparked one.
     pub(in crate::editor) parked: bool,
 }
 
@@ -179,12 +177,10 @@ impl PaneBufferState {
     }
 
     /// Carry this pane's selections for the buffer through `change`. Raises
-    /// no reveal of its own: a text change moves the text generation, which
-    /// `settle::reveal_due_cursor` already reads off `EditorState::layout_key`
-    /// and reveals for, gated on [`PaneBufferState::parked`] like every other
-    /// external change (see that field's own doc for why a parked pane must
-    /// not snap back just because the head it can't currently see also
-    /// moved). The pane that made an edit raises its own in `finish_edit`.
+    /// no reveal of its own: a pane that isn't [`PaneBufferState::parked`]
+    /// follows its cursor at its next pass anyway, and a parked one must not
+    /// snap back just because the head it can't currently see also moved.
+    /// The pane that made an edit raises its own in `finish_edit`.
     pub(in crate::editor) fn carry_selections(&mut self, change: &TextChange<'_>) {
         self.selections.carry(change);
         self.unhide_selections(change.after());
@@ -417,9 +413,7 @@ pub(in crate::editor) struct PaneEntry {
     pub(in crate::editor) render: PaneDecorationHandles,
     /// The buffer and decoration generation `render`'s virtual lines and
     /// conceals were mirrored from, `None` before the first sync. The buffer
-    /// makes a buffer switch rebuild them, which bumps no generation. The
-    /// pane's layout key carries the generation, so the key names the
-    /// mirrors a layout reads and moves when they do.
+    /// makes a buffer switch rebuild them, which bumps no generation.
     pub(in crate::editor) mirrored: Option<(BufferId, u64)>,
     /// The pane's fold column, which a press on a caret toggles through.
     /// `None` for a pane drawing no gutter.

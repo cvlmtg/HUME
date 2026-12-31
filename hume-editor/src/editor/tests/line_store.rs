@@ -211,10 +211,9 @@ fn a_between_frame_walk_does_not_survive_a_frame() {
 }
 
 /// An INLINE-kind source whose emission is toggled by a shared flag rather
-/// than driven by a decoration store, standing in for the real inlay-hint
-/// mirror, which is rebuilt every frame filtered to the viewport it shows
-/// *without* bumping the decoration generation (see `line_store`'s module
-/// doc). So a hint appearing or disappearing between two frames is a change
+/// than driven by a decoration store, so nothing in the pane's `FormatKey`
+/// names it (see `line_store`'s module doc). A hint appearing or
+/// disappearing between two frames is then a change
 /// `FormatKey` cannot see; only the per-frame rewind catches it, which is what
 /// `line_store`'s module doc calls "a correctness requirement rather than
 /// hygiene". `render_to_buf` allocates a fresh `RenderContext` per call, so

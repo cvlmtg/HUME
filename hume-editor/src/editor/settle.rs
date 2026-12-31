@@ -1,9 +1,10 @@
 //! Scrolling each pane onto its cursor when a reveal is due, and the
 //! settled view a read between frames sees.
 //!
-//! [`sync_and_reveal`] is the one way a reveal runs. It syncs the pane's
-//! layout providers first, so a reveal lays the pane out by the decorations
-//! the next frame draws and the [`LayoutKey`] it records names that layout.
+//! A reveal runs only through [`sync_and_reveal`] and [`sync_after_move`].
+//! They sync the pane's layout providers first, so a reveal lays the pane
+//! out by the decorations the next frame draws and the [`LayoutKey`] it
+//! records names that layout.
 
 use hume_core::PaneId;
 use hume_engine::display_lines::{DisplayLineMap, Revealed};
@@ -29,18 +30,49 @@ impl std::ops::Deref for SettledKey {
 }
 
 /// Sync pane `pid`'s layout providers, then scroll it onto its primary
-/// cursor when a reveal is due, laid out at `size`. Returns the key it is
-/// laid out by and the view the reveal leaves, `None` for a pane with no
-/// rows.
+/// cursor unless it is parked, laid out at `size`. Returns the key it is
+/// laid out by and the view that leaves, `None` for a pane with no rows.
 ///
-/// Every frame runs it per shown pane, and a view move after moving the
-/// view, so `parked` describes the view the move left. Every other caller
-/// comes through [`settle_pane_at`], which skips a pane already settled.
+/// Every frame runs it per shown pane. Every other caller comes through
+/// [`settle_pane_at`], which skips a pane already settled.
 pub(in crate::editor) fn sync_and_reveal(
     state: &mut EditorState,
     view: &mut EngineView,
     pid: PaneId,
     size: PaneSize,
+) -> (SettledKey, Option<SettledPane>) {
+    sync_and_settle(state, view, pid, size, Pass::Follow)
+}
+
+/// [`sync_and_reveal`] for a view a command just moved: the view stays
+/// where the move left it, and the pane is parked when that leaves its
+/// cursor outside the scroll-margin band. A move that also moved the cursor
+/// raised a reveal, which runs.
+pub(in crate::editor) fn sync_after_move(
+    state: &mut EditorState,
+    view: &mut EngineView,
+    pid: PaneId,
+    size: PaneSize,
+) {
+    sync_and_settle(state, view, pid, size, Pass::Moved);
+}
+
+/// What a pass over a pane's view comes after.
+#[derive(Clone, Copy)]
+enum Pass {
+    /// Anything but a view move: the view follows the cursor of a pane that
+    /// isn't parked.
+    Follow,
+    /// A view move: the view is where its command put it.
+    Moved,
+}
+
+fn sync_and_settle(
+    state: &mut EditorState,
+    view: &mut EngineView,
+    pid: PaneId,
+    size: PaneSize,
+    pass: Pass,
 ) -> (SettledKey, Option<SettledPane>) {
     state.sync_layout_providers(view, pid, size);
     // After the sync: a sign sync can change the gutter's width.
@@ -51,6 +83,7 @@ pub(in crate::editor) fn sync_and_reveal(
         &mut view.panes,
         pid,
         &key,
+        pass,
     );
     (SettledKey(key), settled)
 }
@@ -157,28 +190,32 @@ pub(in crate::editor) fn settled_view_layouts<'a>(
 /// Scroll pane `pid` onto its primary cursor when a reveal is due, laid out
 /// as `layout_key`, and return the view it leaves, `None` for a pane with no
 /// rows. Private to this module, so every reveal comes through
-/// [`sync_and_reveal`] and lays the pane out by synced providers.
+/// [`sync_and_settle`] and lays the pane out by synced providers.
 ///
 /// A reveal is due when the pane's own action raised
-/// `PaneBufferState::reveal_pending`, or when `layout_key` differs from the
-/// pane's `last_layout_key` and the pane isn't parked: a pane parked behind
-/// an unfollowable scroll must not snap back onto its cursor because
-/// something changed elsewhere in the buffer it shows.
+/// `PaneBufferState::reveal_pending`, and in a [`Pass::Follow`] whenever the
+/// pane isn't parked, so no change to its layout can leave its cursor
+/// behind. A pane parked behind an unfollowable scroll does not snap back
+/// onto its cursor because something changed in the buffer it shows.
 fn reveal_due_cursor(
     buffers: &BufferStore,
     entries: &mut PaneEntries,
     panes: &mut PanePool,
     pid: PaneId,
     layout_key: &LayoutKey,
+    pass: Pass,
 ) -> Option<SettledPane> {
     let buf_id = panes[pid].buffer_id();
     // Per (pane, buffer) state: a pane that just switched buffers reads a
     // fresh entry whose `last_layout_key` is `None`.
     let pbs = entries.shown_mut(panes, pid);
     let cursor = pbs.view(buffers.get(buf_id).text()).primary().head();
-    let layout_changed = pbs.last_layout_key.as_ref() != Some(layout_key);
     pbs.last_layout_key = Some(layout_key.clone());
-    let reveal = std::mem::take(&mut pbs.reveal_pending) || (layout_changed && !pbs.parked);
+    let follows = match pass {
+        Pass::Follow => !pbs.parked,
+        Pass::Moved => false,
+    };
+    let reveal = std::mem::take(&mut pbs.reveal_pending) || follows;
     let outcome = scroll_into_view(
         buffers.get(buf_id),
         &mut panes[pid],

@@ -9,7 +9,7 @@ use super::super::buffer::store::BufferStore;
 use super::super::doc_ops;
 use super::super::pane_state::PaneEntries;
 use super::super::settle::{
-    SettledKey, settle_pane_at, settled_pane_view, settled_view_layouts, sync_and_reveal,
+    SettledKey, settle_pane_at, settled_pane_view, settled_view_layouts, sync_after_move,
 };
 use super::{CommandPane, sticky_landing};
 use crate::editor::error::CommandError;
@@ -47,7 +47,7 @@ fn settled_move(
     // Its key is built after the move: in a buffer with conceals the moved
     // selections reveal other lines, and recording the pre-move key would
     // read as a layout change and reveal again before the next input.
-    sync_and_reveal(state, view, pid, size);
+    sync_after_move(state, view, pid, size);
 }
 
 /// What a view move gets: the pane's settled drawn layout and viewport, and

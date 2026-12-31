@@ -1442,8 +1442,10 @@ fn seek_to_line(ed: &mut Editor, line: usize) {
     set_cursor(ed, head);
 }
 
-/// Parks the focused pane's view on line 0 without moving the cursor, as
-/// no scroll command does: each one carries the cursor along.
+/// Moves the focused pane's view to line 0 without moving the cursor, as
+/// no scroll command does: each one carries the cursor along. The pane is
+/// parked when that leaves its cursor outside the scroll-margin band, as
+/// after a view move.
 fn park_view_at_top(ed: &mut Editor) {
     let pid = ed.view.focused_pane();
     ed.pane_viewport_mut(pid)
@@ -1451,6 +1453,8 @@ fn park_view_at_top(ed: &mut Editor) {
             hume_rope::line::ContentLine::new(0),
             0,
         ));
+    let size = ed.pane_size(pid);
+    crate::editor::settle::sync_after_move(&mut ed.state, &mut ed.view, pid, size);
 }
 
 /// `name`'s already-interned `ScopeId`. Panics if a setter hasn't interned

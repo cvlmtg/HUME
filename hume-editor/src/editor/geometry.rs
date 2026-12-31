@@ -28,16 +28,13 @@ use super::{EditorState, commands};
 /// rows the top margin grows by.
 ///
 /// `settle::reveal_due_cursor` stores this in
-/// `PaneBufferState::last_layout_key` and compares it against a fresh one
-/// each time it runs (resize, wrap-mode change, buffer switch, decoration
-/// generation, a parse landing while headers are on, a fold opening or
-/// closing, the lines the selections touch changing in a buffer with
+/// `PaneBufferState::last_layout_key`, and a read between frames skips a
+/// pane whose fresh key equals it (`settle::settle_pane_at`). It changes on a
+/// resize, a wrap-mode change, a buffer switch, a write to the pane's
+/// decoration mirrors, a parse landing while headers are on, a fold opening
+/// or closing, the lines the selections touch changing in a pane holding
 /// conceals, and any content edit to the buffer, since `buffer_tag` includes
-/// `generation`). A change reveals only a pane that isn't
-/// [`PaneBufferState::parked`](crate::editor::pane_state::PaneBufferState::parked):
-/// a parked pane's own edit still reveals it, through `reveal_pending`
-/// instead, but a change from elsewhere (a sibling pane's edit, a
-/// decoration refresh) leaves it where it is.
+/// `generation`.
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::editor) struct LayoutKey {
     inputs: DisplayLineInputs,
@@ -213,10 +210,10 @@ impl EditorState {
     /// (see `hume_engine::display_lines::line_store::ResolvedFormatKey`'s
     /// doc).
     ///
-    /// The decorations are named by the generation the pane's providers were
-    /// last synced at (`PaneEntry::mirrored`), which is what a layout reads,
-    /// and not by the store's own: a decoration set since that sync is in no
-    /// layout of the pane until the next one.
+    /// The decorations are named by the version of the pane's own mirrors
+    /// (`PaneDecorationHandles::layout_version`), which are what a layout
+    /// reads, and not by the store's generation: a decoration set since the
+    /// last sync is in no layout of the pane until the next one.
     pub(in crate::editor) fn format_key(
         &self,
         view: &EngineView,
@@ -232,9 +229,7 @@ impl EditorState {
                 // buffer that held it before) into exactly that.
                 slotmap::Key::data(&pane.buffer_id()).as_ffi(),
                 doc.text().generation(),
-                self.panes.entries[pid]
-                    .mirrored
-                    .map_or(0, |(_, generation)| generation),
+                self.panes.entries[pid].render.layout_version(),
             ],
             wrap_mode: commands::effective_wrap_mode(doc, &self.settings, pane),
             tab_width: doc.overrides.indent_width(&self.settings),

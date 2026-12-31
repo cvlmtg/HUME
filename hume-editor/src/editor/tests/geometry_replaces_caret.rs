@@ -80,8 +80,8 @@ fn a_wrap_mode_change_replaces_the_caret_even_when_the_cursor_has_not_moved() {
 
 /// A virtual-line block appearing above the cursor between two frames, with
 /// no input in between, must still replace the caret: `EditorState::layout_key`'s
-/// `buffer_tag` carries the decoration generation the pane last synced at,
-/// which moves when the frame mirrors the added block, so `frame.rs`'s
+/// `buffer_tag` carries the version of the pane's layout mirrors, which
+/// moves when the frame mirrors the added block, so `frame.rs`'s
 /// scroll step re-scrolls the viewport to follow the cursor's now-lower
 /// display row rather than trusting `content_pos`'s plain re-lookup against
 /// the unchanged top, which, five rows below the settled scroll-margin target
@@ -207,8 +207,8 @@ fn wrap_earlier_line_fixture() -> (Editor, BufferId, hume_rope::offset::CharOffs
 /// An inlay hint appearing between two frames, with no input in between,
 /// must still replace the caret: a hint that wraps an earlier line (between
 /// the settled top and the cursor) shifts the cursor's own row down by one:
-/// `EditorState::layout_key`'s `buffer_tag` carries the decoration generation
-/// the pane last synced at, the same field virtual-line blocks change, so
+/// `EditorState::layout_key`'s `buffer_tag` carries the version of the pane's
+/// layout mirrors, the same field virtual-line blocks change, so
 /// `frame.rs`'s scroll step
 /// re-scrolls to follow rather than trusting `content_pos`'s plain
 /// re-lookup against the unchanged top.
@@ -242,7 +242,7 @@ fn an_inlay_hint_that_wraps_an_earlier_line_replaces_the_caret_even_when_the_cur
 /// EOL text appearing between two frames, with no input in between, must
 /// still replace the caret: text appended past an earlier line's own content
 /// (between the settled top and the cursor) can wrap it the same way an
-/// inlay hint can: the same synced-generation field of
+/// inlay hint can: the same mirror-version field of
 /// `EditorState::layout_key` inlay hints and virtual-line blocks change.
 #[test]
 fn eol_text_that_wraps_an_earlier_line_replaces_the_caret_even_when_the_cursor_has_not_moved() {
@@ -270,6 +270,112 @@ fn eol_text_that_wraps_an_earlier_line_replaces_the_caret_even_when_the_cursor_h
         "the caret must still be placed once EOL text wraps an earlier \
          line, even though the cursor's own CharOffset never moved"
     );
+}
+
+/// 80 numbered lines under a fixed 10-column soft wrap, the cursor on line
+/// 0 and the view on it, with a 9-column inlay hint at the start of lines
+/// 40..=59, which takes each of those two-digit lines to a second row. The
+/// pane mirrors the hints of the lines it shows, so none is mirrored yet.
+fn inlay_hints_below_the_view() -> (Editor, tempfile::TempPath, PaneId) {
+    let (mut ed, file) =
+        super::conceal_bridge::decorated_editor(&format!("-[0]>{}", &numbered_lines(80)[1..]));
+    pin_wrap(&mut ed, hume_engine::pane::WrapMode::Soft { width: 10 });
+    let bid = ed.focused_buffer_id();
+    let hints = (40..=59)
+        .map(|line| hume_decorations::InlayHintEntry {
+            pos: hume_rope::lines::line_start_char(
+                ed.doc().text().rope(),
+                hume_rope::line::RopeyLine::new(line),
+            ),
+            text: "XXXXXXXXX".into(),
+            side: hume_core::Side::Before,
+        })
+        .collect();
+    ed.state
+        .config
+        .decorations
+        .set_inlay_hints("test".to_string(), bid, hints);
+    frame(&mut ed, 40, 16);
+    let pid = ed.view.focused_pane();
+    (ed, file, pid)
+}
+
+/// The frame of a jump lays the pane out by the inlay hints of the lines it
+/// showed before the jump, so the lines the jump shows get theirs in the
+/// frame after it. That frame puts more rows above the cursor, and the view
+/// follows it.
+#[test]
+fn inlay_hints_mirrored_a_frame_after_a_jump_keep_the_cursor_in_view() {
+    let (mut ed, _file, _) = inlay_hints_below_the_view();
+
+    seek_to_line(&mut ed, 62);
+    frame(&mut ed, 40, 16);
+    let row = frame(&mut ed, 40, 16)
+        .cursor_content_pos
+        .map(|(_, row)| row);
+
+    // The pane is the frame less its statusline row, and the cursor keeps
+    // the default scroll margin of 3 rows below it.
+    assert_eq!(row, Some(16 - 1 - 1 - 3));
+}
+
+/// Two cursor moves with no frame between them. The first settles the view
+/// before the lines it shows have their hints mirrored. The second mirrors
+/// them, and the view it settles counts those lines' second rows: of the 11
+/// rows above line 61, line 60 takes one and lines 55..=59 two each.
+#[test]
+fn inlay_hints_mirrored_between_frames_lay_out_the_next_read() {
+    let (mut ed, _file, pid) = inlay_hints_below_the_view();
+
+    seek_to_line(&mut ed, 62);
+    crate::editor::geometry::shown_lines(&mut ed.state, &mut ed.view, pid);
+    seek_to_line(&mut ed, 61);
+    let shown = crate::editor::geometry::shown_lines(&mut ed.state, &mut ed.view, pid);
+
+    assert_eq!(shown.visible.start, hume_rope::line::ContentLine::new(55));
+}
+
+/// A view move that leaves the cursor behind also changes which lines the
+/// pane mirrors hints for, and so its layout key. The view stays where the
+/// move put it.
+#[test]
+fn a_view_move_that_changes_the_mirrored_hints_keeps_its_view() {
+    let (mut ed, _file, pid) = inlay_hints_below_the_view();
+    seek_to_line(&mut ed, 62);
+    for _ in 0..3 {
+        frame(&mut ed, 40, 16);
+    }
+    assert!(
+        !ed.state.panes.entries[pid].render.inlay_hints().is_empty(),
+        "premise: the pane mirrors hints of the lines above the cursor"
+    );
+
+    park_view_at_top(&mut ed);
+
+    assert_eq!(frame(&mut ed, 40, 16).cursor_content_pos, None);
+    assert_eq!(
+        ed.pane_viewport(pid).top().line,
+        hume_rope::line::ContentLine::new(0)
+    );
+}
+
+/// A frame that mirrors what the pane already holds leaves its layout key
+/// alone, so the pane stays settled between frames. The view takes three
+/// frames to get there: the jump, the hints of the lines the jump shows,
+/// and the hints of the lines the view shows once it has followed those.
+#[test]
+fn a_frame_that_changes_no_mirror_leaves_the_layout_key() {
+    let (mut ed, _file, pid) = inlay_hints_below_the_view();
+    seek_to_line(&mut ed, 50);
+    for _ in 0..3 {
+        frame(&mut ed, 40, 16);
+    }
+    let size = ed.pane_size(pid);
+    let key = ed.state.layout_key(&ed.view, pid, size);
+
+    frame(&mut ed, 40, 16);
+
+    assert!(ed.state.layout_key(&ed.view, pid, size) == key);
 }
 
 /// A `:set buffer indent-width=` change with the cursor unmoved must still
@@ -424,11 +530,10 @@ fn a_scroll_margin_change_replaces_the_caret_even_when_the_cursor_has_not_moved(
 
 /// A revisit to a previously-viewed buffer with nothing else changed must
 /// leave a parked view exactly where it was, rather than being
-/// snapped back onto the cursor. `Viewport::seed_top_for_test`
-/// builds the park directly (a test-only escape hatch never reached in
-/// production; see its own doc) instead of via a scroll command: every
-/// scroll command carries the cursor along with it (`carry`), so none of
-/// them produce this state on their own outside a genuine EOF/BOF stall.
+/// snapped back onto the cursor. `park_view_at_top` builds the park
+/// directly instead of via a scroll command: every scroll command carries
+/// the cursor along with it (`carry`), so none of them produce this state
+/// on their own outside a genuine EOF/BOF stall.
 #[test]
 fn a_revisit_with_nothing_changed_leaves_a_parked_view_parked() {
     let content: String = numbered_lines(60);
@@ -438,11 +543,7 @@ fn a_revisit_with_nothing_changed_leaves_a_parked_view_parked() {
     let bid = ed.focused_buffer_id();
 
     frame(&mut ed, 80, 20);
-    ed.pane_viewport_mut(pid)
-        .seed_top_for_test(hume_engine::display_lines::DisplayLinePos::new(
-            hume_rope::line::ContentLine::new(0),
-            0,
-        ));
+    park_view_at_top(&mut ed);
 
     assert!(
         frame(&mut ed, 80, 20).cursor_content_pos.is_none(),

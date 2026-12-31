@@ -23,10 +23,10 @@
 //! since they decide which lines a walk visits, never how one formats.
 //!
 //! [`EngineView::begin_frame`](crate::pipeline::EngineView::begin_frame)
-//! rewinds every store of every pane, and correctness depends on it: inlay-hint and
-//! EOL-text mirrors are rebuilt per frame for the visible viewport without
-//! bumping the decoration generation, so a line scrolling into view can change
-//! its wrap count under an unchanged key.
+//! rewinds every store of every pane, and correctness depends on it: the key
+//! names what its caller put in it, and a decoration source may emit
+//! something else for a line from one frame to the next under an unchanged
+//! key.
 
 use rustc_hash::FxHashMap;
 
