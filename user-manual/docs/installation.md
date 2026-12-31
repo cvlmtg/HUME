@@ -1,6 +1,6 @@
 # Installation
 
-HUME ships as one archive: the editor plus the themes, plugins and language definitions it reads at runtime. Install it with Homebrew or, on Arch Linux, from the AUR. Or download it, extract it, and run it. You add syntax highlighting and language servers later, on demand, only for the languages you use.
+HUME ships as one archive: the editor plus the themes, plugins and language definitions it reads at runtime. Install it with Homebrew, with winget on Windows or, on Arch Linux, from the AUR. Or download it, extract it, and run it. You add syntax highlighting and language servers later, on demand, only for the languages you use.
 
 ## Homebrew (macOS, Linux)
 
@@ -9,6 +9,14 @@ brew install cvlmtg/tap/hume
 ```
 
 `brew upgrade hume` updates it to the newest release.
+
+## winget (Windows)
+
+```sh
+winget install cvlmtg.HUME
+```
+
+`winget upgrade cvlmtg.HUME` updates it to the newest release. A new HUME release can take a while to reach winget.
 
 ## Arch Linux (AUR)
 

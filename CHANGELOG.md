@@ -8,6 +8,9 @@
 - A `Ctrl` key with no binding of its own, followed by keys whose command can't extend the selection, such as `Ctrl-z z`, does nothing instead of running the command. Press the keys without `Ctrl`.
 - A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the key without them. Bind the key with its other modifier, such as `shift-left`.
 
+### Installation
+- Install with winget on Windows: `winget install cvlmtg.HUME`.
+
 ### Editing
 - `g w` jumps to a word on screen: type its first character, then a one-character label when several words start with it. `g W` adds that word as a new selection.
 - `word-jump-labels=two-letter` makes `g w` and `g W` show a two-letter label over every word on screen instead.
