@@ -960,6 +960,27 @@ fn char_to_byte_point_gives_the_absolute_byte_and_its_line_relative_offset() {
     );
 }
 
+/// Line 1 is "漢xé": 3 bytes, 1 and 2. Chars 3..5 are "xé", bytes 3..6 of
+/// it, and 3..6 runs up to its `\n`.
+#[test]
+fn line_byte_range_gives_both_ends_relative_to_the_one_line() {
+    let buf = rope("\u{e9}\n\u{6f22}x\u{e9}\n");
+    assert_eq!(
+        line_byte_range(&buf, ExclusiveRange::new(co(3), co(5))),
+        (
+            RopeyLine::new(1),
+            ExclusiveRange::new(ByteCol::new(3), ByteCol::new(6))
+        )
+    );
+    assert_eq!(
+        line_byte_range(&buf, ExclusiveRange::new(co(2), co(5))),
+        (
+            RopeyLine::new(1),
+            ExclusiveRange::new(ByteCol::new(0), ByteCol::new(6))
+        )
+    );
+}
+
 #[test]
 fn line_segments_report_utf8_byte_columns_per_line() {
     let buf = rope("\u{e9}\u{6f22}\n\u{1f600}x\n");

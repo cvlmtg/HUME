@@ -15,9 +15,7 @@ use hume_engine::theme::{CURSOR_MATCH, CURSOR_MATCH_SEARCH, diagnostic_scopes, u
 use hume_engine::types::EditorMode;
 
 use super::{Editor, EditorState};
-use hume_decorations::{
-    Anchored, ConcealEntry, ConcealEntrySpan, ExtraHighlightEntry, LineHighlight,
-};
+use hume_decorations::{ConcealEntry, ConcealEntrySpan, ExtraHighlightEntry, LineHighlight};
 use hume_engine::providers::{CellLabel, Conceal, ConcealSpan, conceal_ranges_overlap};
 use hume_ops::pair::{matching_bracket, matching_bracket_beside};
 use hume_rope::line::ContentLine;
@@ -711,16 +709,17 @@ fn line_conceal(
     entry: &ConcealEntry,
 ) -> (ContentLine, Conceal) {
     let columns = text.columns();
-    let (line, start) = columns.byte_position(entry.anchor());
-    let span = match &entry.span {
-        ConcealEntrySpan::Hidden { chars, text: shown } => ConcealSpan::Hidden {
-            bytes: ExclusiveRange::new(start, columns.byte_position(chars.end).1),
-            text: shown.clone(),
-        },
-        ConcealEntrySpan::Inserted { text: shown, .. } => ConcealSpan::Inserted {
-            at: start,
-            text: shown.clone(),
-        },
+    let (line, span) = match &entry.span {
+        ConcealEntrySpan::Hidden { chars, text: shown } => {
+            let (line, bytes) = columns.byte_range_in_line(*chars);
+            let text = shown.clone();
+            (line, ConcealSpan::Hidden { bytes, text })
+        }
+        ConcealEntrySpan::Inserted { at, text: shown } => {
+            let (line, at) = columns.byte_position(*at);
+            let text = shown.clone();
+            (line, ConcealSpan::Inserted { at, text })
+        }
     };
     // The span's last char is the one before its exclusive end: a span that
     // ends where a line starts stops at the previous line.

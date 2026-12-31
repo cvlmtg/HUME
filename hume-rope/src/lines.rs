@@ -785,6 +785,23 @@ pub fn char_to_byte_point(rope: &Rope, char_pos: CharOffset) -> (usize, RopeyLin
     (byte, RopeyLine::new(line), ByteCol::new(byte_col))
 }
 
+/// [`char_to_line_byte`] for both ends of `range`, which lies within one
+/// line and may end at its `\n`: the line and its start are looked up once.
+pub fn line_byte_range(
+    rope: &Rope,
+    range: ExclusiveRange<CharOffset>,
+) -> (RopeyLine, ExclusiveRange<ByteCol>) {
+    let (start_byte, line, start) = char_to_byte_point(rope, range.start);
+    debug_assert_eq!(
+        rope.char_to_line(range.end.index()),
+        line.index(),
+        "the range ends on another line than it starts on"
+    );
+    let line_start_byte = start_byte - start.index();
+    let end = ByteCol::new(rope.char_to_byte(range.end.index()) - line_start_byte);
+    (line, ExclusiveRange::new(start, end))
+}
+
 /// `(row, byte_col)` of the end of `inserted` written starting at
 /// `(row, byte_col)`, in tree-sitter's `Point` convention (row is a line
 /// index, `byte_col` a line-relative byte offset), used to build the

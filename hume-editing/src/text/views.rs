@@ -174,6 +174,14 @@ impl<'a> ColumnView<'a> {
         hume_rope::lines::char_to_line_byte(self.0.rope(), char_pos)
     }
 
+    /// See [`hume_rope::lines::line_byte_range`].
+    pub fn byte_range_in_line(
+        self,
+        range: ExclusiveRange<CharOffset>,
+    ) -> (RopeyLine, ExclusiveRange<ByteCol>) {
+        hume_rope::lines::line_byte_range(self.0.rope(), range)
+    }
+
     /// See [`hume_rope::lines::cluster_line_byte`].
     pub fn cluster_byte_position(self, at: ClusterStart) -> (ContentLine, ByteCol) {
         hume_rope::lines::cluster_line_byte(self.0.rope(), at)
