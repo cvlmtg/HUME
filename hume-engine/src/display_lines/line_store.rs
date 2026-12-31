@@ -23,10 +23,11 @@
 //! since they decide which lines a walk visits, never how one formats.
 //!
 //! [`EngineView::begin_frame`](crate::pipeline::EngineView::begin_frame)
-//! rewinds every store of every pane, and correctness depends on it: the key
-//! names what its caller put in it, and a decoration source may emit
-//! something else for a line from one frame to the next under an unchanged
-//! key.
+//! rewinds the stores of every shown pane to bound their memory: scrolling
+//! changes no key, so a store would otherwise keep an entry for every line
+//! the pane ever showed. The key alone keeps an entry true: it names every
+//! input a layout reads, the decorations included (see
+//! [`DecorationSource`](crate::providers::DecorationSource)).
 
 use rustc_hash::FxHashMap;
 
@@ -190,8 +191,8 @@ impl PaneLineStore {
     /// Drop what this store holds, keeping the allocations behind it, bar
     /// one grown past its ceiling, which is handed back here.
     ///
-    /// Called once per frame via [`EngineView::begin_frame`](crate::pipeline::EngineView::begin_frame),
-    /// and a correctness requirement rather than hygiene; see the module doc.
+    /// Called once per frame via [`EngineView::begin_frame`](crate::pipeline::EngineView::begin_frame)
+    /// to bound the store's memory; see the module doc.
     ///
     /// The shrink belongs at this boundary rather than at
     /// [`LineEntry::rebind`], the other point an entry changes hands: a slot

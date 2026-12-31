@@ -446,6 +446,11 @@ impl DecorationKinds {
 /// `display_lines::DisplayLineMap` queries a single line whenever it needs that line's block
 /// shape, which is scroll, cursor, and movement math as well as render, so
 /// this can run far more often than once per frame.
+///
+/// What a source of a [`DecorationKinds::LAYOUT`] kind emits for a line
+/// changes only together with the
+/// [`FormatKey`](crate::display_lines::line_store::FormatKey) its pane is laid
+/// out by: a laid-out line is reused for as long as that key is the same.
 pub trait DecorationSource {
     /// The [`Decoration`] kinds this source can produce, fixed for the
     /// source's lifetime, cached at registration.

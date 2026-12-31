@@ -38,7 +38,6 @@ pub(in crate::editor) struct InlineHint {
     byte_offset: usize,
     text: &'static str,
     scope: ScopeId,
-    gate: Option<Rc<Cell<bool>>>,
 }
 
 impl InlineHint {
@@ -49,7 +48,6 @@ impl InlineHint {
             byte_offset,
             text,
             scope: ScopeId(0),
-            gate: None,
         }
     }
 
@@ -57,13 +55,6 @@ impl InlineHint {
     /// for a test that asserts on the styling, not just the columns.
     pub(in crate::editor) fn with_scope(mut self, scope: ScopeId) -> Self {
         self.scope = scope;
-        self
-    }
-
-    /// Emit only while `on` is set, so one registered provider can answer
-    /// differently on two frames driven through the same `RenderContext`.
-    pub(in crate::editor) fn gated(mut self, on: Rc<Cell<bool>>) -> Self {
-        self.gate = Some(on);
         self
     }
 }
@@ -78,7 +69,7 @@ impl DecorationSource for InlineHint {
         line_idx: hume_rope::line::ContentLine,
         out: &mut Vec<Decoration>,
     ) {
-        if line_idx != self.line || self.gate.as_ref().is_some_and(|g| !g.get()) {
+        if line_idx != self.line {
             return;
         }
         out.push(Decoration::Inline(InlineInsert {

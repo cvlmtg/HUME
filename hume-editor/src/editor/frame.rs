@@ -533,7 +533,6 @@ impl Editor {
     pub(super) fn prepare_frame(&mut self, ctx: &mut RenderContext) -> PreparedFrame {
         // `ctx` is reused across frames; the scroll pass refills this.
         ctx.cursor_content_pos = None;
-        // Required for correctness, see `EngineView::begin_frame`.
         self.view.begin_frame();
 
         // These caches live on `Editor`, not `EditorState.panes`, so

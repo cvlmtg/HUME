@@ -1,11 +1,11 @@
 // `EditorState::buffer_tag` and `Pane::line_store` lifetime: the scope key
 // `hume_engine::display_lines::line_store` uses to decide whether a cached line format
 // still describes the buffer it was built from, and the per-frame rewind that
-// catches what the key cannot see.
+// bounds what a store holds.
 
 use std::rc::Rc;
 
-use super::doubles::{FormatProbe, InlineHint};
+use super::doubles::FormatProbe;
 use super::*;
 use hume_core::Side;
 use hume_engine::pipeline::RenderContext;
@@ -146,13 +146,9 @@ fn line_store_does_not_leak_between_panes() {
     );
 }
 
-/// A `z`-scroll and the frame pipeline share one store, so this pins the
-/// rewind from the *between-frame* entry point; the sibling test below
-/// drives the render path into the same store. Entries must not survive a
-/// frame: the per-pane inlay-hint/EOL-text mirrors are rebuilt every
-/// frame filtered to that frame's viewport without bumping the decoration
-/// generation (`line_store`'s module doc), so a stale entry from before the
-/// rebuild can describe a block shape that no longer holds.
+/// A `z`-scroll and the frame pipeline share one store. Reads between two
+/// frames reuse each other's entries, and the next frame drops them, or the
+/// store would keep one for every line scrolled past.
 #[test]
 fn a_between_frame_walk_does_not_survive_a_frame() {
     let mut ed = many_lines_editor();
@@ -207,61 +203,6 @@ fn a_between_frame_walk_does_not_survive_a_frame() {
         2,
         "a frame boundary must drop the entry, not let it survive to the \
          next interval"
-    );
-}
-
-/// An INLINE-kind source whose emission is toggled by a shared flag rather
-/// than driven by a decoration store, so nothing in the pane's `FormatKey`
-/// names it (see `line_store`'s module doc). A hint appearing or
-/// disappearing between two frames is then a change
-/// `FormatKey` cannot see; only the per-frame rewind catches it, which is what
-/// `line_store`'s module doc calls "a correctness requirement rather than
-/// hygiene". `render_to_buf` allocates a fresh `RenderContext` per call, so
-/// every other render test in this crate starts cold and would stay green
-/// even if `EngineView::begin_frame` were deleted. This one drives
-/// `prepare_frame`/`render_into` across two frames on one editor instead,
-/// mirroring `run_loop`'s real reuse (`run.rs`), and asserts on the
-/// glyph that moves.
-#[test]
-fn a_rendered_frames_entries_do_not_survive_it() {
-    // Line 0 is "abcdef" (6 columns) in a 10-column content width; the
-    // 6-column hint makes 12, wrapping it onto a second row, exactly
-    // `content_pos_counts_an_inline_hints_extra_wrap_row`'s fixture.
-    let text = BufferText::from("abcdef\ny\n");
-    let sels = sels_at(&text, &[(7, 7)], 0);
-    let mut ed = Editor::for_testing_with(test_fixtures::testing::state(text, sels));
-    ed.state.settings.scroll_margin = 0;
-    let pid = ed.view.focused_pane();
-    pin_wrap(&mut ed, hume_engine::pane::WrapMode::Soft { width: 0 });
-    let hint_on = Rc::new(Cell::new(true));
-    ed.view.panes[pid].providers.add_decoration_source(Box::new(
-        InlineHint::new(0, 0, "HHHHHH").gated(Rc::clone(&hint_on)),
-    ));
-
-    let rect = Rect::new(0, 0, 10, 4);
-    let mut grid = Grid::new(rect.width, rect.height);
-    let mut ctx = RenderContext::new();
-
-    ed.resize_terminal(rect.width, rect.height);
-    ed.settle();
-    let layout = ed.prepare_frame(&mut ctx);
-    ed.render_into(&mut grid, &mut ctx, layout);
-    assert_eq!(
-        cell(&grid, 0, 2),
-        "y",
-        "sanity: hint present, its wrapped display line pushes y down to row 2"
-    );
-
-    hint_on.set(false);
-    ed.resize_terminal(rect.width, rect.height);
-    ed.settle();
-    let layout = ed.prepare_frame(&mut ctx);
-    ed.render_into(&mut grid, &mut ctx, layout);
-    assert_eq!(
-        cell(&grid, 0, 1),
-        "y",
-        "the second frame must re-format line 0 without the hint, not read \
-         the first frame's entry: y must move back up to row 1"
     );
 }
 

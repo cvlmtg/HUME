@@ -334,15 +334,10 @@ impl EngineView {
     /// `#[must_use]`: the outgoing layout may still reach live panes, which
     /// would leak once no tree names them. A caller discarding one with no
     /// real pane in it says so explicitly with `let _ = `.
-    ///
-    /// The incoming panes' line stores are rewound: they may date from an
-    /// older frame (see [`Self::begin_frame`]).
     #[must_use]
     pub fn replace_layout(&mut self, key: &FocusKey, layout: FocusedLayout) -> FocusedLayout {
         self.check_key(key);
-        let outgoing = std::mem::replace(&mut self.layout, layout);
-        self.begin_frame();
-        outgoing
+        std::mem::replace(&mut self.layout, layout)
     }
 
     /// Make pooled pane `pid`, active or in a background tab, show `target`
@@ -484,10 +479,8 @@ impl EngineView {
     /// Drop the line-store entries of every shown pane (see
     /// [`Self::shown_pane_ids`]), keeping the allocations behind them.
     ///
-    /// Once per frame, and a correctness requirement rather than hygiene: see
-    /// `display_lines::line_store`'s module doc. A pane created since the last frame
-    /// starts empty, which is what a rewind would produce anyway, so there is
-    /// no ordering hazard against `:split`.
+    /// Once per frame, so a store holds the lines of one frame and the reads
+    /// after it, not every line the pane ever scrolled past.
     pub fn begin_frame(&mut self) {
         for pid in self.shown_pane_ids() {
             let pane = &mut self.panes[pid];
