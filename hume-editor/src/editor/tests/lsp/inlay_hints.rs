@@ -105,8 +105,7 @@ fn hint_arriving_this_frame_is_visible_to_the_scroll_step_that_places_the_cursor
     let mut vp = *ed.pane_viewport(pid);
     let cursor_char = ed.current_view().primary().head();
     let bid = ed.view.panes[pid].buffer_id();
-    let size = ed.pane_size(pid);
-    let layout_key = ed.state.drawn_layout_key(&ed.view, pid, size);
+    let layout_key = mirrored_key(&ed, pid);
     let Editor { state, view, .. } = &mut ed;
     let mut dlm =
         view.panes[pid].display_lines(state.buffers.get(bid).text().rope(), layout_key.inputs());

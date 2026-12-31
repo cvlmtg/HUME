@@ -612,7 +612,7 @@ impl EngineView {
                 .expect("no render settings for a live pane, see RenderContext::set_pane_settings");
             if rect.height == 0 {
                 // No row to draw, so no rows to draw from.
-                self.drawn.record_pane(pane_id, rect);
+                self.drawn.record_pane(pane_id, rect, settings.gutter);
                 continue;
             }
             let settled = pane_rows
@@ -656,7 +656,7 @@ impl EngineView {
                     .map(|bg| (bg, PANE_DIM_FACTOR)),
             };
             render_pane(&mut pane_ctx, scratch, line_store, header_layout, grid);
-            self.drawn.record_pane(pane_id, rect);
+            self.drawn.record_pane(pane_id, rect, settings.gutter);
         }
 
         // ── Render seam dividers between panes ────────────────────────────────

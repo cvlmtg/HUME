@@ -2,6 +2,7 @@
 //! no selection ends out of sight.
 
 use super::conceal_bridge::{decorated_editor, hiding, revealing};
+use super::scope_headers::drawn_pane;
 use super::*;
 use crate::editor::settings::{SettingText, SignColumnConfig};
 use hume_engine::folds::Fold;
@@ -729,25 +730,6 @@ fn closing_the_scope_of_a_sticky_header_settles_on_its_line() {
 }
 
 // Clicks
-
-/// Where pane `pid` was drawn in `buf`, and its gutter's width.
-fn drawn_pane(ed: &Editor, buf: &hume_grid::Grid, pid: PaneId) -> (hume_grid::Rect, u16) {
-    let (width, height) = buf.size();
-    let (origin, size) = (0..height)
-        .flat_map(|y| (0..width).map(move |x| hume_grid::Position::new(x, y)))
-        .find_map(|pos| {
-            ed.view
-                .pane_hit(pos)
-                .filter(|hit| hit.pane() == pid && hit.x() == 0 && hit.y() == 0)
-                .map(|hit| (pos, hit.size()))
-        })
-        .expect("the pane was drawn");
-    let gutter = ed.state.pane_geometry(&ed.view, pid, size).gutter_width;
-    (
-        hume_grid::Rect::new(origin.x, origin.y, size.width(), size.height()),
-        gutter,
-    )
-}
 
 /// Press on the fold column's caret cell of the focused pane's row `row`.
 fn press_fold_lane(ed: &mut Editor, row: u16) {

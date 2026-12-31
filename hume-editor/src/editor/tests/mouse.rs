@@ -1,6 +1,7 @@
 use super::*;
 use crate::editor::buffer::{DiskCheckTrigger, DiskState};
 use crate::editor::input_stack::MenuLayer;
+use crate::editor::settings::{SettingText, SignColumnConfig};
 use hume_grid::Rect;
 use hume_platform::terminal::MouseReporting;
 use hume_scripting::ScriptValue;
@@ -1284,4 +1285,67 @@ fn a_gutter_click_in_another_pane_drops_a_half_typed_key_sequence() {
     ed.handle_key(key('>'));
 
     assert_eq!(widths(&ed, &[a, b, c]), vec![32, 33, 33]);
+}
+
+// ── A click on a frame drawn before a decoration write ───────────────────────
+
+/// Clicks the `e` of `abcdefgh` as a frame drew it, with `decorate` run on the
+/// buffer after that frame, and returns where the cursor lands.
+fn click_on_e_after(decorate: fn(&mut Editor, BufferId)) -> hume_rope::offset::CharOffset {
+    let (mut ed, _file) = super::conceal_bridge::decorated_editor("abcdefgh\n-[s]>econd\n");
+    let bid = ed.focused_buffer_id();
+    ed.state.buffers.get_mut(bid).overrides.gutter_signs =
+        Some(SignColumnConfig::parse("auto").expect("a valid setting"));
+    ed.state
+        .config
+        .decorations
+        .register_sign_source("linter".to_owned(), bid, 0);
+    let buf = ed.render_to_buf(Rect::new(0, 0, 80, 25));
+    let pid = ed.view.focused_pane();
+    let (rect, gutter) = super::scope_headers::drawn_pane(&ed, &buf, pid);
+    let e = rect.x + gutter + 4;
+    assert_eq!(
+        buf.cell(e, rect.y).expect("on the grid").text(),
+        "e",
+        "premise: the frame draws `e` there"
+    );
+
+    decorate(&mut ed, bid);
+    ed.handle_input(mouse_left_down(e, rect.y));
+
+    ed.current_view().primary().head().offset()
+}
+
+/// The buffer's first sign opens the `auto` sign column on the next frame.
+#[test]
+fn a_click_reads_the_gutter_the_frame_drew_before_a_new_sign() {
+    let head = click_on_e_after(|ed, bid| {
+        let scope = ed.view.registry.intern("error");
+        ed.state.config.decorations.set_signs(
+            "linter".to_owned(),
+            bid,
+            vec![hume_decorations::SignEntry {
+                line: hume_rope::line::ContentLine::new(1),
+                text: "!".into(),
+                scope,
+            }],
+        );
+    });
+    assert_eq!(head, co(4));
+}
+
+#[test]
+fn a_click_reads_the_line_the_frame_drew_before_a_new_inlay_hint() {
+    let head = click_on_e_after(|ed, bid| {
+        ed.state.config.decorations.set_inlay_hints(
+            "test".to_owned(),
+            bid,
+            vec![hume_decorations::InlayHintEntry {
+                pos: co(0),
+                text: "XX".into(),
+                side: hume_core::Side::Before,
+            }],
+        );
+    });
+    assert_eq!(head, co(4));
 }

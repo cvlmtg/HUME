@@ -1307,6 +1307,14 @@ fn line_highlight(line: usize, start: usize, end: usize, scope: ScopeId) -> Line
     }
 }
 
+/// Pane `pid`'s layout key by its mirrors as the last sync left them and its
+/// gutter as the models have it now.
+fn mirrored_key(ed: &Editor, pid: PaneId) -> crate::editor::geometry::LayoutKey {
+    let gutter = ed.state.gutter_inputs(&ed.view, pid);
+    ed.state
+        .drawn_layout_key(&ed.view, pid, ed.pane_size(pid), gutter)
+}
+
 /// The sign column's gutter width for pane `pid`.
 fn sign_column_width(ed: &Editor, pid: PaneId) -> u8 {
     ed.state.gutter_inputs(&ed.view, pid).sign_width

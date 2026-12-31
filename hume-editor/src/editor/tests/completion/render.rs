@@ -778,7 +778,10 @@ fn completion_popup_anchor_matches_an_independent_content_pos_walk_when_wrapped(
         .unwrap();
     let pane_rect = ed.screen_layout().focused_rect(ed.view.focused_layout());
     let size = ed.pane_size(pid);
-    let gutter_w = ed.state.pane_geometry(&ed.view, pid, size).gutter_width;
+    let gutter_w = ed
+        .state
+        .pane_geometry(&ed.view, pid, size, ed.state.gutter_inputs(&ed.view, pid))
+        .gutter_width;
     let Editor { state, view, .. } = &mut ed;
     let crate::editor::settle::SettledView {
         mut dlm,

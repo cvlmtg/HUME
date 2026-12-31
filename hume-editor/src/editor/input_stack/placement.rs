@@ -29,11 +29,12 @@ impl FocusedBox {
     ) -> Self {
         let layout = view.focused_layout();
         let size = screen.focused_size(layout);
+        let pid = view.focused_pane();
         Self {
             pane_rect: screen.focused_rect(layout),
             bounds: screen.pane_area(),
             size,
-            geometry: state.pane_geometry(view, view.focused_pane(), size),
+            geometry: state.pane_geometry(view, pid, size, state.gutter_inputs(view, pid)),
         }
     }
 

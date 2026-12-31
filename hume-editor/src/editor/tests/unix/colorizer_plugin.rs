@@ -712,12 +712,14 @@ fn spans_over_syntax_and_among_sources() {
 
     let grid = c.ed.render_to_buf(crate::editor::run::HEADLESS_TERMINAL);
     let pid = c.ed.view.focused_pane();
-    let size =
+    let hit =
         c.ed.view
             .pane_hit(Position::new(0, 0))
-            .expect("the pane starts at the origin")
-            .size();
-    let gutter = c.ed.state.pane_geometry(&c.ed.view, pid, size).gutter_width;
+            .expect("the pane starts at the origin");
+    let gutter =
+        c.ed.state
+            .pane_geometry(&c.ed.view, pid, hit.size(), hit.gutter())
+            .gutter_width;
     let cell = |line: u16, column: u16| grid[(gutter + column, line)].style();
     let colors = |style: ResolvedStyle| (style.fg, style.bg);
 

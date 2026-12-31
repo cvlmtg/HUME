@@ -10,9 +10,9 @@
 //! say what the hit row shows, and `cursor::cell_to_cluster` resolves the
 //! buffer cluster under it (`header_to_cluster` for a scope header row). A
 //! press on a fold caret in the gutter toggles that fold instead.
-//! Every hit test reads the pane rects the last frame drew, so a click lands in the pane
-//! that was on screen under it even after a band or a pane changed. The
-//! gutter and content widths are the pane's current ones at its drawn size.
+//! Every hit test reads the pane rects and gutters the last frame drew, so a
+//! click lands in the pane and on the text column that were on screen under it
+//! even after a band, a pane or a gutter changed.
 //!
 //! The wheel runs `commands::scroll_view` with `count = mouse-scroll-lines`,
 //! like `Ctrl-d`/`Ctrl-u`. It scrolls the pane under the pointer (the focused
@@ -341,16 +341,17 @@ impl Editor {
         let lane = self.state.panes.entries[pid].fold_lane?;
         let doc = self.state.buffers.get(self.view.panes[pid].buffer_id());
         let rope = doc.text().rope();
-        let inputs = self.state.gutter_inputs(&self.view, pid);
         let last_line = hume_rope::lines::last_ropey_line(rope);
         if self.view.panes[pid]
             .providers
-            .gutter_lane_at(last_line, inputs, hit.x())
+            .gutter_lane_at(last_line, hit.gutter(), hit.x())
             != Some(lane)
         {
             return None;
         }
-        let layout_key = self.state.drawn_layout_key(&self.view, pid, hit.size());
+        let layout_key = self
+            .state
+            .drawn_layout_key(&self.view, pid, hit.size(), hit.gutter());
         let (row, mut dlm, _) = row_at(doc, &mut self.view.panes[pid], &layout_key, hit.y())?;
         let line = match row {
             PaneRow::Header(line) => line,
@@ -359,8 +360,8 @@ impl Editor {
         commands::fold_starts_on(doc, dlm.hidden(), line).then_some(line)
     }
 
-    /// Resolve `hit` to the buffer cluster under it, at its pane's drawn size
-    /// with the pane's current gutter. A press on a scope header row resolves
+    /// Resolve `hit` to the buffer cluster under it, at the size and with the
+    /// gutter its pane was drawn with. A press on a scope header row resolves
     /// to its line's cluster, laid out as the row draws it, not to the hidden
     /// line under it.
     fn click_to_cluster(&mut self, hit: PaneHit) -> Option<hume_rope::cluster::ClusterStart> {
@@ -368,9 +369,11 @@ impl Editor {
         let buf_id = self.view.panes[pid].buffer_id();
         let gutter_width = self
             .state
-            .pane_geometry(&self.view, pid, hit.size())
+            .pane_geometry(&self.view, pid, hit.size(), hit.gutter())
             .gutter_width;
-        let layout_key = self.state.drawn_layout_key(&self.view, pid, hit.size());
+        let layout_key = self
+            .state
+            .drawn_layout_key(&self.view, pid, hit.size(), hit.gutter());
         let doc = self.state.buffers.get(buf_id);
         let (row, mut dlm, viewport) =
             row_at(doc, &mut self.view.panes[pid], &layout_key, hit.y())?;

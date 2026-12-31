@@ -106,16 +106,20 @@ fn nested_markdown(depth: usize) -> String {
 /// The pane `pid`'s rect on the last drawn frame and its gutter width.
 pub(super) fn drawn_pane(ed: &Editor, buf: &Grid, pid: PaneId) -> (Rect, u16) {
     let (width, height) = buf.size();
-    let (origin, size) = (0..height)
+    let (origin, hit) = (0..height)
         .flat_map(|y| (0..width).map(move |x| Position::new(x, y)))
         .find_map(|pos| {
             ed.view
                 .pane_hit(pos)
                 .filter(|hit| hit.pane() == pid && hit.x() == 0 && hit.y() == 0)
-                .map(|hit| (pos, hit.size()))
+                .map(|hit| (pos, hit))
         })
         .expect("the pane was drawn");
-    let gutter = ed.state.pane_geometry(&ed.view, pid, size).gutter_width;
+    let size = hit.size();
+    let gutter = ed
+        .state
+        .pane_geometry(&ed.view, pid, size, hit.gutter())
+        .gutter_width;
     (
         Rect::new(origin.x, origin.y, size.width(), size.height()),
         gutter,

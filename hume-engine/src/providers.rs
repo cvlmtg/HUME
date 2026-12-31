@@ -178,7 +178,8 @@ impl GutterRow {
 
 /// The settings the built-in gutter columns size and draw by, resolved for
 /// one pane by the host on every width or draw call, so a width read between
-/// frames reflects the settings as they are.
+/// frames reflects the settings as they are. A click reads those of the frame
+/// on screen instead ([`PaneHit::gutter`](crate::pipeline::PaneHit::gutter)).
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct GutterInputs {
     /// How [`LineNumberColumn`](crate::builtins::line_number::LineNumberColumn)

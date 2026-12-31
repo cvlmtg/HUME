@@ -8,6 +8,7 @@ use hume_grid::{Position, Rect};
 use super::BOTTOM_BANDS;
 use super::split_tree::{FocusedLayout, Seam, Side};
 use crate::pane::ViewGeometry;
+use crate::providers::GutterInputs;
 use crate::scope_headers::ScopeHeaderInputs;
 use hume_core::PaneId;
 
@@ -139,14 +140,14 @@ impl ScreenLayout {
     }
 }
 
-/// What the last render drew: the tab bar's rect, each pane's rect and each
-/// seam divider. Hit tests read only this, so a click lands in the pane that
-/// was on screen under it even when a band or a pane has changed since.
-/// Before the first render every hit misses.
+/// What the last render drew: the tab bar's rect, each pane's rect and gutter
+/// and each seam divider. Hit tests read only this, so a click lands in the
+/// pane that was on screen under it even when a band, a pane or a gutter has
+/// changed since. Before the first render every hit misses.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DrawnLayout {
     tabbar: Rect,
-    panes: Vec<(PaneId, Rect)>,
+    panes: Vec<(PaneId, Rect, GutterInputs)>,
     seams: Vec<Seam>,
 }
 
@@ -174,9 +175,9 @@ impl DrawnLayout {
             .find(|seam| seam.rect.contains(pos))
     }
 
-    /// Record pane `id`, drawn into `rect`.
-    pub(crate) fn record_pane(&mut self, id: PaneId, rect: Rect) {
-        self.panes.push((id, rect));
+    /// Record pane `id`, drawn into `rect` with the gutter `gutter` sizes.
+    pub(crate) fn record_pane(&mut self, id: PaneId, rect: Rect, gutter: GutterInputs) {
+        self.panes.push((id, rect, gutter));
     }
 
     /// The tab bar's rect as drawn.
@@ -186,24 +187,26 @@ impl DrawnLayout {
 
     /// The pane drawn at `pos`, whether or not it still exists.
     pub(crate) fn pane_at(&self, pos: Position) -> Option<PaneHit> {
-        let &(pane, rect) = self.panes.iter().find(|(_, rect)| rect.contains(pos))?;
+        let &(pane, rect, gutter) = self.panes.iter().find(|(_, rect, _)| rect.contains(pos))?;
         Some(PaneHit {
             pane,
             x: pos.x - rect.x,
             y: pos.y - rect.y,
             size: PaneSize::of(rect),
+            gutter,
         })
     }
 }
 
-/// A position on a drawn pane, in that pane's own cells, with the size the
-/// pane was drawn at. Built only by [`super::EngineView::pane_hit`].
+/// A position on a drawn pane, in that pane's own cells, with the size and
+/// the gutter the pane was drawn with. Built only by [`super::EngineView::pane_hit`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct PaneHit {
     pane: PaneId,
     x: u16,
     y: u16,
     size: PaneSize,
+    gutter: GutterInputs,
 }
 
 impl PaneHit {
@@ -223,6 +226,10 @@ impl PaneHit {
 
     pub fn size(self) -> PaneSize {
         self.size
+    }
+
+    pub fn gutter(self) -> GutterInputs {
+        self.gutter
     }
 }
 

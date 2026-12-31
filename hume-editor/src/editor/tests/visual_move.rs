@@ -1472,8 +1472,12 @@ fn j_right_after_a_vsplit_wraps_at_the_new_pane_width() {
     pin_wrap(&mut ed, hume_engine::pane::WrapMode::Soft { width: 0 });
     let pid = ed.view.focused_pane();
     let size = ed.pane_size(pid);
-    let content_width =
-        usize::from(size.width() - ed.state.pane_geometry(&ed.view, pid, size).gutter_width);
+    let content_width = usize::from(
+        size.width()
+            - ed.state
+                .pane_geometry(&ed.view, pid, size, ed.state.gutter_inputs(&ed.view, pid))
+                .gutter_width,
+    );
     ed.handle_key(key('j'));
 
     // `j` lands on the same column of the second display line.

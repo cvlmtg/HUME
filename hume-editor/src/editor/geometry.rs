@@ -187,20 +187,21 @@ impl EditorState {
             .slots_for(self.config.decorations.sign_source_count(bid))
     }
 
-    /// Pane `pid`'s gutter and content widths at `size`, by the same
-    /// computation the render pass draws it with.
+    /// Pane `pid`'s gutter and content widths at `size` with the gutter
+    /// `gutter` sizes, by the same computation the render pass draws it with.
     pub(in crate::editor) fn pane_geometry(
         &self,
         view: &EngineView,
         pid: PaneId,
         size: PaneSize,
+        gutter: GutterInputs,
     ) -> PaneGeometry {
         let pane = &view.panes[pid];
         hume_engine::layout::compute_viewport(
             self.buffers.get(pane.buffer_id()).text().rope(),
             size,
             pane.providers.gutter_columns(),
-            self.gutter_inputs(view, pid),
+            gutter,
         )
     }
 
@@ -259,17 +260,18 @@ impl EditorState {
         size: PaneSize,
     ) -> LayoutKey {
         self.sync_layout_mirrors(view, pid);
-        self.drawn_layout_key(view, pid, size)
+        self.drawn_layout_key(view, pid, size, self.gutter_inputs(view, pid))
     }
 
-    /// [`Self::layout_key`] by the mirrors as the last sync left them, for a
-    /// click, which aims at the frame on screen: a decoration set since is not
-    /// drawn yet.
+    /// [`Self::layout_key`] by the mirrors as the last sync left them and the
+    /// gutter `gutter` sizes, for a click, which aims at the frame on screen
+    /// and passes the gutter it drew: a decoration set since is not drawn yet.
     pub(in crate::editor) fn drawn_layout_key(
         &self,
         view: &hume_engine::pipeline::EngineView,
         pid: hume_core::PaneId,
         size: hume_engine::pipeline::PaneSize,
+        gutter: GutterInputs,
     ) -> LayoutKey {
         let bid = view.panes[pid].buffer_id();
         let doc = self.buffers.get(bid);
@@ -289,7 +291,7 @@ impl EditorState {
             inputs: DisplayLineInputs {
                 format: self.format_key(view, pid),
                 hidden: self.hidden_lines(view, pid).clone(),
-                content_width: self.pane_geometry(view, pid, size).content_width,
+                content_width: self.pane_geometry(view, pid, size, gutter).content_width,
                 revealed,
             },
             size,

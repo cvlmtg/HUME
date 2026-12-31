@@ -31,6 +31,7 @@ use hume_rope::position_encoding::PositionEncoding;
 use termina::event::{Event, Modifiers, MouseEvent, MouseEventKind};
 
 use super::event::EditorEvent;
+use super::geometry::LayoutKey;
 use super::lsp::diagnostics::StoredDiag;
 use super::{Driver, Editor};
 use crate::cli::{ConfigSource, FileArg};
@@ -406,13 +407,14 @@ impl ConcealBench {
 
     /// The focused pane's layout key, which reads every selection.
     pub fn layout_key(&mut self) {
-        let pid = self.editor.view.focused_pane();
-        let size = self.editor.state.pane_size(&self.editor.view, pid);
-        std::hint::black_box(
-            self.editor
-                .state
-                .drawn_layout_key(&self.editor.view, pid, size),
-        );
+        std::hint::black_box(self.focused_key());
+    }
+
+    fn focused_key(&self) -> LayoutKey {
+        let Editor { state, view, .. } = &self.editor;
+        let pid = view.focused_pane();
+        let gutter = state.gutter_inputs(view, pid);
+        state.drawn_layout_key(view, pid, state.pane_size(view, pid), gutter)
     }
 
     /// One `j` or `k` (alternating), settled: the cursor moves over the raw
@@ -428,12 +430,7 @@ impl ConcealBench {
     pub fn format_every_line(&mut self) {
         self.editor.view.begin_frame();
         let pid = self.editor.view.focused_pane();
-        let size = self.editor.state.pane_size(&self.editor.view, pid);
-        let inputs = self
-            .editor
-            .state
-            .drawn_layout_key(&self.editor.view, pid, size)
-            .inputs();
+        let inputs = self.focused_key().inputs();
         let bid = self.editor.focused_buffer_id();
         let text = self.editor.state.buffers.get(bid).text();
         let mut map = self.editor.view.panes[pid].display_lines(text.rope(), inputs);
