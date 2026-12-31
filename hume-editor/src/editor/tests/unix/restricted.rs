@@ -91,6 +91,39 @@ fn a_program_starts_in_a_plugin_folder_linked_into_the_data_directory() {
     assert!(!s.marked("by-own-path"));
 }
 
+/// `load` takes a plugin linked into the data directory as HUME's own code
+/// too, in a run that may load nobody else's.
+#[test]
+fn a_restricted_script_loads_code_only_through_the_link_in_the_data_directory() {
+    let mut s = scene();
+    let plugin = made_folder(s.tmp.path(), "plugin");
+    std::fs::write(
+        plugin.join("code.scm"),
+        "(log! 'warning \"linked code ran\")\n",
+    )
+    .unwrap();
+    let link = s.path("own/data/linked");
+    std::os::unix::fs::symlink(&plugin, &link).unwrap();
+    let commands = [("load-link", &link), ("load-target", &plugin)].map(|(name, folder)| {
+        format!(
+            "(define-command! \"scene/{name}\" \"Load it.\" (lambda (pane) (load {})))\n",
+            script_path(&folder.join("code.scm")),
+        )
+    });
+    run(&mut s.ed, &s.tmp.path().join("config"), &commands.concat());
+    s.view("untrusted/b.txt");
+    let runs = |s: &Scene| {
+        let log = log_at(&s.ed, Severity::Warning);
+        log.iter().filter(|w| w.contains("linked code ran")).count()
+    };
+
+    s.call("load-target");
+    assert_eq!(runs(&s), 0);
+    assert!(s.refusals().iter().any(|r| r.contains("load: refused")));
+    s.call("load-link");
+    assert_eq!(runs(&s), 1);
+}
+
 impl Scene {
     /// Makes `untrusted/` the working directory.
     fn work_in_the_untrusted_folder(&mut self) {
