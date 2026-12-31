@@ -289,6 +289,10 @@ const HOMES: &[(&str, &[(&str, &str)])] = &[
                 "the output file a headless run names on the command line",
             ),
             ("editor/bench.rs", "the bench harness's own files"),
+            (
+                "editor/bench/language_scripts.rs",
+                "the runtime tree a bench lays out for itself",
+            ),
         ],
     ),
 ];

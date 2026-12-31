@@ -2,7 +2,7 @@
 //! sequences that run it, as `key-commands` lists them.
 
 use super::*;
-use crate::editor::bench::CommandPaletteBench;
+use crate::editor::bench::command_palette::CommandPaletteBench;
 use crate::editor::key_hints::HintTarget;
 use crate::editor::keymap::RESOLVED;
 use hume_core::{BindMode, ConfigOrigin};

@@ -5,29 +5,28 @@
 //!
 //! [`MockHost`] depends on `hume_engine` + `hume_scripting` and stays here,
 //! with [`script_host`], the scripting host a test with no editor runs it on.
-//! The headless editors the benches drive: [`SelectionHistoryBench`] for
-//! `benches/selection_history.rs`, [`ConcealBench`] for `benches/conceal.rs`,
-//! [`PluginRenderBench`] for `benches/markdown_preview.rs` and
-//! `benches/colorizer.rs`, [`OnPasteBench`] for `benches/on_paste.rs`,
-//! [`MarkdownBench`] for `benches/markdown_lists.rs` and
-//! `benches/markdown_tables.rs`, [`BufferWordsBench`] for
-//! `benches/buffer_words.rs`, [`UndotreeBench`] for `benches/undotree.rs`,
-//! [`DiagnosticsBench`] for `benches/lsp_diagnostics.rs`,
-//! [`ShellWordBench`] for `benches/shells.rs`, [`LongLineBench`] for
-//! `benches/long_line.rs`, [`CommandPaletteBench`] for
-//! `benches/command_palette.rs`, [`LanguageScriptsBench`] for
-//! `benches/language_scripts.rs`, and [`WordLabelBench`] for
-//! `benches/word_labels.rs`.
+//! The headless editors the benches drive are those of
+//! `crate::editor::bench`, re-exported for the bench targets.
 
 mod mock_host;
-pub use crate::editor::bench::{
-    BufferWordsBench, ColorizerSample, CommandPaletteBench, ConcealBench, DiagnosticsBench,
-    DiagnosticsMix, Keys, LONG_LINE_MARKS, LanguageScriptsBench, ListSample, LongLineBench,
-    LongLineSample, MarkdownBench, OnPasteBench, OpenedFiles, PasteHandlers, PluginRenderBench,
-    PreviewSample, SHELL_DIALECTS, ScriptsPresent, SelectionHistoryBench, ShellWordBench,
-    StoreSize, UndotreeBench, WordLabelBench, WordLabelSample, colorizer_bench,
-    markdown_preview_bench,
+pub use crate::editor::bench::Keys;
+pub use crate::editor::bench::buffer_words::BufferWordsBench;
+pub use crate::editor::bench::colorizer::{ColorizerSample, colorizer_bench};
+pub use crate::editor::bench::command_palette::CommandPaletteBench;
+pub use crate::editor::bench::conceal::{ConcealBench, StoreSize};
+pub use crate::editor::bench::diagnostics::{DiagnosticsBench, DiagnosticsMix};
+pub use crate::editor::bench::language_scripts::{
+    LanguageScriptsBench, OpenedFiles, ScriptsPresent,
 };
+pub use crate::editor::bench::long_line::{LONG_LINE_MARKS, LongLineBench, LongLineSample};
+pub use crate::editor::bench::markdown::{ListSample, MarkdownBench};
+pub use crate::editor::bench::markdown_preview::{PreviewSample, markdown_preview_bench};
+pub use crate::editor::bench::on_paste::{OnPasteBench, PasteHandlers};
+pub use crate::editor::bench::plugin_render::PluginRenderBench;
+pub use crate::editor::bench::selection_history::SelectionHistoryBench;
+pub use crate::editor::bench::shells::{SHELL_DIALECTS, ShellWordBench};
+pub use crate::editor::bench::undotree::UndotreeBench;
+pub use crate::editor::bench::word_labels::{WordLabelBench, WordLabelSample};
 pub use crate::editor::script_host;
 pub use mock_host::MockHost;
 
