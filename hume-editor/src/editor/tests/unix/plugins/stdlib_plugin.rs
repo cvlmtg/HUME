@@ -1302,11 +1302,9 @@ fn core_stdlib_open_externally_takes_a_file_relative_to_the_working_directory() 
     ed.scripting = Some(host);
 
     type_cmd(&mut ed, ":probe-open");
-    drain_until(&mut ed, |_| opened.exists());
+    let written = || std::fs::read_to_string(&opened).unwrap_or_default();
+    drain_until(&mut ed, |_| !written().is_empty());
 
     assert_eq!(error_log(&ed), Vec::<String>::new());
-    assert_eq!(
-        std::fs::read_to_string(&opened).unwrap(),
-        cwd.join("note.txt").display().to_string()
-    );
+    assert_eq!(written(), cwd.join("note.txt").display().to_string());
 }
