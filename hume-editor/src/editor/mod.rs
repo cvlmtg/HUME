@@ -600,12 +600,6 @@ pub(crate) struct Editor {
     /// the active set are dropped each frame, so a background tab's pane
     /// counts as changed when it returns.
     last_shown_lines: rustc_hash::FxHashMap<PaneId, (BufferId, geometry::ShownLines)>,
-    /// `(buffer_id, decorations.generation(buffer_id))` as of each pane's
-    /// last whole-buffer mirror (its virtual lines and conceals).
-    /// `sync_buffer_mirrors` skips the rebuild when neither changed; the
-    /// buffer id makes a buffer switch rebuild even when the stamps happen
-    /// to match.
-    buffer_mirrors_synced: rustc_hash::FxHashMap<PaneId, (BufferId, u64)>,
     /// Whether [`Editor::run`]'s event loop owns the terminal, and the
     /// handle to drive it when it does. `Off` in tests and headless
     /// `run_keys`, where dispatch skips the inline-output terminal bracket.

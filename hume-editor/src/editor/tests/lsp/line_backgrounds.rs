@@ -219,7 +219,7 @@ fn line_background_shows_through_when_cursorline_has_no_bg() {
 /// scroll step, and must read that step's viewport, not the snapshot step 3
 /// takes before scrolling (which the sign/inlay-hint/virtual-line/EOL-text
 /// bridges do read; see `decoration_providers.rs`'s
-/// `laid_out_panes` doc). A ten-line buffer with the cursor on the last
+/// `laid_out_pane` doc). A ten-line buffer with the cursor on the last
 /// line, `scroll-margin` 0, and a viewport four content rows tall forces a real
 /// scroll during this frame: cursor line 9 minus the scroll target's 3 rows
 /// of look-ahead (`Viewport::reveal`) lands `top().line` at 6.

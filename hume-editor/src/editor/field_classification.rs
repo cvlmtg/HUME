@@ -157,10 +157,6 @@ fn editor_fields_are_classified() {
             // that themselves survive the reset
             diagnostic_pull_debounce: _,
             last_shown_lines: _, // preserved
-            // preserved: staleness after a reload is forced by
-            // DecorationStores::reset bumping the generation
-            // counter, not by resetting this map directly
-            buffer_mirrors_synced: _,
             // preserved: Editor::run sets it On on entry and Off on
             // exit, and a :reload-config can only run from inside
             // that loop

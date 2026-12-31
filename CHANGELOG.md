@@ -30,6 +30,7 @@
 - The prompt to reload a file changed on disk no longer opens over the `|` line.
 - In Extend mode, `'extend` bindings apply to `Ctrl` keys too: a key bound with `ctrl-` in `'extend` runs, and a one-shot `Ctrl-w` runs what `w` is bound to there.
 - A save made while you are in Insert mode leaves the buffer unmodified, and `u` stops at the text that was saved.
+- The view follows the cursor when a plugin redraws the lines above it, as the Markdown preview does with a wrapped table after a jump.
 
 ## [0.25.0] - 2026-12-26
 

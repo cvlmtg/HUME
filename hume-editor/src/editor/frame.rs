@@ -25,7 +25,7 @@ use hume_ops::register::CLIPBOARD_REGISTER;
 use super::buffer::{Buffer, BufferFile};
 use super::input_stack::ResolvedPopupLayout;
 use super::minibuf::MinibufView;
-use super::settle::{reveal_due_cursor, view_settled};
+use super::settle::{settle_pane_at, sync_and_reveal};
 use super::{Editor, EditorState};
 
 /// Project a pane's selections into its engine mirror, in the model's start
@@ -408,21 +408,19 @@ impl Editor {
         buf
     }
 
-    /// Drop `viewport_debounce`/`last_shown_lines`/`buffer_mirrors_synced`
-    /// entries whose pane no longer exists in `self.view.panes`. A pending
+    /// Drop `viewport_debounce`/`last_shown_lines` entries whose pane no
+    /// longer exists in `self.view.panes`. A pending
     /// debounce timer is cancelled outright (its `TimerPayload` no-ops via
     /// `queue_viewport_change`'s own liveness check anyway, but there is no
     /// reason to let it sit in the wheel until it fires).
     ///
     /// A pane's line store needs no entry here: it lives on the pane and
-    /// dies with it, as do `PaneBufferState::reveal_pending` and
-    /// `PaneBufferState::last_layout_key`, which go with the closed pane's
-    /// `SecondaryMap` entries.
+    /// dies with it, as do `PaneBufferState::reveal_pending`,
+    /// `PaneBufferState::last_layout_key` and `PaneEntry::mirrored`, which
+    /// go with the closed pane's `SecondaryMap` entries.
     fn prune_closed_pane_caches(&mut self) {
         let panes = &self.view.panes;
         self.last_shown_lines
-            .retain(|pid, _| panes.contains_key(*pid));
-        self.buffer_mirrors_synced
             .retain(|pid, _| panes.contains_key(*pid));
         let timers = &mut self.timers;
         self.viewport_debounce.retain(|pid, id| {
@@ -523,10 +521,11 @@ impl Editor {
     /// rope.
     ///
     /// Order matters twice. Providers that change display-line counts
-    /// (signs, inlay hints, virtual lines, conceals, EOL text) sync before the scroll
-    /// pass, so the cursor is positioned against the layout render will
-    /// draw. Cursor-anchored overlays sync after it, because they need the
-    /// cursor's final screen cell.
+    /// (signs, inlay hints, virtual lines, conceals, EOL text) sync before
+    /// each pane's reveal (`settle::sync_and_reveal`), so the cursor is
+    /// positioned against the layout render will draw. Cursor-anchored
+    /// overlays sync after it, because they need the cursor's final screen
+    /// cell.
     ///
     /// Returns the layout this frame's scroll pass and overlays were resolved
     /// against and the minibuffer view resolved with them, for `render_into`
@@ -564,7 +563,6 @@ impl Editor {
         let shown: Vec<PaneId> = sizes.iter().map(|&(pid, _)| pid).collect();
 
         self.sync_all_pane_mirrors(&shown);
-        self.sync_layout_providers(&sizes);
 
         // Scroll each shown pane so its primary cursor stays visible.
         //
@@ -577,14 +575,7 @@ impl Editor {
         let focused = self.view.focused_pane();
         for &(pid, size) in &sizes {
             let buf_id = self.view.panes[pid].buffer_id();
-            let layout_key = self.state.layout_key(&self.view, pid, size);
-            let settled = reveal_due_cursor(
-                &self.state.buffers,
-                &mut self.state.panes.entries,
-                &mut self.view.panes,
-                pid,
-                &layout_key,
-            );
+            let (layout_key, settled) = sync_and_reveal(&mut self.state, &mut self.view, pid, size);
             let rows = settled.as_ref().map(|settled| settled.rows);
             let cursor_screen = settled.and_then(|settled| settled.cursor_screen);
 
@@ -671,53 +662,17 @@ impl Editor {
         PreparedFrame { screen, minibuf }
     }
 
-    /// Sync everything that changes display-line counts or columns into the
-    /// `sizes` panes, before a reveal lays them out. Signs set the gutter
-    /// width and so the wrap column; the others are `DisplayLineMap`
-    /// providers. The snapshot is of each view before the reveal moves it,
-    /// so a line the reveal exposes gets its hints one pass late. Syncing
-    /// after the reveal would instead let reveal and render disagree on
-    /// layout.
-    fn sync_layout_providers(&mut self, sizes: &[(PaneId, PaneSize)]) {
-        let panes = self.laid_out_panes(sizes);
-        self.update_sign_providers(&panes);
-        self.update_inlay_hint_providers(&panes);
-        self.sync_buffer_mirrors(&panes);
-        self.update_eol_text_providers(&panes);
-    }
-
-    /// Run in every shown pane the reveal the next frame would run, after
-    /// the provider sync it would run first. Every key and paste calls it
+    /// Settle every shown pane (`settle::settle_pane_at`): the provider sync
+    /// and the reveal the next frame would run. Every key and paste calls it
     /// before dispatch, so input with no frame since the last cursor move (a
     /// macro replay, input queued behind input) acts on the view that move
     /// would have drawn: the view follows the input, not how many frames
-    /// fell between it. A pane is left alone when nothing it is laid out by
-    /// changed since its last reveal and no reveal is pending. A click does not
-    /// call it, since it aims at the frame on screen; the wheel settles in
-    /// `commands::scroll_view`.
+    /// fell between it. A click does not call it, since it aims at the frame
+    /// on screen; the wheel settles in `commands::scroll_view`.
     pub(in crate::editor) fn settle_views(&mut self) {
         let screen = self.state.screen_layout(&self.view);
-        let due: Vec<(PaneId, PaneSize)> = self
-            .shown_pane_sizes(&screen)
-            .into_iter()
-            .filter(|&(pid, size)| {
-                let key = self.state.layout_key(&self.view, pid, size);
-                !view_settled(&self.state.panes.entries, &self.view.panes, pid, &key)
-            })
-            .collect();
-        if due.is_empty() {
-            return;
-        }
-        self.sync_layout_providers(&due);
-        for (pid, size) in due {
-            let key = self.state.layout_key(&self.view, pid, size);
-            reveal_due_cursor(
-                &self.state.buffers,
-                &mut self.state.panes.entries,
-                &mut self.view.panes,
-                pid,
-                &key,
-            );
+        for (pid, size) in self.shown_pane_sizes(&screen) {
+            settle_pane_at(&mut self.state, &mut self.view, pid, size);
         }
     }
 

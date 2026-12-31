@@ -345,7 +345,7 @@ fn clear_entries_keeps_sign_source_registrations() {
 
 #[test]
 fn clear_entries_bumps_generation() {
-    // A pane's `buffer_mirrors_synced` cache keys on
+    // A pane's `PaneEntry::mirrored` stamp is
     // `(BufferId, generation(BufferId))` (`decoration_providers.rs`).
     // `clear_entries` mutates the `virtual_lines` store without going
     // through `set_virtual_lines`, so if it didn't also touch `a`'s stamp, a
@@ -1084,12 +1084,10 @@ fn within_line_accepts_a_span_ending_at_the_line_break_and_refuses_one_past_it()
 fn has_any_and_clear_entries_include_conceals() {
     let (mut store, a) = conceal_store(vec![hidden(0, 2)]);
     assert!(store.has_any(a));
-    assert!(store.has_conceals(a));
 
     store.clear_entries(a);
 
     assert!(!store.has_any(a));
-    assert!(!store.has_conceals(a));
     assert!(store.conceals_for("md", a).is_empty());
 }
 

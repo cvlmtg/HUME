@@ -101,15 +101,13 @@ pub(in crate::editor) fn popup_placement(
             // Every read of `ed` the map needs resolves before the pane
             // is borrowed mutably; the viewport comes back out of
             // `settled_pane_rows`'s own split rather than being held across it.
-            let key = ed.state.layout_key(&ed.view, focused, size);
             let Editor { state, view, .. } = ed;
-            let (mut dlm, vp, rows) = crate::editor::settle::settled_pane_rows(
-                &state.buffers,
-                &mut state.panes.entries,
-                &mut view.panes,
-                focused,
-                &key,
-            );
+            let crate::editor::settle::SettledView {
+                mut dlm,
+                viewport: vp,
+                rows,
+                ..
+            } = crate::editor::settle::settled_pane_rows(state, view, focused, size);
             let rows = rows.ok_or(NoBox)?;
             super::super::cursor::content_pos(&rows, vp, &mut dlm, anchor).ok_or(NoBox)?
         }

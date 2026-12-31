@@ -208,13 +208,21 @@ impl EditorState {
     }
 
     /// The composition every `FormatKey` in this crate is built from: every
-    /// input `pane`'s line formats depend on besides its content width, which
-    /// reaches formatting only through the wrap mode's resolved width (see
-    /// `hume_engine::display_lines::line_store::ResolvedFormatKey`'s doc).
+    /// input pane `pid`'s line formats depend on besides its content width,
+    /// which reaches formatting only through the wrap mode's resolved width
+    /// (see `hume_engine::display_lines::line_store::ResolvedFormatKey`'s
+    /// doc).
+    ///
+    /// The decorations are named by the generation the pane's providers were
+    /// last synced at (`PaneEntry::mirrored`), which is what a layout reads,
+    /// and not by the store's own: a decoration set since that sync is in no
+    /// layout of the pane until the next one.
     pub(in crate::editor) fn format_key(
         &self,
-        pane: &hume_engine::pane::Pane,
+        view: &EngineView,
+        pid: PaneId,
     ) -> hume_engine::display_lines::line_store::FormatKey {
+        let pane = &view.panes[pid];
         let doc = self.buffers.get(pane.buffer_id());
         hume_engine::display_lines::line_store::FormatKey {
             buffer_tag: [
@@ -224,7 +232,9 @@ impl EditorState {
                 // buffer that held it before) into exactly that.
                 slotmap::Key::data(&pane.buffer_id()).as_ffi(),
                 doc.text().generation(),
-                self.config.decorations.generation(pane.buffer_id()),
+                self.panes.entries[pid]
+                    .mirrored
+                    .map_or(0, |(_, generation)| generation),
             ],
             wrap_mode: commands::effective_wrap_mode(doc, &self.settings, pane),
             tab_width: doc.overrides.indent_width(&self.settings),
@@ -252,9 +262,9 @@ impl EditorState {
             enabled: doc.overrides.context_headers(&self.settings),
             outer_level: doc.overrides.context_outer_level(&self.settings),
         };
-        // A buffer without conceals lays out as its raw text, so a moving
-        // selection leaves the key alone.
-        let revealed = if self.config.decorations.has_conceals(bid) {
+        // A pane holding no conceal lays out its buffer's raw text, so a
+        // moving selection leaves the key alone.
+        let revealed = if self.panes.entries[pid].render.has_conceals() {
             let sels = self.panes.entries.shown(&view.panes, pid).view(doc.text());
             RevealedLines::Lines(LineSet::from_ranges(sels.iter().map(|sel| sel.lines())))
         } else {
@@ -262,7 +272,7 @@ impl EditorState {
         };
         LayoutKey {
             inputs: DisplayLineInputs {
-                format: self.format_key(&view.panes[pid]),
+                format: self.format_key(view, pid),
                 hidden: self.hidden_lines(view, pid).clone(),
                 content_width: self.pane_geometry(view, pid, size).content_width,
                 revealed,
@@ -342,14 +352,8 @@ pub(in crate::editor) fn label_runs(
     pid: PaneId,
 ) -> Vec<(ContentLine, ClusterRange)> {
     let size = state.pane_size(view, pid);
-    let key = state.layout_key(view, pid, size);
-    let (_, _, rows) = super::settle::settled_pane_rows(
-        &state.buffers,
-        &mut state.panes.entries,
-        &mut view.panes,
-        pid,
-        &key,
-    );
+    let super::settle::SettledView { rows, key, .. } =
+        super::settle::settled_pane_rows(state, view, pid, size);
     let Some(rows) = rows else {
         return Vec::new();
     };
@@ -367,19 +371,16 @@ pub(in crate::editor) fn shown_lines(
     pid: PaneId,
 ) -> ShownLines {
     let size = state.pane_size(view, pid);
-    let key = state.layout_key(view, pid, size);
-    let doc = state.buffers.get(view.panes[pid].buffer_id());
-    let (mut dlm, viewport, rows) = super::settle::settled_pane_rows(
-        &state.buffers,
-        &mut state.panes.entries,
-        &mut view.panes,
-        pid,
-        &key,
-    );
-    ShownLines::read(
-        &mut dlm,
+    let content_lines = state
+        .buffers
+        .get(view.panes[pid].buffer_id())
+        .text()
+        .content_line_count();
+    let super::settle::SettledView {
+        mut dlm,
         viewport,
-        doc.text().content_line_count(),
-        rows.as_ref(),
-    )
+        rows,
+        ..
+    } = super::settle::settled_pane_rows(state, view, pid, size);
+    ShownLines::read(&mut dlm, viewport, content_lines, rows.as_ref())
 }

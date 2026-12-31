@@ -7,9 +7,10 @@ use hume_ops::MotionMode;
 use super::super::EditorState;
 use super::super::buffer::store::BufferStore;
 use super::super::doc_ops;
-use super::super::geometry::LayoutKey;
 use super::super::pane_state::PaneEntries;
-use super::super::settle::{reveal_due_cursor, settled_pane_view, settled_view_layouts};
+use super::super::settle::{
+    SettledKey, settle_pane_at, settled_pane_view, settled_view_layouts, sync_and_reveal,
+};
 use super::{CommandPane, sticky_landing};
 use crate::editor::error::CommandError;
 use hume_editing::selection::Selection;
@@ -18,9 +19,9 @@ use hume_rope::column::DisplayLineCol;
 
 // ── Moving the view ───────────────────────────────────────────────────────────
 
-/// Move pane `pid`'s view between frames, laid out at `size`: `run`
-/// settles the pane, so the move starts from the view the last cursor move
-/// would have drawn, whether or not a frame drew it, and moves it. The
+/// Move pane `pid`'s view between frames, laid out at `size`: the pane is
+/// settled first, so the move starts from the view the last cursor move
+/// would have drawn, whether or not a frame drew it, and `run` moves it. The
 /// reveal the move leaves due runs after it, so `PaneBufferState::parked`
 /// describes the view the move ends on. A pane with no rows has no view to
 /// move, and `run` does not run.
@@ -29,9 +30,9 @@ fn settled_move(
     view: &mut EngineView,
     pid: PaneId,
     size: PaneSize,
-    run: impl FnOnce(&BufferStore, &mut PaneEntries, &mut PanePool, &LayoutKey, ViewGeometry<'_>),
+    run: impl FnOnce(&BufferStore, &mut PaneEntries, &mut PanePool, &SettledKey, ViewGeometry<'_>),
 ) {
-    let key = state.layout_key(view, pid, size);
+    let (key, _) = settle_pane_at(state, view, pid, size);
     let buffer = state.buffers.get(view.panes[pid].buffer_id());
     let Some(geo) = key.geometry(buffer.syntax_source()) else {
         return;
@@ -43,17 +44,10 @@ fn settled_move(
         &key,
         geo,
     );
-    // Built after the move: in a buffer with conceals the moved selections
-    // reveal other lines, and recording the pre-move key would read as a
-    // layout change and reveal again before the next input.
-    let moved = state.layout_key(view, pid, size);
-    reveal_due_cursor(
-        &state.buffers,
-        &mut state.panes.entries,
-        &mut view.panes,
-        pid,
-        &moved,
-    );
+    // Its key is built after the move: in a buffer with conceals the moved
+    // selections reveal other lines, and recording the pre-move key would
+    // read as a layout change and reveal again before the next input.
+    sync_and_reveal(state, view, pid, size);
 }
 
 /// What a view move gets: the pane's settled drawn layout and viewport, and
@@ -72,20 +66,14 @@ fn move_view(
     size: PaneSize,
     f: impl FnOnce(ViewMove<'_>),
 ) {
-    settled_move(
-        state,
-        view,
-        pid,
-        size,
-        |buffers, entries, panes, key, geo| {
-            let (drawn, viewport) = settled_pane_view(buffers, entries, panes, pid, key);
-            f(ViewMove {
-                drawn,
-                viewport,
-                geo,
-            });
-        },
-    );
+    settled_move(state, view, pid, size, |buffers, _, panes, key, geo| {
+        let (drawn, viewport) = settled_pane_view(buffers, panes, pid, key);
+        f(ViewMove {
+            drawn,
+            viewport,
+            geo,
+        });
+    });
 }
 
 /// What a view move that carries the cursors gets beyond a [`ViewMove`]:
@@ -116,7 +104,7 @@ fn carry_view(
                 drawn,
                 raw,
                 viewport,
-            } = settled_view_layouts(buffers, entries, panes, pid, key);
+            } = settled_view_layouts(buffers, panes, pid, key);
             f(CarryMove {
                 view: ViewMove {
                     drawn,

@@ -289,15 +289,10 @@ fn goto_location_centers_by_display_line_not_buffer_line_under_wrap() {
 
     let cursor_char = ed.current_view().primary().head();
     let size = ed.pane_size(pid);
-    let layout_key = ed.state.layout_key(&ed.view, pid, size);
     let Editor { state, view, .. } = &mut ed;
-    let (mut dlm, viewport) = crate::editor::settle::settled_pane_view(
-        &state.buffers,
-        &mut state.panes.entries,
-        &mut view.panes,
-        pid,
-        &layout_key,
-    );
+    let crate::editor::settle::SettledView {
+        mut dlm, viewport, ..
+    } = crate::editor::settle::settled_pane_rows(state, view, pid, size);
     let top = viewport.top();
     let cursor_pos = dlm.locate_display_line(cursor_char);
     assert_eq!(

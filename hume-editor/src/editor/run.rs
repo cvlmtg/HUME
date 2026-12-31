@@ -202,7 +202,6 @@ impl Editor {
             viewport_debounce: rustc_hash::FxHashMap::default(),
             diagnostic_pull_debounce: rustc_hash::FxHashMap::default(),
             last_shown_lines: rustc_hash::FxHashMap::default(),
-            buffer_mirrors_synced: rustc_hash::FxHashMap::default(),
             tui: Tui::Off,
             applied_mouse_mode: None,
             applied_cwd: None,

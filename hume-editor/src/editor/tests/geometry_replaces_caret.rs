@@ -80,8 +80,8 @@ fn a_wrap_mode_change_replaces_the_caret_even_when_the_cursor_has_not_moved() {
 
 /// A virtual-line block appearing above the cursor between two frames, with
 /// no input in between, must still replace the caret: `EditorState::layout_key`'s
-/// `buffer_tag` carries `decorations.generation(bid)`, which
-/// `update_virtual_line_providers` bumps by adding the block, so `frame.rs`'s
+/// `buffer_tag` carries the decoration generation the pane last synced at,
+/// which moves when the frame mirrors the added block, so `frame.rs`'s
 /// scroll step re-scrolls the viewport to follow the cursor's now-lower
 /// display row rather than trusting `content_pos`'s plain re-lookup against
 /// the unchanged top, which, five rows below the settled scroll-margin target
@@ -207,8 +207,9 @@ fn wrap_earlier_line_fixture() -> (Editor, BufferId, hume_rope::offset::CharOffs
 /// An inlay hint appearing between two frames, with no input in between,
 /// must still replace the caret: a hint that wraps an earlier line (between
 /// the settled top and the cursor) shifts the cursor's own row down by one:
-/// `EditorState::layout_key`'s `buffer_tag` carries `decorations.generation(bid)`,
-/// the same field virtual-line blocks change, so `frame.rs`'s scroll step
+/// `EditorState::layout_key`'s `buffer_tag` carries the decoration generation
+/// the pane last synced at, the same field virtual-line blocks change, so
+/// `frame.rs`'s scroll step
 /// re-scrolls to follow rather than trusting `content_pos`'s plain
 /// re-lookup against the unchanged top.
 #[test]
@@ -241,7 +242,7 @@ fn an_inlay_hint_that_wraps_an_earlier_line_replaces_the_caret_even_when_the_cur
 /// EOL text appearing between two frames, with no input in between, must
 /// still replace the caret: text appended past an earlier line's own content
 /// (between the settled top and the cursor) can wrap it the same way an
-/// inlay hint can: the same `decorations.generation(bid)` field of
+/// inlay hint can: the same synced-generation field of
 /// `EditorState::layout_key` inlay hints and virtual-line blocks change.
 #[test]
 fn eol_text_that_wraps_an_earlier_line_replaces_the_caret_even_when_the_cursor_has_not_moved() {

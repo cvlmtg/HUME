@@ -779,15 +779,13 @@ fn completion_popup_anchor_matches_an_independent_content_pos_walk_when_wrapped(
     let pane_rect = ed.screen_layout().focused_rect(ed.view.focused_layout());
     let size = ed.pane_size(pid);
     let gutter_w = ed.state.pane_geometry(&ed.view, pid, size).gutter_width;
-    let layout_key = ed.state.layout_key(&ed.view, pid, size);
     let Editor { state, view, .. } = &mut ed;
-    let (mut dlm, vp, rows) = crate::editor::settle::settled_pane_rows(
-        &state.buffers,
-        &mut state.panes.entries,
-        &mut view.panes,
-        pid,
-        &layout_key,
-    );
+    let crate::editor::settle::SettledView {
+        mut dlm,
+        viewport: vp,
+        rows,
+        ..
+    } = crate::editor::settle::settled_pane_rows(state, view, pid, size);
     let rows = rows.expect("the pane has rows");
     let (content_x, row) = cursor::content_pos(&rows, vp, &mut dlm, anchor).expect("visible");
     let expected_x = content_x + gutter_w + pane_rect.x;

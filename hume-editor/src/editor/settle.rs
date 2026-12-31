@@ -1,10 +1,14 @@
 //! Scrolling each pane onto its cursor when a reveal is due, and the
 //! settled view a read between frames sees.
+//!
+//! [`sync_and_reveal`] is the one way a reveal runs. It syncs the pane's
+//! layout providers first, so a reveal lays the pane out by the decorations
+//! the next frame draws and the [`LayoutKey`] it records names that layout.
 
 use hume_core::PaneId;
 use hume_engine::display_lines::{DisplayLineMap, Revealed};
 use hume_engine::pane::{Pane, ViewLayouts, Viewport};
-use hume_engine::pipeline::{EngineView, PanePool};
+use hume_engine::pipeline::{EngineView, PanePool, PaneSize};
 use hume_engine::scope_headers::PaneRows;
 
 use super::EditorState;
@@ -13,23 +17,154 @@ use super::buffer::store::BufferStore;
 use super::geometry::LayoutKey;
 use super::pane_state::PaneEntries;
 
+/// The [`LayoutKey`] a pane's view was settled under: what
+/// [`settled_pane_view`] and [`settled_view_layouts`] lay it out by.
+pub(in crate::editor) struct SettledKey(LayoutKey);
+
+impl std::ops::Deref for SettledKey {
+    type Target = LayoutKey;
+    fn deref(&self) -> &LayoutKey {
+        &self.0
+    }
+}
+
+/// Sync pane `pid`'s layout providers, then scroll it onto its primary
+/// cursor when a reveal is due, laid out at `size`. Returns the key it is
+/// laid out by and the view the reveal leaves, `None` for a pane with no
+/// rows.
+///
+/// Every frame runs it per shown pane, and a view move after moving the
+/// view, so `parked` describes the view the move left. Every other caller
+/// comes through [`settle_pane_at`], which skips a pane already settled.
+pub(in crate::editor) fn sync_and_reveal(
+    state: &mut EditorState,
+    view: &mut EngineView,
+    pid: PaneId,
+    size: PaneSize,
+) -> (SettledKey, Option<SettledPane>) {
+    state.sync_layout_providers(view, pid, size);
+    // After the sync: a sign sync can change the gutter's width.
+    let key = state.layout_key(view, pid, size);
+    let settled = reveal_due_cursor(
+        &state.buffers,
+        &mut state.panes.entries,
+        &mut view.panes,
+        pid,
+        &key,
+    );
+    (SettledKey(key), settled)
+}
+
+/// Run on pane `pid`, laid out at `size`, the sync and reveal the next frame
+/// would run, unless its view is already settled: its virtual lines and
+/// conceals are mirrored from the store as it stands, no reveal is pending
+/// and its [`LayoutKey`] is the one its last reveal recorded. Returns the
+/// key the view is settled under, and the view when a reveal ran and the
+/// pane has rows.
+///
+/// A read between frames settles the pane through here first, so a read
+/// after a cursor move or a decoration write in the same dispatch, or from a
+/// timer, sees the view the next frame draws. `clippy.toml` bans the
+/// engine's own viewport readers outside the few sites that want the view as
+/// drawn.
+pub(in crate::editor) fn settle_pane_at(
+    state: &mut EditorState,
+    view: &mut EngineView,
+    pid: PaneId,
+    size: PaneSize,
+) -> (SettledKey, Option<SettledPane>) {
+    let key = state.layout_key(view, pid, size);
+    if state.buffer_mirrors_current(view, pid)
+        && view_settled(&state.panes.entries, &view.panes, pid, &key)
+    {
+        return (SettledKey(key), None);
+    }
+    sync_and_reveal(state, view, pid, size)
+}
+
+/// [`settle_pane_at`] for a reader that wants no layout back: settle pane
+/// `pid`, active or in a background tab, at the size
+/// [`EditorState::pane_size`] gives it, before a step that keeps its view
+/// (a split copying it, a buffer switch saving it, a session snapshot).
+pub(in crate::editor) fn settle_pane(state: &mut EditorState, view: &mut EngineView, pid: PaneId) {
+    let size = state.pane_size(view, pid);
+    settle_pane_at(state, view, pid, size);
+}
+
+/// A pane's settled view between frames, from [`settled_pane_rows`].
+pub(in crate::editor) struct SettledView<'a> {
+    pub(in crate::editor) dlm: DisplayLineMap<'a>,
+    pub(in crate::editor) viewport: &'a mut Viewport,
+    /// `None` for a pane with no rows.
+    pub(in crate::editor) rows: Option<PaneRows>,
+    pub(in crate::editor) key: SettledKey,
+}
+
+/// Pane `pid`'s display lines, viewport and rows between frames, laid out
+/// at `size`, after [`settle_pane_at`]: the rows the reveal laid out when
+/// one ran, else walked from the settled top.
+#[allow(clippy::disallowed_methods)] // settled first
+pub(in crate::editor) fn settled_pane_rows<'a>(
+    state: &'a mut EditorState,
+    view: &'a mut EngineView,
+    pid: PaneId,
+    size: PaneSize,
+) -> SettledView<'a> {
+    let (key, revealed) = settle_pane_at(state, view, pid, size);
+    let pane = &mut view.panes[pid];
+    let doc = state.buffers.get(pane.buffer_id());
+    let (mut dlm, viewport) = pane.display_lines_and_viewport(doc.text().rope(), key.inputs());
+    let rows = revealed.map(|settled| settled.rows).or_else(|| {
+        key.geometry(doc.syntax_source())
+            .map(|geo| geo.rows(&mut dlm, viewport))
+    });
+    SettledView {
+        dlm,
+        viewport,
+        rows,
+        key,
+    }
+}
+
+/// Pane `pid`'s display lines and viewport as `key`, which settled it, lays
+/// it out.
+#[allow(clippy::disallowed_methods)] // `key` is a settled view's
+pub(in crate::editor) fn settled_pane_view<'a>(
+    buffers: &'a BufferStore,
+    panes: &'a mut PanePool,
+    pid: PaneId,
+    key: &SettledKey,
+) -> (DisplayLineMap<'a>, &'a mut Viewport) {
+    let pane = &mut panes[pid];
+    let doc = buffers.get(pane.buffer_id());
+    pane.display_lines_and_viewport(doc.text().rope(), key.inputs())
+}
+
+/// [`settled_pane_view`] with the pane's raw layout beside the drawn one,
+/// for a view move that places cursors by the raw layout.
+#[allow(clippy::disallowed_methods)] // `key` is a settled view's
+pub(in crate::editor) fn settled_view_layouts<'a>(
+    buffers: &'a BufferStore,
+    panes: &'a mut PanePool,
+    pid: PaneId,
+    key: &SettledKey,
+) -> ViewLayouts<'a> {
+    let pane = &mut panes[pid];
+    let doc = buffers.get(pane.buffer_id());
+    pane.view_layouts(doc.text().rope(), key.inputs())
+}
+
 /// Scroll pane `pid` onto its primary cursor when a reveal is due, laid out
 /// as `layout_key`, and return the view it leaves, `None` for a pane with no
-/// rows.
+/// rows. Private to this module, so every reveal comes through
+/// [`sync_and_reveal`] and lays the pane out by synced providers.
 ///
 /// A reveal is due when the pane's own action raised
 /// `PaneBufferState::reveal_pending`, or when `layout_key` differs from the
 /// pane's `last_layout_key` and the pane isn't parked: a pane parked behind
 /// an unfollowable scroll must not snap back onto its cursor because
 /// something changed elsewhere in the buffer it shows.
-///
-/// Every frame runs it per pane, [`Editor::settle_views`] before each input,
-/// [`settled_pane_view`], [`settled_pane_rows`] and [`settle_pane`] before a
-/// read between frames, and a view move runs it after moving the view, so
-/// `parked` describes the view the move left.
-///
-/// [`Editor::settle_views`]: super::Editor::settle_views
-pub(in crate::editor) fn reveal_due_cursor(
+fn reveal_due_cursor(
     buffers: &BufferStore,
     entries: &mut PaneEntries,
     panes: &mut PanePool,
@@ -55,117 +190,12 @@ pub(in crate::editor) fn reveal_due_cursor(
     outcome.settled
 }
 
-/// Pane `pid`'s display lines and viewport between frames, laid out as
-/// `layout_key`, after [`settle`] runs the reveal the next frame would.
-/// `clippy.toml` bans the engine's own viewport readers outside the few
-/// sites that want the view as drawn, so every other reader comes through
-/// here or [`settle_pane`]: a read after a cursor move in the same dispatch
-/// (a command that jumps and then pages) or from a timer sees the view that
-/// move would have drawn. Unlike [`Editor::settle_views`] it syncs no
-/// providers, so it lays the pane out by those the last sync left.
-///
-/// [`Editor::settle_views`]: super::Editor::settle_views
-#[allow(clippy::disallowed_methods)] // settled first
-pub(in crate::editor) fn settled_pane_view<'a>(
-    buffers: &'a BufferStore,
-    entries: &mut PaneEntries,
-    panes: &'a mut PanePool,
-    pid: PaneId,
-    layout_key: &LayoutKey,
-) -> (DisplayLineMap<'a>, &'a mut Viewport) {
-    let (pane, doc, _) = settled(buffers, entries, panes, pid, layout_key);
-    pane.display_lines_and_viewport(doc.text().rope(), layout_key.inputs())
-}
-
-/// [`settled_pane_view`] with the rows of the settled view, `None` for a
-/// pane with no rows: those the reveal laid out when [`settle`] ran one,
-/// else walked from the settled top.
-#[allow(clippy::disallowed_methods)] // settled first
-pub(in crate::editor) fn settled_pane_rows<'a>(
-    buffers: &'a BufferStore,
-    entries: &mut PaneEntries,
-    panes: &'a mut PanePool,
-    pid: PaneId,
-    layout_key: &LayoutKey,
-) -> (DisplayLineMap<'a>, &'a mut Viewport, Option<PaneRows>) {
-    let (pane, doc, revealed) = settled(buffers, entries, panes, pid, layout_key);
-    let (mut dlm, viewport) =
-        pane.display_lines_and_viewport(doc.text().rope(), layout_key.inputs());
-    let rows = revealed.map(|settled| settled.rows).or_else(|| {
-        layout_key
-            .geometry(doc.syntax_source())
-            .map(|geo| geo.rows(&mut dlm, viewport))
-    });
-    (dlm, viewport, rows)
-}
-
-/// [`settled_pane_view`] with the pane's raw layout beside the drawn one,
-/// for a view move that places cursors by the raw layout.
-#[allow(clippy::disallowed_methods)] // settled first
-pub(in crate::editor) fn settled_view_layouts<'a>(
-    buffers: &'a BufferStore,
-    entries: &mut PaneEntries,
-    panes: &'a mut PanePool,
-    pid: PaneId,
-    layout_key: &LayoutKey,
-) -> ViewLayouts<'a> {
-    let (pane, doc, _) = settled(buffers, entries, panes, pid, layout_key);
-    pane.view_layouts(doc.text().rope(), layout_key.inputs())
-}
-
-/// Pane `pid` and the buffer it shows after [`settle`], with what
-/// [`settle`] returned.
-fn settled<'a>(
-    buffers: &'a BufferStore,
-    entries: &mut PaneEntries,
-    panes: &'a mut PanePool,
-    pid: PaneId,
-    layout_key: &LayoutKey,
-) -> (&'a mut Pane, &'a Buffer, Option<SettledPane>) {
-    let revealed = settle(buffers, entries, panes, pid, layout_key);
-    let pane = &mut panes[pid];
-    let doc = buffers.get(pane.buffer_id());
-    (pane, doc, revealed)
-}
-
-/// [`settled_pane_view`] for a reader that wants no display lines back:
-/// settle pane `pid`, active or in a background tab, at the size
-/// [`EditorState::pane_size`] gives it, before a step that keeps its view
-/// (a split copying it, a buffer switch saving it, a session snapshot).
-pub(in crate::editor) fn settle_pane(state: &mut EditorState, view: &mut EngineView, pid: PaneId) {
-    let size = state.pane_size(view, pid);
-    let key = state.layout_key(view, pid, size);
-    settle(
-        &state.buffers,
-        &mut state.panes.entries,
-        &mut view.panes,
-        pid,
-        &key,
-    );
-}
-
-/// Run [`reveal_due_cursor`] on pane `pid` unless its view is already
-/// settled for `layout_key`, returning the view the reveal settled. `None`
-/// when the view was settled already or the pane has no rows.
-fn settle(
-    buffers: &BufferStore,
-    entries: &mut PaneEntries,
-    panes: &mut PanePool,
-    pid: PaneId,
-    layout_key: &LayoutKey,
-) -> Option<SettledPane> {
-    if view_settled(entries, panes, pid, layout_key) {
-        return None;
-    }
-    reveal_due_cursor(buffers, entries, panes, pid, layout_key)
-}
-
 /// Whether nothing [`reveal_due_cursor`] reads for pane `pid` has changed
 /// since it last ran: `reveal_pending` clear and the same `layout_key`. The
 /// view is then the one that run left, and `parked` already describes it. A
 /// parked pane whose key changed is not settled, though no reveal is due:
 /// running it records the key and recomputes `parked`.
-pub(in crate::editor) fn view_settled(
+fn view_settled(
     entries: &PaneEntries,
     panes: &PanePool,
     pid: PaneId,

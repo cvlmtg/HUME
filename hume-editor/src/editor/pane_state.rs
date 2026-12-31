@@ -415,6 +415,12 @@ pub(in crate::editor) struct PaneEntry {
     /// The handles feeding the pane's highlight, sign, inlay-hint and
     /// virtual-line providers (see `build_pane`).
     pub(in crate::editor) render: PaneDecorationHandles,
+    /// The buffer and decoration generation `render`'s virtual lines and
+    /// conceals were mirrored from, `None` before the first sync. The buffer
+    /// makes a buffer switch rebuild them, which bumps no generation. The
+    /// pane's layout key carries the generation, so the key names the
+    /// mirrors a layout reads and moves when they do.
+    pub(in crate::editor) mirrored: Option<(BufferId, u64)>,
     /// The pane's fold column, which a press on a caret toggles through.
     /// `None` for a pane drawing no gutter.
     pub(in crate::editor) fold_lane: Option<ProviderId>,
@@ -603,6 +609,7 @@ impl PaneView {
                 shown: vec![bid],
                 jumps: JumpList::new(jump_list_capacity),
                 render,
+                mirrored: None,
                 fold_lane,
             },
         );

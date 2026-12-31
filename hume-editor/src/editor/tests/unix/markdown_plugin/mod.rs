@@ -560,6 +560,40 @@ fn a_wide_table_below_the_last_row_keeps_its_top_border() {
     assert_eq!((visible_lines(&p.ed, pid), p.conceals(bid)), settled);
 }
 
+/// A jump lands under a table that draws raw until the debounced render.
+/// Drawn, its short rows are padded to its long row and wrap, so the cursor's
+/// line moves down. A handler that runs after the plugin's reads the pane's
+/// lines before the next frame, as `core:colorizer`'s does, and the view
+/// still follows the cursor.
+#[test]
+fn a_viewport_read_after_the_render_keeps_the_cursor_in_view() {
+    const HEIGHT: u16 = 21;
+    let mut p = preview().sized(40, HEIGHT);
+    let table = "| a | b |\n|---|---|\n| x | y |\n| x | y |\n| x | y |\n\
+                 | a long first cell of text | a second cell that is long |\n";
+    let text = format!("{}\n{table}\n{}end\n", "x\n".repeat(30), "y\n".repeat(4));
+    p.open("a.md", &text);
+    pin_wrap(&mut p.ed, WrapMode::Soft { width: 0 });
+    p.render();
+    run(
+        &mut p.ed,
+        p.tmp.path(),
+        "(register-hook! 'on-viewport-changed (lambda (pane range headers) (pane-viewport-range pane)))",
+    );
+
+    seek_to_line(&mut p.ed, last_line(&text));
+    p.frame();
+    p.wait();
+    let (_, row) = frame(&mut p.ed, 40, HEIGHT)
+        .cursor_content_pos
+        .expect("the cursor is on screen");
+
+    // The pane is the frame less its statusline row, and the cursor keeps
+    // the default scroll margin of 3 rows below it.
+    assert_eq!(row, HEIGHT - 1 - 1 - 3);
+    assert_eq!(error_log(&p.ed), Vec::<String>::new());
+}
+
 /// Two tables of long rows under `##` headings.
 const HEADED_TABLES: &str = r#"# core:lsp-install
 ## Commands

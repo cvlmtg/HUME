@@ -359,10 +359,9 @@ impl ConcealBench {
     /// after an edit bumps the decoration generation.
     pub fn mirror_rebuild(&mut self) {
         let pid = self.editor.view.focused_pane();
-        self.editor.buffer_mirrors_synced.remove(&pid);
-        let size = self.editor.state.pane_size(&self.editor.view, pid);
-        let panes = self.editor.laid_out_panes(&[(pid, size)]);
-        self.editor.sync_buffer_mirrors(&panes);
+        let bid = self.editor.focused_buffer_id();
+        self.editor.state.panes.entries[pid].mirrored = None;
+        self.editor.state.sync_buffer_mirrors(pid, bid);
     }
 
     /// The focused pane's layout key, which reads every selection.

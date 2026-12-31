@@ -182,19 +182,16 @@ fn read_row(line: ContentLine, row: hume_engine::display_lines::RenderDisplayLin
 /// Rows `0..n` of pane `pid` as the last frame drew them.
 pub(super) fn drawn_rows(ed: &mut Editor, pid: PaneId, n: u16) -> Vec<DrawnRow> {
     let size = ed.pane_size(pid);
-    let layout_key = ed.state.layout_key(&ed.view, pid, size);
     let bid = ed.view.panes[pid].buffer_id();
     let Editor { state, view, .. } = ed;
-    let rope = state.buffers.get(bid).text().rope();
     let mut rows: Vec<Result<DrawnRow, ContentLine>> = Vec::new();
-    {
-        let (mut dlm, _, pane_rows) = crate::editor::settle::settled_pane_rows(
-            &state.buffers,
-            &mut state.panes.entries,
-            &mut view.panes,
-            pid,
-            &layout_key,
-        );
+    let inputs = {
+        let crate::editor::settle::SettledView {
+            mut dlm,
+            rows: pane_rows,
+            key,
+            ..
+        } = crate::editor::settle::settled_pane_rows(state, view, pid, size);
         let pane_rows = pane_rows.expect("the pane has rows");
         for y in 0..n {
             rows.push(match pane_rows.row_at(&mut dlm, y) {
@@ -202,11 +199,13 @@ pub(super) fn drawn_rows(ed: &mut Editor, pid: PaneId, n: u16) -> Vec<DrawnRow> 
                 PaneRow::Header(line) => Err(line),
             });
         }
-    }
+        key.inputs()
+    };
+    let rope = state.buffers.get(bid).text().rope();
     let pane = &mut view.panes[pid];
-    let mut header_dlm =
-        pane.header_layout
-            .display_map(rope, &pane.providers, &layout_key.inputs());
+    let mut header_dlm = pane
+        .header_layout
+        .display_map(rope, &pane.providers, &inputs);
     rows.into_iter()
         .map(|row| {
             row.unwrap_or_else(|line| {

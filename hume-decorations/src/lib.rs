@@ -118,6 +118,11 @@ impl PaneDecorationHandles {
         !self.signs.read().is_empty()
     }
 
+    /// Whether the last [`TextDecorationHandles::set_conceals`] held any conceal.
+    pub fn has_conceals(&self) -> bool {
+        !self.text.conceals.read().is_empty()
+    }
+
     pub fn set_inlay_hints(&self, by_line: FxHashMap<ContentLine, Vec<InlineInsert>>) {
         self.inlay_hints.set(by_line);
     }

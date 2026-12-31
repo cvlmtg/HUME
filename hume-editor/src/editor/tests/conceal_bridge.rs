@@ -266,6 +266,72 @@ fn ctrl_d_in_a_concealed_buffer_leaves_the_view_settled() {
     assert!(!pbs.reveal_pending);
 }
 
+/// Conceals written between frames put four more rows above the cursor,
+/// which sits on the scroll margin's edge. A read of the pane's lines before
+/// the next frame lays the pane out with them, so that frame finds the
+/// cursor where a reveal leaves it.
+#[test]
+fn a_viewport_read_after_a_conceal_write_lays_out_with_it() {
+    // Line 50 starts at char 100, after 50 lines of `x`.
+    let marked = format!(
+        "-[x]>\n{}abcdefghijkl\n{}",
+        "x\n".repeat(49),
+        "x\n".repeat(49)
+    );
+    let (mut ed, _file) = decorated_editor(&marked);
+    pin_wrap(&mut ed, hume_engine::pane::WrapMode::Soft { width: 0 });
+    seek_to_line(&mut ed, 60);
+    let pid = ed.view.focused_pane();
+    // The pane is the frame less its statusline row, and the cursor keeps
+    // the default scroll margin of 3 rows below it.
+    let settled_row = VIEW.height - 1 - 1 - 3;
+    assert_eq!(
+        frame(&mut ed, VIEW.width, VIEW.height)
+            .cursor_content_pos
+            .map(|(_, row)| row),
+        Some(settled_row),
+        "premise: the cursor is on the margin's edge"
+    );
+
+    // Each of the 12 chars draws 30 columns wide: 360 columns on a line that
+    // took one row, in a pane under 80 columns.
+    let wide = "w".repeat(30);
+    set(
+        &mut ed,
+        "md",
+        (0..12).map(|i| hidden(100 + i, 101 + i, &wide)).collect(),
+    );
+    crate::editor::geometry::shown_lines(&mut ed.state, &mut ed.view, pid);
+
+    assert_eq!(
+        frame(&mut ed, VIEW.width, VIEW.height)
+            .cursor_content_pos
+            .map(|(_, row)| row),
+        Some(settled_row)
+    );
+    assert!(!ed.state.panes.entries.shown(&ed.view.panes, pid).parked);
+}
+
+/// A conceal in the store is not yet in the pane's mirror, which the layout
+/// reads: the pane's key names the mirror, so it moves with the sync.
+#[test]
+fn the_layout_key_moves_when_the_mirror_does() {
+    let (mut ed, _file) = decorated_editor("-[x]>\n**bold**\n");
+    let pid = ed.view.focused_pane();
+    draw(&mut ed);
+    let size = ed.pane_size(pid);
+    let synced = ed.state.layout_key(&ed.view, pid, size);
+
+    set(&mut ed, "md", vec![hiding(2, 4), hiding(8, 10)]);
+    assert!(
+        ed.state.layout_key(&ed.view, pid, size) == synced,
+        "the mirror holds no conceal yet"
+    );
+
+    draw(&mut ed);
+    assert!(ed.state.layout_key(&ed.view, pid, size) != synced);
+}
+
 #[test]
 fn a_buffer_without_conceals_reveals_every_line() {
     let (ed, _file) = decorated_editor("0\n1\n2\n-[3]>\n4\n");

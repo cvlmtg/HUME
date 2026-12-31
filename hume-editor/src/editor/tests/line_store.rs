@@ -43,12 +43,12 @@ fn many_lines_editor() -> Editor {
 fn buffer_tag_changes_within_an_open_insert_session() {
     let mut ed = editor_from("-[h]>ello\n");
     let pid = ed.view.focused_pane();
-    let before = ed.state.format_key(&ed.view.panes[pid]).buffer_tag;
+    let before = ed.state.format_key(&ed.view, pid).buffer_tag;
 
     ed.feed_key(key('i'));
     ed.feed_key(key('X'));
 
-    let after = ed.state.format_key(&ed.view.panes[pid]).buffer_tag;
+    let after = ed.state.format_key(&ed.view, pid).buffer_tag;
     assert_ne!(
         before, after,
         "buffer_tag must move with every keystroke of an open insert session, \
@@ -67,14 +67,14 @@ fn buffer_tag_changes_across_a_set_view_content_refresh() {
     let mut ed = editor_from("-[s]>cratch\n");
     let pid = ed.view.focused_pane();
     let bid = ed.focused_buffer_id();
-    let before = ed.state.format_key(&ed.view.panes[pid]).buffer_tag;
+    let before = ed.state.format_key(&ed.view, pid).buffer_tag;
 
     let (buffers, mut stores) = ed.state.edit_parts();
     buffers
         .get_mut(bid)
         .set_view_content(bid, &mut stores, "refreshed\n");
 
-    let after = ed.state.format_key(&ed.view.panes[pid]).buffer_tag;
+    let after = ed.state.format_key(&ed.view, pid).buffer_tag;
     assert_ne!(
         before, after,
         "a set_view_content refresh resets history to the root revision, so a \

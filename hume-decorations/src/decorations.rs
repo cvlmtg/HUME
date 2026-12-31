@@ -337,7 +337,7 @@ impl DecorationStores {
     /// back to stamp `0`) on every reload, a buffer that goes untouched
     /// across two-or-more reloads could otherwise see the *same* stamp
     /// sequence repeat (`0, 1, 2, …` again), which could coincidentally
-    /// equal a pane's already-synced stamp in `hume-editor`'s `Editor::buffer_mirrors_synced`
+    /// equal a pane's already-synced stamp in `hume-editor`'s `PaneEntry::mirrored`
     /// left over from before the *first* reload, skipping the sync that
     /// should clear the pane's stale whole-buffer mirrors. A
     /// single ever-increasing clock, carried forward across every reset,
@@ -605,11 +605,6 @@ impl DecorationStores {
         self.conceals.for_buffer(bid).map(|(_, e)| e)
     }
 
-    /// Whether any source holds a conceal for `bid`.
-    pub fn has_conceals(&self, bid: BufferId) -> bool {
-        !self.conceals.is_empty_for(bid)
-    }
-
     #[cfg(any(test, feature = "test-util"))]
     pub fn conceals_for(&self, source: &str, bid: BufferId) -> &[ConcealEntry] {
         self.conceals.entries_for(source, bid)
@@ -702,8 +697,8 @@ impl DecorationStores {
     /// sources stay registered: a registration holds no position.
     ///
     /// The buffer keeps its `BufferId`, so clearing `virtual_lines` without
-    /// touching `bid`'s stamp would leave a pane's `buffer_mirrors_synced`
-    /// entry looking current, mirroring the replaced text's virtual lines and
+    /// touching `bid`'s stamp would leave a pane's `PaneEntry::mirrored`
+    /// stamp looking current, mirroring the replaced text's virtual lines and
     /// conceals.
     /// Touching unconditionally, not only when a kind had entries, forces
     /// every pane on `bid` to resync.
