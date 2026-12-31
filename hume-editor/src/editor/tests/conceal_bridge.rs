@@ -260,7 +260,7 @@ fn ctrl_d_in_a_concealed_buffer_leaves_the_view_settled() {
         ContentLine::new(0),
         "premise: the cursor moved to another line"
     );
-    let fresh = ed.state.layout_key(&ed.view, pid, ed.pane_size(pid));
+    let fresh = ed.state.drawn_layout_key(&ed.view, pid, ed.pane_size(pid));
     let pbs = ed.state.panes.entries.shown(&ed.view.panes, pid);
     assert!(pbs.last_layout_key == Some(fresh));
     assert!(!pbs.reveal_pending);
@@ -316,16 +316,16 @@ fn the_layout_key_moves_when_the_mirror_does() {
     let pid = ed.view.focused_pane();
     draw(&mut ed);
     let size = ed.pane_size(pid);
-    let synced = ed.state.layout_key(&ed.view, pid, size);
+    let synced = ed.state.drawn_layout_key(&ed.view, pid, size);
 
     set(&mut ed, "md", vec![hiding(2, 4), hiding(8, 10)]);
     assert!(
-        ed.state.layout_key(&ed.view, pid, size) == synced,
+        ed.state.drawn_layout_key(&ed.view, pid, size) == synced,
         "the mirror holds no conceal yet"
     );
 
     draw(&mut ed);
-    assert!(ed.state.layout_key(&ed.view, pid, size) != synced);
+    assert!(ed.state.drawn_layout_key(&ed.view, pid, size) != synced);
 }
 
 #[test]
@@ -333,7 +333,7 @@ fn a_buffer_without_conceals_reveals_every_line() {
     let (ed, _file) = decorated_editor("0\n1\n2\n-[3]>\n4\n");
     let pid = ed.view.focused_pane();
     let size = ed.pane_size(pid);
-    let key = ed.state.layout_key(&ed.view, pid, size);
+    let key = ed.state.drawn_layout_key(&ed.view, pid, size);
 
     assert_eq!(
         key.inputs().revealed,

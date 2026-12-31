@@ -1690,3 +1690,107 @@ fn cursors_on_one_line_each_land_where_they_would_alone() {
         [36, 43, 47]
     );
 }
+
+// ── A script's motion after its own decoration write or edit ─────────────────
+
+/// Runs `body`, where `pane` is bound, as one script command.
+fn run_as_one_command(ed: &mut Editor, body: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = format!(r#"(define-typed-command! "probe" "" (lambda (pane) {body}))"#);
+    run(ed, tmp.path(), &source);
+    type_cmd(ed, ":probe");
+}
+
+/// `marked`'s editor under `wrap`, after one script command put a 2-column
+/// inlay hint before the char at `hint_at` and then ran `motion`.
+fn after_hint_then_motion(
+    marked: &str,
+    wrap: hume_engine::pane::WrapMode,
+    hint_at: usize,
+    motion: &str,
+) -> Editor {
+    let (mut ed, _file) = decorated_editor(marked);
+    pin_wrap(&mut ed, wrap);
+    frame(&mut ed, 40, 10);
+    let body = format!(
+        r#"(set-inlay-hints! pane "test"
+             (list (hashmap (make-default-comparator)
+                     'char-offset {hint_at} 'text "XY" 'side 'before)))
+           (call! "{motion}" pane)"#
+    );
+    run_as_one_command(&mut ed, &body);
+    ed
+}
+
+/// The hint wraps the first line: `XYabcdefgh`, then `i`.
+#[test]
+fn a_script_move_down_lands_on_the_row_its_new_hint_wrapped() {
+    let ed = after_hint_then_motion(
+        "-[a]>bcdefghi\nsecond\n",
+        hume_engine::pane::WrapMode::Soft { width: 10 },
+        0,
+        "move-down",
+    );
+    assert_eq!(ed.current_view().primary().head().offset(), co(8));
+}
+
+/// The line under the cursor draws as `XYghijkl`, with `h` at the cursor's
+/// column 3.
+#[test]
+fn a_script_selection_copy_keeps_its_column_past_its_new_hint() {
+    let ed = after_hint_then_motion(
+        "abc-[d]>ef\nghijkl\n",
+        hume_engine::pane::WrapMode::None,
+        7,
+        "copy-selection-on-next-line",
+    );
+    let heads: Vec<_> = ed
+        .current_view()
+        .iter()
+        .map(|sel| sel.head().offset())
+        .collect();
+    assert_eq!(heads, [co(3), co(8)]);
+}
+
+/// The hint wraps `bbb` off the cursor's row, `XYaaaaa` and three blanks, so
+/// the farther `aaaaa` is the only word on it.
+#[test]
+fn a_script_nearest_word_stays_on_the_row_its_new_hint_wrapped() {
+    let ed = after_hint_then_motion(
+        "aaaaa  -[ ]>bbb\n",
+        hume_engine::pane::WrapMode::Soft { width: 10 },
+        0,
+        "select-word-nearest-on-line",
+    );
+    assert_eq!(ed.current_view().primary().start().offset(), co(0));
+}
+
+/// The script's edit pushes the hinted line, drawn as `XYabcdefgh` then `i`,
+/// one line down, and the hint with it.
+#[test]
+fn a_script_move_down_after_its_edit_finds_the_hint_on_the_line_it_moved_to() {
+    let (mut ed, _file) = decorated_editor("x\n-[a]>bcdefghi\nsecond\n");
+    pin_wrap(&mut ed, hume_engine::pane::WrapMode::Soft { width: 10 });
+    let bid = ed.focused_buffer_id();
+    ed.state.config.decorations.set_inlay_hints(
+        "test".to_string(),
+        bid,
+        vec![hume_decorations::InlayHintEntry {
+            pos: co(2),
+            text: "XY".into(),
+            side: hume_core::Side::Before,
+        }],
+    );
+    frame(&mut ed, 40, 10);
+
+    run_as_one_command(
+        &mut ed,
+        r#"(edit-text! pane
+             (list (hashmap (make-default-comparator)
+                     'start-char 0 'end-char 0 'text "new\n")))
+           (call! "move-down" pane)"#,
+    );
+
+    assert_eq!(ed.doc().text().to_string(), "new\nx\nabcdefghi\nsecond\n");
+    assert_eq!(ed.current_view().primary().head().offset(), co(14));
+}

@@ -248,10 +248,24 @@ impl EditorState {
         self.panes.entries.shown(&view.panes, pid).folds().hidden()
     }
 
-    /// Pane `pid`'s [`LayoutKey`] at `size`. A read between frames skips a
-    /// pane whose key is unchanged, and the render pass draws the pane by the
-    /// [`DisplayLineInputs`] it carries.
+    /// Pane `pid`'s [`LayoutKey`] at `size`, its layout mirrors synced first,
+    /// so it names the decorations as the store holds them. A read between
+    /// frames skips a pane whose key is unchanged, and the render pass draws
+    /// the pane by the [`DisplayLineInputs`] it carries.
     pub(in crate::editor) fn layout_key(
+        &mut self,
+        view: &mut EngineView,
+        pid: PaneId,
+        size: PaneSize,
+    ) -> LayoutKey {
+        self.sync_layout_mirrors(view, pid);
+        self.drawn_layout_key(view, pid, size)
+    }
+
+    /// [`Self::layout_key`] by the mirrors as the last sync left them, for a
+    /// click, which aims at the frame on screen: a decoration set since is not
+    /// drawn yet.
+    pub(in crate::editor) fn drawn_layout_key(
         &self,
         view: &hume_engine::pipeline::EngineView,
         pid: hume_core::PaneId,

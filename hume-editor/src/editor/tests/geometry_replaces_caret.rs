@@ -369,11 +369,11 @@ fn a_frame_that_changes_no_mirror_leaves_the_layout_key() {
         frame(&mut ed, 40, 16);
     }
     let size = ed.pane_size(pid);
-    let key = ed.state.layout_key(&ed.view, pid, size);
+    let key = ed.state.drawn_layout_key(&ed.view, pid, size);
 
     frame(&mut ed, 40, 16);
 
-    assert!(ed.state.layout_key(&ed.view, pid, size) == key);
+    assert!(ed.state.drawn_layout_key(&ed.view, pid, size) == key);
 }
 
 /// A tab-indented line between the top and the cursor that fits one display

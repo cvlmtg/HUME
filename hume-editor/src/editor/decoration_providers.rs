@@ -3,8 +3,8 @@
 //! to the shared `Arc` buffers the engine's providers read.
 //!
 //! What a line is laid out with (inlay hints, EOL text, virtual lines and
-//! conceals) syncs before every reveal
-//! ([`EditorState::sync_layout_mirrors`]) and covers the whole buffer.
+//! conceals) syncs before every layout but a click's
+//! ([`EditorState::layout_key`]) and covers the whole buffer.
 //! A view move is computed on the layout of lines not yet in view, so a
 //! mirror of the lines in view alone would place it by the wrong rows. What
 //! only paints syncs once per frame for the lines the reveal settled on,

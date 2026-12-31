@@ -350,7 +350,7 @@ impl Editor {
         {
             return None;
         }
-        let layout_key = self.state.layout_key(&self.view, pid, hit.size());
+        let layout_key = self.state.drawn_layout_key(&self.view, pid, hit.size());
         let (row, mut dlm, _) = row_at(doc, &mut self.view.panes[pid], &layout_key, hit.y())?;
         let line = match row {
             PaneRow::Header(line) => line,
@@ -370,7 +370,7 @@ impl Editor {
             .state
             .pane_geometry(&self.view, pid, hit.size())
             .gutter_width;
-        let layout_key = self.state.layout_key(&self.view, pid, hit.size());
+        let layout_key = self.state.drawn_layout_key(&self.view, pid, hit.size());
         let doc = self.state.buffers.get(buf_id);
         let (row, mut dlm, viewport) =
             row_at(doc, &mut self.view.panes[pid], &layout_key, hit.y())?;

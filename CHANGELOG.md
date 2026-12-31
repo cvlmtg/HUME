@@ -34,6 +34,7 @@
 - The view follows the cursor when a plugin redraws the lines above it, as the Markdown preview does with a wrapped table after a jump.
 - Jumps, `z j` and `z z` put the cursor on the right row when inlay hints wrap the lines they bring into view. It could end up off screen.
 - Diagnostic messages, inlay hints and gutter signs show at once on the lines a jump brings into view.
+- A plugin command that adds inlay hints or other decorations and then moves the cursor up or down moves it over the lines as they are now drawn.
 
 ## [0.25.0] - 2026-12-26
 

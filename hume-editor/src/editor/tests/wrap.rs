@@ -478,7 +478,7 @@ fn the_layout_key_honours_the_buffer_rung() {
     run_set(&mut ed, "buffer wrap-mode=none").expect("set buffer failed");
     let pid = ed.view.focused_pane();
     let size = ed.state.pane_size(&ed.view, pid);
-    let key = ed.state.layout_key(&ed.view, pid, size);
+    let key = ed.state.drawn_layout_key(&ed.view, pid, size);
     assert_eq!(
         key.inputs().format.wrap_mode,
         WrapMode::None,

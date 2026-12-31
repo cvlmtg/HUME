@@ -408,7 +408,11 @@ impl ConcealBench {
     pub fn layout_key(&mut self) {
         let pid = self.editor.view.focused_pane();
         let size = self.editor.state.pane_size(&self.editor.view, pid);
-        std::hint::black_box(self.editor.state.layout_key(&self.editor.view, pid, size));
+        std::hint::black_box(
+            self.editor
+                .state
+                .drawn_layout_key(&self.editor.view, pid, size),
+        );
     }
 
     /// One `j` or `k` (alternating), settled: the cursor moves over the raw
@@ -428,7 +432,7 @@ impl ConcealBench {
         let inputs = self
             .editor
             .state
-            .layout_key(&self.editor.view, pid, size)
+            .drawn_layout_key(&self.editor.view, pid, size)
             .inputs();
         let bid = self.editor.focused_buffer_id();
         let text = self.editor.state.buffers.get(bid).text();

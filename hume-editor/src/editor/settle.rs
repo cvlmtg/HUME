@@ -41,7 +41,7 @@ pub(in crate::editor) fn sync_and_reveal(
     pid: PaneId,
     size: PaneSize,
 ) -> (SettledKey, Option<SettledPane>) {
-    let key = synced_key(state, view, pid, size);
+    let key = state.layout_key(view, pid, size);
     reveal_due_cursor(state, view, pid, key, Pass::Follow)
 }
 
@@ -55,7 +55,7 @@ pub(in crate::editor) fn sync_after_move(
     pid: PaneId,
     size: PaneSize,
 ) {
-    let key = synced_key(state, view, pid, size);
+    let key = state.layout_key(view, pid, size);
     reveal_due_cursor(state, view, pid, key, Pass::Moved);
 }
 
@@ -67,18 +67,6 @@ enum Pass {
     Follow,
     /// A view move: the view is where its command put it.
     Moved,
-}
-
-/// Sync pane `pid`'s layout mirrors and return its key at `size`, built
-/// after the sync because the key names the mirrors.
-fn synced_key(
-    state: &mut EditorState,
-    view: &mut EngineView,
-    pid: PaneId,
-    size: PaneSize,
-) -> LayoutKey {
-    state.sync_layout_mirrors(view, pid);
-    state.layout_key(view, pid, size)
 }
 
 /// Run on pane `pid`, laid out at `size`, the sync and reveal the next frame
@@ -98,7 +86,7 @@ pub(in crate::editor) fn settle_pane_at(
     pid: PaneId,
     size: PaneSize,
 ) -> (SettledKey, Option<SettledPane>) {
-    let key = synced_key(state, view, pid, size);
+    let key = state.layout_key(view, pid, size);
     if view_settled(&state.panes.entries, &view.panes, pid, &key) {
         return (SettledKey(key), None);
     }
@@ -176,7 +164,7 @@ pub(in crate::editor) fn settled_view_layouts<'a>(
 }
 
 /// Scroll pane `pid` onto its primary cursor when a reveal is due, laid out
-/// by `key`, its [`synced_key`]. Returns the key the view is settled under
+/// by `key`, its [`EditorState::layout_key`]. Returns the key the view is settled under
 /// and the view it leaves, `None` for a pane with no rows.
 ///
 /// A reveal is due when the pane's own action raised
