@@ -67,8 +67,9 @@ impl Expander<'_> {
     /// scope at `depth` defines, is used before its definition: the
     /// keyword, with that definition.
     pub(super) fn defined_after_use(&mut self, denotation: &Denotation, depth: usize) -> Error {
-        let (keyword, definition) = self.scopes[depth]
-            .keywords
+        let (keyword, definition) = self
+            .scopes
+            .keywords(depth)
             .iter()
             .rev()
             .find(|(keyword, _)| {

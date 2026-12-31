@@ -72,10 +72,7 @@ impl Expander<'_> {
     /// `site`.
     pub(super) fn lambda(&mut self, site: &Site, clauses: LambdaClauses) -> LambdaId {
         let id = LambdaId(index(self.lambdas.len()));
-        let parent = self
-            .scopes
-            .last()
-            .map_or(LambdaId::TOP_LEVEL, |scope| scope.lambda);
+        let parent = self.scopes.lambda();
         self.lambdas.push(Lambda {
             parent: Some(parent),
             clauses,
@@ -219,7 +216,7 @@ impl Expander<'_> {
             self.site_headed(operator.stx, headed, site.span.clone(), site.origin.clone())?;
         let (entered, _) = self.enter_form(&lambda, keyword)?;
         self.tasks.extend(entered.map(Task::Leave));
-        self.open_scope();
+        self.scopes.open_shared();
         let parameters = self.bind_parameters(&lambda, &formals)?;
         self.tasks.push(Task::EndScope {
             span: site.span.clone(),
@@ -251,17 +248,17 @@ impl Expander<'_> {
         let bindings = derived::distinct_bindings(self, site, bindings)?;
         let recursive = matches!(site.head, Head::Core(Core::LetrecSyntax));
         if recursive {
-            self.open_scope();
+            self.scopes.open_shared();
         }
         let mut transformers = Vec::with_capacity(bindings.len());
         for (keyword, spec) in bindings {
             transformers.push((keyword, Rc::new(self.transformer(site, spec)?)));
         }
         if !recursive {
-            self.open_scope();
+            self.scopes.open_shared();
         }
         for (keyword, transformer) in transformers {
-            self.bind_keyword(keyword, transformer, 0, site);
+            self.scopes.bind_keyword(keyword, transformer, 0, site);
         }
         self.tasks.push(Task::EndScope {
             span: site.span.clone(),
@@ -275,7 +272,7 @@ impl Expander<'_> {
     /// Closes the innermost scope, whose body is the nodes above the first
     /// `results` of the result stack.
     pub(super) fn end_clause(&mut self, results: usize) {
-        let scope = self.close_scope();
+        let scope = self.scopes.close();
         let body = self.results.split_off(results);
         self.lambdas[scope.lambda.0 as usize].clause().body = body;
     }
@@ -291,7 +288,7 @@ impl Expander<'_> {
         operands: usize,
         parameters: Vec<BindingId>,
     ) {
-        let scope = self.close_scope();
+        let scope = self.scopes.close();
         let body = self.results.split_off(results);
         let inits = self.pop_many(operands);
         let defined = scope

@@ -64,7 +64,7 @@ use self::lambda::{DirectLambda, identifier_formals};
 use self::lookup::{Denotation, Sight};
 use self::open_path::{Entered, OpenPath};
 use self::report::APPLICATION;
-use self::scopes::{LocalBinding, Scope};
+use self::scopes::Scopes;
 use self::site::{Expanding, Site};
 use self::stx::{Element, Identifier, Stx};
 use crate::error::{Error, Span};
@@ -192,19 +192,10 @@ struct Expander<'a> {
     nodes: Vec<Node>,
     tasks: Vec<Task>,
     results: Vec<NodeId>,
-    /// The open path.
     path: OpenPath,
     lambdas: Vec<Lambda>,
     bindings: Vec<Variable>,
-    /// The open scopes, innermost last: one per open clause, and one per
-    /// open scope that shares a clause's frame.
-    scopes: Vec<Scope>,
-    /// For each identifier an open scope binds, the index in `scopes` of
-    /// each such scope with its binding of the identifier, innermost last;
-    /// a body's definition comes after the parameter or the keyword it
-    /// shadows. An identifier no open scope binds has no entry or an empty
-    /// one.
-    shadows: FxHashMap<Identifier, Vec<(usize, LocalBinding)>>,
+    scopes: Scopes,
     /// Each keyword the open top-level definition rebinds, with that
     /// definition.
     defining: Vec<(Identifier, Site)>,
@@ -244,8 +235,7 @@ impl<'a> Expander<'a> {
             path: OpenPath::with_capacity(FORM_NODES),
             lambdas: vec![Lambda::default()],
             bindings: Vec::new(),
-            scopes: Vec::new(),
-            shadows: FxHashMap::default(),
+            scopes: Scopes::default(),
             defining: Vec::new(),
             effects: Effects::default(),
             forward: FxHashMap::default(),

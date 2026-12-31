@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 use super::core::{AUXILIARY, Core};
 use super::environment::{Bound, Hold, Meaning, Reads};
-use super::scopes::{LocalBinding, Scope};
+use super::scopes::LocalBinding;
 use super::stx::{AliasScope, Identifier, Stx};
 use super::syntax_rules::Macro;
 use super::{BindingId, Capture, Expander, VarRef, environment};
@@ -187,24 +187,16 @@ impl Expander<'_> {
     /// What the open scope that binds `identifier`, the innermost of the
     /// first `visible`, binds it to, if one does.
     fn local(&self, identifier: &Identifier, visible: usize) -> Option<Denotation> {
-        let bindings = self.shadows.get(identifier)?;
-        // Entries are sorted by scope, so those in sight are a prefix, and
-        // every entry is in sight when the last one is.
-        let in_sight = match bindings.last() {
-            Some(&(scope, _)) if scope < visible => bindings.len(),
-            _ => bindings.partition_point(|&(scope, _)| scope < visible),
-        };
-        Some(match bindings[..in_sight].last()? {
-            &(depth, LocalBinding::Variable(binding)) => Denotation::Local { depth, binding },
-            (
-                depth,
-                LocalBinding::Keyword {
-                    transformer,
-                    group_index,
-                },
-            ) => Denotation::Keyword {
+        let (depth, local) = self.scopes.get(identifier, visible)?;
+        let depth = *depth;
+        Some(match local {
+            &LocalBinding::Variable(binding) => Denotation::Local { depth, binding },
+            LocalBinding::Keyword {
+                transformer,
+                group_index,
+            } => Denotation::Keyword {
                 transformer: Rc::clone(transformer),
-                depth: *depth,
+                depth,
                 group_index: *group_index,
             },
         })
@@ -362,14 +354,9 @@ impl Expander<'_> {
         };
         let own = self.bindings[binding.0 as usize].lambda;
         // Scopes nest lambdas outward, so the ones in other lambdas are the
-        // innermost, and the scopes that share one lambda's frame are
-        // consecutive, from its first.
-        let mut end = self.scopes.len();
-        while end > depth + 1 {
-            let Scope { lambda, first, .. } = self.scopes[end - 1];
-            if lambda == own {
-                break;
-            }
+        // innermost.
+        let inside = self.scopes.lambdas_inside(depth);
+        for lambda in inside.take_while(|&lambda| lambda != own) {
             // A lambda that already captures the binding has every lambda
             // between it and the binding's own capturing it too.
             let captures = &mut self.lambdas[lambda.0 as usize].captures;
@@ -381,7 +368,6 @@ impl Expander<'_> {
                 index: next,
                 pending: false,
             });
-            end = first;
         }
         self.bindings[binding.0 as usize].references += 1;
         Ok(VarRef::Local(binding))

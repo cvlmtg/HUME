@@ -180,10 +180,7 @@ impl Expander<'_> {
                 depth,
                 group_index,
             } => {
-                if self.scopes[depth]
-                    .init
-                    .is_some_and(|init| group_index > init)
-                {
+                if self.scopes.defines_later(depth, group_index) {
                     return Err(self.defined_after_use(&denotation, depth));
                 }
                 Some(Head::Macro(Rc::clone(transformer), identifier.plain()))

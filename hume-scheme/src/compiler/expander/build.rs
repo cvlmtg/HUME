@@ -69,7 +69,7 @@ impl Expander<'_> {
                 }
             }
             Shape::DefineLocal(binding) => {
-                self.defined_local();
+                self.scopes.end_init();
                 let name = self.bindings[binding.0 as usize].name;
                 NodeKind::Define {
                     target: VarRef::Local(binding),
@@ -93,7 +93,7 @@ impl Expander<'_> {
             } => {
                 let (targets, unbind) = match defined {
                     Defined::Local(bindings) => {
-                        self.defined_local();
+                        self.scopes.end_init();
                         let targets = bindings.into_iter().map(VarRef::Local).collect();
                         (targets, Vec::new())
                     }

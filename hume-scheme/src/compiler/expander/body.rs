@@ -232,14 +232,16 @@ impl Expander<'_> {
                     let (keyword, spec) = self.define_syntax_parts(&definition)?;
                     self.admit(&mut group, &keyword, &definition)?;
                     let transformer = Rc::new(self.transformer(&definition, spec)?);
-                    self.bind_keyword(keyword, transformer, variable_definitions, &definition);
+                    self.scopes.bind_keyword(
+                        keyword,
+                        transformer,
+                        variable_definitions,
+                        &definition,
+                    );
                 }
             }
         }
-        self.scopes
-            .last_mut()
-            .expect("a body is in an open scope")
-            .init = Some(0);
+        self.scopes.start_inits();
         // §7.1.3: "⟨body⟩ −→ ⟨definition⟩* ⟨sequence⟩", and a sequence
         // holds at least one expression.
         if scanning {
