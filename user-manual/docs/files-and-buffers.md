@@ -250,13 +250,11 @@ Other open files, scratch buffers, read-only views such as `[messages]`, unsaved
 - Starting HUME with files, as in `hume notes.txt`, opens just those files and leaves the saved session alone. Quitting that run doesn't save over it.
 - `:save-session` saves the session right away. In a run started with files, it replaces the saved session, and quitting then saves it again.
 - `:cd` doesn't move the session. It stays with the session root, and restoring a session leaves you in the directory you started in.
-- To share one session across a project, set `session-root` from `init.scm`. With `core:stdlib` loaded, this keys sessions by git repository, and by the starting directory outside one:
+- To share one session across a project, set `session-root` from `init.scm`. This keys sessions by git repository, and by the starting directory outside one:
 
   ```scheme
-  (set-option! "session-root" (or (call! "stdlib/git-toplevel") (cwd)))
+  (set-option! "session-root" (or (repository-root (cwd)) (cwd)))
   ```
-
-  In a repository you haven't [trusted](trusted-folders.md), HUME doesn't run git, so the session is keyed by the starting directory until you trust it.
 
   Only the value `init.scm` sets decides which session comes back. `:reload-config` runs `init.scm` again, so a root worked out from the current directory, as this one is, follows a `:cd` made before the reload.
 

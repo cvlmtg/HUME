@@ -51,11 +51,10 @@ The digest and the archives use the platform's own tools: `shasum` on macOS, `sh
 | Call | Effect |
 |------|--------|
 | `stdlib/git-repo?` | `(call! "stdlib/git-repo?")`{.sig} `#t` when the editor's working directory is inside a git work tree |
-| `stdlib/git-toplevel` | `(call! "stdlib/git-toplevel")`{.sig} The absolute repository root of the editor's working directory, or `#f` when git is missing or the directory is outside a work tree |
 
-Both answer for HUME's working directory (`:pwd`), not necessarily the current buffer's. `git-repo?` is `#f` inside a bare repository.
+It answers for HUME's working directory (`:pwd`), not necessarily the current buffer's, and is `#f` when git is missing and inside a bare repository. For the root of a repository, use [`repository-root`](plugin-api/files-and-processes.md).
 
-Both are also `#f` when the working directory or the file in view is in a folder you haven't [trusted](../trusted-folders.md), because HUME starts no program for a plugin there.
+It is also `#f` when the working directory or the file in view is in a folder you haven't [trusted](../trusted-folders.md), because HUME starts no program for a plugin there.
 
 ## Paths in text
 

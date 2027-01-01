@@ -16,6 +16,7 @@
 - `g o` follows a link in a Markdown file instead of `g d`. Press `g o`, or bind `markdown/follow-link` to `g d` in the `"markdown"` keymap.
 - In Markdown, a link that starts with `/` is read from the root of the git repository, as on GitHub, or from the working directory outside one, and no longer from the root of your disk. Make a link such as `/home/me/notes/a.md` relative.
 - `stdlib/open-externally!` raises for a URL other than an `http`, `https` or `mailto` one. If your plugin opens another kind, run the system's opener with `spawn-async!`.
+- `stdlib/git-toplevel` is removed. Use `(repository-root (cwd))`, in the `session-root` line of your `init.scm` too. It runs no git, so it also works in a folder you haven't trusted.
 - A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the plain key would. Bind the key with its other modifier, such as `shift-left`.
 
 ### Installation

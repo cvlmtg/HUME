@@ -82,8 +82,9 @@ buffer, and otherwise the current ones for the buffer the picker opened from (se
 
 ### Git-modified files
 
-`pickers/git-modified` resolves the repo root with `stdlib/git-toplevel` at dispatch and
-raises an error before a picker opens when the cwd is outside any git repository.
+`pickers/git-modified` resolves the repo root with `repository-root` at dispatch. It raises an
+error before a picker opens when `stdlib/git-repo?` is `#f`: the cwd is outside any git
+repository, or git is missing.
 
 #### Source
 

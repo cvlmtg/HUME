@@ -911,10 +911,10 @@ fn an_untrusted_repository_is_listed_by_no_program_until_it_is_trusted() {
 }
 
 /// While a file in an untrusted folder is in view no program starts, in a
-/// trusted working directory too: the probes answer `#f` there without
+/// trusted working directory too: the probe answers `#f` there without
 /// trying, so nothing is refused or logged.
 #[test]
-fn the_git_probes_answer_quietly_while_an_untrusted_file_is_in_view() {
+fn the_git_probe_answers_quietly_while_an_untrusted_file_is_in_view() {
     let guard = RuntimeDirs::new();
     let tmp = tempfile::tempdir().unwrap();
     let probe = r#"(define-command! "probe" "Report whether this is a repository."
@@ -936,32 +936,25 @@ fn the_git_probes_answer_quietly_while_an_untrusted_file_is_in_view() {
     assert_eq!(refusals(&ed), Vec::<String>::new());
 }
 
-/// `core:stdlib`'s git probes answer `#f` without running git until the
-/// user trusts the working directory.
+/// `stdlib/git-repo?` answers `#f` without running git until the user
+/// trusts the working directory.
 #[test]
-fn the_git_probes_run_git_only_in_a_trusted_folder() {
+fn the_git_probe_runs_git_only_in_a_trusted_folder() {
     let guard = RuntimeDirs::new();
     let tmp = tempfile::tempdir().unwrap();
-    let probe = r#"(define-command! "probe" "Report the git probes."
-      (lambda (pane)
-        (log! 'info (string-append
-                      "repo=" (if (call! "stdlib/git-repo?") "yes" "no")
-                      " top=" (or (call! "stdlib/git-toplevel") "none")))))"#;
+    let probe = r#"(define-command! "probe" "Report whether this is a repository."
+      (lambda (pane) (log! 'info (if (call! "stdlib/git-repo?") "repo=yes" "repo=no"))))"#;
     let (mut ed, sandbox, recorded) = untrusted_repository(&guard, tmp.path(), probe);
 
     call(&mut ed, "probe");
-    assert_eq!(ed.state.status_msg.text(), Some("repo=no top=none"));
+    assert_eq!(ed.state.status_msg.text(), Some("repo=no"));
     assert_eq!(recorded.calls(), Vec::<String>::new());
 
     let root = hume_platform::path::AbsolutePath::rooted(sandbox.path());
     ed.state.trust.trust_in_test(&root);
     call(&mut ed, "probe");
-    let top = sandbox.path();
-    assert_eq!(
-        ed.state.status_msg.text(),
-        Some(format!("repo=yes top={}", top.display()).as_str())
-    );
-    assert_eq!(recorded.calls(), vec!["rev-parse", "rev-parse"]);
+    assert_eq!(ed.state.status_msg.text(), Some("repo=yes"));
+    assert_eq!(recorded.calls(), vec!["rev-parse"]);
 }
 
 #[test]

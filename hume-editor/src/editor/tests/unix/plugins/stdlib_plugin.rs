@@ -685,16 +685,10 @@ fn core_stdlib_split_words_uses_the_buffers_own_word_chars() {
     );
 }
 
-/// `stdlib/git-repo?` and `stdlib/git-toplevel` must both report true/the real
-/// root from inside a work tree, even when the editor's cwd is a
-/// subdirectory of it, the case that actually exercises `--show-toplevel`
-/// rather than just echoing cwd back.
-///
-/// The expected root is `sandbox.path()`, the tempdir's
-/// own canonicalized path, asserted literally, never re-derived through
-/// either command under test.
+/// `stdlib/git-repo?` is `#t` anywhere inside a work tree, a subdirectory
+/// included.
 #[test]
-fn core_stdlib_git_probes_inside_a_work_tree() {
+fn core_stdlib_git_probe_inside_a_work_tree() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
     let sandbox = Sandbox::new();
     git_init(sandbox.raw());
@@ -705,31 +699,24 @@ fn core_stdlib_git_probes_inside_a_work_tree() {
         ))
         .unwrap();
 
-    let root = script_path(&sandbox.path());
-    let assertions = format!(
-        r#"
+    let assertions = r#"
 (unless (equal? (call! "stdlib/git-repo?") #t)
   (error "git-repo? must be #t inside a work tree"))
-(unless (equal? (call! "stdlib/git-toplevel") {root})
-  (error (string-append "git-toplevel must be the repo root, got "
-                         (text-of (call! "stdlib/git-toplevel")))))
-"#
-    );
+"#;
 
-    let result = eval(&mut ed, &mut host, &assertions);
+    let result = eval(&mut ed, &mut host, assertions);
     assert!(
         result.is_ok(),
-        "stdlib git probe assertions must pass inside a work tree: {result:?}"
+        "the stdlib git probe must pass inside a work tree: {result:?}"
     );
 }
 
-/// Outside any git work tree, both probes must return `#f` rather than
-/// raising or reporting a stale/wrong root. `stdlib/git-repo?` is a
-/// registered command, so its not-a-repo branch is reachable via `call!`
-/// here, unlike `core:pickers`' own `pickers/files`, which has no such seam
-/// (see `pickers_plugin.rs`'s module doc comment).
+/// Outside any git work tree the probe returns `#f` rather than raising.
+/// `stdlib/git-repo?` is a script function, so its not-a-repo branch is
+/// reachable via `call!` here, unlike `core:pickers`' own `pickers/files`,
+/// which has no such seam (see `pickers_plugin.rs`'s module doc comment).
 #[test]
-fn core_stdlib_git_probes_outside_a_work_tree() {
+fn core_stdlib_git_probe_outside_a_work_tree() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
     let sandbox = Sandbox::new();
     ed.state
@@ -739,14 +726,12 @@ fn core_stdlib_git_probes_outside_a_work_tree() {
     let assertions = r#"
 (unless (equal? (call! "stdlib/git-repo?") #f)
   (error "git-repo? must be #f outside a work tree"))
-(unless (equal? (call! "stdlib/git-toplevel") #f)
-  (error "git-toplevel must be #f outside a work tree"))
 "#;
 
     let result = eval(&mut ed, &mut host, assertions);
     assert!(
         result.is_ok(),
-        "stdlib git probe assertions must pass outside a work tree: {result:?}"
+        "the stdlib git probe must pass outside a work tree: {result:?}"
     );
 }
 

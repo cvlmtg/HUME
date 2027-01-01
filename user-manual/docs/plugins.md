@@ -122,8 +122,8 @@ A directory with neither `manifest.scm` nor `plugin.scm` is an error. A missing 
 - **`#:functions`**: script-function names the plugin provides (defined with `define-function!`). They work like `#:commands` for `call!`, but no key runs them:
 
   ```scheme
-  (declare-plugin! "core:stdlib" #:functions '("stdlib/git-toplevel"))
-  ; the first (call! "stdlib/git-toplevel") loads core:stdlib, then runs it
+  (declare-plugin! "core:stdlib" #:functions '("stdlib/git-repo?"))
+  ; the first (call! "stdlib/git-repo?") loads core:stdlib, then runs it
   ```
 - **`#:events`**: lifecycle hooks that trigger loading, as a list of symbols (e.g., `'(on-buffer-open)`). Together with `#:languages`, it takes only hooks that concern no buffer, such as `on-focus-gained`, unless the languages include `"*"`. A buffer hook raises an error there, since setting the buffer's language loads the plugin first.
 - **`#:languages`**: buffer language names that trigger loading when a buffer's language is set to one of them.

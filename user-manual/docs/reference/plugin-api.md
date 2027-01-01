@@ -5,7 +5,7 @@ Reference for the editor functions a plugin or `init.scm` can call, the procedur
 - **Editor functions**: always available, called by name as plain Scheme: `(buffer-text buffer)`, `(get-option "indent-width")`.
 - **[Language Server API](lsp-api.md)**: the editor functions for registering, configuring, and sending requests to language servers.
 - **[Importable Libraries](libraries.md)**: the editor functions a script imports before using them, for installing files and grammars and for teaching the `|` prompt a shell.
-- **[Standard Library](standard-library.md)**: `core:stdlib`, an optional core plugin. Reach its script functions through `call!`, like any plugin's: `(call! "stdlib/git-toplevel")`.
+- **[Standard Library](standard-library.md)**: `core:stdlib`, an optional core plugin. Reach its script functions through `call!`, like any plugin's: `(call! "stdlib/git-repo?")`.
 
 The language they are called from, R7RS-small with its SRFIs, is described on [Scripting Language](../scripting.md).
 
@@ -33,14 +33,14 @@ A script can run four kinds of things:
 |------|----------|----------|----------------|---------|-----------|
 | **Editor command** | `move-left`, `completion-trigger`, one a plugin defines with `define-command!` | A key, or a script | Yes | Yes | [Editor Commands](editor-commands.md) for the built-in ones, a plugin's own docs for its commands |
 | **Typed command** | `:write`, one defined with `define-typed-command!` | The `:` prompt | No | No | [Command mode](command-mode.md), a plugin's own docs |
-| **Script function** | `stdlib/git-toplevel`, one a plugin defines with `define-function!` | A script | No | Yes | [Standard Library](standard-library.md), a plugin's own docs |
+| **Script function** | `stdlib/git-repo?`, one a plugin defines with `define-function!` | A script | No | Yes | [Standard Library](standard-library.md), a plugin's own docs |
 | **Editor function** | `buffer-text`, `edit-text!`, `bind-key!` | A script | No | No | The Plugin API pages, the [Language Server API](lsp-api.md) and [Importable Libraries](libraries.md) |
 
 An editor command takes what a key press supplies: the pane, then an optional count and extend flag. A script runs an editor command, built in or defined by a plugin, with `call!`: `(call! "move-left" pane)`.
 
 A few built-in commands also act with a character or pattern that the key press asks for. A script passes it as an argument: `(call! "search-forward" pane "foo")` searches as if you had typed `foo` at the `/` prompt. [Calling other commands](../writing-plugins/commands.md#calling-other-commands) lists them. To search without moving anything, use [`buffer-search`](plugin-api/buffers.md).
 
-A script function is how a plugin, or `init.scm`, shares a procedure with other code. It takes the arguments its definition gives it, and other code reaches it by name with `call!`: `(call! "stdlib/git-toplevel")`. No key runs it.
+A script function is how a plugin, or `init.scm`, shares a procedure with other code. It takes the arguments its definition gives it, and other code reaches it by name with `call!`: `(call! "stdlib/git-repo?")`. No key runs it.
 
 An editor function takes the arguments its entry lists. Something is an editor function rather than a command when it needs arguments a key press can't supply, or only makes sense as a step inside your own command.
 

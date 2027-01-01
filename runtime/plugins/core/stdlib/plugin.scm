@@ -17,21 +17,14 @@
   (let ((primary (stdlib/primary-selection sels)))
     (and primary (selection-head primary))))
 
-;; ── Git probes ───────────────────────────────────────────────────────────────
+;; ── Git probe ────────────────────────────────────────────────────────────────
 
 ;;; See README.md's "Git".
-(define (stdlib/git-stdout args)
+(define (stdlib/git-repo?)
   (and (find-program "git")
        (trust-program? (cwd))
-       (let ([result (run-capture! "git" args)])
-         (and (equal? (hashmap-ref result 'exit) 0)
-              (string-trim-both (hashmap-ref result 'stdout))))))
-
-(define (stdlib/git-repo?)
-  (equal? "true" (stdlib/git-stdout '("rev-parse" "--is-inside-work-tree"))))
-
-(define (stdlib/git-toplevel)
-  (stdlib/git-stdout '("rev-parse" "--show-toplevel")))
+       (let ([result (run-capture! "git" '("rev-parse" "--is-inside-work-tree"))])
+         (equal? "true" (string-trim-both (hashmap-ref result 'stdout))))))
 
 ;; ── Paths in text ────────────────────────────────────────────────────────────
 
@@ -371,10 +364,6 @@
 (define-function! "stdlib/git-repo?"
   "#t iff the editor's cwd is inside a git work tree."
   stdlib/git-repo?)
-
-(define-function! "stdlib/git-toplevel"
-  "Return the git root of the working directory."
-  stdlib/git-toplevel)
 
 (define-function! "stdlib/network-path?"
   "#t for a path that starts with two slashes."

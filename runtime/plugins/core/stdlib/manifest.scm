@@ -2,7 +2,7 @@
 (declare-plugin! "core:stdlib"
   #:functions '("stdlib/primary-selection"
                 "stdlib/all-single-char?" "stdlib/single-selection?" "stdlib/cursor-char-offset"
-                "stdlib/git-repo?" "stdlib/git-toplevel"
+                "stdlib/git-repo?"
                 "stdlib/network-path?" "stdlib/resolve-path" "stdlib/path-kind"
                 "stdlib/split-fragment"
                 "stdlib/url?" "stdlib/url-at" "stdlib/open-externally!"

@@ -172,17 +172,14 @@ fn runs_under_one_session_root_share_its_session_and_keep_their_own_cwd() {
 
 /// The manual's `init.scm` lines that key a session by git repository.
 fn example_session_root() -> String {
-    format!(
-        "(load-plugin! \"core:stdlib\")\n{PERSIST}\n\
-         (set-option! \"session-root\" (or (call! \"stdlib/git-toplevel\") (cwd)))"
-    )
+    format!("{PERSIST}\n(set-option! \"session-root\" (or (repository-root (cwd)) (cwd)))")
 }
 
+/// The repository is not trusted, which finding its root does not need.
 #[test]
 fn the_example_config_keys_the_session_by_the_git_repository() {
     let project = Project::new(&[("a.txt", "a\n")]);
     git_init(&project.work());
-    crate::editor::trust::save_trusted(&project.state(), &canonical(&project.work()));
     let sub = project.work().join("sub");
     std::fs::create_dir(&sub).unwrap();
     let init = example_session_root();
@@ -196,22 +193,9 @@ fn the_example_config_keys_the_session_by_the_git_repository() {
     quit(&mut ed).expect("the session saves");
 
     assert!(project.session_file().is_file());
+    assert!(!project.session_of(&sub).exists());
     let again = project.start(&[], &init);
     assert_eq!(again.doc().display_name(), "a.txt");
-}
-
-#[test]
-fn the_example_config_keys_the_session_by_the_starting_folder_in_an_untrusted_repository() {
-    let project = Project::new(&[("a.txt", "a\n")]);
-    git_init(&project.work());
-    let sub = project.work().join("sub");
-    std::fs::create_dir(&sub).unwrap();
-    let mut ed = project.start_in(&sub, &[], &example_session_root());
-    type_cmd(&mut ed, ":e ../a.txt");
-    quit(&mut ed).expect("the session saves");
-
-    assert!(project.session_of(&sub).is_file());
-    assert!(!project.session_file().exists());
 }
 
 #[test]

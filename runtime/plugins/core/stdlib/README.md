@@ -7,7 +7,7 @@ Its public API is a set of `define-function!` script functions, since plugins re
 other only through `call!` (see the index's
 [Depending on `core:stdlib`](../README.md#depending-on-corestdlib)). A script function's
 name and a Scheme binding live in separate namespaces, so the script function
-`"stdlib/git-toplevel"` does not collide with the procedure it wraps. The prelude
+`"stdlib/git-repo?"` does not collide with the procedure it wraps. The prelude
 (convenience macros for `init.scm`) is a separate layer, not part of this plugin.
 
 ## Usage
@@ -36,7 +36,7 @@ a contributor needs beyond that.
 | [Selections](#selections) | `plugin.scm` | `stdlib/primary-selection`, `stdlib/all-single-char?`, `stdlib/single-selection?`, `stdlib/cursor-char-offset` |
 | [Filesystem](#filesystem) | `files.scm` | `stdlib/list-subdirs` |
 | [Downloads, digests and archives](#downloads-digests-and-archives) | `files.scm` | `stdlib/download!`, `stdlib/verify-sha256!`, `stdlib/find-extractor`, `stdlib/extract-archive!` |
-| [Git](#git) | `plugin.scm` | `stdlib/git-repo?`, `stdlib/git-toplevel` |
+| [Git](#git) | `plugin.scm` | `stdlib/git-repo?` |
 | [Paths in text](#paths-in-text) | `plugin.scm` | `stdlib/resolve-path`, `stdlib/network-path?`, `stdlib/path-kind`, `stdlib/split-fragment` |
 | [URLs in text](#urls-in-text) | `plugin.scm` | `stdlib/url?`, `stdlib/url-at` |
 | [System apps](#system-apps) | `plugin.scm` | `stdlib/open-externally!` |
@@ -101,16 +101,17 @@ program the extraction runs:
 
 ### Git
 
-`stdlib/git-repo?` and `stdlib/git-toplevel` answer `#f` when `git` is not on `$PATH` or
-the command exits non-zero. `git-repo?` compares stdout with `true` rather than checking
-only the exit code: inside a bare repo, `rev-parse --is-inside-work-tree` exits 0 and
-prints `false`.
+`stdlib/git-repo?` tells whether git can work in the working directory. The repository's root
+is the editor function `repository-root`, which runs no program.
 
-Both run git through `stdlib/git-stdout`, which answers `#f` without running it unless
-`(trust-program? (cwd))` holds. A repository's configuration can name programs for git to
-run, and no git command is free of them. HUME would refuse the program anyway and log the
-refusal. The check answers quietly instead, which matters for a probe an `init.scm` calls
-at every start.
+`git-repo?` answers `#f` when `git` is not on `$PATH` or the command fails, which leaves
+stdout empty. It compares stdout with `true` rather than checking the exit code: inside a
+bare repo, `rev-parse --is-inside-work-tree` exits 0 and prints `false`.
+
+It also answers `#f` without running git unless `(trust-program? (cwd))` holds. A
+repository's configuration can name programs for git to run, and no git command is free of
+them. HUME would refuse the program anyway and log the refusal. The check answers quietly
+instead.
 
 ### Paths in text
 
@@ -258,7 +259,5 @@ index; the callback runs when the count reaches the number of requests.
 
 ## Implementation notes
 
-- **`stdlib/git-stdout` is internal.** It returns the stdout of a `git` command, trimmed,
-  when the command exits 0, and `#f` otherwise. Trimming is safe for a single-value probe
-  like the git commands here. It is not for a `-z`-delimited multi-entry blob such as
-  `git status`, which can start with significant whitespace in its first entry.
+- **The URL patterns are all lowercase**, so `regex` matches them in either case. They write
+  `[^\s]` for `\S` and `\p{ps}` for `\p{Ps}` for that reason.

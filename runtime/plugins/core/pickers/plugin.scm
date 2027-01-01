@@ -72,7 +72,7 @@
   "Pick a file with git changes and open it."
   (lambda (pane)
     (pickers/require-trust! "pickers/git-modified")
-    (let ([root (call! "stdlib/git-toplevel")])
+    (let ([root (and (call! "stdlib/git-repo?") (repository-root (cwd)))])
       (if root
           (pickers/source-picker!
            pane "git: "
