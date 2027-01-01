@@ -1,9 +1,43 @@
 ;;; core:markdown — destinations.scm. See docs/links.md.
 
+;;; The folder of `pane`'s file, or `#f`.
+(define (md-destinations/folder pane)
+  (let ([file (buffer-path pane)])
+    (and file (path-parent file))))
+
+;;; The folder a path that starts with `/` is read from. See docs/links.md's "Destinations".
+(define (md-destinations/root pane)
+  (or (repository-root (or (md-destinations/folder pane) (cwd)))
+      (cwd)))
+
 ;;; See docs/links.md's "Destinations".
 (define (md-destinations/resolve pane path)
-  (let ([file (buffer-path pane)])
-    (call! "stdlib/resolve-path" path (and file (path-parent file)))))
+  (cond
+    [(call! "stdlib/network-path?" path) #f]
+    [(string-prefix? "/" path) (path-join (md-destinations/root pane) (string-drop path 1))]
+    [else (call! "stdlib/resolve-path" path (md-destinations/folder pane))]))
+
+;;; The absolute `path`, which exists, as a path from the root, or `#f` outside it. `path->display`
+;;; shows a path outside `#:relative` as it does with none.
+(define (md-destinations/from-root pane path)
+  (let ([below (path->display path #:relative (md-destinations/root pane))])
+    (and (not (equal? below (path->display path)))
+         (string-append "/" (if (equal? (path-separator) "\\")
+                                (string-map (lambda (c) (if (char=? c #\\) #\/ c)) below)
+                                below)))))
+
+;;; The path a link to the pasted `path` is written with, or `#f` when none would open. See
+;;; docs/links.md's "Link paste".
+(define (md-destinations/linked pane path)
+  (let ([named (md-destinations/resolve pane path)])
+    (cond
+      [(not named) #f]
+      [(and (path-absolute? path)
+            (call! "stdlib/path-kind" path)
+            (md-destinations/from-root pane path))]
+      [(and (path-absolute? path) (not (string-prefix? "/" path))) #f]
+      [(call! "stdlib/path-kind" named) path]
+      [else #f])))
 
 (define md-destinations/plain (regex "^[^\\s()]*$"))
 

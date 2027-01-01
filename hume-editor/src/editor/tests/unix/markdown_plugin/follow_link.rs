@@ -417,10 +417,11 @@ fn a_link_to_a_folder_raises() {
 /// Reading a device can block for good.
 #[test]
 fn a_link_to_a_device_raises() {
-    let mut p = linking("[-[n]>ull](/dev/null)\n", &[]);
+    let mut p = linking("[-[n]>ull](null)\n", &[]);
+    std::os::unix::fs::symlink("/dev/null", p.tmp.path().join("null")).unwrap();
     let raised = follow(&mut p);
-    assert!(raised.contains("no file /dev/null"), "{raised}");
-    assert_eq!(state(&p.ed), "[-[n]>ull](/dev/null)\n");
+    assert!(raised.contains("no file"), "{raised}");
+    assert_eq!(state(&p.ed), "[-[n]>ull](null)\n");
 }
 
 /// A renderer reads such a destination as a web address, and Windows as a
@@ -454,14 +455,98 @@ fn a_relative_link_in_a_buffer_with_no_file_raises() {
     );
 }
 
+/// The plugin's editor in a folder holding `docs/` and `n.md`, which reads
+/// "hello".
+fn beside_docs() -> Preview {
+    let p = preview();
+    std::fs::create_dir(p.tmp.path().join("docs")).unwrap();
+    std::fs::write(p.tmp.path().join("n.md"), "hello\n").unwrap();
+    p
+}
+
 #[test]
-fn an_absolute_link_in_a_buffer_with_no_file_opens_its_file() {
-    let mut p = linking("-[x]>\n", &[("n.md", "hello\n")]);
-    let path = p.tmp.path().join("n.md");
-    p.open_unsaved_marked(&format!("[-[n]>otes]({})\n", path.to_str().unwrap()));
-    p.parse();
-    assert_eq!(follow(&mut p), "t", "{}", status(&p.ed));
+fn a_link_that_starts_with_a_slash_is_read_from_the_root_of_the_repository() {
+    let mut p = beside_docs();
+    make_repository(p.tmp.path());
+    p.open_marked("docs/a.md", "[-[n]>otes](/n.md)\n");
+    assert_eq!(follow(&mut p), "t");
     assert_eq!(state(&p.ed), "-[h]>ello\n");
+
+    let mut p = beside_docs();
+    make_repository(p.tmp.path());
+    p.work_in("docs");
+    p.open_unsaved_marked("[-[n]>otes](/n.md)\n");
+    p.parse();
+    assert_eq!(follow(&mut p), "t");
+    assert_eq!(state(&p.ed), "-[h]>ello\n");
+}
+
+#[test]
+fn a_link_that_starts_with_a_slash_outside_a_repository_is_read_from_the_working_directory() {
+    let mut p = beside_docs();
+    p.work_in("");
+    p.open_marked("docs/a.md", "[-[n]>otes](/n.md)\n");
+    assert_eq!(follow(&mut p), "t");
+    assert_eq!(state(&p.ed), "-[h]>ello\n");
+}
+
+#[test]
+fn a_link_is_never_read_from_the_root_of_the_filesystem() {
+    let mut p = beside_docs();
+    make_repository(&p.tmp.path().join("docs"));
+    let path = p.tmp.path().join("n.md");
+    let marked = format!("[-[n]>otes]({})\n", path.to_str().unwrap());
+    p.open_marked("docs/a.md", &marked);
+    let raised = follow(&mut p);
+    assert!(raised.contains("no file"), "{raised}");
+    assert_eq!(state(&p.ed), marked);
+}
+
+#[test]
+fn a_line_fragment_goes_to_the_line() {
+    for (fragment, landed) in [
+        ("L2", "one\n-[t]>wo\nthree\n"),
+        ("L2-L3", "one\n-[t]>wo\nthree\n"),
+        ("L99", "one\ntwo\n-[t]>hree\n"),
+    ] {
+        let mut p = linking(
+            &format!("[-[s]>ee](b.txt#{fragment})\n"),
+            &[("b.txt", "one\ntwo\nthree\n")],
+        );
+        assert_eq!(follow(&mut p), "t", "{fragment}");
+        assert_eq!(state(&p.ed), landed, "{fragment}");
+    }
+
+    let mut p = linking("[-[s]>ee](#L3)\n\n# Part\n", &[]);
+    assert_eq!(follow(&mut p), "t");
+    assert_eq!(state(&p.ed), "[see](#L3)\n\n-[#]> Part\n");
+}
+
+/// Lines count from 1, and a heading's name is in lowercase.
+#[test]
+fn a_fragment_that_only_looks_like_a_line_names_a_heading() {
+    for (fragment, heading) in [
+        ("l1", "L1"),
+        ("L0", "L0"),
+        ("L1x", "L1x"),
+        ("L99999999999999999999999", "L99999999999999999999999"),
+    ] {
+        assert_eq!(
+            landed(fragment, &format!("# B\n\n## {heading}\n")),
+            format!("# B\n\n-[#]># {heading}\n"),
+            "{fragment}"
+        );
+    }
+}
+
+#[test]
+fn a_phone_link_raises_as_a_scheme_that_is_not_opened() {
+    let mut p = linking("<tel:-[+]>39123>\n", &[]);
+    let raised = follow(&mut p);
+    assert!(
+        raised.contains("opens only http, https and mailto links, not tel:+39123"),
+        "{raised}"
+    );
 }
 
 #[test]

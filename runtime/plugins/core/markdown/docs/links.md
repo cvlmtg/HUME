@@ -13,30 +13,40 @@ or a path, and `previous`, the text it replaces:
 
 Otherwise the paste goes in unchanged.
 
-A **URL** is what [`stdlib/url?`](../../stdlib/README.md#urls-in-text) says is one. A **path** is a one-line `pasted` whose
-part before its first `#` names an existing file or folder, read from the buffer's file's
-folder (`path-join` keeps an absolute path as it is). A `pasted` starting with `#` names a
-heading, not a path, so pasting a tag over text makes no link. A buffer without a file
-links only an absolute path: a relative one would be read from the working directory. A path
-that starts with two slashes is not looked for, as [Destinations](#destinations) describes,
-and pastes unchanged.
+A **URL** is what [`stdlib/url?`](../../stdlib/README.md#urls-in-text) says is one. A
+**path** is a one-line `pasted` whose part before its first `#` names a file or a folder, as
+`stdlib/path-kind` answers, so a path makes a link only when following the link would open it:
+
+- A path is read as [Destinations](#destinations) describes, and is written as pasted.
+- The absolute path of something below the root is written from the root, with `/` between its
+  parts: a link holding it as pasted would name another place. It is compared with the root as
+  written, so a path that reaches the project through a symlink is outside it.
+- Any other absolute path pastes unchanged.
+- So does one that starts with two slashes, which is not looked for, and one that starts with
+  `#`, which names a heading: pasting a tag over text makes no link.
 
 The link stays selected, so a second `p` replaces it with the bare text. Smart paste's
 repeat check compares the selection with the pasted text, and the link differs from it.
 
 ## Destinations
 
-`destinations.scm` does three things with a destination:
+[`stdlib/split-fragment`](../../stdlib/README.md#paths-in-text) splits a destination into its
+path and its fragment. `destinations.scm` does two things with it:
 
-- **Splits** it into its path, the part before the first `#`, and its fragment, the part
-  after.
-- **Reads** a path from the buffer's file's folder, the way a renderer does. An absolute
-  path is read as it is, in a buffer without a file too, where a relative path names
-  nothing. One that starts with two slashes, `/` or `\`, is never read: a renderer takes `//`
-  for a web address, and Windows takes either for a file of another host and connects to it
-  ([`stdlib/resolve-path`](../../stdlib/README.md#paths-in-text)). Completing lists nothing
-  for it and following it raises. A path is read as given, so a caller that decodes a destination splits it
-  first, and a `%23` in a path stays part of a file's name.
+- **Reads** a path. Link paste, completing and following all read one here:
+  - A relative path is read from the folder of the buffer's file, and names nothing in a
+    buffer without one.
+  - A path that starts with `/` is read from the *root*: the git repository the file is in, or
+    the one of the working directory for a buffer without a file. Outside a repository it is
+    the working directory. CommonMark gives such a path no meaning. GitHub reads it from the
+    repository and VS Code from the workspace folder, and neither from the filesystem's root.
+  - A path that starts with two slashes, `/` or `\`, is never read: a renderer takes `//` for a
+    web address, and Windows takes either for a file of another host and connects to it
+    ([`stdlib/network-path?`](../../stdlib/README.md#paths-in-text)). Completing lists nothing
+    for it and following it raises.
+
+  A path is read as given, so a caller that decodes a destination splits it first, and a `%23`
+  in a path stays part of a file's name.
 - **Writes** every destination the plugin produces. A destination is written bare when
   CommonMark reads it bare: not empty, no whitespace, not starting with `<`, and
   parentheses paired. Otherwise it goes between `<` and `>`, which hold anything but a
@@ -74,12 +84,10 @@ destination typed so far, in one of two forms:
   link.
 
 Outside both forms it returns `#f`, and `core:paths` reads the text as it does in any
-buffer. Inside one it returns a [site](../../paths/README.md#sites), whose folder is relative
-to the buffer's file. The site has no folder, so nothing is listed:
+buffer. Inside one it returns a [site](../../paths/README.md#sites), whose folder is read as
+[Destinations](#destinations) describes. The site has no folder, so nothing is listed:
 
 - for a relative destination in a buffer without a file;
-- for a destination starting with `/`, which a renderer reads from the site's root and not
-  from the filesystem's;
 - for a destination holding `#`, since a fragment names no file.
 
 A completed path is written by the form it is in:
@@ -129,7 +137,8 @@ The destination is then one of three things:
 
 - a URL, when [`stdlib/url?`](../../stdlib/README.md#urls-in-text) says it is one;
 - a fragment, when it starts with `#`;
-- else a path, read as [Destinations](#destinations) describes.
+- else a path, read as [Destinations](#destinations) describes. `main.rs:12` is a path and not
+  a line of `main.rs`: in a URL, what comes before a `:` is a scheme.
 
 The path and the fragment are percent-decoded apart, after the split at the first `#`, so
 `%20` names a space. A `%` without two hex digits stays as written, and an escape that
@@ -141,7 +150,11 @@ A URL opens through `stdlib/open-externally!`, which raises for a scheme other t
 other, an image's that is no image file included, through `paths/open-file!`. This plugin
 then moves to the fragment.
 
-A fragment names the first heading whose name equals it, ignoring case. The headings come
+A fragment `L12` names line 12 and `L12-L20` the first line of that range, as GitHub and VS
+Code write them, in a file of any language. A line past the end is the last one. The `L` is a
+capital, since a heading's name has none, so `#l12` still reaches a heading called "L12".
+
+Any other fragment names the first heading whose name equals it, ignoring case. The headings come
 from the file's syntax tree: ATX headings, their closing `#`s dropped, and setext headings,
 a heading in a quote or a list item included. A heading's text is what the preview shows of
 it, so a link gives its text and an entity its character, and the raw source without that

@@ -15,7 +15,7 @@
 use std::path::Path;
 
 use hume_core::is_safe_segment;
-use hume_platform::path::{completion_entries, expand_home, split_position};
+use hume_platform::path::{Reach, completion_entries, expand_home, split_position};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use super::{keyword, raise, raise_fs, string_list, string_or_absent, text_or_absent};
@@ -57,6 +57,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(1),
         split_path_position,
     ),
+    HostNative::new("repository-root", Arity::Exactly(1), repository_root),
     HostNative::new("path-entries", Arity::Exactly(2), path_entries),
     HostNative::new("dir?", Arity::Exactly(1), is_dir),
     HostNative::new("file?", Arity::Exactly(1), is_file),
@@ -212,6 +213,20 @@ fn split_path_position(
     let mut parts = vec![path, convert::integer(at.line)];
     parts.extend(at.col.map(convert::integer));
     Ok(heap.alloc_list(&parts))
+}
+
+/// `(repository-root path)`: the root of the git repository the file or
+/// folder at `path` is in, symlinks resolved (see [`Reach`]), or `#f` outside
+/// one and where `path` cannot be looked up.
+fn repository_root(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = ctx.queried_path_arg(heap, arguments[0], "path")?;
+    let reach = path.and_then(|path| Reach::of(&path).ok());
+    let root = reach.as_ref().and_then(Reach::repository);
+    Ok(text_or_absent(heap, root.map(|root| root.as_path())))
 }
 
 /// `(path-entries dir prefix)`: the names in `dir` that a typed path ending

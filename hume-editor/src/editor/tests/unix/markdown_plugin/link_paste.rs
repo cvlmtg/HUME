@@ -141,12 +141,64 @@ fn a_path_reaching_above_the_buffers_folder_makes_a_link() {
     );
 }
 
+/// The path of `<tmp>/<name>` with its symlinks resolved, as text.
+fn resolved(p: &Preview, name: &str) -> String {
+    let path = p.tmp.path().canonicalize().unwrap().join(name);
+    path.to_str().unwrap().to_owned()
+}
+
 #[test]
-fn an_absolute_path_makes_a_link_as_pasted() {
+fn an_absolute_path_in_the_repository_makes_a_link_from_its_root() {
+    for (pasted, destination) in [
+        ("notes/todo.md", "/notes/todo.md"),
+        ("notes/todo.md#intro", "/notes/todo.md#intro"),
+        ("notes/sub", "/notes/sub"),
+        ("notes/my notes.md", "</notes/my notes.md>"),
+    ] {
+        let p = editing_in_notes("see -[foo]> here\n");
+        make_repository(p.tmp.path());
+        let pasted = resolved(&p, pasted);
+        assert_eq!(
+            paste(p, &pasted),
+            format!("see [foo]({destination}) here\n")
+        );
+    }
+}
+
+#[test]
+fn an_absolute_path_outside_the_repository_replaces_the_selection() {
     let p = editing_in_notes("see -[foo]> here\n");
-    let path = p.tmp.path().join("notes/todo.md");
-    let path = path.to_str().unwrap();
-    assert_eq!(paste(p, path), format!("see [foo]({path}) here\n"));
+    make_repository(&p.tmp.path().join("notes"));
+    std::fs::write(p.tmp.path().join("other.md"), "").unwrap();
+    let pasted = resolved(&p, "other.md");
+    assert_eq!(paste(p, &pasted), format!("see {pasted} here\n"));
+}
+
+#[test]
+fn a_path_from_the_root_of_the_repository_makes_a_link_as_pasted() {
+    let p = editing_in_notes("see -[foo]> here\n");
+    make_repository(p.tmp.path());
+    assert_eq!(
+        paste(p, "/notes/todo.md"),
+        "see [foo](/notes/todo.md) here\n"
+    );
+}
+
+/// Following a link to one opens nothing.
+#[test]
+fn a_path_to_a_device_replaces_the_selection() {
+    for (pasted, device) in [("/dev/null", true), ("null", true), ("file", false)] {
+        let p = editing_in_notes("see -[foo]> here\n");
+        let notes = p.tmp.path().join("notes");
+        std::os::unix::fs::symlink("/dev/null", notes.join("null")).unwrap();
+        std::os::unix::fs::symlink(notes.join("todo.md"), notes.join("file")).unwrap();
+        let written = if device {
+            pasted.to_owned()
+        } else {
+            format!("[foo]({pasted})")
+        };
+        assert_eq!(paste(p, pasted), format!("see {written} here\n"));
+    }
 }
 
 #[test]
@@ -243,10 +295,11 @@ fn a_relative_path_in_an_unsaved_buffer_replaces_the_selection() {
 }
 
 #[test]
-fn an_absolute_path_in_an_unsaved_buffer_makes_a_link() {
+fn an_absolute_path_in_an_unsaved_buffer_makes_a_link_from_the_working_directorys_root() {
     let mut p = editing_in_notes("-[x]>\n");
+    make_repository(p.tmp.path());
+    p.work_in("notes/sub");
     p.open_unsaved_marked("see -[foo]> here\n");
-    let path = p.tmp.path().join("notes/todo.md");
-    let path = path.to_str().unwrap();
-    assert_eq!(paste(p, path), format!("see [foo]({path}) here\n"));
+    let pasted = resolved(&p, "notes/todo.md");
+    assert_eq!(paste(p, &pasted), "see [foo](/notes/todo.md) here\n");
 }

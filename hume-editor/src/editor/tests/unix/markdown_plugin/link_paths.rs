@@ -218,10 +218,16 @@ fn ctrl_space_outside_a_destination_lists_no_paths() {
 }
 
 #[test]
-fn a_destination_from_the_root_lists_no_paths() {
-    let mut p = inserting("a.md", "[x](/-[\n]>");
-    trigger_completion(&mut p.ed);
-    assert_eq!(menu_labels(&p.ed), Vec::<String>::new());
+fn a_destination_that_starts_with_a_slash_lists_the_root_of_the_repository() {
+    for (marked, listed) in [
+        ("[x](/-[\n]>", vec!["sub/", "todo.md"]),
+        ("[x](/sub/-[\n]>", vec!["b.md", "c.md"]),
+    ] {
+        let mut p = inserting("sub/c.md", marked);
+        make_repository(&p.tmp.path().join("notes"));
+        trigger_completion(&mut p.ed);
+        assert_eq!(menu_labels(&p.ed), listed, "{marked:?}");
+    }
 }
 
 #[test]

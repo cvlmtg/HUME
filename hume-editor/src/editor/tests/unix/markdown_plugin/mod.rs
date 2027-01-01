@@ -251,6 +251,16 @@ impl Preview {
         write_empty_files(&notes, files);
     }
 
+    /// Makes the folder `<tmp>/<name>` the working directory.
+    fn work_in(&mut self, name: &str) {
+        let folder = self.tmp.path().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        self.ed
+            .state
+            .set_cwd(&AbsolutePath::rooted(folder))
+            .expect("the working directory moves");
+    }
+
     /// Draws frames until the focused buffer's tree matches its text: a
     /// parse runs on a worker thread, and a query made before the first one
     /// lands finds nothing.

@@ -102,9 +102,9 @@ fn a_path_in_prose_completes_as_in_any_buffer() {
     assert_eq!(text(&p.ed), "see notes/my todo.md\n");
 }
 
-/// A renderer reads such a destination from the site's root.
+/// A link reads such a path from the root of the repository.
 #[test]
-fn a_destination_from_the_root_lists_nothing_where_plain_text_would() {
+fn a_path_from_the_root_of_the_filesystem_lists_its_folder_only_off_a_link() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("x.md"), "").unwrap();
     let folder = folder.path().display();

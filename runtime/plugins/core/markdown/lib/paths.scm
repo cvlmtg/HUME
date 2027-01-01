@@ -11,8 +11,7 @@
 
 ;;; The folders `dir-part` of the destination `typed` may name: one, or none.
 (define (md-paths/folders pane typed dir-part)
-  (let ([folder (and (not (string-prefix? "/" typed))
-                     (not (string-contains typed "#"))
+  (let ([folder (and (not (string-contains typed "#"))
                      (md-destinations/resolve pane dir-part))])
     (if folder (list folder) '())))
 

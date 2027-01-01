@@ -57,9 +57,10 @@ Pasting a URL over selected text makes a link: select `foo`, paste `https://exam
 
 Pasting the path of a file or folder does the same: over `foo`, `notes/todo.md` gives `[foo](notes/todo.md)`.
 
-- A path makes a link only when the file or folder exists. A relative path is read from the Markdown file's folder.
+- A path makes a link only when the file or folder exists. It is read as [Following a link](#following-a-link) describes.
+- The full path of a file in the project, such as `/home/me/project/docs/a.md`, is written from the project's root: `[foo](/docs/a.md)`. One outside the project pastes as plain text.
 - A path to a heading works too: `notes/todo.md#today` makes a link when `notes/todo.md` exists.
-- In a buffer not yet saved to a file, a URL or an absolute path makes a link.
+- In a buffer not yet saved to a file, a URL or a full path makes a link, and a relative path doesn't.
 
 A URL or a path with a space, or with a parenthesis that has no partner, goes between `<` and `>`, as Markdown needs.
 
@@ -72,7 +73,7 @@ A URL or a path pastes as plain text, making no link, when you paste it:
 
 ## Completing a link's path
 
-With [`core:paths`](paths.md) loaded, a link's path completes as you type it. In a link's destination, right after `](` or `](<`, `Ctrl-Space` lists the files and folders next to the Markdown file. After a folder you have typed, such as `](notes/`, it lists the ones in that folder. Typing `(` right after `]`, `<` right after `](`, or `/` after a folder's name, opens the list too.
+With [`core:paths`](paths.md) loaded, a link's path completes as you type it. In a link's destination, right after `](` or `](<`, `Ctrl-Space` lists the files and folders next to the Markdown file. After a folder you have typed, such as `](notes/`, it lists the ones in that folder, and after `](/` the ones in the project's root. Typing `(` right after `]`, `<` right after `](`, or `/` after a folder's name, opens the list too.
 
 - The list narrows as you type, and the letters need only appear in order, so `rdm` finds `README.md`.
 - Start the name with `.` to list hidden files.
@@ -83,7 +84,10 @@ With [`core:paths`](paths.md) loaded, a link's path completes as you type it. In
 
 `g o` follows the link under the cursor. A link to a file or a web address needs [`core:paths`](paths.md), and without it `g o` shows an error:
 
-- A link to a file, such as `[notes](notes/todo.md)`, opens the file. A relative path is read from the Markdown file's folder, and `%20` in it stands for a space. A path to a missing file or to a folder shows an error, and so does one that starts with two slashes.
+- A link to a file, such as `[notes](notes/todo.md)`, opens the file. `%20` in it stands for a space. A path to a missing file or to a folder shows an error, and so does one that starts with two slashes.
+  - A relative path is read from the Markdown file's folder.
+  - A path that starts with `/`, such as `/docs/a.md`, is read from the project's root, as on GitHub: the git repository the file is in, or HUME's working directory outside one. It never starts from the root of your disk.
+- A link to a line, such as `[main](main.rs#L12)`, opens the file at that line, and `#L12-L20` at the first line of the range.
 - A link to a heading, such as `[today](notes/todo.md#today)` or `[intro](#intro)`, also moves to that heading.
   - The part after `#` is the heading's text as the preview shows it, written in lowercase, with spaces as `-` and punctuation dropped: `## [API](api.md) & more` is `#api--more`.
   - A second heading with the same text adds `-1`, a third `-2`, and so on.

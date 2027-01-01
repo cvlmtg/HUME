@@ -171,8 +171,8 @@ The script functions such a plugin follows its links with:
 | `paths/open-file!` | `(path)` The buffer value of the file, opened but not shown. Raises for a folder, and for anything but a regular file |
 | `paths/open-image!` | `(path)` Open an image's file in the system's viewer and return `#t`, or `#f` when its extension is no image's. For an image, raises as `paths/open-file!` does |
 
-`path` is absolute: the plugin resolves it by its own language's rule, through
-`stdlib/resolve-path`. An absolute path may itself be on a network share, when the buffer's
+`path` is absolute: the plugin resolves it by its own language's rule, and refuses a network
+path as `stdlib/resolve-path` does. An absolute path may itself be on a network share, when the buffer's
 file is.
 
 ## Implementation notes

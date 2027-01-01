@@ -25,6 +25,7 @@ pub(super) const FS_NAMES: &[&str] = &[
     "safe-path-segment?",
     "expand-home",
     "split-path-position",
+    "repository-root",
     "path-entries",
     "read-data-file",
     "dir?",
@@ -577,6 +578,34 @@ fn split_path_position_is_the_path_and_the_numbers_it_ends_in() {
             &mut host,
             &format!("(equal? (split-path-position \"{text}\") {expected})"),
         );
+    }
+}
+
+#[test]
+fn repository_root_is_the_nearest_folder_above_that_holds_a_repository() {
+    let tmp = tempfile::tempdir().unwrap();
+    for folder in ["repo/.git", "repo/docs", "repo/inner/.git", "plain"] {
+        std::fs::create_dir_all(tmp.path().join(folder)).unwrap();
+    }
+    std::fs::write(tmp.path().join("repo/docs/a.md"), "").unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    let root = AbsolutePath::rooted(tmp.path()).resolve().unwrap();
+    for (path, expected) in [
+        ("repo", "repo"),
+        ("repo/docs/a.md", "repo"),
+        ("repo/docs/missing.md", "repo"),
+        ("repo/inner", "repo/inner"),
+    ] {
+        let source = format!("(list (repository-root \"{path}\"))");
+        assert_eq!(
+            strings_on(&mut host, &mut editor, &source),
+            [root.join(expected).display().to_string()],
+            "{path}"
+        );
+    }
+    for path in ["plain", "missing/../repo"] {
+        let source = format!("(eq? (repository-root \"{path}\") #f)");
+        holds_on(&mut host, &mut editor, &source);
     }
 }
 

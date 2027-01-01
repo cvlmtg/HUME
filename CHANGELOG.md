@@ -14,6 +14,7 @@
 - A file with no project root, opened from a folder that doesn't contain it, gets its own folder as the language server's workspace instead of the folder HUME was started in.
 - `core:markdown` needs the new `core:paths` plugin to follow a link to a file or a web address and to complete a link's path. Add `(load-plugin! "core:paths")` to your `init.scm`.
 - `g o` follows a link in a Markdown file instead of `g d`. Press `g o`, or bind `markdown/follow-link` to `g d` in the `"markdown"` keymap.
+- In Markdown, a link that starts with `/` is read from the root of the git repository, as on GitHub, or from the working directory outside one, and no longer from the root of your disk. Make a link such as `/home/me/notes/a.md` relative.
 - `stdlib/open-externally!` raises for a URL other than an `http`, `https` or `mailto` one. If your plugin opens another kind, run the system's opener with `spawn-async!`.
 - A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the plain key would. Bind the key with its other modifier, such as `shift-left`.
 
@@ -36,12 +37,13 @@
 
 ### Plugins & scripting
 - New `core:paths` plugin: file paths complete as you type in every buffer, and `g o` opens the file or web address under the cursor. Load it with `(load-plugin! "core:paths")`. See [core:paths](user-manual/docs/core-plugins/paths.md).
+- In Markdown, `g o` on a link such as `main.rs#L12` goes to that line, and a link's path completes from the project's root after `](/`. Pasting the full path of a file in the project over text links to it from that root.
 - `core:colorizer` paints the palette names of a theme file, such as the `sand` in `fg = "sand"`, with the color its `[palette]` table gives them.
 - `trust-folder?`, `trust-code?`, `trust-program?`, `trust-ask!` and the `on-trust-changed` hook let a plugin check whether a folder is trusted first, and show nothing instead of being refused.
 - `find-buffer` returns the open buffer of a file, without opening it.
 - `core:stdlib`'s new `stdlib/resolve-path` reads a path written in a file, refusing one on another computer, which `stdlib/network-path?` tells. `stdlib/url?` tells whether text is a URL, and `stdlib/url-at` finds the URL at a place in a line.
 - `core:stdlib`'s new `stdlib/path-kind` tells a file from a folder, and `stdlib/split-fragment` cuts a link at its `#`.
-- `expand-home` and `split-path-position` read a `~` and a `:line:col` the way `:e` does.
+- `expand-home` and `split-path-position` read a `~` and a `:line:col` the way `:e` does, and `repository-root` returns the git repository a file is in.
 - `goto-location!` takes `'grapheme-col`, a column counted in characters as you see them, in place of `'char-col`.
 - `set-completion-triggers!` and `set-hook-triggers!` take `"*"` as the language, for every buffer.
 

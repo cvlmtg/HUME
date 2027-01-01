@@ -338,6 +338,7 @@ pub(in crate::scheme_host::tests) const CALLS: &[(&str, &str)] = &[
     ("safe-path-segment?", "(safe-path-segment? \"a\")"),
     ("expand-home", "(expand-home \"~\")"),
     ("split-path-position", "(split-path-position \"a:1\")"),
+    ("repository-root", "(repository-root \".\")"),
     ("replace-dir!", "(replace-dir! \"gate-src\" \"gate-dest\")"),
     ("first-path-outside", "(first-path-outside \".\" '(\"a\"))"),
     ("path-entries", "(path-entries \".\" \"\")"),

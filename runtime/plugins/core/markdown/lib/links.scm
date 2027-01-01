@@ -12,13 +12,15 @@
          (and destination (string-append "[" previous "](" destination ")")))))
 
 (define (md-links/destination pane pasted)
-  (let ([destination (md-destinations/encode pasted)])
-    (and destination
-         (or (call! "stdlib/url?" pasted)
-             (and (not (string-prefix? "#" pasted))
-                  (let ([path (md-destinations/resolve pane (car (call! "stdlib/split-fragment" pasted)))])
-                    (and path (file-exists? path)))))
-         destination)))
+  (cond
+    [(call! "stdlib/url?" pasted) (md-destinations/encode pasted)]
+    [(or (string-prefix? "#" pasted) (string-contains pasted "\n")) #f]
+    [else
+     (let* ([parts (call! "stdlib/split-fragment" pasted)]
+            [path (md-destinations/linked pane (car parts))])
+       (and path
+            (md-destinations/encode
+              (if (cdr parts) (string-append path "#" (cdr parts)) path))))]))
 
 (define md-links/inline-query
   (string-append
@@ -139,6 +141,17 @@
          matches
          owned)))
 
+(define md-links/line-pattern (regex "^L[1-9][0-9]*(?:-L[0-9]+)?$"))
+
+;;; The start of the line `fragment` names, such as `L12` or `L12-L20`, or `#f`. See docs/links.md's
+;;; "Following links".
+(define (md-links/line-at target fragment)
+  (and (pair? (string-matches fragment md-links/line-pattern))
+       (let ([line (string->number (substring fragment 1 (or (string-contains fragment "-")
+                                                             (string-length fragment))))])
+         (and line
+              (line->char-offset target (- (min line (buffer-line-count target)) 1))))))
+
 ;;; See docs/links.md's "Following links".
 (define (md-links/heading-at target fragment)
   (let ([wanted (string-downcase fragment)])
@@ -174,10 +187,11 @@
          (member (get-buffer-option target 'language) '("markdown" ""))
          (not (and entry (equal? (md-preview/buffer-state-generation entry) (buffer-generation target)))))))
 
-;;; Shows `target` at the heading `encoded` names, or at its start. See docs/links.md's "Following links".
+;;; Shows `target` at the line or heading `encoded` names, or at its start. See docs/links.md's "Following links".
 (define (md-links/show! pane target encoded)
   (let* ([fragment (and encoded (not (equal? encoded "")) (md-destinations/decode encoded))]
-         [offset (and fragment (md-links/heading-at target fragment))])
+         [offset (and fragment (or (md-links/line-at target fragment)
+                                   (md-links/heading-at target fragment)))])
     (cond
       [offset (md-links/goto! pane target offset)]
       [(and fragment (md-links/may-parse? target))
