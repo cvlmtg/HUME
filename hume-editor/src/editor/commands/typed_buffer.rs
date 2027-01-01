@@ -45,7 +45,7 @@ pub(in crate::editor) fn typed_edit(
             // open buffers too, on top of `cli::literal_path_on_disk`'s disk check.
             let literal_exists = |candidate: &str| {
                 AbsolutePath::from_typed(candidate, &ed.state.cwd).is_ok_and(|typed| {
-                    find_buffer_named(ed, &typed).is_some()
+                    ed.state.buffers.find_named(&typed).is_some()
                         || crate::cli::literal_path_on_disk(&typed)
                 })
             };
@@ -230,17 +230,6 @@ pub(in crate::editor) fn typed_buffer(
     Ok(())
 }
 
-/// The open buffer for the file `typed` names.
-///
-/// Resolves `typed` as an open does ([`AbsolutePath::resolve`]), so a path
-/// that doesn't yet exist on disk still matches an already-open new-file
-/// buffer instead of opening a duplicate, and a path whose backing file has
-/// since been deleted still matches the buffer that was reading it. A path
-/// that cannot be resolved matches none.
-fn find_buffer_named(ed: &Editor, typed: &AbsolutePath) -> Option<BufferId> {
-    ed.state.buffers.find_by_path(&typed.resolve().ok()?)
-}
-
 /// Resolve a `:b` argument to a `BufferId`.  See [`typed_buffer`] for the
 /// four-step resolution order.
 fn resolve_buffer_arg(ed: &Editor, arg: &str) -> Result<BufferId, CommandError> {
@@ -283,7 +272,7 @@ fn resolve_buffer_arg(ed: &Editor, arg: &str) -> Result<BufferId, CommandError> 
     if hume_platform::path::is_absolute_typed(arg) {
         return AbsolutePath::from_typed(arg, &ed.state.cwd)
             .ok()
-            .and_then(|typed| find_buffer_named(ed, &typed))
+            .and_then(|typed| ed.state.buffers.find_named(&typed))
             .ok_or_else(|| CommandError::transient(format!("{arg}: not an open buffer")));
     }
 

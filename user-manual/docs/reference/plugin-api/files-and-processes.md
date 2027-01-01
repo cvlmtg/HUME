@@ -86,7 +86,7 @@ HUME has one working directory: `(cwd)` reads it, and `(set-cwd! path)` and `:cd
 
 - A relative path joins onto that directory.
 - `~` and variables like `$HOME` are not expanded.
-- `..` resolves the way the operating system resolves it: after a symlink it leaves the link's target, and after a directory that doesn't exist it raises. Other links stay as typed.
+- `..` resolves the way the operating system resolves it: after a symlink it leaves the link's target, and after a directory that doesn't exist it raises. `dir?`, `file?`, `symlink?` and `path-entries` find nothing there instead. Other links stay as typed.
 
 The standard file procedures, `load` and the programs HUME starts resolve a relative path against the same directory, since `set-cwd!` and `:cd` move the process's working directory too.
 

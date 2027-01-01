@@ -187,21 +187,22 @@ fn path_entries(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let dir = ctx.path_arg(heap, arguments[0], "dir")?;
+    let dir = ctx.queried_path_arg(heap, arguments[0], "dir")?;
     let prefix = decode::string(heap, arguments[1], "prefix")?;
-    Ok(string_list(heap, completion_entries(&dir, &prefix, false)))
+    let entries = dir.map_or_else(Vec::new, |dir| completion_entries(&dir, &prefix, false));
+    Ok(string_list(heap, entries))
 }
 
 /// `(dir? path)`: whether `path`, links followed, is a directory.
 fn is_dir(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let path = ctx.path_arg(heap, arguments[0], "path")?;
-    Ok(Value::Bool(path.is_dir()))
+    let path = ctx.queried_path_arg(heap, arguments[0], "path")?;
+    Ok(Value::Bool(path.is_some_and(|path| path.is_dir())))
 }
 
 /// `(file? path)`: whether `path`, links followed, is a regular file.
 fn is_file(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let path = ctx.path_arg(heap, arguments[0], "path")?;
-    Ok(Value::Bool(path.is_file()))
+    let path = ctx.queried_path_arg(heap, arguments[0], "path")?;
+    Ok(Value::Bool(path.is_some_and(|path| path.is_file())))
 }
 
 /// `(symlink? path)`: whether `path` itself is a symbolic link.
@@ -210,10 +211,8 @@ fn is_symlink(
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    let path = ctx.path_arg(heap, arguments[0], "path")?;
-    Ok(Value::Bool(
-        std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink()),
-    ))
+    let path = ctx.queried_path_arg(heap, arguments[0], "path")?;
+    Ok(Value::Bool(path.is_some_and(|path| path.is_symlink())))
 }
 
 /// `(dir-entries dir)`: see [`dir_entries`].

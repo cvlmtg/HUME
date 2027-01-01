@@ -343,6 +343,19 @@ impl ScriptCtx<'_> {
         under_cwd(&path, &cwd, parameter).map_err(libraries::raise)
     }
 
+    /// [`Self::path_arg`] for a query about what is at the path: `None`
+    /// when the path cannot be made absolute, since nothing is there.
+    pub(crate) fn queried_path_arg(
+        &mut self,
+        heap: &Heap,
+        value: Value,
+        parameter: &str,
+    ) -> Result<Option<AbsolutePath>, Error> {
+        let path = decode::path(heap, value, parameter)?;
+        let cwd = self.host.read().workspace().cwd();
+        Ok(AbsolutePath::from_path(&path, &cwd).ok())
+    }
+
     /// [`Self::path_arg`] where `#f` is no path.
     pub(crate) fn optional_path_arg(
         &mut self,

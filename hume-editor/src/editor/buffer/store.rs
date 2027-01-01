@@ -125,6 +125,17 @@ impl BufferStore {
             .find_map(|(id, buf)| (buf.path() == Some(path)).then_some(id))
     }
 
+    /// The open buffer for the file `typed` names.
+    ///
+    /// Resolves `typed` as an open does ([`AbsolutePath::resolve`]), so a path
+    /// that doesn't yet exist on disk still matches an already-open new-file
+    /// buffer instead of opening a duplicate, and a path whose backing file has
+    /// since been deleted still matches the buffer that was reading it. A path
+    /// that cannot be resolved matches none.
+    pub(in crate::editor) fn find_named(&self, typed: &AbsolutePath) -> Option<BufferId> {
+        self.find_by_path(&typed.resolve().ok()?)
+    }
+
     /// Find a read-only view buffer by its label.
     ///
     /// Returns the first `BufferId` whose `buffer.label() == Some(label)`.

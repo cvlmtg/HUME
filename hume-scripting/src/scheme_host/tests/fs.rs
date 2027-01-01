@@ -662,6 +662,21 @@ fn queries_answer_for_a_directory_a_file_and_a_missing_path() {
     }
 }
 
+/// A `..` is followed on disk, so after a missing folder it leads nowhere.
+#[test]
+fn queries_find_nothing_past_a_missing_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    for query in [
+        "(eq? (dir? \"missing/../gone\") #f)",
+        "(eq? (file? \"missing/../gone\") #f)",
+        "(eq? (symlink? \"missing/../gone\") #f)",
+        "(equal? (path-entries \"missing/../gone\" \"\") '())",
+    ] {
+        holds_on(&mut host, &mut editor, query);
+    }
+}
+
 #[test]
 fn dir_entries_are_the_sorted_names_in_a_directory() {
     let tmp = tempfile::tempdir().unwrap();

@@ -38,6 +38,7 @@
 - `set-completion-triggers!` and `set-hook-triggers!` take `"*"` as the language, for every buffer.
 
 ### Fixes
+- `dir?`, `file?` and `symlink?` return `#f`, and `path-entries` an empty list, for a path that climbs out of a missing folder with `..`, instead of raising an error.
 - Accepting a completion with several cursors, or repeating it with `.`, replaces the word before each cursor and no longer deletes unrelated text.
 - The completion menu lists what matches after you erase part of the word it opened on, instead of filtering the earlier list.
 - The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.

@@ -274,9 +274,8 @@ pub(in crate::editor) fn location_places(
         // A path that cannot be resolved names no buffer.
         let open_bid = *open_buffer_cache.entry(path).or_insert_with_key(|path| {
             AbsolutePath::from_path(path, &state.cwd)
-                .and_then(|typed| typed.resolve())
                 .ok()
-                .and_then(|resolved| state.buffers.find_by_path(&resolved))
+                .and_then(|typed| state.buffers.find_named(&typed))
         });
 
         let col = match open_bid {
