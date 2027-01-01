@@ -1,8 +1,10 @@
 use super::super::*;
+use hume_editing::edit::Edited;
 use hume_editing::selection::SelectionSet;
+use hume_editing::state::EditState;
 use hume_editing::text::BufferText;
 use hume_editing::word::WordChars;
-use hume_rope::offset::CharOffset;
+use hume_rope::offset::{CharOffset, ExclusiveRange};
 use pretty_assertions::assert_eq;
 use test_fixtures::assert_state;
 use test_fixtures::testing::{parse_state, state};
@@ -10,9 +12,19 @@ use test_fixtures::unicode::ALL;
 
 // ── replace_around_cursors ───────────────────────────────────────────────────
 //
-// The multi-cursor "as if typed" primitive behind LSP completion accept:
-// replaces `back` chars behind each cursor's head and `forward` chars ahead
-// of it with `text`, uniformly at every selection.
+// The multi-cursor "as if typed" primitive behind completion accept and its
+// dot-repeat.
+
+fn span(back: usize, forward: usize) -> SpanAroundHead {
+    SpanAroundHead { back, forward }
+}
+
+/// `back` chars behind every head and `forward` ahead of it, replaced by
+/// `replacement`.
+fn replace_same_count(state: EditState, back: usize, forward: usize, replacement: &str) -> Edited {
+    let spans = vec![span(back, forward); state.view().len()];
+    replace_around_cursors(state, &spans, replacement)
+}
 
 #[test]
 fn replace_around_cursors_single_cursor_baseline() {
@@ -20,12 +32,7 @@ fn replace_around_cursors_single_cursor_baseline() {
     // everything after untouched.
     assert_state!(
         "he-[l]>lo\n",
-        |(text, sels)| replace_around_cursors(
-            test_fixtures::testing::state(text, sels),
-            2,
-            0,
-            "XYZ"
-        ),
+        |(text, sels)| replace_same_count(test_fixtures::testing::state(text, sels), 2, 0, "XYZ"),
         "XYZ-[l]>lo\n"
     );
 }
@@ -36,12 +43,7 @@ fn replace_around_cursors_two_cursors_uniform_spacing() {
     // each right after its own typed "st", both get the same replacement.
     assert_state!(
         "st-{ }>st-[\n]>",
-        |(text, sels)| replace_around_cursors(
-            test_fixtures::testing::state(text, sels),
-            2,
-            0,
-            "XY"
-        ),
+        |(text, sels)| replace_same_count(test_fixtures::testing::state(text, sels), 2, 0, "XY"),
         "XY-{ }>XY-[\n]>"
     );
 }
@@ -53,24 +55,8 @@ fn replace_around_cursors_forward_consumes_chars_ahead_of_head() {
     // server's range extends past the live cursor.
     assert_state!(
         "he-[l]>lo\n",
-        |(text, sels)| replace_around_cursors(
-            test_fixtures::testing::state(text, sels),
-            1,
-            1,
-            "XYZ"
-        ),
+        |(text, sels)| replace_same_count(test_fixtures::testing::state(text, sels), 1, 1, "XYZ"),
         "hXYZ-[l]>o\n"
-    );
-}
-
-#[test]
-fn replace_around_cursors_clamps_underflow_at_buffer_start() {
-    // head=2 ('c'); back=5 asks for more chars than exist before the cursor
-    // and is clamped to the buffer start (0) rather than underflowing.
-    assert_state!(
-        "ab-[c]>de\n",
-        |(text, sels)| replace_around_cursors(test_fixtures::testing::state(text, sels), 5, 0, "Z"),
-        "Z-[c]>de\n"
     );
 }
 
@@ -83,7 +69,7 @@ fn replace_around_cursors_clamps_when_cursors_are_closer_than_back() {
     // "Z", it just eats one char ('c') instead of two ("b","c").
     assert_state!(
         "ab-{c}>-[d]>ef\n",
-        |(text, sels)| replace_around_cursors(test_fixtures::testing::state(text, sels), 2, 0, "Z"),
+        |(text, sels)| replace_same_count(test_fixtures::testing::state(text, sels), 2, 0, "Z"),
         "Z-{Z}>-[d]>ef\n"
     );
 }
@@ -96,7 +82,7 @@ fn replace_around_cursors_snaps_start_outward_past_a_combining_mark() {
     // to 3, deleting the whole cluster instead of orphaning the accent.
     assert_state!(
         "cafe\u{0301} -[x]>\n",
-        |(text, sels)| replace_around_cursors(test_fixtures::testing::state(text, sels), 2, 0, "Z"),
+        |(text, sels)| replace_same_count(test_fixtures::testing::state(text, sels), 2, 0, "Z"),
         "cafZ-[x]>\n"
     );
 }
@@ -107,7 +93,7 @@ fn replace_around_cursors_normalizes_crlf_in_replacement() {
     // `\n`-only, and this is the sole insertion point for that whole path.
     assert_state!(
         "he-[l]>lo\n",
-        |(text, sels)| replace_around_cursors(
+        |(text, sels)| replace_same_count(
             test_fixtures::testing::state(text, sels),
             2,
             0,
@@ -121,12 +107,7 @@ fn replace_around_cursors_normalizes_crlf_in_replacement() {
 fn replace_around_cursors_over_the_last_break_with_a_newline_adds_no_blank_line() {
     assert_state!(
         "abc\nde-[f]>\n",
-        |(text, sels)| replace_around_cursors(
-            test_fixtures::testing::state(text, sels),
-            0,
-            2,
-            "x\n"
-        ),
+        |(text, sels)| replace_same_count(test_fixtures::testing::state(text, sels), 0, 2, "x\n"),
         "abc\ndex-[\n]>"
     );
 }
@@ -147,7 +128,7 @@ fn replace_around_cursors_zero_span_matches_insert_str() {
         0,
     );
     let (text_replace, sels_replace, cs_replace) =
-        test_fixtures::testing::parts(replace_around_cursors(
+        test_fixtures::testing::parts(replace_same_count(
             test_fixtures::testing::state(text.clone(), sels.clone()),
             0,
             0,
@@ -172,7 +153,7 @@ fn replace_around_cursors_forward_past_the_end_does_not_delete_the_structural_ne
     // instead of ceiling through it and deleting the structural newline.
     let text = BufferText::from("ab\n");
     let sels = SelectionSet::new(&text, vec![test_fixtures::testing::cursor(&text, 0)], 0);
-    let (new_text, new_sels, _cs) = test_fixtures::testing::parts(replace_around_cursors(
+    let (new_text, new_sels, _cs) = test_fixtures::testing::parts(replace_same_count(
         test_fixtures::testing::state(text, sels),
         0,
         10,
@@ -193,67 +174,54 @@ fn replace_around_cursors_forward_past_the_end_does_not_delete_the_structural_ne
     );
 }
 
-// ── replace_span_around_cursors ─────────────────────────────────────────────
-//
-// The general primitive `replace_around_cursors` wraps with a uniform-count
-// `start_of`. These pin the per-cursor case: a `start_of` that
-// computes a *different* start at each cursor (LSP completion accept's own
-// `insertText`-fallback use, via `word_start_before`).
-
 #[test]
-fn replace_span_around_cursors_start_of_receives_each_cursors_own_index_and_head() {
-    // Two cursors, each retreating by its *own* index-selected count (3 for
-    // the first, 1 for the second) rather than one shared count. This proves
-    // `i` and `head` both reach `start_of` correctly, independent of
-    // `replace_around_cursors`'s own (uniform) wrapper.
-    let text = BufferText::from("abcdefgh\n");
-    let sels = SelectionSet::new(
-        &text,
-        vec![
-            test_fixtures::testing::cursor(&text, 3),
-            test_fixtures::testing::cursor(&text, 8),
-        ],
-        0,
+fn replace_around_cursors_gives_each_cursor_its_own_span() {
+    // First cursor: "abc" behind it. Second: 'h' behind it and 'i' ahead.
+    assert_state!(
+        "abc-{d}>efgh-[i]>j\n",
+        |(text, sels)| replace_around_cursors(
+            test_fixtures::testing::state(text, sels),
+            &[span(3, 0), span(1, 1)],
+            "Z"
+        ),
+        "Z-{d}>efgZ-[j]>\n"
     );
-    let counts = [3usize, 1usize];
-    let (new_text, _sels, _cs) = test_fixtures::testing::parts(replace_span_around_cursors(
-        test_fixtures::testing::state(text, sels),
-        |_text, i, head| head.retreat_saturating(counts[i]),
-        0,
-        "Z",
-    ));
-    // Cursor 1: retreat 3 from char 3 → char 0, deletes "abc" → "Z".
-    // Cursor 2: retreat 1 from char 8 → char 7, deletes "h" → "Z".
-    assert_eq!(new_text.to_string(), "ZdefgZ\n");
+}
+
+// ── TextAroundHead ──────────────────────────────────────────────────────────
+
+/// What replacing `start..end` around the head 3 of "ab.cd\n" replaces at
+/// the head `at` of `text`.
+fn span_at((start, end): (usize, usize), text: &str, at: usize) -> SpanAroundHead {
+    let made = BufferText::from("ab.cd\n");
+    let span = ExclusiveRange::new(CharOffset::new(start), CharOffset::new(end));
+    TextAroundHead::of(&made, span, CharOffset::new(3)).span_at(
+        &BufferText::from(text),
+        CharOffset::new(at),
+        WordChars::new("-"),
+    )
 }
 
 #[test]
-fn replace_span_around_cursors_word_start_before_stops_each_cursor_at_its_own_boundary() {
-    // The actual `accept.rs` shape: each cursor's own `word_start_before`
-    // scan, not a shared count: a shorter word before the second cursor
-    // must not retreat into the (unrelated, longer) word before the first.
-    let text = BufferText::from("ab c\n");
-    let sels = SelectionSet::new(
-        &text,
-        vec![
-            test_fixtures::testing::cursor(&text, 2), // right after "ab"
-            test_fixtures::testing::cursor(&text, 4), // right after "c"
-        ],
-        0,
-    );
-    let chars = WordChars::default();
-    let (new_text, _sels, _cs) = test_fixtures::testing::parts(replace_span_around_cursors(
-        test_fixtures::testing::state(text, sels),
-        |text, _i, head| word_start_before(text, head, chars),
-        0,
-        "Z",
-    ));
-    assert_eq!(
-        new_text.to_string(),
-        "Z Z\n",
-        "each cursor's own word is replaced in place, not a uniform count \
-         derived from the other"
-    );
+fn a_replacement_takes_out_the_same_text_at_another_head() {
+    // "b." behind the head, and "c" ahead of it.
+    assert_eq!(span_at((1, 3), "xb.y\n", 3), span(2, 0));
+    assert_eq!(span_at((1, 4), "xb.cy\n", 3), span(2, 1));
+    assert_eq!(span_at((3, 4), "xcy\n", 1), span(0, 1));
+    // Nothing on either side.
+    assert_eq!(span_at((3, 3), "xy\n", 1), span(0, 0));
+}
+
+#[test]
+fn a_replacement_takes_out_the_word_before_a_head_with_other_text_around_it() {
+    // Other text behind the head, or ahead of it only.
+    assert_eq!(span_at((1, 3), "x fo-o y\n", 6), span(4, 0));
+    assert_eq!(span_at((1, 4), "xb.y\n", 3), span(0, 0));
+    // No word before the head, which starts a line.
+    assert_eq!(span_at((1, 3), "xy\nz\n", 3), span(0, 0));
+    // Less text than the replacement took out, on each side.
+    assert_eq!(span_at((1, 3), "x\n", 1), span(1, 0));
+    assert_eq!(span_at((3, 5), "xc\n", 1), span(1, 0));
 }
 
 // ── replace_selections ────────────────────────────────────────────────────
@@ -503,7 +471,7 @@ fn replace_around_cursors_forward_span_that_ends_inside_a_cluster_covers_it_whol
     // Three chars from 'a' end on the 'e' of {e◌́}; the whole cluster goes.
     assert_state!(
         "-[a]>be\u{301}c\n",
-        |(text, sels)| replace_around_cursors(test_fixtures::testing::state(text, sels), 0, 3, "Z"),
+        |(text, sels)| replace_same_count(test_fixtures::testing::state(text, sels), 0, 3, "Z"),
         "Z-[c]>\n"
     );
 }

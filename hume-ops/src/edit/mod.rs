@@ -47,8 +47,8 @@ pub use paste::{collapse_if_repeat, paste_after, paste_before, paste_placed, rep
 pub use pipe::fit_pipe_output;
 pub use reflow::{ReflowOpts, reflow_comment_sites, reflow_lines};
 pub use replace::{
-    replace_around_cursors, replace_each_selection, replace_selections,
-    replace_span_around_cursors, word_start_before,
+    SpanAroundHead, TextAroundHead, replace_around_cursors, replace_each_selection,
+    replace_selections, word_start_before,
 };
 pub use sort::{SortOpts, SortRefusal, sort_lines};
 

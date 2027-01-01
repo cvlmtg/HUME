@@ -37,6 +37,7 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
 use super::asker::Asker;
+use super::completion::Replaced;
 use super::dispatch::CmdCtx;
 use super::edit_session::InsertSession;
 use super::input_stack::char::{AfterRead, CharRead};
@@ -1159,6 +1160,18 @@ impl EditorState {
         Ok(Interactive(()))
     }
 
+    /// Records what an accept replaced in the capture armed for the
+    /// operation that made it, if any, so `.` finds it by the same rule.
+    pub(in crate::editor) fn record_accepted(&mut self, replaced: Replaced) {
+        if let Some(cap) = self
+            .input
+            .insert_session_mut()
+            .and_then(InsertSession::dot_capture_mut)
+        {
+            cap.accepted = Some(replaced);
+        }
+    }
+
     /// The check an interactive input that resolves on a later key (a read,
     /// a picker, a prompt, a menu, a command's text prompt, the `:` line)
     /// passes before it opens, minting the [`WaitingInput`] its layer holds.
@@ -1253,17 +1266,17 @@ impl EditorState {
         if !self.input.inserting_into(pid, bid) {
             return Err("no Insert session to apply the recorded result to".to_string());
         }
-        if !self
-            .panes
-            .entries
-            .shown(&view.panes, pid)
-            .view(self.buffers.get(bid).text())
-            .all_cursors()
-        {
+        let buffer = self.buffers.get(bid);
+        let text = buffer.text();
+        let sels = self.panes.entries.shown(&view.panes, pid).view(text);
+        if !sels.all_cursors() {
             return Err("cannot replay a recorded result onto a selection".to_string());
         }
+        let word_chars = buffer.overrides.word_chars(&self.settings);
+        let heads = sels.iter().map(|s| s.head().offset());
+        let spans = r.replaced.spans(text, heads, word_chars);
         commands::apply_focused_edit_grouped(self, view, fp, |s| {
-            hume_ops::edit::replace_around_cursors(s, r.back, r.forward, &r.text)
+            hume_ops::edit::replace_around_cursors(s, &spans, &r.text)
         });
         self.dismiss_completion(view);
         Ok(())

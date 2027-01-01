@@ -28,6 +28,7 @@ mod registry;
 mod session;
 mod set;
 mod simple;
+mod token;
 
 pub(in crate::editor) use item::{CompletionItem, Documentation};
 pub(in crate::editor) use orchestrate::{CommandLineHelp, Trigger};
@@ -39,6 +40,7 @@ pub(in crate::editor) use registry::{
 pub(in crate::editor) use session::{BufferSession, ItemKey, MinibufSession};
 pub(in crate::editor) use set::{GET_SOURCE, SET_SOURCE};
 pub(in crate::editor) use simple::{BUFFER_NAME_SOURCE, COMMAND_SOURCE, THEME_SOURCE};
+pub(in crate::editor) use token::{Replaced, TokenChars};
 
 // ── Context ──────────────────────────────────────────────────────────────────
 

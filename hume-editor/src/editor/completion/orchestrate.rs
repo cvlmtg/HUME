@@ -628,10 +628,10 @@ impl EditorState {
 /// Mints one invocation per source of `visible` into `session`, for its
 /// buffer shown in pane `pid`, and returns the script calls to queue, each
 /// with its request id. Each source's token is the run before the cursor
-/// of its own token characters (`BufferSourceEntry::token_chars_over`). Every `Buffer` source is Scheme, by design (see
-/// `registry.rs`'s module doc). Takes the fields it needs rather than
-/// `&mut EditorState` so a caller can hand it a session still borrowed
-/// from the input stack.
+/// of its own token characters (`BufferSourceEntry::token_chars`). Every
+/// `Buffer` source is Scheme, by design (see `registry.rs`'s module doc).
+/// Takes the fields it needs rather than `&mut EditorState` so a caller can
+/// hand it a session still borrowed from the input stack.
 fn invoke_buffer_sources(
     sources: &SourceRegistry,
     buffers: &BufferStore,
@@ -651,8 +651,8 @@ fn invoke_buffer_sources(
         .iter()
         .map(|&id| {
             let entry = sources.buffer_get(id);
-            let start = entry.token_start(text, head, word_chars);
-            let invocation = Invocation::buffer(text.rope().clone(), start, head);
+            let start = entry.token_chars.token_start(text, head, word_chars);
+            let invocation = Invocation::buffer(text, start, head);
             let prefix = invocation.prefix().to_owned();
             let invocation_id = session.invoke(id, invocation);
             let call = ScriptCall::new(

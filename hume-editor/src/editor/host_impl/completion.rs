@@ -45,7 +45,7 @@ impl crate::editor::Editor {
                     proc: reg.proc,
                     resolve,
                     cancel: reg.cancel,
-                    token_chars: token_chars.into(),
+                    token_chars: crate::editor::completion::TokenChars::new(token_chars),
                     visibility,
                 }),
             hume_scripting::PendingTarget::Minibuf => self

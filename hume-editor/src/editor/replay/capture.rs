@@ -5,23 +5,25 @@
 use hume_editing::changeset::ChangeSet;
 use hume_editing::edit::TextChange;
 use hume_editing::text::{BufferText, TextVersion};
+use hume_ops::edit::TextAroundHead;
 use hume_rope::cluster::ClusterStart;
 use hume_rope::offset::CharOffset;
 
 use super::{BindingId, CursorReplacement, Input, Recording, session_feed};
+use crate::editor::completion::Replaced;
 use crate::editor::edit_session::InsertSession;
 use crate::editor::{Editor, commands};
 use hume_core::Severity;
 
-/// A run of edits that compose into one, plus the primary head in the text
-/// before the first of them.
+/// A run of edits that compose into one, plus the text before the first of
+/// them and the primary head in it.
 ///
-/// `origin` is a position in the first edit's old text, not in the
-/// buffer's current text, which is why it is not `Tracked`: it is read
-/// against the composed edit at `finish`. The chain holds only while every
-/// edit starts from the text the previous one produced. `version` is that
-/// text's version, and an edit starting anywhere else (one the chain never
-/// saw landed in between) breaks the chain for good.
+/// `origin` is a position in `before`, not in the buffer's current text,
+/// which is why it is not `Tracked`: it is read against the composed edit at
+/// `finish`. The chain holds only while every edit starts from the text the
+/// previous one produced. `version` is that text's version, and an edit
+/// starting anywhere else (one the chain never saw landed in between) breaks
+/// the chain for good.
 #[derive(Debug)]
 pub(in crate::editor) struct DotChain {
     links: Option<Links>,
@@ -29,6 +31,7 @@ pub(in crate::editor) struct DotChain {
 
 #[derive(Debug)]
 struct Links {
+    before: BufferText,
     origin: ClusterStart,
     edits: Vec<ChangeSet>,
     version: TextVersion,
@@ -43,6 +46,7 @@ impl DotChain {
     pub(in crate::editor) fn new(head: ClusterStart, text: &BufferText) -> Self {
         Self {
             links: Some(Links {
+                before: text.clone(),
                 origin: head,
                 edits: Vec::new(),
                 version: text.version(),
@@ -62,18 +66,19 @@ impl DotChain {
         });
     }
 
-    /// The composed edit's replacement at `origin`, or `None` when it did
-    /// not touch it.
-    pub(in crate::editor) fn finish(self) -> Result<Option<CursorReplacement>, ChainBroken> {
+    /// What the composed edit took out around `origin` and the text it put
+    /// there, or `None` when it did not touch it.
+    pub(in crate::editor) fn finish(self) -> Result<Option<(TextAroundHead, String)>, ChainBroken> {
         let links = self.links.ok_or(ChainBroken)?;
         Ok(ChangeSet::compose_all(links.edits)
-            .and_then(|delta| cursor_replacement_at(&delta, links.origin.offset())))
+            .and_then(|delta| cursor_replacement_at(&delta, &links.before, links.origin.offset())))
     }
 }
 
 /// Extracts the edited region of `delta` that contains `head` (a position
-/// in `delta`'s *old* document), as a cursor-relative replacement, or `None`
-/// if `delta` is identity, or every edited region lands away from `head`.
+/// in `text`, `delta`'s *old* document), as the text it took out around
+/// `head` and the text it put there, or `None` if `delta` is identity, or
+/// every edited region lands away from `head`.
 /// `delta` can hold more than one region (a completion's own
 /// `additionalTextEdits`, or a second cursor's own edit under a
 /// multi-cursor accept), and any region other than the one at `head` is
@@ -83,15 +88,20 @@ impl DotChain {
 ///
 /// [`ChangeSet::edited_regions`] already pairs a region's `Delete`/`Insert`
 /// ops in either order, so this only has to pick the one at `head`.
-fn cursor_replacement_at(delta: &ChangeSet, head: CharOffset) -> Option<CursorReplacement> {
+fn cursor_replacement_at(
+    delta: &ChangeSet,
+    text: &BufferText,
+    head: CharOffset,
+) -> Option<(TextAroundHead, String)> {
     delta
         .edited_regions()
         .into_iter()
         .find(|r| head >= r.old.start && head <= r.old.end)
-        .map(|r| CursorReplacement {
-            back: head.chars_since(r.old.start),
-            forward: r.old.end.chars_since(head),
-            text: r.inserted.into_owned(),
+        .map(|r| {
+            (
+                TextAroundHead::of(text, r.old, head),
+                r.inserted.into_owned(),
+            )
         })
 }
 
@@ -113,6 +123,9 @@ pub(in crate::editor) struct DotCapture {
     pub(in crate::editor) chain: DotChain,
     /// Set by `EditorState::interactive_input`.
     pub(in crate::editor) interactive: bool,
+    /// What the accept made under this capture replaced. Set by
+    /// `EditorState::record_accepted`.
+    pub(in crate::editor) accepted: Option<Replaced>,
     /// The entry of the Insert-key binding this capture wraps, which its
     /// net edit takes the place of; `None` for a bare Enter-key accept
     /// (`accept_completion_selection`), which has no entry of its own.
@@ -139,7 +152,18 @@ pub(in crate::editor) fn finalize_dot_capture(
         return Ok(());
     }
     let (replacement, outcome) = match cap.chain.finish() {
-        Ok(replacement) => (replacement, Ok(())),
+        Ok(edit) => (
+            edit.map(|(taken, text)| CursorReplacement {
+                // A binding that edits more around the cursor than its
+                // accept did replaces a range of its own.
+                replaced: cap
+                    .accepted
+                    .filter(|accepted| *accepted.taken() == taken)
+                    .unwrap_or_else(|| Replaced::range(taken)),
+                text,
+            }),
+            Ok(()),
+        ),
         Err(ChainBroken) => (
             None,
             Err("`.` won't repeat this edit: the buffer changed while it ran".to_string()),
@@ -189,6 +213,7 @@ impl Editor {
                 insert.arm_dot_capture(DotCapture {
                     chain,
                     interactive: false,
+                    accepted: None,
                     binding,
                 });
             }

@@ -8,7 +8,7 @@ fn script_buffer_entry(name: &str) -> BufferSourceEntry {
         proc: hume_scripting::Callback::for_test(hume_scripting::ScriptValue::Bool(false)),
         resolve: false,
         cancel: None,
-        token_chars: "".into(),
+        token_chars: crate::editor::completion::TokenChars::new(""),
         visibility: Default::default(),
     }
 }

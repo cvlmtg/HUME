@@ -20,8 +20,6 @@ mod buffer;
 mod minibuf;
 mod slots;
 
-use std::ops::Range;
-
 use hume_scripting::ScriptCall;
 
 pub(in crate::editor) use buffer::{BufferSession, LiveDoc, Reconciled};
@@ -37,16 +35,6 @@ pub(in crate::editor) trait EndingSession {
     /// `take_cancels`, and for every request the session still owes an
     /// answer to, which ends here.
     fn end_requests(&mut self, sources: &SourceRegistry) -> Vec<ScriptCall>;
-}
-
-/// Whether `pos` sits within the closed interval `[range.start, range.end]`:
-/// the completion model's own span-containment convention (a token or
-/// replacement span always includes both its own endpoints, since the
-/// cursor is allowed to sit exactly at either, unlike
-/// `hume_rope::offset::ExclusiveRange`'s half-open one, which doesn't apply
-/// here).
-fn contains_cursor<T: PartialOrd>(range: &Range<T>, pos: T) -> bool {
-    range.start <= pos && pos <= range.end
 }
 
 #[cfg(test)]

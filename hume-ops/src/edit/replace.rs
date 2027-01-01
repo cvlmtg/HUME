@@ -1,6 +1,7 @@
-//! Multi-cursor "replace around each head" primitives (`r`, and LSP
-//! completion's fallback insert path), replacing each selection with its
-//! own value (`pipe`, case transforms), and word-boundary lookup.
+//! Multi-cursor replacements: around each head (a completion accept and its
+//! dot-repeat), of every grapheme in each selection (`r`), and of each
+//! selection with its own value (`pipe`, case transforms). Also word-boundary
+//! lookup.
 
 use hume_editing::edit::Edited;
 use hume_editing::edit::Landing;
@@ -45,65 +46,108 @@ pub fn word_start_before(text: &BufferText, pos: CharOffset, chars: WordChars<'_
         .map_or(pos, |cluster| cluster.start().offset())
 }
 
-/// Multi-cursor "replace around each head": for every selection, delete from
-/// `start_of(text, i, head)` through `forward` chars past the head and insert
+/// What a replacement takes out around one head, in chars behind it and ahead
+/// of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpanAroundHead {
+    pub back: usize,
+    pub forward: usize,
+}
+
+impl SpanAroundHead {
+    /// The word before `head` of `text`, over `chars`.
+    pub fn word_before(text: &BufferText, head: CharOffset, chars: WordChars<'_>) -> Self {
+        Self {
+            back: head.chars_since(word_start_before(text, head, chars)),
+            forward: 0,
+        }
+    }
+}
+
+/// The text a replacement takes out around the head it was made for.
+///
+/// It says what the same replacement takes out at any other head
+/// ([`Self::span_at`]), which the two lengths alone can't: as many chars there
+/// can reach into unrelated text, or past the start of the line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextAroundHead {
+    behind: String,
+    ahead: String,
+}
+
+impl TextAroundHead {
+    /// What `span` of `text` holds on each side of `head`.
+    ///
+    /// # Panics
+    /// Panics if `head` is outside `span`, or `span` outside `text`.
+    pub fn of(text: &BufferText, span: ExclusiveRange<CharOffset>, head: CharOffset) -> Self {
+        Self {
+            behind: text
+                .slice(ExclusiveRange::new(span.start, head))
+                .to_string(),
+            ahead: text.slice(ExclusiveRange::new(head, span.end)).to_string(),
+        }
+    }
+
+    /// What the replacement takes out at `head` of `text`: the same text, when
+    /// it is around `head` too, or else the word before `head`, over `chars`.
+    pub fn span_at(
+        &self,
+        text: &BufferText,
+        head: CharOffset,
+        chars: WordChars<'_>,
+    ) -> SpanAroundHead {
+        let back = self.behind.chars().count();
+        let forward = self.ahead.chars().count();
+        let same = back <= head.index() && forward <= text.end().chars_since(head) && {
+            let start = head.retreat(back);
+            let end = head.shift(forward as isize);
+            text.slice(ExclusiveRange::new(start, head)) == self.behind.as_str()
+                && text.slice(ExclusiveRange::new(head, end)) == self.ahead.as_str()
+        };
+        if same {
+            SpanAroundHead { back, forward }
+        } else {
+            SpanAroundHead::word_before(text, head, chars)
+        }
+    }
+}
+
+/// Multi-cursor "the user typed this text here": replaces `spans[i]` around
+/// selection `i`'s head, in document order, with `replacement`, and leaves a
+/// cursor after it.
+///
+/// The spans are counts, so they hold through an earlier edit of the same
+/// group that moved the heads, such as a completion's `additionalTextEdits`.
+///
+/// Where the spans of two cursors overlap (cursors closer than the span), the
+/// text they share is deleted once and each cursor still receives
 /// `replacement`.
 ///
-/// [`replace_around_cursors`] is the uniform case, one backward char count
-/// for every cursor. LSP completion accept calls this directly with a count
-/// per cursor: the server's `textEdit` range gives every cursor the same
-/// count, and the `insertText` fallback scans each cursor's own token start.
-///
-/// `text` may already include an earlier edit from the same group (e.g.
-/// `additionalTextEdits`), so a fresh scan could wander into inserted text.
-/// `i` (the cursor's sorted index) lets `start_of` read a per-cursor count
-/// computed before that edit instead.
-///
-/// Where the delete ranges of two cursors overlap (cursors closer than the
-/// span, or near the buffer start), the text they share is deleted once and
-/// each cursor still receives `replacement`.
-pub fn replace_span_around_cursors(
+/// # Panics
+/// Panics if `spans` and the selections differ in number, or a span starts
+/// before the text.
+pub fn replace_around_cursors(
     state: EditState,
-    start_of: impl Fn(&BufferText, usize, CharOffset) -> CharOffset,
-    forward: usize,
+    spans: &[SpanAroundHead],
     replacement: &str,
 ) -> Edited {
+    assert_eq!(
+        spans.len(),
+        state.view().len(),
+        "replace_around_cursors: needs one span per selection"
+    );
     apply_edit(state, |b, sel| {
-        let text = b.text();
         let head = sel.head().offset();
-        // The span comes from a char count taken at one cursor, so at another
-        // it can cut a cluster: it widens to whole clusters.
-        let chars = ExclusiveRange::new(
-            start_of(text, sel.index(), head),
-            head.shift(forward as isize),
-        );
-        let mark = match text.covering(chars) {
+        let SpanAroundHead { back, forward } = spans[sel.index()];
+        // A count can cut a cluster: the span widens to whole clusters.
+        let chars = ExclusiveRange::new(head.retreat(back), head.shift(forward as isize));
+        let mark = match b.text().covering(chars) {
             Some(span) => b.replace(span, replacement),
             None => b.insert(sel.head(), replacement),
         };
         Landing::cursor(mark.end())
     })
-}
-
-/// Replaces `back` chars behind each selection's head and `forward` chars
-/// ahead of it with `replacement`: the multi-cursor form of "the user typed
-/// this text here." Dot-repeat uses it to replay a recorded completion
-/// accept, whose `(back, forward)` pair was measured at the primary cursor
-/// and applies the same span at every cursor.
-pub fn replace_around_cursors(
-    state: EditState,
-    back: usize,
-    forward: usize,
-    replacement: &str,
-) -> Edited {
-    replace_span_around_cursors(
-        state,
-        // Saturating, not `retreat`: a cramped cursor's `head` can sit fewer
-        // than `back` chars into the buffer.
-        |_text, _i, head| head.retreat_saturating(back),
-        forward,
-        replacement,
-    )
 }
 
 /// Replace every grapheme in every selection with `ch` (normal-mode `r`).

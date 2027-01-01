@@ -692,6 +692,37 @@ fn accepting_a_server_text_edit_also_lands_at_every_cursor() {
     assert_eq!(ed.doc().text().to_string(), "STD STD\n");
 }
 
+/// The item's range is read off the primary's text (`-{`), which another
+/// cursor (`-[`) may not have around it.
+#[test]
+fn a_text_edit_replaces_at_another_cursor_the_same_text_or_its_own_word() {
+    for (before, filter, range, after) in [
+        // The same text behind it, which holds more than a word.
+        ("a.fo-{\n}>b.fo-[\n]>", ".fo", (1, 4), "a->X\nb->X\n"),
+        // A shorter word, at the start of its line.
+        ("a.fo-{\n}>b-[\n]>", "fo", (2, 4), "a.->X\n->X\n"),
+        // No word.
+        ("a.fo-{\n}>(-[)]>\n", "fo", (2, 4), "a.->X\n(->X)\n"),
+        // Another word ahead of it.
+        ("f-{o}>.\nf-[i]>.\n", "f", (0, 2), "->X.\n->Xi.\n"),
+        // The same text ahead of it.
+        ("f-{o}>.\nf-[o]>.\n", "f", (0, 2), "->X.\n->X.\n"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut ed = editor_from(before);
+        ed.feed_key(key('i'));
+        run(
+            &mut ed,
+            tmp.path(),
+            &completion_source("test", &text_edit_item(filter, range, "->X"), ""),
+        );
+        trigger_completion(&mut ed);
+        assert_eq!(menu_labels(&ed), ["item"], "{before:?}");
+        ed.feed_key(key_enter());
+        assert_eq!(ed.doc().text().to_string(), after, "{before:?}");
+    }
+}
+
 /// A `textEdit` from a source that never declared `#:resolve` decodes
 /// `character` as a raw char count, not the buffer's attached-server wire
 /// encoding. `completion_source`'s helper registers with no `#:resolve`

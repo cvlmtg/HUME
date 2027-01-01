@@ -89,11 +89,7 @@ fn dot_repeat_smart_accept_binding_accept_branch() {
         .expect("`c` must have stamped a repeatable action")
         .transcript;
     assert_eq!(inputs.len(), 4, "got {inputs:?}");
-    assert!(
-        matches!(&inputs[2], Input::Result(r)
-            if r.back == 2 && r.forward == 0 && r.text == "hello"),
-        "got {inputs:?}"
-    );
+    assert!(is_accept(&inputs[2], "he", "hello"), "got {inputs:?}");
 
     select_marked(&mut ed, "(hello) (-[bar]>)\n");
     ed.feed_key(key('.'));
@@ -378,6 +374,85 @@ fn dot_repeat_of_a_multi_cursor_accept_replays_at_every_cursor() {
     select_marked(&mut ed, "std! std!\n-{foo}> -[bar]>\n");
     ed.feed_key(key('.'));
     assert_eq!(ed.doc().text().to_string(), "std! std!\nstd! std!\n");
+}
+
+/// The recorded edit replaced ".foo". At another cursor `.` replaces that
+/// text again, or the cursor's own word where the text differs.
+#[test]
+fn dot_repeat_of_an_accept_replaces_the_same_text_or_the_cursors_own_word() {
+    for (marked, after) in [
+        ("a->X\nb.fo-[\n]>", "a->X\nb->X\n"),
+        ("a->X\nb-[\n]>", "a->X\n->X\n"),
+        ("a->X\n-[\n]>", "a->X\n->X\n"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let rest = marked.strip_prefix("a->X\n").unwrap();
+        let mut ed = editor_from(&format!("a.fo-[\n]>{}", rest.replace("-[\n]>", "\n")));
+        run(
+            &mut ed,
+            tmp.path(),
+            &completion_source("test", &text_edit_item(".foo", (1, 5), "->X"), ""),
+        );
+        ed.feed_key(key('i'));
+        ed.feed_key(key('o'));
+        trigger_completion(&mut ed);
+        ed.feed_key(key_enter());
+        ed.feed_key(key_esc());
+
+        select_marked(&mut ed, marked);
+        ed.feed_key(key('.'));
+        assert_eq!(ed.doc().text().to_string(), after, "{marked:?}");
+    }
+}
+
+/// An item with no range of its own replaces the token before the cursor, in
+/// its source's token characters, and so does `.`, whatever that token is.
+#[test]
+fn dot_repeat_of_an_accept_with_no_text_edit_replaces_the_whole_token() {
+    for (extra, label, typed, token) in [
+        ("", "std", "st", "best"),
+        ("", "std", "st", "foo"),
+        ("", "std", "st", ""),
+        ("#:token-chars \"-\"", "x-std", "x-st", "abcx-st"),
+        ("#:token-chars \"-\"", "x-std", "x-st", "a-b"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut ed = editor_from(&format!("{typed}-[,]> {token},\n"));
+        let source = completion_source("test", &completion_labels(&[label]), extra);
+        run(&mut ed, tmp.path(), &source);
+        ed.feed_key(key('i'));
+        trigger_completion(&mut ed);
+        ed.feed_key(key_enter());
+        ed.feed_key(key_esc());
+        assert_eq!(ed.doc().text().to_string(), format!("{label}, {token},\n"));
+
+        select_marked(&mut ed, &format!("{label}, {token}-[,]>\n"));
+        ed.feed_key(key('.'));
+        assert_eq!(
+            ed.doc().text().to_string(),
+            format!("{label}, {label},\n"),
+            "{token:?}"
+        );
+    }
+}
+
+/// The text `.` types again joins the word it lands after, and the accept
+/// replaces that word whole, as it does at a second cursor there.
+#[test]
+fn dot_repeat_of_an_accept_replaces_a_word_the_typed_text_joins() {
+    for (marked, repeat) in [("-[,]> foo,\n", true), ("-{,}> foo-[,]>\n", false)] {
+        let mut ed = editor_from(marked);
+        ed.feed_key(key('i'));
+        type_chars(&mut ed, "st");
+        open_completion_session(&mut ed, &["std"]);
+        ed.feed_key(key_enter());
+        ed.feed_key(key_esc());
+        if repeat {
+            select_marked(&mut ed, "std, foo-[,]>\n");
+            ed.feed_key(key('.'));
+        }
+        assert_eq!(ed.doc().text().to_string(), "std, std,\n", "{marked:?}");
+    }
 }
 
 /// Typing, moving the cursor away, typing again, then accepting: the

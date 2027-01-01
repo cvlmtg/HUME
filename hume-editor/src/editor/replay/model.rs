@@ -2,6 +2,7 @@
 //! selection recipe, the answers its interactive inputs got, and the
 //! transcript of its Insert-session input.
 
+use crate::editor::completion::Replaced;
 use std::rc::Rc;
 
 use hume_core::{CommandArg, Count};
@@ -156,15 +157,13 @@ pub(crate) enum Input {
     Result(CursorReplacement),
 }
 
-/// The net text a completion accept wrote at the cursor: `back` chars behind
-/// and `forward` ahead of the head, replaced by `text`. The primary cursor's
-/// own counts, applied uniformly at every cursor on replay. Anything
-/// document-absolute (a completion's `additionalTextEdits`) is excluded: it
-/// has no meaning at a different cursor.
+/// The net text a completion accept wrote at the primary cursor: `text` in
+/// place of `replaced`, which says what each cursor of a replay replaces.
+/// Anything document-absolute (a completion's `additionalTextEdits`) is
+/// excluded: it has no meaning at a different cursor.
 #[derive(Debug, Clone)]
 pub(crate) struct CursorReplacement {
-    pub(in crate::editor) back: usize,
-    pub(in crate::editor) forward: usize,
+    pub(in crate::editor) replaced: Replaced,
     pub(in crate::editor) text: String,
 }
 

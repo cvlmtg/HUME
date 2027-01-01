@@ -23,7 +23,7 @@
 
 use std::ops::Range;
 
-use super::{CompletionCtx, CompletionItem, MinibufArg};
+use super::{CompletionCtx, CompletionItem, MinibufArg, TokenChars};
 use crate::editor::buffer::store::BufferStore;
 use hume_core::{BufferId, MatchKind};
 use hume_treesitter::registry::LanguageRegistry;
@@ -78,44 +78,11 @@ pub(in crate::editor) struct BufferSourceEntry {
     /// read (`SlotSet::take_ended`).
     pub(in crate::editor) cancel: Option<hume_scripting::Callback>,
     /// `#:token-chars`: characters that belong to this source's token on top
-    /// of the buffer's word characters ([`Self::token_chars_over`]).
-    pub(in crate::editor) token_chars: Box<str>,
+    /// of the buffer's word characters.
+    pub(in crate::editor) token_chars: TokenChars,
     /// The buffers the code that registered the source acts on: it is never
     /// called for another ([`SourceRegistry::visible_in`]).
     pub(in crate::editor) visibility: hume_scripting::BufferVisibility,
-}
-
-impl BufferSourceEntry {
-    /// The characters classified as `Word` while scanning this source's
-    /// token: the buffer's `word_chars` plus this source's own
-    /// `token_chars`. Borrows `word_chars` when the source adds none.
-    pub(in crate::editor) fn token_chars_over<'a>(
-        &'a self,
-        word_chars: &'a str,
-    ) -> std::borrow::Cow<'a, str> {
-        if self.token_chars.is_empty() {
-            std::borrow::Cow::Borrowed(word_chars)
-        } else {
-            std::borrow::Cow::Owned(format!("{word_chars}{}", self.token_chars))
-        }
-    }
-
-    /// Where this source's token ending at `head` starts in `text`, over the
-    /// buffer's `word_chars`: the one scan both invoking a source and
-    /// accepting its item without a `textEdit` use.
-    pub(in crate::editor) fn token_start(
-        &self,
-        text: &hume_editing::text::BufferText,
-        head: hume_rope::offset::CharOffset,
-        word_chars: &str,
-    ) -> hume_rope::offset::CharOffset {
-        let token_chars = self.token_chars_over(word_chars);
-        hume_ops::edit::word_start_before(
-            text,
-            head,
-            hume_editing::word::WordChars::new(&token_chars),
-        )
-    }
 }
 
 pub(in crate::editor) struct MinibufSourceEntry {

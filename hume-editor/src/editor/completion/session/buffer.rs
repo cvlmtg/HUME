@@ -90,17 +90,17 @@ impl BufferSpan {
 impl Invocation<BufferSpan> {
     /// A `Buffer`-target invocation whose token is `start..head`.
     pub(in crate::editor) fn buffer(
-        rope: ropey::Rope,
+        text: &BufferText,
         start: CharOffset,
         head: CharOffset,
     ) -> Self {
+        let rope = text.rope().clone();
         let cs_since = ChangeSet::identity(rope.len_chars());
-        let asked = rope.slice(start.index()..head.index()).to_string();
         Self::new(BufferSpan {
             doc: DocSnapshot { rope, cs_since },
             start,
             crossed: false,
-            asked,
+            asked: token_text(text, start, head),
             starts: Vec::new(),
         })
     }
@@ -161,7 +161,11 @@ impl Invocation<BufferSpan> {
     /// or extends it, so a whole answer holds what matches it.
     fn covers(&self, text: &BufferText, head: CharOffset) -> bool {
         let BufferSpan { start, asked, .. } = &self.span;
-        *start <= head && token_text(text, *start, head).starts_with(asked.as_str())
+        *start <= head
+            && text
+                .slice(ExclusiveRange::new(*start, head))
+                .get_slice(..asked.chars().count())
+                .is_some_and(|token| token == asked.as_str())
     }
 }
 
@@ -413,7 +417,7 @@ impl BufferSession {
         // the one thing that can change which items dedup compares against,
         // so `recompute_dedup` runs only then.
         let dropped = self.core.drop_shown_where(|source, inv| {
-            let token_chars = sources.buffer_get(source).token_chars_over(word_chars);
+            let token_chars = sources.buffer_get(source).token_chars.over(word_chars);
             !inv.holds(text, head, WordChars::new(&token_chars))
         });
         if dropped {
@@ -675,9 +679,9 @@ impl BufferSession {
     }
 }
 
-/// `text[start..head]`: a `Buffer` invocation's token text in the live
-/// buffer, for [`Invocation::covers`] and [`BufferSession::rank`]'s scoring
-/// pass. Both callers check `start <= head` before calling this.
+/// `text[start..head]`: the token text a `Buffer` invocation is minted with,
+/// and the live one [`BufferSession::rank`] scores against. Callers have
+/// `start <= head`.
 fn token_text(text: &BufferText, start: CharOffset, head: CharOffset) -> String {
     text.slice(ExclusiveRange::new(start, head)).to_string()
 }

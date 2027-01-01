@@ -514,12 +514,10 @@ fn assert_accepted_completion_is_dot_repeated(
         .expect("`c` must have stamped a repeatable action")
         .transcript;
     assert_eq!(inputs.len(), 4, "got {inputs:?}");
-    let expect_text = format!("hello{then}");
     assert!(
         is_key(&inputs[0], 'h')
             && is_key(&inputs[1], 'e')
-            && matches!(&inputs[2], Input::Result(r)
-                if r.back == 2 && r.forward == 0 && r.text == expect_text)
+            && is_accept(&inputs[2], "he", &format!("hello{then}"))
             && is_binding(&inputs[3], "exit-insert"),
         "got {inputs:?}"
     );

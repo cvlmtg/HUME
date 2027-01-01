@@ -301,6 +301,22 @@ pub(in crate::editor::tests) fn completion_source(name: &str, items: &str, extra
     )
 }
 
+/// A list for [`completion_source`] of one item, whose `textEdit`
+/// replaces chars `start..end` of the first line with `text`, matched as
+/// `filter`.
+pub(in crate::editor::tests) fn text_edit_item(
+    filter: &str,
+    (start, end): (usize, usize),
+    text: &str,
+) -> String {
+    format!(
+        r#"(list (hash "label" "item" "filterText" "{filter}"
+                 "textEdit" (hash "range" (hash "start" (hash "line" 0 "character" {start})
+                                                "end" (hash "line" 0 "character" {end}))
+                                  "newText" "{text}")))"#
+    )
+}
+
 /// The ranked labels the open Insert-mode completion menu would show, top
 /// 20.
 pub(in crate::editor::tests) fn menu_labels(ed: &Editor) -> Vec<String> {

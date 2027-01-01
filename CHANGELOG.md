@@ -37,6 +37,7 @@
 - `set-completion-triggers!` and `set-hook-triggers!` take `"*"` as the language, for every buffer.
 
 ### Fixes
+- Accepting a completion with several cursors, or repeating it with `.`, replaces the word before each cursor and no longer deletes unrelated text.
 - The completion menu lists what matches after you erase part of the word it opened on, instead of filtering the earlier list.
 - The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.
 - The hint that a language server is available to install goes away at the next key, and no longer counts as a warning in `:messages`.
