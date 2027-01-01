@@ -589,17 +589,21 @@ fn repository_root_is_the_nearest_folder_above_that_holds_a_repository() {
     }
     std::fs::write(tmp.path().join("repo/docs/a.md"), "").unwrap();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
-    let root = AbsolutePath::rooted(tmp.path()).resolve().unwrap();
+    let repo = AbsolutePath::rooted(tmp.path())
+        .resolve()
+        .unwrap()
+        .join("repo");
+    let inner = repo.join("inner");
     for (path, expected) in [
-        ("repo", "repo"),
-        ("repo/docs/a.md", "repo"),
-        ("repo/docs/missing.md", "repo"),
-        ("repo/inner", "repo/inner"),
+        ("repo", &repo),
+        ("repo/docs/a.md", &repo),
+        ("repo/docs/missing.md", &repo),
+        ("repo/inner", &inner),
     ] {
         let source = format!("(list (repository-root \"{path}\"))");
         assert_eq!(
             strings_on(&mut host, &mut editor, &source),
-            [root.join(expected).display().to_string()],
+            [expected.display().to_string()],
             "{path}"
         );
     }
