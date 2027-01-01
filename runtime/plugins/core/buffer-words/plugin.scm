@@ -50,7 +50,7 @@
 
 ;;; The other-case form of `w`'s first letter, or `#f` — see README.md's "Case twins".
 (define (bw/case-twin w)
-  (let ([rest (substring w 1 (string-length w))])
+  (let ([rest (string-drop w 1)])
     (and (equal? rest (string-downcase rest))
          (let* ([head (string-ref w 0)]
                 [flipped (if (equal? (char-upcase head) head) (char-downcase head) (char-upcase head))]

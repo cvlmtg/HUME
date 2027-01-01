@@ -22,7 +22,7 @@
 (define (help/function-key name)
   (and (string-prefix? "f" name)
        (string-every (lambda (c) (char<=? #\0 c #\9)) name 1)
-       (let ([number (string->number (substring name 1 (string-length name)))])
+       (let ([number (string->number (string-drop name 1))])
          (and number (<= number 255) number))))
 
 ;;; The name of the key `name` spells, a modifier's prefixes removed, or `#f`.
@@ -57,7 +57,7 @@
     (let* ([lower (string-downcase rest)]
            [prefix (find (lambda (prefix) (string-prefix? prefix lower)) (append-map cdr help/modifiers))])
       (if prefix
-          (loop (substring rest (string-length prefix) (string-length rest))
+          (loop (string-drop rest (string-length prefix))
                 (cons (car (find (lambda (modifier) (member prefix (cdr modifier))) help/modifiers)) mods))
           (let ([name (help/key-name rest)])
             (and name (help/spell-key mods name)))))))

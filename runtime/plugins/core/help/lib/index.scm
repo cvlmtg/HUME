@@ -64,7 +64,7 @@
            (if (= run n) at (help/backtick-run s (+ at run) n))))))
 
 (define (help/drop-prefix prefix s)
-  (if (string-prefix? prefix s) (substring s (string-length prefix) (string-length s)) s))
+  (if (string-prefix? prefix s) (string-drop s (string-length prefix)) s))
 
 ;;; The name a code span defines, or a query names: see README.md's "Lookup".
 (define (help/name text)
@@ -87,12 +87,12 @@
 ;;; The text of the page's level 1 heading, or `page`.
 (define (help/page-title lines page)
   (let ([heading (find (lambda (line) (string-prefix? "# " line)) lines)])
-    (if heading (string-trim-both (substring heading 2 (string-length heading))) page)))
+    (if heading (string-trim-both (string-drop heading 2)) page)))
 
 ;;; The term of the block marker `line`, `#### term`, or `#f`.
 (define (help/marker-term line)
   (and (string-prefix? "#### " line)
-       (let ([term (string-trim-both (substring line 5 (string-length line)))])
+       (let ([term (string-trim-both (string-drop line 5))])
          (and (not (string-null? term)) term))))
 
 ;;; The `label . value` pairs of a block's label lines, `Label: value`.
@@ -102,7 +102,7 @@
            [colon (and line (string-contains line ": "))])
       (if (and colon (not (help/index-from (substring line 0 colon) #\` 0)))
           (loop (cdr rest)
-                (cons (cons (substring line 0 colon) (substring line (+ colon 2) (string-length line))) labels))
+                (cons (cons (substring line 0 colon) (string-drop line (+ colon 2))) labels))
           (reverse labels)))))
 
 ;;; A block: its 0-based marker line, its term, its labels, its position in

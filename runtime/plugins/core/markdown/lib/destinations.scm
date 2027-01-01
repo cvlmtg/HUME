@@ -5,7 +5,7 @@
   (let ([at (string-contains destination "#")])
     (if at
         (cons (substring destination 0 at)
-              (substring destination (+ at 1) (string-length destination)))
+              (string-drop destination (+ at 1)))
         (cons destination #f))))
 
 (define (md-destinations/resolve pane path)

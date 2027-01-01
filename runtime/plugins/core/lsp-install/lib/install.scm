@@ -3,7 +3,7 @@
 (define (lsp-install/verify-sha256! path expected)
   (call! "stdlib/verify-sha256!" path
          (if (string-prefix? "sha256:" expected)
-             (substring expected 7 (string-length expected))
+             (string-drop expected 7)
              expected)))
 
 ;; ── Install pipeline ──────────────────────────────────────────────────────────

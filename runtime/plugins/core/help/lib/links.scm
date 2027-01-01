@@ -51,7 +51,7 @@
     (let* ([middle (string-contains s "](")]
            [close (and middle (help/index-from s #\) middle))])
       (if close
-          (loop (string-append (substring s 0 middle) (substring s (+ close 1) (string-length s))))
+          (loop (string-append (substring s 0 middle) (string-drop s (+ close 1))))
           s))))
 
 ;;; The anchor the website gives a heading reading `text`: lowercase, each
@@ -73,7 +73,7 @@
   (let ([hashes (or (help/index-from line #\space 0) 0)])
     (and (<= 1 hashes 6)
          (string-every (lambda (c) (char=? c #\#)) (substring line 0 hashes))
-         (string-trim-both (substring line (+ hashes 1) (string-length line))))))
+         (string-trim-both (string-drop line (+ hashes 1))))))
 
 ;;; The `(line . text)` headings of `lines`, those in a code block and the
 ;;; block markers left out, since a table row names no anchor on the
@@ -112,7 +112,7 @@
 (define (help/link-place page target)
   (let* ([hash-at (string-contains target "#")]
          [path (if hash-at (substring target 0 hash-at) target)]
-         [anchor (and hash-at (substring target (+ hash-at 1) (string-length target)))]
+         [anchor (and hash-at (string-drop target (+ hash-at 1)))]
          [linked (if (string-null? path) page (help/join-page page path))])
     (unless (file? (help/page-path linked))
       (error (string-append "help: the link " target " names no page of the manual")))
