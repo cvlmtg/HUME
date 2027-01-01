@@ -11,8 +11,9 @@
 //! script sources are only ever *queued* (`queue_source_calls`), never called
 //! inline, same as the picker's live source and every other Rust→Scheme
 //! callback. A trigger is user-intent frequency, so the per-keystroke work
-//! (`rank`) stays here in Rust and only a source flagged `isIncomplete` is
-//! called again as the user types.
+//! (`rank`) stays here in Rust and a source is called again only when its
+//! answer does not hold for the edited token
+//! ([`BufferSession::sources_to_reinvoke`]).
 
 use std::borrow::Cow;
 
@@ -202,9 +203,9 @@ impl EditorState {
     /// Brings the open `Buffer` session in line with the buffer's current
     /// text and the primary cursor, whatever changed them: dismisses it when
     /// its text was replaced or its buffer closed, drops the
-    /// answers whose token the cursor has left, calls again every source
-    /// that flagged its last answer `isIncomplete` (or is still pending
-    /// against an older document) once the text changed, and re-ranks.
+    /// answers whose token the cursor has left, calls again the sources of
+    /// [`BufferSession::sources_to_reinvoke`] once the text changed, and
+    /// re-ranks.
     /// Idempotent, so every path that needs a current session calls it
     /// without coordinating with the others: the Insert keystroke handler,
     /// each settle pass, and taking the session out of the input stack.

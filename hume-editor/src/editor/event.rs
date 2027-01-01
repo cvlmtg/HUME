@@ -132,11 +132,11 @@ pub(in crate::editor) enum EditorEvent {
         lines: super::geometry::ShownLines,
     },
     /// Fires in Insert mode after a registered trigger char (see
-    /// `set-hook-triggers!`) has been inserted into the buffer, once
-    /// per source registered for that char under the buffer's language, so
-    /// two sources sharing a char each get their own fire. `target`'s pane
-    /// is the focused pane at raise time (Insert mode only ever types into
-    /// it).
+    /// `set-hook-triggers!`) has been inserted into the buffer, once per
+    /// hook name [`EditorState::triggered_by`](super::EditorState::triggered_by)
+    /// finds for that char in the buffer, so two sources sharing a char each
+    /// get their own fire. `target`'s pane is the focused pane at raise time
+    /// (Insert mode only ever types into it).
     OnTriggerChar {
         target: PaneRef,
         ch: char,

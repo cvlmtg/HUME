@@ -4,66 +4,64 @@
 
 ### Breaking changes
 - Renamed commands: `goto-first-line` → `goto-buffer-start`, `goto-last-line` → `goto-buffer-end`. Rename them in your key bindings and `call!`s.
-- `g e` goes to the end of the file instead of the start of its last line, so extending with it selects up to the end. For the start of the last line, press `g e` then `g h`.
-- A `Ctrl` key with no binding of its own, followed by keys whose command can't extend the selection, such as `Ctrl-z z`, no longer runs that command. Press the keys without `Ctrl`.
+- `g e` goes to the end of the file instead of the start of its last line. For the start of the last line, press `g e` then `g h`.
+- Holding `Ctrl` on a key sequence whose command can't extend the selection, such as `Ctrl-z z`, no longer runs it. Press the keys without `Ctrl`.
+- An unbound `Ctrl-Alt` key, or `Ctrl-Shift` with a named key such as `Left`, no longer extends as the plain key does. Bind the key with its other modifier, such as `shift-left`.
 - HUME no longer uses a `runtime/` folder in the directory it is started in. If it reports no runtime directory, set `HUME_RUNTIME`.
 - A relative `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` or `HUME_RUNTIME` is a startup error. Set an absolute path.
-- HUME runs nothing from a folder you haven't trusted. Language servers, the git diff, the fuzzy file finder, web links and installs wait for `:trust`. Run `:trust` in each project, because every git repository is trusted separately. See [Trusted Folders](user-manual/docs/trusted-folders.md).
-- A plugin can't start a program in an untrusted working directory. If your plugin runs a program that has nothing to do with the project, pass `#:cwd`, for example `(plugin-dir)`.
-- While the file in view is in an untrusted folder, `set-option!`, `configure-statusline!`, `set-cwd!`, `register-lsp-server!`, `set-language-servers!`, `set-default-language-servers!`, `lsp-restart!`, `register-grammar!` and `check-grammar!` raise in a command, a hook or a callback. Call them from `init.scm` or the top level of a plugin, or check `(trust-code?)` first.
-- A file with no project root, opened from a folder that doesn't contain it, gets its own folder as the language server's workspace instead of the folder HUME was started in.
-- `core:markdown` needs the new `core:paths` plugin to follow a link to a file or a web address and to complete a link's path. Add `(load-plugin! "core:paths")` to your `init.scm`.
+- Language servers, git and plugins run nothing from a folder you haven't trusted. Run `:trust` in each project. See [Trusted Folders](user-manual/docs/trusted-folders.md).
+- A plugin can't start a program in an untrusted working directory. If the program has nothing to do with the project, pass `#:cwd`, for example `(plugin-dir)`.
+- While a file in an untrusted folder is in view, a script's commands, hooks and callbacks can't change global options, language servers, grammars or the working directory. Do it from `init.scm` or the top level of a plugin, or check `(trust-code?)` first. See [Untrusted folders](user-manual/docs/writing-plugins/files-and-processes.md#untrusted-folders).
+- A file with no project root, outside the working directory, gets its own folder as the language server's workspace.
+- `core:markdown` needs the new `core:paths` plugin to follow links to files and web addresses, and to complete their paths. Add `(load-plugin! "core:paths")` to your `init.scm`.
 - `g o` follows a link in a Markdown file instead of `g d`. Press `g o`, or bind `markdown/follow-link` to `g d` in the `"markdown"` keymap.
-- In Markdown, a link that starts with `/` is read from the root of the git repository, as on GitHub, or from the working directory outside one, and no longer from the root of your disk. Make a link such as `/home/me/notes/a.md` relative.
-- `stdlib/open-externally!` raises for a URL other than an `http`, `https` or `mailto` one. If your plugin opens another kind, run the system's opener with `spawn-async!`.
-- `stdlib/git-toplevel` is removed. Use `(repository-root (cwd))`, in the `session-root` line of your `init.scm` too. It runs no git, so it also works in a folder you haven't trusted.
-- A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the plain key would. Bind the key with its other modifier, such as `shift-left`.
+- In Markdown, a link that starts with `/` is read from the project's root, as on GitHub, instead of the root of your disk. Make a link such as `/home/me/notes/a.md` relative.
+- `stdlib/open-externally!` refuses a URL other than an `http`, `https` or `mailto` one. Open other kinds with `spawn-async!`.
+- `stdlib/git-toplevel` is removed. Use `(repository-root (cwd))`, in the `session-root` line of your `init.scm` too.
 
 ### Installation
 - Install with winget on Windows: `winget install cvlmtg.HUME`.
 
 ### Editing
-- `g w` jumps to a word on screen, picked by its first character. `g W` adds that word as a new selection.
-- `word-jump-labels=two-letter` makes `g w` and `g W` show a two-letter label over every word on screen instead.
-- `Ctrl` can stay held through a one-shot extend: `Ctrl-g Ctrl-e` extends to the end of the file, as `Ctrl-g e` does.
+- `g w` jumps to a word on screen, and `g W` adds that word as a new selection. The new `word-jump-labels` option sets how you pick the word.
+- `Ctrl` can stay held through a key sequence that extends: `Ctrl-g Ctrl-e` works as `Ctrl-g e` does.
 
 ### Configuration & options
 - `:edit-config` opens your `init.scm`.
-- New `buffer-write` and `buffer-write-all` editor commands save from a key or a script, as `:w` and `:wa` do.
+- New `buffer-write` and `buffer-write-all` editor commands save from a key or a script.
 
 ### Panes & interface
 - The statusline shows how many selections there are and which one is the primary, as in `⌶ 2/5`. If you call `configure-statusline!`, add `"Selections"` to get it.
-- `gutter-signs=auto` keeps the sign column open while the buffer has a sign, in view or not, so scrolling doesn't change the width of the text.
-- The statusline's search count reads `/ 1/4` instead of `[1/4]`, and `⟳ 1/4` when the search wrapped around.
+- The statusline's search count reads `/ 1/4`, or `⟳ 1/4` when the search wrapped around.
+- `gutter-signs=auto` no longer opens and closes the sign column as you scroll.
 
 ### Plugins & scripting
-- New `core:paths` plugin: file paths complete as you type in every buffer, and `g o` opens the file or web address under the cursor. Load it with `(load-plugin! "core:paths")`. See [core:paths](user-manual/docs/core-plugins/paths.md).
-- In Markdown, `g o` on a link such as `main.rs#L12` goes to that line, and a link's path completes from the project's root after `](/`. Pasting the full path of a file in the project over text links to it from that root.
-- `core:colorizer` paints the palette names of a theme file, such as the `sand` in `fg = "sand"`, with the color its `[palette]` table gives them.
-- `trust-folder?`, `trust-code?`, `trust-program?`, `trust-ask!` and the `on-trust-changed` hook let a plugin check whether a folder is trusted first, and show nothing instead of being refused.
-- `find-buffer` returns the open buffer of a file, without opening it.
-- `core:stdlib`'s new `stdlib/resolve-path` reads a path written in a file, refusing one on another computer, which `stdlib/network-path?` tells. `stdlib/url?` tells whether text is a URL, and `stdlib/url-at` finds the URL at a place in a line, as `stdlib/match-at` does the match of any pattern.
-- `core:stdlib`'s new `stdlib/path-kind` tells a file from a folder, and `stdlib/split-fragment` cuts a link at its `#`.
-- `expand-home` and `split-path-position` read a `~` and a `:line:col` the way `:e` does, and `repository-root` returns the git repository a file is in.
-- `goto-location!` takes `'grapheme-col`, a column counted in characters as you see them, in place of `'char-col`.
+- New `core:paths` plugin: file paths complete as you type, and `g o` opens the file or web address under the cursor. See [core:paths](user-manual/docs/core-plugins/paths.md).
+- In Markdown, `g o` follows a link to a line, such as `main.rs#L12`.
+- In Markdown, completing or pasting a link's path can write it from the project's root, as in `/docs/a.md`.
+- `core:colorizer` paints the palette names in a theme file.
+- New `trust-folder?`, `trust-code?`, `trust-program?`, `trust-ask!` and `on-trust-changed` hook let a plugin check whether a folder is trusted.
+- New `find-buffer` returns the open buffer of a file.
+- New `expand-home`, `split-path-position` and `repository-root` functions for file paths.
+- `core:stdlib` has new helpers for the paths and links in a file's text: `stdlib/resolve-path`, `stdlib/network-path?`, `stdlib/path-kind`, `stdlib/split-fragment`, `stdlib/url?`, `stdlib/url-at` and `stdlib/match-at`.
+- `goto-location!` takes a column counted in characters as you see them, as `'grapheme-col`.
 - `set-completion-triggers!` and `set-hook-triggers!` take `"*"` as the language, for every buffer.
 
 ### Fixes
-- `dir?`, `file?` and `symlink?` return `#f`, and `path-entries` an empty list, for a path that climbs out of a missing folder with `..`, instead of raising an error.
-- Opening a web address never opens a file of the project whose path reads like that address.
-- Accepting a completion with several cursors, or repeating it with `.`, replaces the word before each cursor and no longer deletes unrelated text.
-- The completion menu lists what matches after you erase part of the word it opened on, instead of filtering the earlier list.
-- The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.
-- The hint that a language server is available to install goes away at the next key, and no longer counts as a warning in `:messages`.
+- Accepting a completion with several cursors, or repeating it with `.`, no longer deletes unrelated text.
+- The completion menu updates its list when you erase part of the word.
+- Saving in Insert mode leaves the buffer unmodified, and `u` stops at the saved text.
+- In Extend mode, `'extend` bindings apply to `Ctrl` keys too.
+- Jumps, `z j` and `z z` no longer leave the cursor off screen when inlay hints or the Markdown preview change the lines around it.
+- Diagnostic messages, inlay hints and gutter signs show at once after a jump.
+- A plugin command that adds decorations and then moves the cursor up or down puts it on the right line.
+- The statusline keeps a blank cell between its sections when the file path doesn't fit.
 - The prompt to reload a file changed on disk no longer opens over the `|` line.
-- In Extend mode, `'extend` bindings apply to `Ctrl` keys too: a key bound with `ctrl-` in `'extend` runs, and a one-shot `Ctrl-w` runs what `w` is bound to there.
-- A save made while you are in Insert mode leaves the buffer unmodified, and `u` stops at the text that was saved.
-- The view follows the cursor when a plugin redraws the lines above it, as the Markdown preview does with a wrapped table after a jump.
-- Jumps, `z j` and `z z` put the cursor on the right row when inlay hints wrap the lines they bring into view. It could end up off screen.
-- Diagnostic messages, inlay hints and gutter signs show at once on the lines a jump brings into view.
-- A plugin command that adds inlay hints or other decorations and then moves the cursor up or down moves it over the lines as they are now drawn.
-- `:lsp-install` no longer runs its package managers in the working directory, where a project's files could take over the install.
+- The hint that a language server is available to install goes away at the next key, and stays out of `:messages`.
+- Opening a web address never opens a project file with the same name.
+- `:lsp-install` no longer runs its package managers in the working directory.
 - Plugins and language scripts still load after the folder HUME was started in is deleted.
+- `dir?`, `file?`, `symlink?` and `path-entries` no longer raise for a path that climbs out of a missing folder with `..`.
 
 ## [0.25.0] - 2026-12-26
 

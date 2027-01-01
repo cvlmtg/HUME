@@ -58,7 +58,7 @@ Pasting a URL over selected text makes a link: select `foo`, paste `https://exam
 Pasting the path of a file or folder does the same: over `foo`, `notes/todo.md` gives `[foo](notes/todo.md)`.
 
 - A path makes a link only when the file or folder exists. It is read as [Following a link](#following-a-link) describes.
-- The full path of a file in the project, such as `/home/me/project/docs/a.md`, is written from the project's root: `[foo](/docs/a.md)`. One outside the project pastes as plain text.
+- The full path of a file in the project, such as `/home/me/project/docs/a.md`, is written from the project's root: `[foo](/docs/a.md)`. One outside the project pastes as plain text, and so does one that reaches the project through a symbolic link.
 - A path to a heading works too: `notes/todo.md#today` makes a link when `notes/todo.md` exists.
 - In a buffer not yet saved to a file, a URL or a full path makes a link, and a relative path doesn't.
 

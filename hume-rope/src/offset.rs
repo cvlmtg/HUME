@@ -83,9 +83,9 @@ impl CharOffset {
         )
     }
 
-    /// [`Self::retreat`] clamped to 0, for a count that may exceed `self` (a
-    /// cursor near the buffer start, an edit delta larger than the position
-    /// it lands on).
+    /// [`Self::retreat`] clamped to 0, for a count that may exceed `self`
+    /// (one char back from the end of a range that may be empty at the
+    /// text's start).
     pub fn retreat_saturating(self, n: usize) -> CharOffset {
         Self(self.0.saturating_sub(n))
     }
