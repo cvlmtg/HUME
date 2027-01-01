@@ -34,6 +34,7 @@ A word with no `/` in it is not completed as a file name: type `./` first. A pat
 
 - A path, such as `src/main.rs`, opens the file. It is looked for beside the file you are editing, then in the working directory. `~/` is your home folder.
 - A path with a line, or a line and a column, such as `src/main.rs:42` or `src/main.rs:42:5`, opens the file at that place. Both numbers start at 1, as in [`:e`](../files-and-buffers.md#opening-at-a-position).
+- A path to a picture, such as `img/logo.png`, opens it in your system's image viewer. An SVG file opens in HUME, as source to edit.
 - A web address or a mail link, such as `https://example.com` or `mailto:me@example.com`, opens in the app your system uses for it: your browser, or your mail app. The punctuation and the brackets around it are left out.
 
 A file name with no `/` in it works too when the file exists.
@@ -47,7 +48,7 @@ An error says why when `g o` can't open something:
 
 A path that starts with two slashes, such as `//server/share/notes.txt`, is not followed, because looking for it on Windows connects to that server. Open it with `:e`.
 
-A web address opens only from a [trusted folder](../trusted-folders.md). A file opens from any folder.
+A web address or a picture opens only from a [trusted folder](../trusted-folders.md). Any other file opens from any folder.
 
 ## In Markdown
 

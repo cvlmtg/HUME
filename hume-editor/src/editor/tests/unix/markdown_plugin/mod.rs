@@ -255,10 +255,7 @@ impl Preview {
     fn work_in(&mut self, name: &str) {
         let folder = self.tmp.path().join(name);
         std::fs::create_dir_all(&folder).unwrap();
-        self.ed
-            .state
-            .set_cwd(&AbsolutePath::rooted(folder))
-            .expect("the working directory moves");
+        work_in(&mut self.ed, &folder);
     }
 
     /// Draws frames until the focused buffer's tree matches its text: a

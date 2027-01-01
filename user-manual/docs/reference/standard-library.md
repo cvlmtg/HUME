@@ -67,6 +67,14 @@ It is also `#f` when the working directory or the file in view is in a folder yo
 
 Use `stdlib/resolve-path` for every path you take from a file's text. On Windows, only checking whether a file on another computer exists connects to that computer and can send it the user's credentials.
 
+## Matches in a line
+
+| Call | Effect |
+|------|--------|
+| `stdlib/match-at` | `(call! "stdlib/match-at" line col pattern)`{.sig} Where the match of `pattern` around column `col` of the string `line` is, as a `(start . end)` pair, or `#f`. Columns count characters from 0, and `end` is the one after the match |
+
+Use it for what is under the cursor, such as a link, in a line you have read.
+
 ## URLs in text
 
 | Call | Effect |

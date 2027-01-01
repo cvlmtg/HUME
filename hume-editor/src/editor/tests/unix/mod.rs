@@ -623,11 +623,29 @@ fn loc(uri: &str, line: u64, character: u64) -> serde_json::Value {
 /// right after "foo", ready to type a trigger char.
 const FOO: &str = "foo\n";
 
-/// `content` as `editor_from`-style marked text, the cursor on its first
-/// cluster.
+/// `content` as `editor_from`-style marked text, the cursor on the cluster
+/// that starts at its byte `at`.
+fn marked_at(content: &str, at: usize) -> String {
+    let end = hume_rope::grapheme::next_str_boundary(content, at);
+    format!(
+        "{}-[{}]>{}",
+        &content[..at],
+        &content[at..end],
+        &content[end..]
+    )
+}
+
+/// [`marked_at`] the first cluster of `content`.
 fn marked_at_start(content: &str) -> String {
-    let first = hume_rope::grapheme::next_str_boundary(content, 0);
-    format!("-[{}]>{}", &content[..first], &content[first..])
+    marked_at(content, 0)
+}
+
+/// Makes `work` the editor's working directory and gives it as the editor
+/// holds it, with its symlinks resolved.
+fn work_in(ed: &mut Editor, work: &Path) -> AbsolutePath {
+    ed.state
+        .set_cwd(&AbsolutePath::rooted(work))
+        .expect("the working directory moves")
 }
 
 /// A [`core_lsp_rig`] over `content` with the cursor at its start, answering

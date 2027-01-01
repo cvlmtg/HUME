@@ -78,11 +78,7 @@ fn typed_cd_relative_path() {
 
     let mut ed = editor_from("-[h]>ello\n");
     // Set the editor cwd to the parent first.
-    ed.state
-        .set_cwd(&hume_platform::path::AbsolutePath::rooted(
-            &canonical_parent,
-        ))
-        .unwrap();
+    work_in(&mut ed, &canonical_parent);
 
     // Now :cd to the relative name "subdir".
     ed.execute_typed("cd", Some("subdir")).unwrap();
@@ -206,9 +202,7 @@ fn typed_pwd_reports_current_directory() {
     let cwd = Sandbox::new();
     let canonical = cwd.path();
     let mut ed = editor_from("-[h]>ello\n");
-    ed.state
-        .set_cwd(&hume_platform::path::AbsolutePath::rooted(&canonical))
-        .unwrap();
+    work_in(&mut ed, &canonical);
 
     ed.execute_typed("pwd", None).unwrap();
 
@@ -226,9 +220,7 @@ fn typed_pwd_long_alias_works() {
     let cwd = Sandbox::new();
     let canonical = cwd.path();
     let mut ed = editor_from("-[h]>ello\n");
-    ed.state
-        .set_cwd(&hume_platform::path::AbsolutePath::rooted(&canonical))
-        .unwrap();
+    work_in(&mut ed, &canonical);
 
     ed.execute_typed("print-working-directory", None).unwrap();
 

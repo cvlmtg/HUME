@@ -127,21 +127,23 @@ ways, and the first whose path exists is opened:
 
 A buffer open on the path (`find-buffer`) counts as its file, so a file not written yet is
 followed, as `:e` finds it, through a symlinked folder too. `paths/open-file!`, which a link
-syntax opens its links with, needs the file on disk.
+syntax opens its links with, goes by the same rule. Only an image needs the file on disk, since
+the system's viewer reads it there.
 
 ## Opening
 
 A URL opens through
 [`stdlib/open-externally!`](../stdlib/README.md#system-apps), which raises for a scheme other
-than `http`, `https` and `mailto`. A followed path opens in HUME whatever the file holds,
-through `open-buffer!` and `goto-location!`, since the system's opener would run a program.
+than `http`, `https` and `mailto`. A followed path opens through `paths/open-file!`, in plain
+text and in a link syntax alike:
 
-`paths/open-image!` also hands the opener a file whose name ends in a raster or SVG image
-extension. Only a link syntax that marks an image calls it: an image's path in plain text is
-followed like any other, since an SVG in a project is source to edit.
+- A file whose name ends in a raster image's extension goes to the system's viewer, since HUME
+  opens only text. A position after its path is ignored.
+- Any other file opens in HUME whatever it holds, since the system's opener would run a
+  program. An SVG is one of these: it is text, and source to edit.
 
-`spawn-async!` refuses the opener in an untrusted folder. Opening a file starts no program,
-so it works there.
+`spawn-async!` refuses the opener in an untrusted folder. Opening a file in HUME starts no
+program, so it works there.
 
 ## Link syntax of a language
 
@@ -168,8 +170,7 @@ The script functions such a plugin follows its links with:
 | Function | Effect |
 |---|---|
 | `paths/follow-text!` | `(pane)` Follow the text under the cursor as in a buffer with no link syntax and return `#t`, or `#f`, saying nothing, when it is neither a URL nor a file's path. It lets the plugin's own command fall back as `paths/follow-link` does |
-| `paths/open-file!` | `(path)` The buffer value of the file, opened but not shown. Raises for a folder, and for anything but a regular file |
-| `paths/open-image!` | `(path)` Open an image's file in the system's viewer and return `#t`, or `#f` when its extension is no image's. For an image, raises as `paths/open-file!` does |
+| `paths/open-file!` | `(path)` The buffer value of the file, opened but not shown, or `#f` for an [image](#opening), which the system's viewer shows. Raises for a folder, and for anything but a regular file or a path a buffer is open on |
 
 `path` is absolute: the plugin resolves it by its own language's rule, and refuses a network
 path as `stdlib/resolve-path` does. An absolute path may itself be on a network share, when the buffer's

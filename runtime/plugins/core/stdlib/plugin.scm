@@ -29,10 +29,9 @@
 ;; ── Paths in text ────────────────────────────────────────────────────────────
 
 ;;; See README.md's "Paths in text".
-(define stdlib/network-pattern (regex "^[/\\\\]{2}"))
-
 (define (stdlib/network-path? path)
-  (pair? (string-matches path stdlib/network-pattern)))
+  (let ([slash-at? (lambda (i) (memv (string-ref path i) '(#\/ #\\)))])
+    (and (>= (string-length path) 2) (slash-at? 0) (slash-at? 1) #t)))
 
 (define (stdlib/resolve-path text folder)
   (cond
@@ -52,6 +51,12 @@
     (if at
         (cons (substring link 0 at) (string-drop link (+ at 1)))
         (cons link #f))))
+
+;; ── Matches in a line ────────────────────────────────────────────────────────
+
+(define (stdlib/match-at line col pattern)
+  (find (lambda (span) (and (<= (car span) col) (< col (cdr span))))
+        (string-matches line pattern)))
 
 ;; ── URLs in text ─────────────────────────────────────────────────────────────
 
@@ -85,8 +90,7 @@
         [else (loop (+ i 1) parens brackets)]))))
 
 (define (stdlib/url-at line col)
-  (let ([span (find (lambda (span) (and (<= (car span) col) (< col (cdr span))))
-                    (string-matches line stdlib/url-run))])
+  (let ([span (stdlib/match-at line col stdlib/url-run)])
     (and span
          (let* ([run-start (car span)]
                 [run (substring line run-start (cdr span))]
@@ -103,13 +107,15 @@
 ;; ── System apps ───────────────────────────────────────────────────────────────
 
 ;;; See README.md's "System apps".
-(define stdlib/opened-url-pattern (regex "^(https?|mailto):"))
+(define stdlib/opened-schemes '("http:" "https:" "mailto:"))
 
 ;;; The URL or file `target` as the system's opener takes it.
 (define (stdlib/opener-target target)
   (cond
     [(not (stdlib/url? target)) (path-join (cwd) target)]
-    [(pair? (string-matches target stdlib/opened-url-pattern)) target]
+    [(let ([lower (string-downcase target)])
+       (any (lambda (scheme) (string-prefix? scheme lower)) stdlib/opened-schemes))
+     target]
     [else
      (error (string-append "stdlib/open-externally!: opens only http, https and mailto links, not "
                            target))]))
@@ -380,6 +386,10 @@
 (define-function! "stdlib/split-fragment"
   "A link's text before its first #, paired with the text after it or #f."
   stdlib/split-fragment)
+
+(define-function! "stdlib/match-at"
+  "The span of a pattern's match around a column of a line, or #f."
+  stdlib/match-at)
 
 (define-function! "stdlib/url?"
   "#t for text that is a URL."

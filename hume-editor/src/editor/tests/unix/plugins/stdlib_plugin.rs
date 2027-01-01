@@ -169,6 +169,29 @@ fn core_stdlib_url_at_is_the_span_of_the_url_around_a_column() {
 }
 
 #[test]
+fn core_stdlib_match_at_finds_the_match_that_holds_the_column() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    for (col, wanted) in [
+        (0, "#f"),
+        (1, "'(1 . 3)"),
+        (2, "'(1 . 3)"),
+        (3, "#f"),
+        (4, "'(4 . 6)"),
+        (6, "#f"),
+    ] {
+        eval(
+            &mut ed,
+            &mut host,
+            &format!(
+                "{SCHEME_CHECK}(check \"match-at\" \
+                 (call! \"stdlib/match-at\" \" 12 34\" {col} (regex \"[0-9]+\")) {wanted})"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{col}: {e}"));
+    }
+}
+
+#[test]
 fn core_stdlib_url_at_finds_a_phone_link_only_at_the_start_of_a_word() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
     for (line, wanted) in [("(tel:+39123)", "'(1 . 11)"), ("hotel:512345", "#f")] {
@@ -693,11 +716,7 @@ fn core_stdlib_git_probe_inside_a_work_tree() {
     let sandbox = Sandbox::new();
     git_init(sandbox.raw());
     std::fs::create_dir_all(sandbox.raw().join("sub")).unwrap();
-    ed.state
-        .set_cwd(&hume_platform::path::AbsolutePath::rooted(
-            sandbox.path().join("sub"),
-        ))
-        .unwrap();
+    work_in(&mut ed, &sandbox.path().join("sub"));
 
     let assertions = r#"
 (unless (equal? (call! "stdlib/git-repo?") #t)
@@ -719,9 +738,7 @@ fn core_stdlib_git_probe_inside_a_work_tree() {
 fn core_stdlib_git_probe_outside_a_work_tree() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
     let sandbox = Sandbox::new();
-    ed.state
-        .set_cwd(&hume_platform::path::AbsolutePath::rooted(sandbox.path()))
-        .unwrap();
+    work_in(&mut ed, &sandbox.path());
 
     let assertions = r#"
 (unless (equal? (call! "stdlib/git-repo?") #f)
@@ -1319,14 +1336,6 @@ fn core_stdlib_extract_archive_returns_the_extracted_files() {
         std::fs::read_to_string(dest.join("queries/highlights.scm")).unwrap(),
         "(x) @y\n"
     );
-}
-
-/// Makes `work` the editor's working directory and gives it as the editor
-/// holds it, with its symlinks resolved.
-fn work_in(ed: &mut Editor, work: &std::path::Path) -> AbsolutePath {
-    ed.state
-        .set_cwd(&AbsolutePath::rooted(work))
-        .expect("the working directory moves")
 }
 
 /// `curl` starts in the plugin's folder, so `stdlib/download!` hands it a

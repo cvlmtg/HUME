@@ -4,7 +4,7 @@
                 "stdlib/all-single-char?" "stdlib/single-selection?" "stdlib/cursor-char-offset"
                 "stdlib/git-repo?"
                 "stdlib/network-path?" "stdlib/resolve-path" "stdlib/path-kind"
-                "stdlib/split-fragment"
+                "stdlib/split-fragment" "stdlib/match-at"
                 "stdlib/url?" "stdlib/url-at" "stdlib/open-externally!"
                 "stdlib/resolve-lang-arg"
                 "stdlib/report-section" "stdlib/show-report!"

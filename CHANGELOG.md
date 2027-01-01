@@ -42,7 +42,7 @@
 - `core:colorizer` paints the palette names of a theme file, such as the `sand` in `fg = "sand"`, with the color its `[palette]` table gives them.
 - `trust-folder?`, `trust-code?`, `trust-program?`, `trust-ask!` and the `on-trust-changed` hook let a plugin check whether a folder is trusted first, and show nothing instead of being refused.
 - `find-buffer` returns the open buffer of a file, without opening it.
-- `core:stdlib`'s new `stdlib/resolve-path` reads a path written in a file, refusing one on another computer, which `stdlib/network-path?` tells. `stdlib/url?` tells whether text is a URL, and `stdlib/url-at` finds the URL at a place in a line.
+- `core:stdlib`'s new `stdlib/resolve-path` reads a path written in a file, refusing one on another computer, which `stdlib/network-path?` tells. `stdlib/url?` tells whether text is a URL, and `stdlib/url-at` finds the URL at a place in a line, as `stdlib/match-at` does the match of any pattern.
 - `core:stdlib`'s new `stdlib/path-kind` tells a file from a folder, and `stdlib/split-fragment` cuts a link at its `#`.
 - `expand-home` and `split-path-position` read a `~` and a `:line:col` the way `:e` does, and `repository-root` returns the git repository a file is in.
 - `goto-location!` takes `'grapheme-col`, a column counted in characters as you see them, in place of `'char-col`.

@@ -514,21 +514,10 @@ fn a_missing_manual_is_an_error() {
 /// starts with `target`, and follows it.
 fn follow_outside_link(h: &mut Help, target: &str) {
     help(&mut h.ed, ":help buffer-text");
-    let at = BUFFERS[..BUFFERS.find(target).unwrap()].chars().count();
     let page = shown(&h.ed);
     assert!(page.starts_with(BUFFERS.trim_end()), "{page}");
-    let marked: String = page
-        .chars()
-        .enumerate()
-        .map(|(i, c)| {
-            if i == at {
-                format!("-[{c}]>")
-            } else {
-                c.to_string()
-            }
-        })
-        .collect();
-    select_marked(&mut h.ed, &marked);
+    let at = BUFFERS.find(target).unwrap();
+    select_marked(&mut h.ed, &marked_at(&page, at));
     h.ed.feed_event(key_enter());
 }
 

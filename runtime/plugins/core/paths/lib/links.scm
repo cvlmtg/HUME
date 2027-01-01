@@ -8,24 +8,36 @@
 (define (paths/missing-error path)
   (string-append "paths: no file " path))
 
-(define (paths/check-file path)
-  (case (call! "stdlib/path-kind" path)
+;;; The `stdlib/path-kind` of `path`, a file too when only a buffer holds it.
+(define (paths/kind-or-open path)
+  (or (call! "stdlib/path-kind" path)
+      (and (find-buffer path) 'file)))
+
+;;; Raises unless `kind`, the kind of `path`, is a file.
+(define (paths/check-file path kind)
+  (case kind
     [(file) #t]
     [(folder) (error (paths/folder-error path))]
     [else (error (paths/missing-error path))]))
 
+(define paths/image-suffixes
+  '(".png" ".jpg" ".jpeg" ".gif" ".webp" ".bmp" ".ico" ".avif" ".tif" ".tiff"))
+
+(define (paths/image? path)
+  (let ([lower (string-downcase path)])
+    (any (lambda (suffix) (string-suffix? suffix lower)) paths/image-suffixes)))
+
+;;; The buffer of the file at `path`, or `#f` for an image, which the system's viewer shows. See
+;;; README.md's "Opening".
 (define (paths/open-file! path)
-  (paths/check-file path)
-  (open-buffer! path))
-
-(define paths/image-pattern (regex "\\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|tiff?)$"))
-
-(define (paths/open-image! path)
-  (and (pair? (string-matches path paths/image-pattern))
-       (begin
-         (paths/check-file path)
-         (call! "stdlib/open-externally!" path)
-         #t)))
+  (cond
+    [(paths/image? path)
+     (paths/check-file path (call! "stdlib/path-kind" path))
+     (call! "stdlib/open-externally!" path)
+     #f]
+    [else
+     (paths/check-file path (paths/kind-or-open path))
+     (open-buffer! path)]))
 
 ;; ── Places ────────────────────────────────────────────────────────────────────
 
@@ -37,15 +49,12 @@
 ;;; The ways to read `text` as a path and its position, `(path number ...)` each, in the order
 ;;; they are tried. See README.md's "Places".
 (define (paths/readings text)
-  (let* ([split (split-path-position text)]
-         [path (if split (car split) text)]
-         [numbers (if split (cdr split) '())])
+  (let* ([whole (list text)]
+         [split (or (split-path-position text) whole)]
+         [path (car split)])
     (if (string-skip path (lambda (c) (or (paths/dot? c) (paths/slash? c))))
-        (append (if split (list (list text)) '())
-                (list (cons path numbers))
-                (if (string-suffix? "." path)
-                    (list (cons (string-trim-right path paths/dot?) numbers))
-                    '()))
+        (delete-duplicates
+          (list whole split (cons (string-trim-right path paths/dot?) (cdr split))))
         '())))
 
 ;;; What a reading names: an absolute path, its kind and the numbers of its position.
@@ -56,11 +65,6 @@
   (kind paths/place-kind)
   (numbers paths/place-numbers))
 
-;;; The `stdlib/path-kind` of `path`, a file too when only a buffer holds it.
-(define (paths/kind-or-open path)
-  (or (call! "stdlib/path-kind" path)
-      (and (find-buffer path) 'file)))
-
 ;;; The place of the first of `readings` that names one of `kinds`, or `#f`.
 (define (paths/find-place pane readings kinds)
   (any (lambda (reading)
@@ -70,7 +74,7 @@
               (paths/candidates pane (car reading))))
        readings))
 
-;;; Goes to the 1-based line and column of `place`, a line past the end read as the last one.
+;;; Opens `place` at its 1-based line and column, a line past the end read as the last one.
 (define (paths/goto! pane place)
   (let* ([path (paths/place-path place)]
          [numbers (paths/place-numbers place)]
@@ -78,10 +82,11 @@
          [col (if (= (length numbers) 2) (cadr numbers) 1)])
     (when (memv 0 numbers)
       (error "paths: line and column numbers start at 1"))
-    (let ([lines (buffer-line-count (open-buffer! path))])
-      (goto-location! pane (hash 'target path
-                                 'line (- (min line lines) 1)
-                                 'grapheme-col (- col 1))))
+    (let ([buffer (paths/open-file! path)])
+      (when buffer
+        (goto-location! pane (hash 'target path
+                                   'line (- (min line (buffer-line-count buffer)) 1)
+                                   'grapheme-col (- col 1)))))
     #t))
 
 ;; ── Recognising ───────────────────────────────────────────────────────────────
@@ -93,8 +98,7 @@
          [text (car (buffer-lines pane #:range (hash 'start-line line 'end-line (+ line 1))))]
          [col (- at line-start)]
          [span (or (call! "stdlib/url-at" text col)
-                   (find (lambda (span) (and (<= (car span) col) (< col (cdr span))))
-                         (string-matches text paths/place-pattern)))])
+                   (call! "stdlib/match-at" text col paths/place-pattern))])
     (and span
          (cons (substring text (car span) (cdr span)) (+ line-start (cdr span))))))
 

@@ -39,9 +39,7 @@ fn project() -> Project {
         ],
     );
     let (mut ed, dirs) = setup_with_init(tmp.path(), "(load-plugin! \"core:paths\")");
-    ed.state
-        .set_cwd(&AbsolutePath::from_path(&root, &test_cwd()).unwrap())
-        .unwrap();
+    work_in(&mut ed, &root);
     ed.state
         .config
         .languages

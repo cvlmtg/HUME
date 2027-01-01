@@ -25,7 +25,7 @@
 (define md-links/inline-query
   (string-append
     "(inline_link (link_destination) @destination) @inline\n"
-    "(image (link_destination) @destination) @image\n"
+    "(image (link_destination) @destination) @inline\n"
     "(uri_autolink) @url\n"
     "(email_autolink) @email\n"
     "[(full_reference_link) (collapsed_reference_link) (shortcut_link)] @reference\n"))
@@ -218,7 +218,7 @@
               [offset (md-links/goto! pane pane offset)]
               [(md-links/wait-timer waiting) (md-links/warn-missed fragment)])))))))
 
-(define (md-links/follow-target! pane target image?)
+(define (md-links/follow-target! pane target)
   (let ([parts (call! "stdlib/split-fragment" target)])
     (cond
       [(string-prefix? "#" target) (md-links/show! pane pane (cdr parts))]
@@ -233,25 +233,31 @@
             (error (if (call! "stdlib/network-path?" named)
                        (string-append "markdown: " target " is a network path. Open it with :e")
                        (string-append "markdown: a buffer with no file can't follow " target)))]
-           [(and image? (call! "paths/open-image!" path)) #t]
-           [else (md-links/show! pane (call! "paths/open-file!" path) (cdr parts))]))])))
+           [(call! "paths/open-file!" path)
+            => (lambda (buffer) (md-links/show! pane buffer (cdr parts)))]
+           [else #t]))])))
+
+;;; Follows the link `match`, or returns `#f` for a reference no server can answer.
+(define (md-links/follow-match! pane match)
+  (let ([kind (car (car match))])
+    (cond
+      [(equal? kind "reference") (md-links/ask-server! pane)]
+      [(equal? kind "email")
+       (md-links/follow-target! pane (string-append "mailto:" (md-links/target pane match)))]
+      [else (md-links/follow-target! pane (md-links/target pane match))])))
 
 ;;; See docs/links.md's "Following links".
 (define (md-links/follow! pane)
   (md-links/stop-waiting!)
   (let ([match (md-links/link-under-cursor pane)])
-    (and match
-         (let ([kind (car (car match))])
-           (cond
-             [(equal? kind "reference") (md-links/ask-server! pane)]
-             [(equal? kind "email")
-              (md-links/follow-target! pane (string-append "mailto:" (md-links/target pane match)) #f)]
-             [else (md-links/follow-target! pane (md-links/target pane match) (equal? kind "image"))])))))
+    (and match (md-links/follow-match! pane match))))
 
 ;;; `md-links/follow!`, then the text of a link it left as in any buffer. See docs/links.md's
 ;;; "Following links".
 (define (md-links/follow-or-read! pane)
-  (or (md-links/follow! pane)
-      (and (name-exists? "paths/follow-text!")
-           (md-links/link-under-cursor pane)
-           (call! "paths/follow-text!" pane))))
+  (md-links/stop-waiting!)
+  (let ([match (md-links/link-under-cursor pane)])
+    (and match
+         (or (md-links/follow-match! pane match)
+             (and (name-exists? "paths/follow-text!")
+                  (call! "paths/follow-text!" pane))))))

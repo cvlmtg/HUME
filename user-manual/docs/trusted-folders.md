@@ -7,7 +7,7 @@ Opening a file is safe. Running a project's code is not, and several things HUME
 While the file you are viewing, the one in the focused pane, is in a folder you haven't trusted:
 
 - no language server starts for it;
-- no plugin starts a program, so the git diff, the fuzzy file finder and opening a web link from the file don't work, and neither does installing a language server, a grammar, a theme or a plugin;
+- no plugin starts a program, so the git diff, the fuzzy file finder and opening a web link or a picture from the file don't work, and neither does installing a language server, a grammar, a theme or a plugin;
 - no plugin creates, changes, renames or deletes a file, or saves a buffer for you;
 - no plugin registers or restarts a language server, chooses a language's servers, changes a global option, such as the shell `|` runs, or moves the working directory.
 

@@ -14,8 +14,7 @@
 
 ;;; The target of the link `line` holds at char column `col`, or `#f`.
 (define (help/link-at line col)
-  (let ([span (find (lambda (span) (and (<= (car span) col) (< col (cdr span))))
-                    (string-matches (help/without-code line) help/link-pattern))])
+  (let ([span (call! "stdlib/match-at" (help/without-code line) col help/link-pattern)])
     (and span
          (let ([link (substring line (car span) (cdr span))])
            (if (string-prefix? "<" link)

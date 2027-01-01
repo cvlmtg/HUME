@@ -94,7 +94,7 @@ With [`core:paths`](paths.md) loaded, a link's path completes as you type it. In
   - A `#` alone, as in `[top](#)`, goes to the start.
   - When no heading matches, the file opens at its start and a warning says so. For a file that has just opened, the warning can take up to a second, and the cursor still moves to the heading if it turns up after that.
 - A web address or a mail link, such as `[site](https://example.com)`, `<https://example.com>`, `[me](mailto:me@example.com)` or `<me@example.com>`, opens in the app your system uses for it: your browser, or your mail app. A link with any other scheme, such as `file:` or `tel:`, shows an error.
-- An image, such as `![logo](logo.png)`, opens in your system's image viewer. An image link to a file that isn't an image opens that file in HUME.
+- A link to a picture, such as `![logo](logo.png)` or `[logo](logo.png)`, opens it in your system's image viewer. An SVG file opens in HUME, as source to edit.
 - A wiki link, such as `[[todo]]`, and a reference link, such as `[docs][1]`, or `[docs]` with a `[docs]: …` line, go to the Markdown [language server](../lsp.md#install-a-server). marksman follows them only when the project's folder is a git repository or holds a `.marksman.toml` file. Any text in square brackets counts as a reference link. With no language server to ask, `g o` opens the [path or web address](paths.md#following-a-link-or-path) in the brackets, if there is one.
 
 Elsewhere, with `core:paths` loaded, `g o` opens the [path or web address](paths.md#following-a-link-or-path) under the cursor, as in any buffer.

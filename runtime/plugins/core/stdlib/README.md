@@ -38,6 +38,7 @@ a contributor needs beyond that.
 | [Downloads, digests and archives](#downloads-digests-and-archives) | `files.scm` | `stdlib/download!`, `stdlib/verify-sha256!`, `stdlib/find-extractor`, `stdlib/extract-archive!` |
 | [Git](#git) | `plugin.scm` | `stdlib/git-repo?` |
 | [Paths in text](#paths-in-text) | `plugin.scm` | `stdlib/resolve-path`, `stdlib/network-path?`, `stdlib/path-kind`, `stdlib/split-fragment` |
+| [Matches in a line](#matches-in-a-line) | `plugin.scm` | `stdlib/match-at` |
 | [URLs in text](#urls-in-text) | `plugin.scm` | `stdlib/url?`, `stdlib/url-at` |
 | [System apps](#system-apps) | `plugin.scm` | `stdlib/open-externally!` |
 | [Command arguments](#command-arguments) | `plugin.scm` | `stdlib/resolve-lang-arg` |
@@ -131,6 +132,12 @@ for good, so a plugin that opens what a text names counts each as missing.
 
 `stdlib/split-fragment` cuts a link at its first `#`. The text after it names a place in the
 file, by the rules of the language the link is in.
+
+### Matches in a line
+
+`stdlib/match-at` is what "under the cursor" means for text a pattern finds: the match that
+starts at or before the column and ends after it. Spans have an exclusive end, as
+`string-matches` gives them, so a cursor just past a link is not on it.
 
 ### URLs in text
 

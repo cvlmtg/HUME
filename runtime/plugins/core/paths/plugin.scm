@@ -29,9 +29,5 @@
   paths/follow-text!)
 
 (define-function! "paths/open-file!"
-  "Open a file, returning its buffer."
+  "Open a file, returning its buffer, or #f for an image shown in the system's viewer."
   paths/open-file!)
-
-(define-function! "paths/open-image!"
-  "Open an image's file in the system's viewer, or return #f when it is no image."
-  paths/open-image!)

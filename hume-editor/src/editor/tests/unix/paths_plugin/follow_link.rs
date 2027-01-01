@@ -32,12 +32,8 @@ fn opened(marked: &str) -> String {
 /// `line` with the cursor on each character of its first `part` in turn.
 fn cursors_over(line: &str, part: &str) -> Vec<String> {
     let start = line.find(part).expect("the line holds the part");
-    line.char_indices()
-        .filter(|(at, _)| (start..start + part.len()).contains(at))
-        .map(|(at, ch)| {
-            let (before, after) = (&line[..at], &line[at + ch.len_utf8()..]);
-            format!("{before}-[{ch}]>{after}\n")
-        })
+    part.char_indices()
+        .map(|(at, _)| marked_at(&format!("{line}\n"), start + at))
         .collect()
 }
 
@@ -127,7 +123,7 @@ fn a_file_not_yet_written_is_shown_by_its_path() {
             .unwrap();
         p.ed.feed_keys([key('i'), key('x'), key_esc()]);
         let bid = p.ed.focused_buffer_id();
-        p.open("docs/a.txt", &format!("-[{}]>{}\n", &path[..1], &path[1..]));
+        p.open("docs/a.txt", &marked_at_start(&format!("{path}\n")));
         assert_eq!(follow(&mut p), "t", "{path}");
         assert_eq!(p.ed.focused_buffer_id(), bid, "{path}");
         assert_eq!(text(&p.ed), "x\n", "{path}");
@@ -151,7 +147,7 @@ fn a_path_ends_at_a_typographic_quote_or_bracket() {
 fn a_path_from_the_home_folder_opens_its_file() {
     let mut p = project();
     let path = p.home_path("main.rs");
-    p.open("docs/a.txt", &format!("-[~]>{}\n", &path[1..]));
+    p.open("docs/a.txt", &marked_at_start(&format!("{path}\n")));
     assert_eq!(follow(&mut p), "t");
     assert_eq!(shown(&p), "main.rs");
 }
@@ -203,14 +199,37 @@ fn a_path_the_files_folder_does_not_hold_is_read_from_the_working_directory() {
 #[test]
 fn an_absolute_path_opens_its_file() {
     let mut p = project();
-    let marked = format!(
-        "-[{}]>{}/main.rs\n",
-        "/",
-        &p.root.display().to_string()[1..]
+    let path = p.root.join("main.rs");
+    p.open(
+        "docs/a.txt",
+        &marked_at_start(&format!("{}\n", path.display())),
     );
-    p.open("docs/a.txt", &marked);
     assert_eq!(follow(&mut p), "t");
     assert_eq!(shown(&p), "main.rs");
+}
+
+#[test]
+fn an_image_opens_in_the_system_app() {
+    for (marked, image) in [
+        ("see img/-[l]>ogo.png\n", "docs/img/logo.png"),
+        ("see img/-[P]>HOTO.JPG:3\n", "docs/img/PHOTO.JPG"),
+    ] {
+        let mut p = on(marked);
+        p.write(&[image]);
+        let _bin = stub_openers(&mut p.ed, PRINT_AND_FAIL);
+        assert_eq!(follow(&mut p), "t", "{marked:?}");
+        let image = p.root.join(image);
+        assert_eq!(opener_received(&mut p.ed), image.display().to_string());
+        assert_eq!(shown(&p), "docs/a.txt");
+    }
+}
+
+#[test]
+fn an_svg_opens_its_source() {
+    let mut p = on("see img/-[l]>ogo.svg\n");
+    p.write(&["docs/img/logo.svg"]);
+    assert_eq!(follow(&mut p), "t");
+    assert_eq!(shown(&p), "docs/img/logo.svg");
 }
 
 #[test]
@@ -240,7 +259,7 @@ fn a_column_counts_characters_as_they_are_seen() {
 #[test]
 fn a_line_or_column_of_zero_raises() {
     for place in ["main.rs:0", "main.rs:2:0"] {
-        let mut p = on(&format!("-[m]>{}\n", &place[1..]));
+        let mut p = on(&marked_at_start(&format!("{place}\n")));
         let raised = follow(&mut p);
         assert!(raised.contains("start at 1"), "{place}: {raised}");
         assert_eq!(shown(&p), "docs/a.txt");

@@ -146,9 +146,8 @@ decodes to malformed UTF-8 raises.
 
 A URL opens through `stdlib/open-externally!`, which raises for a scheme other than `http`,
 `https` and `mailto`. `core:paths` opens a path by the rules of its
-[Opening](../../paths/README.md#opening): an image's through `paths/open-image!`, and any
-other, an image's that is no image file included, through `paths/open-file!`. This plugin
-then moves to the fragment.
+[Opening](../../paths/README.md#opening), through `paths/open-file!`, whether an `inline_link`
+or an `image` names it. This plugin then moves to the fragment in a file that opened in HUME.
 
 A fragment `L12` names line 12 and `L12-L20` the first line of that range, as GitHub and VS
 Code write them, in a file of any language. A line past the end is the last one. The `L` is a
@@ -181,8 +180,3 @@ A wait that no parse ends within a second warns that no heading matches and goes
 waiting, so a parse that lands later still moves to the heading. That covers a file that
 turns out not to be Markdown, whose hooks never reach this plugin. A file in another
 language, or any file while the `markdown` grammar is missing, warns at once.
-
-## Implementation notes
-
-- The URL pattern is all lowercase, so `regex` matches it in either case, and it writes
-  `[^\s]` for `\S` for that reason.

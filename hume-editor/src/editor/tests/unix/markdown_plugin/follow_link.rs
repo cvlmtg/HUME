@@ -563,6 +563,20 @@ fn a_link_to_a_text_file_opens_it() {
 }
 
 #[test]
+fn a_link_to_a_file_not_yet_written_shows_its_buffer() {
+    let mut p = preview();
+    let new = p.tmp.path().join("new.md");
+    p.ed.execute_typed("e", Some(new.to_str().unwrap()))
+        .unwrap();
+    p.ed.feed_keys([key('i'), key('x'), key_esc()]);
+    let bid = p.ed.focused_buffer_id();
+    p.open_marked("a.md", "[-[s]>ee](new.md)\n");
+    assert_eq!(follow(&mut p), "t");
+    assert_eq!(p.ed.focused_buffer_id(), bid);
+    assert_eq!(text(&p.ed), "x\n");
+}
+
+#[test]
 fn a_link_to_a_missing_file_raises() {
     let mut p = linking("[-[g]>one](gone.md)\n", &[]);
     assert!(follow(&mut p).contains("no file"), "{}", status(&p.ed));
@@ -671,10 +685,26 @@ fn an_autolink_opens_without_its_angle_brackets() {
 }
 
 #[test]
-fn an_image_opens_its_file_in_the_system_app() {
-    let mut p = linking("![-[l]>ogo](pic.png)\n", &[("pic.png", "")]);
-    let opened = opened(&mut p);
-    assert!(opened.ends_with("/pic.png"), "{opened}");
+fn a_link_to_an_image_opens_it_in_the_system_app() {
+    for marked in [
+        "![-[l]>ogo](pic.png)\n",
+        "[-[l]>ogo](pic.png)\n",
+        "![-[l]>ogo](pic.png#top)\n",
+    ] {
+        let mut p = linking(marked, &[("pic.png", "")]);
+        let opened = opened(&mut p);
+        assert!(opened.ends_with("/pic.png"), "{marked:?}: {opened}");
+        assert_eq!(state(&p.ed), marked);
+    }
+}
+
+#[test]
+fn a_link_to_an_svg_opens_its_source() {
+    for marked in ["![-[l]>ogo](logo.svg)\n", "[-[l]>ogo](logo.svg)\n"] {
+        let mut p = linking(marked, &[("logo.svg", "<svg/>\n")]);
+        assert_eq!(follow(&mut p), "t", "{marked:?}");
+        assert_eq!(state(&p.ed), "-[<]>svg/>\n", "{marked:?}");
+    }
 }
 
 #[test]
