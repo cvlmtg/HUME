@@ -2,8 +2,6 @@ use hume_engine::types::ResolvedStyle;
 use std::borrow::Cow;
 use unicode_segmentation::UnicodeSegmentation;
 
-use hume_platform::path::is_path_sep;
-
 use crate::statusline::HumeStatusline;
 use crate::statusline::colors::EditorColors;
 use hume_rope::width::{ELLIPSIS, ELLIPSIS_WIDTH, chrome_width, truncate_to_width};
@@ -43,7 +41,7 @@ pub(in crate::statusline) fn shorten_path_to_width(
     display: &str,
     max_display_cols: usize,
 ) -> Cow<'_, str> {
-    shorten_path_to_width_with(display, max_display_cols, is_path_sep)
+    shorten_path_to_width_with(display, max_display_cols, std::path::is_separator)
 }
 
 /// `is_sep` is injected so the separator handling (`/` everywhere, plus `\` on

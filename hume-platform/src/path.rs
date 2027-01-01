@@ -306,15 +306,6 @@ fn push_prefix(mirror: &mut PathBuf, prefix: std::path::Prefix<'_>) -> Option<()
 
 // ── Separator utilities ───────────────────────────────────────────────────────
 
-/// Returns `true` if `c` is a path-component separator on the current platform.
-///
-/// Always true for `/`.  Also true for `\` on Windows, where `\` cannot appear
-/// in a filename and is therefore unambiguously a separator.  On Unix `\` is a
-/// valid filename character and must **not** be treated as a separator.
-pub fn is_path_sep(c: char) -> bool {
-    c == '/' || (cfg!(windows) && c == '\\')
-}
-
 /// Split a path prefix at the last separator, returning `(dir, filename_prefix)`.
 ///
 /// `dir` includes the trailing separator so it can be used directly as a
@@ -325,7 +316,7 @@ pub fn is_path_sep(c: char) -> bool {
 /// `split_path_at_sep("/tmp/")` → `("/tmp/", "")`;
 /// `split_path_at_sep("foo")` → `("", "foo")`.
 pub fn split_path_at_sep(s: &str) -> (&str, &str) {
-    match s.rfind(is_path_sep) {
+    match s.rfind(std::path::is_separator) {
         Some(i) => (&s[..=i], &s[i + 1..]),
         None => ("", s),
     }
@@ -469,32 +460,6 @@ pub fn absolute(typed: &Path, cwd: &Path) -> io::Result<PathBuf> {
     let mut resolved = std::fs::canonicalize(through_parent.iter().collect::<PathBuf>())?;
     resolved.extend(rest);
     Ok(resolved)
-}
-
-/// Returns `true` if `s` is a valid, safe filesystem path segment.
-///
-/// A valid segment is:
-/// - Non-empty
-/// - Not `.` or `..`
-/// - Contains no `/`, `\`, `"`, `:`, or NUL character
-///
-/// Dots elsewhere are permitted (e.g. `v1.2.3`).  The `\`, `"`, and `:`
-/// rejections are cross-platform intentional: on Unix all three are
-/// technically valid filename characters, but `\` is unsafe in portable
-/// paths, `"` is invalid in Windows filenames (and unsafe to embed in quoted
-/// contexts), and `:` after a single letter makes `PathBuf::push` treat the
-/// segment as a drive-relative root on Windows, replacing the sandboxed base
-/// path entirely instead of joining onto it (e.g. `c:evil` under
-/// `data_dir/plugins/`).
-///
-/// Used to validate plugin-name components and path arguments before they are
-/// joined onto sandboxed base directories.
-pub fn is_safe_segment(s: &str) -> bool {
-    !s.is_empty()
-        && s != "."
-        && s != ".."
-        && s.chars()
-            .all(|c| c != '/' && c != '\\' && c != '"' && c != '\0' && c != ':')
 }
 
 #[cfg(test)]

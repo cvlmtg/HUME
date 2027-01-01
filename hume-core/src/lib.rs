@@ -113,7 +113,7 @@ pub use setting::{
 };
 pub use severity::{DiagSeverity, Severity};
 pub use side::Side;
-pub use text::is_space_char;
+pub use text::{is_safe_segment, is_space_char};
 pub use timer::{TimerId, TimerIds};
 pub use trigger::TriggerListener;
 pub use unsaved::OnUnsaved;

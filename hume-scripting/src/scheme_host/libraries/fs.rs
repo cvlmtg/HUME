@@ -14,7 +14,8 @@
 
 use std::path::Path;
 
-use hume_platform::path::{completion_entries, is_safe_segment};
+use hume_core::is_safe_segment;
+use hume_platform::path::completion_entries;
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use super::{keyword, raise, raise_fs, string_list, string_or_absent, text_or_absent};

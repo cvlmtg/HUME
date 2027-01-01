@@ -1,7 +1,6 @@
 use hume_grid::Rgb;
 use std::path::Path;
 
-use super::discovery::is_safe_theme_name;
 use super::*;
 use crate::types::{Modifiers, UnderlineStyle};
 use tempfile::TempDir;
@@ -645,23 +644,14 @@ fn path_traversal_is_rejected() {
 }
 
 #[test]
-fn drive_relative_segment_is_rejected() {
-    assert!(!is_safe_theme_name("c:evil"));
-}
-
-#[test]
-fn quote_embedded_segment_is_rejected() {
-    assert!(!is_safe_theme_name("a\"b"));
-}
-
-#[test]
-fn empty_segment_is_rejected() {
-    assert!(!is_safe_theme_name(""));
-}
-
-#[test]
-fn nul_embedded_segment_is_rejected() {
-    assert!(!is_safe_theme_name("a\0b"));
+fn a_name_with_a_separator_finds_no_file_below_the_search_directory() {
+    let dir = TempDir::new().unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    write_theme(dir.path(), "sub/theme", "");
+    let err = load_theme("sub/theme", &paths(dir.path()))
+        .err()
+        .expect("expected an Err result");
+    assert!(matches!(inner(&err), ThemeError::NotFound { .. }));
 }
 
 /// A NUL in the name must be refused by the name check rather than by the

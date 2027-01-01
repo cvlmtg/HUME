@@ -136,7 +136,7 @@ fn word_boundary_back(s: &str, cursor: usize) -> usize {
     let is_sep = |slice: &str| {
         slice
             .chars()
-            .all(|c| c.is_whitespace() || hume_platform::path::is_path_sep(c))
+            .all(|c| c.is_whitespace() || std::path::is_separator(c))
     };
     let back_over = |mut i: usize, sep: bool| {
         while i > 0 {

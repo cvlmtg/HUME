@@ -156,7 +156,7 @@ fn lsp_uninstall_rejects_path_traversal_name() {
 
 /// `safe-path-segment?` (used by `lsp-uninstall`) must reject `:` and
 /// `"`, not just `.`/`..`/path separators: the drive-relative-root escape
-/// `hume_platform::path::is_safe_segment` exists to block.
+/// `hume_core::is_safe_segment` exists to block.
 #[test]
 fn lsp_uninstall_rejects_colon_and_quote_in_name() {
     let data_tmp = tempfile::tempdir().unwrap();

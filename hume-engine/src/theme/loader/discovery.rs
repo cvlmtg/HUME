@@ -3,34 +3,10 @@
 
 use std::path::PathBuf;
 
+use hume_core::is_safe_segment;
 use rustc_hash::FxHashSet;
 
 use crate::theme::error::ThemeError;
-
-/// A theme name safe to use as one filesystem path segment: non-empty, no
-/// `.`/`..`, no path separator, no NUL, and no `:` or `"`.
-///
-/// The `:` rejection matters on Windows specifically: a name like `c:evil`
-/// makes `PathBuf::push` treat it as a drive-relative root, replacing the
-/// search directory entirely instead of joining onto it. NUL and the empty
-/// string are rejected here rather than left to the filesystem so both come
-/// back as "no such theme": an empty name would otherwise probe for a hidden
-/// `.toml` in every search dir, and a NUL surfaces from `read_to_string` as
-/// `ErrorKind::InvalidInput`, which the search loop doesn't skip on and would
-/// report as an I/O failure.
-///
-/// Accepts exactly the same set as `hume_platform::path::is_safe_segment`, which the
-/// `safe-path-segment?` builtin wraps. Kept as its own copy because `hume-engine` depends on no
-/// platform layer: taking one for a six-line predicate would pull `termina`
-/// and `nix` into the renderer and everything downstream of it.
-pub(super) fn is_safe_theme_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && name
-            .chars()
-            .all(|c| c != '/' && c != '\\' && c != '"' && c != '\0' && c != ':')
-}
 
 /// Finds and reads the first `<name>.toml` in `search_paths` whose canonical
 /// path is not in `visited`, inserts that path into `visited`, and returns the
@@ -50,7 +26,9 @@ pub(super) fn find_theme_file(
     search_paths: &[PathBuf],
     visited: &mut FxHashSet<PathBuf>,
 ) -> Result<(String, PathBuf), ThemeError> {
-    if !is_safe_theme_name(name) {
+    // Refused here, not by the filesystem: an empty name would read `.toml`,
+    // and a NUL fails the read with an error that is not `NotFound`.
+    if !is_safe_segment(name) {
         return Err(ThemeError::NotFound {
             name: name.to_owned(),
         });

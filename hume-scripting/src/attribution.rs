@@ -40,12 +40,12 @@ impl PluginId {
     /// Segments must be non-empty, must not be `.` or `..`, and must not
     /// contain `/`, `\`, `"`, `:`, or NUL, ensuring the components are safe
     /// to use as filesystem path segments.  Validated by
-    /// [`hume_platform::path::is_safe_segment`].
+    /// [`hume_core::is_safe_segment`].
     ///
     /// Returns `Err(message)` for any other form.
     pub fn parse(name: &str) -> Result<Self, String> {
         if let Some(core_name) = name.strip_prefix("core:") {
-            if !hume_platform::path::is_safe_segment(core_name) {
+            if !hume_core::is_safe_segment(core_name) {
                 return Err(format!(
                     "invalid plugin name '{name}': core name must be a non-empty path segment"
                 ));
@@ -55,7 +55,7 @@ impl PluginId {
         if let Some(rel) = name.strip_prefix("./") {
             let mut segments = rel.rsplit('/');
             let last = segments.next().expect("rsplit yields at least one segment");
-            let safe = segments.all(hume_platform::path::is_safe_segment);
+            let safe = segments.all(hume_core::is_safe_segment);
             if !safe || EntryFile::parse(last).is_err() {
                 return Err(format!(
                     "invalid local plugin path '{name}': expected './<file>.scm' relative to \
@@ -70,9 +70,7 @@ impl PluginId {
                     "invalid plugin name '{name}': expected user/repo with exactly one slash"
                 ));
             }
-            if !hume_platform::path::is_safe_segment(user)
-                || !hume_platform::path::is_safe_segment(repo)
-            {
+            if !hume_core::is_safe_segment(user) || !hume_core::is_safe_segment(repo) {
                 return Err(format!(
                     "invalid plugin name '{name}': user and repo must be non-empty valid path segments"
                 ));
@@ -196,7 +194,7 @@ impl EntryFile {
         let stem_ok = name
             .strip_suffix(".scm")
             .is_some_and(|stem| !stem.is_empty());
-        if !stem_ok || !hume_platform::path::is_safe_segment(name) {
+        if !stem_ok || !hume_core::is_safe_segment(name) {
             return Err(format!(
                 "invalid plugin entry '{name}': expected a file name ending in .scm \
                  with no path separators"
