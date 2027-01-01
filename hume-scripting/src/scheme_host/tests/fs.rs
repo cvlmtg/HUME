@@ -23,6 +23,8 @@ pub(super) const FS_NAMES: &[&str] = &[
     "path-join",
     "path->display",
     "safe-path-segment?",
+    "expand-home",
+    "split-path-position",
     "path-entries",
     "read-data-file",
     "dir?",
@@ -537,6 +539,45 @@ fn the_home_directory_is_the_platform_home_directory() {
     let mut host = fs_host();
     let expected = hume_platform::dirs::home_dir().map(|home| home.to_string_lossy().into_owned());
     assert_eq!(string_or_false(&mut host, "(home-dir)"), expected);
+}
+
+#[test]
+fn expand_home_replaces_a_leading_tilde_and_no_variable() {
+    let mut host = fs_host();
+    let home = hume_platform::dirs::home_dir().expect("the test user has a home directory");
+    let home = home.to_string_lossy();
+    for (text, expected) in [
+        ("~", home.to_string()),
+        ("~/a", format!("{home}/a")),
+        ("~//etc/hosts", format!("{home}//etc/hosts")),
+        ("~a/b", "~a/b".to_owned()),
+        ("a/~", "a/~".to_owned()),
+        ("$HOME/a", "$HOME/a".to_owned()),
+    ] {
+        assert_eq!(
+            string_or_false(&mut host, &format!("(expand-home \"{text}\")")),
+            Some(expected),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn split_path_position_is_the_path_and_the_numbers_it_ends_in() {
+    let mut host = fs_host();
+    for (text, expected) in [
+        ("a.rs:12", "'(\"a.rs\" 12)"),
+        ("a.rs:12:5:", "'(\"a.rs\" 12 5)"),
+        ("a.rs:0", "'(\"a.rs\" 0)"),
+        ("a.rs", "#f"),
+        ("src/:12", "#f"),
+        ("a.rs:99999999999999999999999", "#f"),
+    ] {
+        holds(
+            &mut host,
+            &format!("(equal? (split-path-position \"{text}\") {expected})"),
+        );
+    }
 }
 
 /// What `(read-data-file path)` gives for a file holding `contents`, as

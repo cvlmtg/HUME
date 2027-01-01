@@ -1,19 +1,9 @@
 ;;; core:markdown — destinations.scm. See docs/links.md.
 
 ;;; See docs/links.md's "Destinations".
-(define (md-destinations/split destination)
-  (let ([at (string-contains destination "#")])
-    (if at
-        (cons (substring destination 0 at)
-              (string-drop destination (+ at 1)))
-        (cons destination #f))))
-
 (define (md-destinations/resolve pane path)
   (let ([file (buffer-path pane)])
-    (cond
-      [file (path-join (path-parent file) path)]
-      [(path-absolute? path) path]
-      [else #f])))
+    (call! "stdlib/resolve-path" path (and file (path-parent file)))))
 
 (define md-destinations/plain (regex "^[^\\s()]*$"))
 

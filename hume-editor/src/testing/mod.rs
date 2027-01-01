@@ -22,6 +22,7 @@ pub use crate::editor::bench::long_line::{LONG_LINE_MARKS, LongLineBench, LongLi
 pub use crate::editor::bench::markdown::{ListSample, MarkdownBench};
 pub use crate::editor::bench::markdown_preview::{PreviewSample, markdown_preview_bench};
 pub use crate::editor::bench::on_paste::{OnPasteBench, PasteHandlers};
+pub use crate::editor::bench::path_completion::PathCompletionBench;
 pub use crate::editor::bench::plugin_render::PluginRenderBench;
 pub use crate::editor::bench::selection_history::SelectionHistoryBench;
 pub use crate::editor::bench::shells::{SHELL_DIALECTS, ShellWordBench};

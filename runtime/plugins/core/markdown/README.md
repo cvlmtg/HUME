@@ -6,7 +6,8 @@ while a selection is inside it.
 
 It also edits Markdown:
 
-- a URL or path pasted over text becomes a link, and link destinations complete paths;
+- a URL or path pasted over text becomes a link;
+- with `core:paths` loaded, `g o` follows links and link destinations complete paths;
 - Enter, `o` and `O` continue lists and quotes, and ordered lists renumber;
 - keys toggle task boxes, headings and inline styles, select table cells and columns, and
   move table rows and columns (see [Commands](#commands)).
@@ -19,6 +20,8 @@ It also edits Markdown:
 ```
 
 - **Depends on:** `core:stdlib`, for config validation and its selection queries.
+- **Uses when loaded:** `core:paths`, to follow a link to a file or a URL and to complete a
+  link's path (see [Without core:paths](docs/links.md#without-corepaths)).
 - **Activates on:** the first `markdown` buffer, any command in `manifest.scm`, or a
   Markdown popup, which its text formatter draws. A manifest with `#:languages` cannot
   list a buffer event, so this one lists none.
@@ -45,7 +48,7 @@ Enter, `o` and `O` are bound only with `'continue-lists` on.
 | | | `:toggle-markdown-preview`, `markdown/toggle-preview` | Turn the current buffer's preview off, clearing what it drew, or back on |
 | Insert | Enter | `markdown/enter` | Continue the list or quote, or end it on an empty item |
 | Normal | `o`, `O` | `markdown/open-below`, `markdown/open-above` | Open a line continuing the list or quote |
-| Normal | `g d` | `markdown/follow-link` | Follow the link under the primary cursor; a wiki or reference link runs `lsp/goto-definition` |
+| Normal | `g o`, without `core:paths` | `markdown/follow-link` | Follow the link under the primary cursor; a wiki or reference link runs `lsp/goto-definition` when a server can answer |
 | Normal | `G X` | `markdown/toggle-task` | Check or uncheck task boxes |
 | Normal | `G H` | `markdown/heading` | Toggle the lines between body text and a heading, or set their level with a count |
 | Normal | `M B`, `M I` | `markdown/bold`, `markdown/italic` | Toggle bold or italic |
@@ -67,6 +70,6 @@ and highlights.
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Decisions, limitations, file layout, rendering, popups, how the queries fetch and filter matches |
 | [`docs/elements.md`](docs/elements.md) | What each element is drawn as, and the grammar's node shapes |
-| [`docs/links.md`](docs/links.md) | Link paste, link-path completion and following links |
+| [`docs/links.md`](docs/links.md) | Link paste, the destination a path completes in, following links, and the part `core:paths` plays |
 | [`docs/lists.md`](docs/lists.md) | List and quote continuation, renumbering, task boxes |
 | [`docs/tables.md`](docs/tables.md) | Reading table rows, selecting cells and columns, moving rows and columns |

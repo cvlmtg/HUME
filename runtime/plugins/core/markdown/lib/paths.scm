@@ -1,76 +1,36 @@
 ;;; core:markdown — paths.scm. See docs/links.md.
 
-(define md-paths/file-kind 17)
+;;; Writes a completed path as a destination. See docs/links.md's "Link paths".
+(define (md-paths/writer angle? closed?)
+  (lambda (path folder?)
+    (let* ([wrapped? (or angle? (not (md-destinations/bare? path)))]
+           [closes? (and wrapped? (not folder?))])
+      (and (or (not wrapped?) (md-destinations/angle-safe? path))
+           (cons (string-append (if (and wrapped? (not angle?)) "<" "") path (if closes? ">" ""))
+                 (if (and closes? closed?) 1 0))))))
 
-(define md-paths/folder-kind 19)
+;;; The folders `dir-part` of the destination `typed` may name: one, or none.
+(define (md-paths/folders pane typed dir-part)
+  (let ([folder (and (not (string-prefix? "/" typed))
+                     (not (string-contains typed "#"))
+                     (md-destinations/resolve pane dir-part))])
+    (if folder (list folder) '())))
 
-(define-record-type <md-paths/destination>
-  (md-paths/destination column dir-part name angle?)
-  md-paths/destination?
-  (column md-paths/destination-column)
-  (dir-part md-paths/destination-dir-part)
-  (name md-paths/destination-name)
-  (angle? md-paths/destination-angle?))
+;;; Whether the character at `head` is a `>`.
+(define (md-paths/before-angle? pane head)
+  (equal? ">" (buffer-text pane #:range (hash 'start-char head 'end-char (+ head 1)))))
 
-(define (md-paths/destination-before before)
-  (let ([parts (string-split before "](")])
-    (and (pair? parts)
-         (pair? (cdr parts))
-         (let* ([after (last parts)]
+;;; The `core:paths` site of the destination typed before `head`, or `#f`. See docs/links.md's
+;;; "Link paths".
+(define (md-paths/site-at pane head)
+  (let* ([line-start (line->char-offset pane (char-offset->line pane head))]
+         [before (buffer-text pane #:range (hash 'start-char line-start 'end-char head))]
+         [opening (string-contains-right before "](")])
+    (and opening
+         (let* ([after (string-drop before (+ opening 2))]
                 [angle? (string-prefix? "<" after)]
-                [typed (if angle? (substring after 1 (string-length after)) after)])
+                [typed (if angle? (string-drop after 1) after)])
            (and (if angle? (md-destinations/angle-safe? typed) (md-destinations/bare-depth typed))
-                (not (string-prefix? "/" typed))
-                (not (string-contains typed "#"))
-                (let* ([name (if (equal? typed "") "" (last (string-split typed "/")))]
-                       [typed-length (string-length typed)])
-                  (md-paths/destination (- (string-length before) typed-length)
-                                        (substring typed 0 (- typed-length (string-length name)))
-                                        name
-                                        angle?)))))))
-
-(define (md-paths/item entry found range closing-range)
-  (let* ([folder? (string-suffix? "/" entry)]
-         [path (string-append (md-paths/destination-dir-part found)
-                              (if folder? (string-trim-right entry (lambda (c) (char=? c #\/))) entry))]
-         [angle? (md-paths/destination-angle? found)]
-         [wrapped? (or angle? (not (md-destinations/bare? path)))]
-         [closes? (and wrapped? (not folder?))])
-    (and (or (not wrapped?) (md-destinations/angle-safe? path))
-         (hash "label" entry
-               "filterText" path
-               "kind" (if folder? md-paths/folder-kind md-paths/file-kind)
-               "textEdit" (hash "range" (if closes? closing-range range)
-                                "newText" (string-append (if (and wrapped? (not angle?)) "<" "")
-                                                         path
-                                                         (if closes? ">" "")))))))
-
-(define (md-paths/answer pane)
-  (let* ([head (call! "stdlib/cursor-char-offset" (pane-selections pane))]
-         [line (and head (pane-cursor-line pane))]
-         [line-start (and line (line->char-offset pane line))]
-         [found (and line
-                     (md-paths/destination-before
-                       (buffer-text pane #:range (hash 'start-char line-start 'end-char head))))]
-         [folder (and found (md-destinations/resolve pane (md-paths/destination-dir-part found)))])
-    (and folder
-         (let* ([name (md-paths/destination-name found)]
-                [start (hash "line" line "character" (md-paths/destination-column found))]
-                [end (- head line-start)]
-                [range (hash "start" start "end" (hash "line" line "character" end))]
-                [closing-range
-                 (if (and (md-paths/destination-angle? found)
-                          (equal? (buffer-text pane #:range (hash 'start-char head 'end-char (+ head 1)))
-                                  ">"))
-                     (hash "start" start "end" (hash "line" line "character" (+ end 1)))
-                     range)])
-           (cons (filter-map (lambda (entry) (md-paths/item entry found range closing-range))
-                             (path-entries folder (if (string-prefix? "." name) "." "")))
-                 (equal? name ""))))))
-
-;;; See docs/links.md's "Link paths".
-(define (md-paths/complete! id pane prefix)
-  (let ([answer (md-paths/answer pane)])
-    (if answer
-        (completion-emit! id (car answer) #:incomplete (cdr answer))
-        (completion-emit! id '()))))
+                (list typed
+                      (lambda (dir-part) (md-paths/folders pane typed dir-part))
+                      (md-paths/writer angle? (and angle? (md-paths/before-angle? pane head)))))))))

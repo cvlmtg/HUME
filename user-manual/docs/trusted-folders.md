@@ -55,7 +55,7 @@ run :trust to let language servers and git run code from ~/dev/hume
 When a plugin is refused something, a warning is logged that shows the plugin, what it tried and the folder:
 
 ```
-core:markdown: spawn-async!: refused while a file in ~/dev/hume is in view: that folder is not trusted (:trust)
+core:stdlib: spawn-async!: refused while a file in ~/dev/hume is in view: that folder is not trusted (:trust)
 ```
 
 When a program is refused because of the working directory, the warning shows that directory instead:

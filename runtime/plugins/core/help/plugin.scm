@@ -148,7 +148,7 @@
            [target (help/link-at (list-ref (buffer-lines pane) line) col)])
       (cond
         [(not target) (log! 'info "help: no link under the cursor")]
-        [(help/external? target) (call! "stdlib/open-externally!" target)]
+        [(call! "stdlib/url?" target) (call! "stdlib/open-externally!" target)]
         [else (help/visit! pane (help/link-place (unbox help/*page*) target))]))))
 
 (define-command! "help/back"

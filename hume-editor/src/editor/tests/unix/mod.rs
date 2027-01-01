@@ -142,6 +142,7 @@ const CORE_PLUGINS: &[&str] = &[
     "plum",
     "help",
     "git-diff",
+    "paths",
     "markdown",
     "colorizer",
     "undotree",
@@ -204,12 +205,98 @@ fn copy_core_plugin_files(guard: &RuntimeDirs, name: &str) {
     }
 }
 
+/// Write `files` (path relative to `dir` -> content) to disk, creating
+/// parent directories as needed.
+fn write_files(dir: &Path, files: &[(&str, &str)]) {
+    for (rel, content) in files {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+}
+
+/// Writes an empty file at each of `files` under `dir`, creating parent
+/// directories as needed.
+fn write_empty_files(dir: &Path, files: &[&str]) {
+    for file in files {
+        write_files(dir, &[(file, "")]);
+    }
+}
+
 /// Opens `text` as `<dir>/<name>` in the focused pane.
 fn open_in(ed: &mut Editor, dir: &Path, name: &str, text: &str) -> BufferId {
     let path = dir.join(name);
     std::fs::write(&path, text).unwrap();
     ed.execute_typed("e", Some(path.to_str().unwrap())).unwrap();
     ed.focused_buffer_id()
+}
+
+/// What the command `name` returned in `ed`, `t` or `f`, or the error it
+/// raised. The result is read by a later command, since a warning the call
+/// logs keeps the status line.
+fn call_result(ed: &mut Editor, tmp: &Path, name: &str) -> String {
+    run(
+        ed,
+        tmp,
+        &format!(
+            r#"(define probed-result "raised")
+               (define-command! "result-probe" "" (lambda (pane) (set! probed-result (if (call! "{name}" pane) "t" "f"))))"#
+        ),
+    );
+    call(ed, "result-probe");
+    let raised = status(ed);
+    match log_probe(ed, tmp, "probed-result").as_str() {
+        "raised" => raised,
+        result => result.to_owned(),
+    }
+}
+
+/// What `stdlib/open-externally!` logs when the system's opener fails.
+const OPEN_FAILED: &str = "stdlib/open-externally!: could not open ";
+
+/// A body for [`stub_openers`] that prints its argument and fails, so the
+/// warning that failure logs ends with what the opener received, which
+/// [`opener_received`] reads.
+const PRINT_AND_FAIL: &str = "printf 'got %s' \"$1\" >&2\nexit 1\n";
+
+/// Makes `open` and `xdg-open`, each a script of `body`, the only programs
+/// on `ed`'s search path, in the folder returned.
+fn stub_openers(ed: &mut Editor, body: &str) -> tempfile::TempDir {
+    let bin = tempfile::tempdir().unwrap();
+    for name in ["open", "xdg-open"] {
+        hume_platform::path::test_support::write_script(bin.path(), name, body, 0o755);
+    }
+    ed.state.dirs.search_path = Some(bin.path().as_os_str().to_owned());
+    bin
+}
+
+/// Waits for an opener of body [`PRINT_AND_FAIL`] to end, and returns what
+/// it received.
+fn opener_received(ed: &mut Editor) -> String {
+    drain_until(ed, |ed| {
+        warning_log(ed).iter().any(|w| w.contains(OPEN_FAILED))
+    });
+    let warning = warning_log(ed)
+        .into_iter()
+        .find(|w| w.contains(OPEN_FAILED))
+        .unwrap();
+    let (_, received) = warning
+        .split_once(": got ")
+        .unwrap_or_else(|| panic!("the opener did not run: {warning}"));
+    received.to_owned()
+}
+
+/// Asserts that `follow` asks for the system's opener and that the opener is
+/// refused, for an untrusted file in view.
+fn assert_opener_refused(ed: &mut Editor, follow: impl FnOnce(&mut Editor)) {
+    let bin = stub_openers(ed, "touch \"$(dirname \"$0\")/ran\"\n");
+    follow(ed);
+    drain_until(ed, |ed| {
+        refusals(ed)
+            .iter()
+            .any(|w| w.contains(OPEN_FAILED) && w.contains("refused while a file in"))
+    });
+    assert!(!bin.path().join("ran").exists(), "the opener ran");
 }
 
 /// `(start, end, scope)` of each extra highlight `source` holds for `bid`,
@@ -318,6 +405,27 @@ impl RealRuntimeDirs {
     fn dirs(&self) -> Dirs {
         self.dirs.clone()
     }
+}
+
+/// An editor whose `init.scm` loads `core:stdlib`, then evaluates `source`.
+/// It trusts every folder, since a test's files are in a temp dir nobody
+/// answered for: a test of trust sets its own store.
+fn setup_with_init(tmp: &Path, source: &str) -> (Editor, RealRuntimeDirs) {
+    let guard = RealRuntimeDirs::new();
+    let mut ed = Editor::open(
+        None,
+        crate::editor::run::HEADLESS_TERMINAL,
+        no_op_wake(),
+        guard.dirs(),
+        test_cwd(),
+    )
+    .unwrap();
+    ed.state.trust = crate::editor::trust::FolderTrust::of_everything();
+    let mut host = new_host(&ed);
+    let load = format!("(load-plugin! \"core:stdlib\")\n{source}");
+    eval_with_real_host(&mut ed, &mut host, &load, tmp);
+    ed.scripting = Some(host);
+    (ed, guard)
 }
 
 /// Owns three isolated tempdirs (`config`, `data`, `runtime`) that
@@ -936,6 +1044,7 @@ mod language_config;
 mod lsp;
 mod markdown_plugin;
 mod multi_pane;
+mod paths_plugin;
 mod picker_source;
 mod picker_source_script;
 mod pickers_plugin;

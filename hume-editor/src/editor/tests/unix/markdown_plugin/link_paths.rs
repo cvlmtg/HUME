@@ -241,3 +241,34 @@ fn a_buffer_with_no_file_lists_no_paths() {
     trigger_completion(&mut p.ed);
     assert_eq!(menu_labels(&p.ed), Vec::<String>::new());
 }
+
+/// Such an item replaces the folder typed before it too.
+#[test]
+fn accepting_a_name_with_a_space_puts_its_folder_between_the_angle_brackets() {
+    let mut p = inserting("a.md", "[x](sub/-[\n]>");
+    p.write_notes(&["sub/my c.md"]);
+    trigger_completion(&mut p.ed);
+    assert_eq!(menu_labels(&p.ed), ["b.md", "my c.md"]);
+    type_chars(&mut p.ed, "my");
+    p.ed.settle();
+    p.ed.feed_key(key_enter());
+    assert_eq!(text(&p.ed), "[x](<sub/my c.md>\n");
+}
+
+#[test]
+fn a_destination_through_a_missing_folder_lists_no_paths() {
+    let mut p = inserting("a.md", "[x](gone/..-[\n]>");
+    type_chars(&mut p.ed, "/");
+    p.ed.settle();
+    assert_eq!(menu_labels(&p.ed), Vec::<String>::new());
+    assert_eq!(error_log(&p.ed), Vec::<String>::new());
+}
+
+/// On Windows such a path names a host.
+#[test]
+fn a_destination_that_starts_with_two_slashes_lists_no_paths() {
+    let mut p = inserting("a.md", "[x](\\\\host/-[\n]>");
+    p.write_notes(&["\\\\host/c.md"]);
+    trigger_completion(&mut p.ed);
+    assert_eq!(menu_labels(&p.ed), Vec::<String>::new());
+}

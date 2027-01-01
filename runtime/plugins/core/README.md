@@ -22,6 +22,7 @@ plugin-authoring API (not core-specific), see
 | [`pickers`](pickers/README.md) | Fuzzy file/buffer/git pickers | eager | `stdlib` |
 | [`git-diff`](git-diff/README.md) | Inline git diff decorations | lazy | `stdlib` |
 | [`undotree`](undotree/README.md) | Undo history graph in the drawer | lazy | none (draws a revision diff when `git-diff` is loaded) |
+| [`paths`](paths/README.md) | File path completion and link following in every buffer | eager | `stdlib` |
 | [`markdown`](markdown/README.md) | Markdown drawn without its syntax | lazy | `stdlib` |
 | [`colorizer`](colorizer/README.md) | Color literals painted with their color | lazy | `stdlib` |
 | [`buffer-words`](buffer-words/README.md) | Buffer-text completion source | eager | `stdlib` |
@@ -56,12 +57,12 @@ repeat or state it would reset.
 A plugin has no `manifest.scm`, and so loads eagerly, when what it adds has to be in
 place before anything could trigger it:
 
-- **Key bindings.** `pickers`, `vim-keybind` and `classic-paste` exist to bind keys, and
-  their `bind-key!` calls are in `plugin.scm`, which a lazy plugin does not run until a
+- **Key bindings.** `pickers`, `paths`, `vim-keybind` and `classic-paste` bind keys in
+  every buffer, and their `bind-key!` calls are in `plugin.scm`, which a lazy plugin does not run until a
   trigger fires. A `#:commands` trigger needs a key or a `call!` to reach the command first.
   `vim-keybind` mostly binds built-in commands, which a manifest cannot claim as its own.
 - **Hooks and a completion source.** `buffer-words` registers both at load and defines no
-  command.
+  command. `paths` registers a source too, with the characters that trigger it.
 
 A config can activate a plugin on a narrower trigger than its manifest's by calling
 `declare-plugin!` with an explicit `#:commands`/`#:functions`/`#:events`/`#:languages`/

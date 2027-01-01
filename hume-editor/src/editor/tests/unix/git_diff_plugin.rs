@@ -83,27 +83,6 @@ fn setup_lazy_on_typed_commands(tmp: &Path) -> (Editor, RealRuntimeDirs) {
     )
 }
 
-/// An editor whose `init.scm` loads `core:stdlib`, then evaluates `source`.
-fn setup_with_init(tmp: &Path, source: &str) -> (Editor, RealRuntimeDirs) {
-    let guard = RealRuntimeDirs::new();
-    let mut ed = Editor::open(
-        None,
-        crate::editor::run::HEADLESS_TERMINAL,
-        no_op_wake(),
-        guard.dirs(),
-        test_cwd(),
-    )
-    .unwrap();
-    ed.state.trust = crate::editor::trust::FolderTrust::of_everything();
-    let mut host = new_host(&ed);
-    // core:git-diff's config validation depends on core:stdlib (see
-    // plugin.scm's header); load it first, same as the shipped init.scm.example.
-    let load = format!("(load-plugin! \"core:stdlib\")\n{source}");
-    eval_with_real_host(&mut ed, &mut host, &load, tmp);
-    ed.scripting = Some(host);
-    (ed, guard)
-}
-
 /// Opens `path` as a real, file-backed buffer and returns its id.
 pub(super) fn open(ed: &mut Editor, path: &Path) -> BufferId {
     ed.execute_typed("e", Some(path.to_str().unwrap())).unwrap();

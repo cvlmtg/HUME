@@ -33,16 +33,6 @@ fn plum_editor(data_dir: &Path) -> Editor {
 
 // ── Local git fixture helpers ─────────────────────────────────────────────────
 
-/// Write `files` (path relative to `dir` -> content) to disk, creating
-/// parent directories as needed.
-fn write_files(dir: &Path, files: &[(&str, &str)]) {
-    for (rel, content) in files {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, content).unwrap();
-    }
-}
-
 /// `git add -A && git commit`, relying on `init_theme_origin`'s `git_init`
 /// for the commit identity.
 fn commit_all(dir: &Path, message: &str) {

@@ -26,7 +26,9 @@ fn eval(ed: &mut Editor, host: &mut SchemeHost, source: &str) -> Result<Vec<Effe
 const SCHEME_CHECK: &str = r#"
 (define (check name got want)
   (unless (equal? got want)
-    (error (string-append name ": got " (text-of got)))))
+    (let ([port (open-output-string)])
+      (write got port)
+      (error (string-append name ": got " (get-output-string port))))))
 "#;
 
 /// Stage the real shipped `core:stdlib` plugin, manifest and both entries, into
@@ -56,6 +58,175 @@ fn setup_stdlib_editor() -> (Editor, SchemeHost, RuntimeDirs, tempfile::TempDir)
     activate_entry_on(&mut ed, &mut host, "core:stdlib", Some("files.scm"));
 
     (ed, host, guard, init_dir)
+}
+
+#[test]
+fn core_stdlib_network_path_is_any_path_that_starts_with_two_slashes() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    for (path, network) in [
+        (r"//host/share", true),
+        (r"\\\\host\\share", true),
+        (r"/\\host/share", true),
+        (r"\\/host/share", true),
+        (r"//", true),
+        (r"/host//share", false),
+        (r"a//b", false),
+        (r"C:\\a", false),
+        (r"/", false),
+        (r"", false),
+    ] {
+        let wanted = if network { "#t" } else { "#f" };
+        eval(
+            &mut ed,
+            &mut host,
+            &format!(
+                "{SCHEME_CHECK}(check \"network-path?\" \
+                 (call! \"stdlib/network-path?\" \"{path}\") {wanted})"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
+}
+
+#[test]
+fn core_stdlib_resolve_path_reads_a_path_from_a_folder_and_never_a_network_one() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    for (text, folder, wanted) in [
+        ("a/b", "\"/w\"", "\"/w/a/b\""),
+        ("/a", "\"/w\"", "\"/a\""),
+        ("/a", "#f", "\"/a\""),
+        ("a/b", "#f", "#f"),
+        ("//host/a", "\"/w\"", "#f"),
+        ("//host/a", "#f", "#f"),
+        (r"\\\\host\\a", "\"/w\"", "#f"),
+    ] {
+        eval(
+            &mut ed,
+            &mut host,
+            &format!(
+                "{SCHEME_CHECK}(check \"resolve-path\" \
+                 (call! \"stdlib/resolve-path\" \"{text}\" {folder}) {wanted})"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{text} from {folder}: {e}"));
+    }
+}
+
+#[test]
+fn core_stdlib_url_is_a_mail_or_phone_link_or_a_scheme_before_two_slashes() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    for (text, url) in [
+        ("https://a.io/b", true),
+        ("HTTPS://a.io", true),
+        ("MAILTO:me@a.io", true),
+        ("tel:+39123", true),
+        ("TEL:1", true),
+        ("file:///tmp/x", true),
+        ("git+ssh://a.io", true),
+        ("links.scm:12", false),
+        ("ms-msdt:x", false),
+        ("C:/x", false),
+        ("c://x", false),
+        ("https:", false),
+        ("https://", false),
+        ("mailto:", false),
+        ("tel:", false),
+        ("hotel:5", false),
+        ("//a.io/b", false),
+        ("see https://a.io", false),
+        ("https://a.io b", false),
+    ] {
+        let wanted = if url { "#t" } else { "#f" };
+        eval(
+            &mut ed,
+            &mut host,
+            &format!("{SCHEME_CHECK}(check \"url?\" (call! \"stdlib/url?\" \"{text}\") {wanted})"),
+        )
+        .unwrap_or_else(|e| panic!("{text}: {e}"));
+    }
+}
+
+#[test]
+fn core_stdlib_url_at_is_the_span_of_the_url_around_a_column() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    for (col, wanted) in [
+        (4, "#f"),
+        (5, "'(5 . 17)"),
+        (16, "'(5 . 17)"),
+        (17, "#f"),
+        (21, "#f"),
+    ] {
+        eval(
+            &mut ed,
+            &mut host,
+            &format!(
+                "{SCHEME_CHECK}(check \"url-at\" \
+                 (call! \"stdlib/url-at\" \"see (https://a.io), a.c:12\" {col}) {wanted})"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{col}: {e}"));
+    }
+}
+
+#[test]
+fn core_stdlib_url_at_finds_a_phone_link_only_at_the_start_of_a_word() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    for (line, wanted) in [("(tel:+39123)", "'(1 . 11)"), ("hotel:512345", "#f")] {
+        eval(
+            &mut ed,
+            &mut host,
+            &format!(
+                "{SCHEME_CHECK}(check \"url-at\" (call! \"stdlib/url-at\" \"{line}\" 8) {wanted})"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{line}: {e}"));
+    }
+}
+
+#[test]
+fn core_stdlib_path_kind_is_a_regular_file_or_a_folder() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    let tmp = tempfile::tempdir().unwrap();
+    write_empty_files(tmp.path(), &["folder/file"]);
+    let folder = tmp.path().join("folder").display().to_string();
+    for (path, wanted) in [
+        (format!("{folder}/file"), "'file"),
+        (format!("{folder}/missing"), "#f"),
+        (folder, "'folder"),
+        ("/dev/null".to_owned(), "#f"),
+    ] {
+        eval(
+            &mut ed,
+            &mut host,
+            &format!(
+                "{SCHEME_CHECK}(check \"path-kind\" \
+                 (call! \"stdlib/path-kind\" \"{path}\") {wanted})"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
+}
+
+#[test]
+fn core_stdlib_split_fragment_cuts_at_the_first_hash() {
+    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
+    for (link, wanted) in [
+        ("a.md#part", "'(\"a.md\" . \"part\")"),
+        ("a.md#b#c", "'(\"a.md\" . \"b#c\")"),
+        ("a.md#", "'(\"a.md\" . \"\")"),
+        ("#part", "'(\"\" . \"part\")"),
+        ("a.md", "'(\"a.md\" . #f)"),
+    ] {
+        eval(
+            &mut ed,
+            &mut host,
+            &format!(
+                "{SCHEME_CHECK}(check \"split-fragment\" \
+                 (call! \"stdlib/split-fragment\" \"{link}\") {wanted})"
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{link}: {e}"));
+    }
 }
 
 /// Both entries of the shipped `core:stdlib` plugin must load eagerly and
@@ -1275,36 +1446,77 @@ fn core_stdlib_extract_archive_takes_paths_relative_to_the_working_directory() {
     );
 }
 
+/// An editor that has asked `stdlib/open-externally!` for `target`, with
+/// `files` in the working directory, that directory, and what keeps the
+/// folders it uses alive.
+fn open_externally(target: &str, files: &[&str]) -> (Editor, AbsolutePath, impl Sized) {
+    let (mut ed, mut host, guard, init_dir) = setup_stdlib_editor();
+    let work = tempfile::tempdir().unwrap();
+    write_empty_files(work.path(), files);
+    let bin = stub_openers(&mut ed, PRINT_AND_FAIL);
+    let cwd = work_in(&mut ed, work.path());
+    let define_probe = format!(
+        r#"
+(define-typed-command! "probe-open" ""
+  (lambda () (call! "stdlib/open-externally!" "{target}")))
+"#
+    );
+    eval(&mut ed, &mut host, &define_probe).expect("define probe-open command");
+    ed.scripting = Some(host);
+
+    type_cmd(&mut ed, ":probe-open");
+    (ed, cwd, (guard, init_dir, work, bin))
+}
+
+/// What `stdlib/open-externally!` hands the system's opener for `target`:
+/// see [`open_externally`].
+fn opened_externally(target: &str, files: &[&str]) -> (String, AbsolutePath) {
+    let (mut ed, cwd, _dirs) = open_externally(target, files);
+    let received = opener_received(&mut ed);
+    assert_eq!(error_log(&ed), Vec::<String>::new());
+    (received, cwd)
+}
+
 /// The system's opener starts in the plugin's folder, so
 /// `stdlib/open-externally!` hands it a file named relative to the working
 /// directory as the path it is under that directory.
 #[test]
 fn core_stdlib_open_externally_takes_a_file_relative_to_the_working_directory() {
-    let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
-    let (bin, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let opened = bin.path().join("opened");
-    for opener in ["open", "xdg-open"] {
-        hume_platform::path::test_support::write_script(
-            bin.path(),
-            opener,
-            &format!("printf '%s' \"$1\" > '{}'\n", opened.display()),
-            0o755,
+    let (received, cwd) = opened_externally("note.txt", &["note.txt"]);
+    assert_eq!(received, cwd.join("note.txt").display().to_string());
+}
+
+/// The opener would run the program `ms-msdt:` names.
+#[test]
+fn core_stdlib_open_externally_takes_text_that_is_no_url_as_a_file() {
+    let (received, cwd) = opened_externally("ms-msdt:x", &[]);
+    assert_eq!(received, cwd.join("ms-msdt:x").display().to_string());
+}
+
+/// A project can hold a folder named like a URL's scheme, and the opener
+/// runs a program it is handed.
+#[test]
+fn core_stdlib_open_externally_never_reads_a_url_as_a_file() {
+    for url in ["https://evil.io/run.command", "MAILTO:me@a.io"] {
+        let (received, _) = opened_externally(url, &[url]);
+        assert_eq!(received, url);
+    }
+}
+
+/// The opener runs a program a URL of another scheme names.
+#[test]
+fn core_stdlib_open_externally_refuses_a_url_of_another_scheme() {
+    for url in ["file:///tmp/x.exe", "FTP://a.io/b", "tel:+39123"] {
+        let (mut ed, _cwd, _dirs) = open_externally(url, &[]);
+        ed.settle();
+        assert!(ed.state.config.async_jobs.is_empty(), "{url}");
+        assert!(
+            has_error(
+                &ed,
+                &format!("opens only http, https and mailto links, not {url}")
+            ),
+            "{url}: {:?}",
+            error_log(&ed)
         );
     }
-    ed.state.dirs.search_path = Some(bin.path().as_os_str().to_owned());
-    std::fs::write(work.path().join("note.txt"), "note\n").unwrap();
-    let cwd = work_in(&mut ed, work.path());
-    let define_probe = r#"
-(define-typed-command! "probe-open" ""
-  (lambda () (call! "stdlib/open-externally!" "note.txt")))
-"#;
-    eval(&mut ed, &mut host, define_probe).expect("define probe-open command");
-    ed.scripting = Some(host);
-
-    type_cmd(&mut ed, ":probe-open");
-    let written = || std::fs::read_to_string(&opened).unwrap_or_default();
-    drain_until(&mut ed, |_| !written().is_empty());
-
-    assert_eq!(error_log(&ed), Vec::<String>::new());
-    assert_eq!(written(), cwd.join("note.txt").display().to_string());
 }

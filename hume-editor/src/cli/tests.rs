@@ -85,12 +85,7 @@ fn non_digit_suffix_is_a_literal_path() {
 #[test]
 fn bare_colon_number_with_no_path_is_literal() {
     let tmp = tempfile::tempdir().unwrap();
-    // `tmp.path().join(":12")` is `/tmp/…/:12`: rsplit_once(':') leaves a
-    // remainder ending in the path separator (`/tmp/…/`), which
-    // `split_trailing_number`'s `rest.ends_with(is_separator)` check rejects
-    // as naming no file. A relative `":12"` (remainder truly empty, not just
-    // separator-terminated) exercises the check's other arm; see
-    // `relative_bare_colon_number_is_literal` below.
+    // Before the number there is only a folder, so the whole is a path.
     let arg = tmp.path().join(":12");
     let parsed = parse_file_arg(&arg, &AbsolutePath::rooted(tmp.path())).unwrap();
     assert_eq!(parsed.path, AbsolutePath::rooted(&arg));
@@ -99,10 +94,7 @@ fn bare_colon_number_with_no_path_is_literal() {
 
 #[test]
 fn relative_bare_colon_number_is_literal() {
-    // A *relative* ":12" (no directory component at all, unlike
-    // `tmp.path().join(":12")` above) is the shape that actually leaves
-    // `split_trailing_number`'s `rsplit_once(':')` remainder empty,
-    // exercising `rest.is_empty()` rather than `rest.ends_with(is_separator)`.
+    // Before the number there is nothing at all.
     let arg = PathBuf::from(":12");
     let parsed = parse_file_arg(&arg, &AbsolutePath::rooted(std::env::temp_dir())).unwrap();
     assert_eq!(

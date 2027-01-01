@@ -190,7 +190,7 @@ Press `g` then a second key. Each key goes to a destination: a place in the buff
 | `g v` / `g V` | `goto-next-value` / `goto-prev-value` |  | Next/previous array/tuple/struct value |
 | `g x` / `g X` | `goto-next-tag` / `goto-prev-tag` |  | Next/previous tag pair |
 
-The structural pairs need a grammar that supports them, except `g x`/`g X`, which fall back to a plain-text scan. See [Moving Around](../moving-around.md#structural-navigation). [`core:lsp`](../core-plugins/lsp.md#commands) adds more keys under `g`, and [`core:markdown`](../core-plugins/markdown.md#commands) makes `g d` follow a link in a Markdown buffer.
+The structural pairs need a grammar that supports them, except `g x`/`g X`, which fall back to a plain-text scan. See [Moving Around](../moving-around.md#structural-navigation). [`core:paths`](../core-plugins/paths.md#commands) adds `g o`, which follows the link or path under the cursor, and [`core:lsp`](../core-plugins/lsp.md#commands) adds more keys under `g`.
 
 ## Edit prefix (`G`)
 
@@ -422,7 +422,7 @@ Any other key dismisses the question and then works as usual.
 
 These keys exist once the plugin has loaded, and no core plugin loads unless your `init.scm` loads it. See [Core Plugins](../core-plugins.md). Each plugin's page lists its keys with its commands:
 
-- [`core:pickers`](../core-plugins/pickers.md#commands) and [`core:lsp`](../core-plugins/lsp.md#commands) add keys in every buffer: `core:pickers` at startup, `core:lsp` the first time a buffer gets a language.
+- [`core:pickers`](../core-plugins/pickers.md#commands), [`core:paths`](../core-plugins/paths.md#commands) and [`core:lsp`](../core-plugins/lsp.md#commands) add keys in every buffer: `core:lsp` the first time a buffer gets a language, the others at startup.
 - [`core:markdown`](../core-plugins/markdown.md#commands) adds keys in Markdown buffers only.
 - [`core:help`](../core-plugins/help.md#commands) adds keys in the help buffer only.
 - [`core:vim-keybind`](../core-plugins/vim-keybind.md#commands) and [`core:classic-paste`](../core-plugins/classic-paste.md#commands) change existing keys, at startup.

@@ -107,6 +107,10 @@ pub trait BufferReads {
         id: BufferId,
         relative_to: Option<&AbsolutePath>,
     ) -> Option<String>;
+    /// The open buffer of the file `path` names, with every symlink resolved:
+    /// the one [`BufferWrites::open_buffer`] returns without opening another.
+    /// The file need not exist yet. `None` too when `path` can't be resolved.
+    fn find_buffer(&self, path: &AbsolutePath) -> Option<BufferId>;
     fn buffer_display_name(&self, id: BufferId) -> Option<String>;
     fn buffer_is_dirty(&self, id: BufferId) -> Option<bool>;
     fn buffer_is_read_only(&self, id: BufferId) -> Option<bool>;

@@ -98,6 +98,10 @@ name = "on_paste"
 harness = false
 
 [[bench]]
+name = "path_completion"
+harness = false
+
+[[bench]]
 name = "markdown_lists"
 harness = false
 

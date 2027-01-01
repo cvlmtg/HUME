@@ -22,65 +22,16 @@ fn landed(fragment: &str, b: &str) -> String {
     state(&p.ed)
 }
 
-/// What `markdown/follow-link` returned in `p`, `t` or `f`, or the error it
-/// raised. The result is read by a later command, since a warning the call
-/// logs keeps the status line.
+/// What `markdown/follow-link` returned in `p`: see [`call_result`].
 fn follow(p: &mut Preview) -> String {
-    run(
-        &mut p.ed,
-        p.tmp.path(),
-        r#"(define follow-result "raised")
-           (define-command! "follow-probe" "" (lambda (pane) (set! follow-result (if (call! "markdown/follow-link" pane) "t" "f"))))"#,
-    );
-    call(&mut p.ed, "follow-probe");
-    let raised = status(&p.ed);
-    match log_probe(&mut p.ed, p.tmp.path(), "follow-result").as_str() {
-        "raised" => raised,
-        result => result.to_owned(),
-    }
+    call_result(&mut p.ed, p.tmp.path(), "markdown/follow-link")
 }
 
-/// Defines `lsp/goto-definition` as a command writing `?` at the start of
-/// the buffer, so the text shows the language server was asked.
-fn stub_server(p: &mut Preview) {
-    run(
-        &mut p.ed,
-        p.tmp.path(),
-        r#"(define-command! "lsp/goto-definition" "" (lambda (pane) (edit-text! pane (list (hashmap (make-default-comparator) 'start-char 0 'end-char 0 'text "?")))))"#,
-    );
-}
-
-const OPEN_FAILED: &str = "stdlib/open-externally!: could not open ";
-
-/// Makes `open` and `xdg-open`, each a script of `body`, the only programs
-/// on the search path of `p`'s editor, in the folder returned.
-fn stub_openers(p: &mut Preview, body: &str) -> tempfile::TempDir {
-    let bin = tempfile::tempdir().unwrap();
-    for name in ["open", "xdg-open"] {
-        hume_platform::path::test_support::write_script(bin.path(), name, body, 0o755);
-    }
-    p.ed.state.dirs.search_path = Some(bin.path().as_os_str().to_owned());
-    bin
-}
-
-/// What `markdown/follow-link` handed the system's opener in `p`. The
-/// editor's search path holds only `open` and `xdg-open`, each a script that
-/// prints its argument and fails, so the warning that failure logs ends with
-/// what the opener received.
+/// What `markdown/follow-link` handed the system's opener in `p`.
 fn opened(p: &mut Preview) -> String {
-    let _bin = stub_openers(p, "printf 'got %s' \"$1\" >&2\nexit 1\n");
+    let _bin = stub_openers(&mut p.ed, PRINT_AND_FAIL);
     assert_eq!(follow(p), "t");
-    drain_until(&mut p.ed, |ed| {
-        warning_log(ed).iter().any(|w| w.contains(OPEN_FAILED))
-    });
-    let warning = warning_log(&p.ed)
-        .into_iter()
-        .find(|w| w.contains(OPEN_FAILED))
-        .unwrap();
-    let (_, received) = warning
-        .split_once(": got ")
-        .unwrap_or_else(|| panic!("the opener did not run: {warning}"));
-    received.to_owned()
+    opener_received(&mut p.ed)
 }
 
 #[test]
@@ -463,6 +414,34 @@ fn a_link_to_a_folder_raises() {
     assert_eq!(state(&p.ed), "[-[n]>otes](sub)\n");
 }
 
+/// Reading a device can block for good.
+#[test]
+fn a_link_to_a_device_raises() {
+    let mut p = linking("[-[n]>ull](/dev/null)\n", &[]);
+    let raised = follow(&mut p);
+    assert!(raised.contains("no file /dev/null"), "{raised}");
+    assert_eq!(state(&p.ed), "[-[n]>ull](/dev/null)\n");
+}
+
+/// A renderer reads such a destination as a web address, and Windows as a
+/// host's file.
+#[test]
+fn a_link_that_starts_with_two_slashes_raises_and_is_not_looked_up() {
+    for slashes in ["//", "%2F/", "%5C%5C"] {
+        let mut p = linking("-[x]>\n", &[("n.md", "hello\n"), ("\\\\n.md", "hello\n")]);
+        let path = match slashes {
+            "%5C%5C" => "n.md".to_string(),
+            _ => p.tmp.path().join("n.md").display().to_string()[1..].to_string(),
+        };
+        let marked = format!("[-[n]>otes]({slashes}{path})\n");
+        p.open_marked("b.md", &marked);
+        p.parse();
+        let raised = follow(&mut p);
+        assert!(raised.contains("network path"), "{slashes}: {raised}");
+        assert_eq!(state(&p.ed), marked);
+    }
+}
+
 #[test]
 fn a_relative_link_in_a_buffer_with_no_file_raises() {
     let mut p = linking("-[x]>\n", &[("n.md", "hello\n")]);
@@ -525,6 +504,8 @@ fn a_wiki_or_reference_link_asks_the_language_server() {
         ("see [[b|-[c]>]]\n", "?see [[b|-[c]>]]\n"),
         ("[-[x]>][y]\n\n[y]: b.md\n", "?[-[x]>][y]\n\n[y]: b.md\n"),
         ("[-[x]>][]\n\n[x]: b.md\n", "?[-[x]>][]\n\n[x]: b.md\n"),
+        ("see [b-[.]>md]\n", "?see [b-[.]>md]\n"),
+        ("see [https://a.io/-[b]>]\n", "?see [https://a.io/-[b]>]\n"),
     ] {
         let mut p = linking(marked, &[("b.md", "# B\n")]);
         stub_server(&mut p);
@@ -534,10 +515,37 @@ fn a_wiki_or_reference_link_asks_the_language_server() {
 }
 
 #[test]
-fn a_reference_link_without_a_language_server_does_nothing() {
-    let mut p = linking("see [[-[b]>]]\n", &[]);
-    assert_eq!(follow(&mut p), "f");
-    assert_eq!(state(&p.ed), "see [[-[b]>]]\n");
+fn a_reference_link_that_names_nothing_does_nothing_without_a_language_server() {
+    for marked in ["see [[-[b]>]]\n", "see [-[a]>/b]\n"] {
+        let mut p = linking(marked, &[]);
+        assert_eq!(follow(&mut p), "f", "{marked:?}");
+        assert_eq!(state(&p.ed), marked, "{marked:?}");
+    }
+}
+
+/// No server at all, the command to ask one with no server attached, and a
+/// server that finds no definitions.
+#[test]
+fn with_no_server_to_ask_a_web_address_or_file_in_brackets_is_followed() {
+    let no_server: [fn(&mut Preview); 3] = [
+        |_| {},
+        stub_goto_definition,
+        |p| {
+            attach_server(p, serde_json::json!({ "hoverProvider": true }));
+            stub_goto_definition(p);
+        },
+    ];
+    for (case, set_up) in no_server.into_iter().enumerate() {
+        for marked in ["see [b-[.]>md]\n", "see [[b-[.]>md]]\n"] {
+            let mut p = linking(marked, &[("b.md", "# B\n")]);
+            set_up(&mut p);
+            assert_eq!(follow(&mut p), "t", "{case}: {marked:?}");
+            assert_eq!(state(&p.ed), "-[#]> B\n", "{case}: {marked:?}");
+        }
+        let mut p = linking("see [https://a.io/-[b]>]\n", &[]);
+        set_up(&mut p);
+        assert_eq!(opened(&mut p), "https://a.io/b", "{case}");
+    }
 }
 
 #[test]
@@ -563,20 +571,7 @@ fn a_web_address_opens_in_the_system_app() {
 fn in_an_untrusted_folder_a_file_link_opens_and_a_web_address_reaches_no_program() {
     let mut p = linking("[-[s]>ite](https://example.com/a)\n", &[]);
     p.ed.state.trust = crate::editor::trust::FolderTrust::default();
-    let bin = stub_openers(&mut p, "touch \"$(dirname \"$0\")/ran\"\n");
-    let ran = bin.path().join("ran");
-    follow(&mut p);
-    drain_until(&mut p.ed, |ed| {
-        warning_log(ed).iter().any(|w| w.contains(OPEN_FAILED))
-    });
-    assert!(!ran.exists(), "the opener ran");
-    let warnings = warning_log(&p.ed);
-    assert!(
-        warnings
-            .iter()
-            .any(|w| w.contains("refused while a file in")),
-        "{warnings:?}"
-    );
+    assert_opener_refused(&mut p.ed, |ed| call(ed, "markdown/follow-link"));
 
     let mut p = linking("see [-[b]>](b.md)\n", &[("b.md", "# B\n")]);
     p.ed.state.trust = crate::editor::trust::FolderTrust::default();
@@ -616,11 +611,24 @@ fn a_scheme_in_capitals_opens_in_the_system_app() {
 }
 
 #[test]
+fn a_link_with_a_colon_but_no_url_names_a_file() {
+    let mut p = linking("[-[x]>](notes.md:12)\n", &[("notes.md:12", "# N\n")]);
+    assert_eq!(follow(&mut p), "t");
+    assert_eq!(state(&p.ed), "-[#]> N\n");
+
+    let mut p = linking("<-[m]>s-msdt:x>\n", &[]);
+    let raised = follow(&mut p);
+    assert!(
+        raised.contains("no file") && raised.contains("ms-msdt:x"),
+        "{raised}"
+    );
+}
+
+#[test]
 fn a_link_with_another_scheme_raises() {
     for (marked, scheme) in [
         ("[-[x]>](file:///tmp/x.exe)\n", "file:"),
         ("[-[x]>](ftp://example.com/a)\n", "ftp:"),
-        ("<-[m]>s-msdt:x>\n", "ms-msdt:"),
     ] {
         let mut p = linking(marked, &[]);
         let raised = follow(&mut p);
@@ -640,12 +648,4 @@ fn an_image_link_to_another_file_opens_it() {
     );
     assert_eq!(follow(&mut p), "t");
     assert_eq!(state(&p.ed), "-[e]>cho hi\n");
-}
-
-#[test]
-fn g_d_follows_a_link_in_a_markdown_buffer() {
-    let mut p = linking("see [-[b]>](b.md)\n", &[("b.md", "# B\n")]);
-    bind_global_probe(&mut p, &[("normal", "g d")]);
-    p.ed.feed_keys([key('g'), key('d')]);
-    assert_eq!(state(&p.ed), "-[#]> B\n");
 }

@@ -18,6 +18,10 @@ Append a line, or a line and column, to jump straight there: `:e file.txt:42` or
 
 A path that exists as typed, on disk or already open, always wins over splitting, so a file named `notes:2024` still opens as that file.
 
+### Opening the path under the cursor
+
+With [`core:paths`](core-plugins/paths.md) loaded, `g o` opens the file named under the cursor, at its line and column when it has them. On a web address, it opens your browser.
+
 ### New files
 
 `:edit filename` on a path that doesn't exist yet opens an empty buffer bound to it instead of failing. `:write` (`:w`) creates the file the first time you save, and `:write-all` (`:wa`) saves it along with any other modified buffer. Until then, `:edit` with no argument does nothing on that buffer.

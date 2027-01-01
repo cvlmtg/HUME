@@ -15,7 +15,7 @@
 use std::path::Path;
 
 use hume_core::is_safe_segment;
-use hume_platform::path::completion_entries;
+use hume_platform::path::{completion_entries, expand_home, split_position};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use super::{keyword, raise, raise_fs, string_list, string_or_absent, text_or_absent};
@@ -51,6 +51,12 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("path-join", Arity::AtLeast(1), join),
     HostNative::with_parameters("path->display", &TO_DISPLAY),
     HostNative::new("safe-path-segment?", Arity::Exactly(1), safe_path_segment),
+    HostNative::new("expand-home", Arity::Exactly(1), expand_home_native),
+    HostNative::new(
+        "split-path-position",
+        Arity::Exactly(1),
+        split_path_position,
+    ),
     HostNative::new("path-entries", Arity::Exactly(2), path_entries),
     HostNative::new("dir?", Arity::Exactly(1), is_dir),
     HostNative::new("file?", Arity::Exactly(1), is_file),
@@ -179,6 +185,33 @@ fn safe_path_segment(
     Ok(Value::Bool(
         decode::text(heap, arguments[0], "value").is_ok_and(|name| is_safe_segment(&name)),
     ))
+}
+
+/// `(expand-home text)`: see [`expand_home`].
+fn expand_home_native(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let text = decode::text(heap, arguments[0], "text")?.into_owned();
+    Ok(convert::string(heap, expand_home(&text).into_owned()))
+}
+
+/// `(split-path-position text)`: the list of the path, the line and, when
+/// written, the column [`split_position`] finds in `text`, or `#f`.
+fn split_path_position(
+    _: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let text = decode::text(heap, arguments[0], "text")?.into_owned();
+    let Some(at) = split_position(&text) else {
+        return Ok(convert::ABSENT);
+    };
+    let path = convert::string(heap, at.path.to_owned());
+    let mut parts = vec![path, convert::integer(at.line)];
+    parts.extend(at.col.map(convert::integer));
+    Ok(heap.alloc_list(&parts))
 }
 
 /// `(path-entries dir prefix)`: the names in `dir` that a typed path ending

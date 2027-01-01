@@ -12,6 +12,9 @@
 - A plugin can't start a program in an untrusted working directory. If your plugin runs a program that has nothing to do with the project, pass `#:cwd`, for example `(plugin-dir)`.
 - While the file in view is in an untrusted folder, `set-option!`, `configure-statusline!`, `set-cwd!`, `register-lsp-server!`, `set-language-servers!`, `set-default-language-servers!`, `lsp-restart!`, `register-grammar!` and `check-grammar!` raise in a command, a hook or a callback. Call them from `init.scm` or the top level of a plugin, or check `(trust-code?)` first.
 - A file with no project root, opened from a folder that doesn't contain it, gets its own folder as the language server's workspace instead of the folder HUME was started in.
+- `core:markdown` needs the new `core:paths` plugin to follow a link to a file or a web address and to complete a link's path. Add `(load-plugin! "core:paths")` to your `init.scm`.
+- `g o` follows a link in a Markdown file instead of `g d`. Press `g o`, or bind `markdown/follow-link` to `g d` in the `"markdown"` keymap.
+- `stdlib/open-externally!` raises for a URL other than an `http`, `https` or `mailto` one. If your plugin opens another kind, run the system's opener with `spawn-async!`.
 - A `Ctrl` key with no binding of its own, held with `Alt` or with `Shift` on a named key, such as `Ctrl-Shift-Left`, no longer extends as the plain key would. Bind the key with its other modifier, such as `shift-left`.
 
 ### Installation
@@ -32,13 +35,19 @@
 - The statusline's search count reads `/ 1/4` instead of `[1/4]`, and `⟳ 1/4` when the search wrapped around.
 
 ### Plugins & scripting
+- New `core:paths` plugin: file paths complete as you type in every buffer, and `g o` opens the file or web address under the cursor. Load it with `(load-plugin! "core:paths")`. See [core:paths](user-manual/docs/core-plugins/paths.md).
 - `core:colorizer` paints the palette names of a theme file, such as the `sand` in `fg = "sand"`, with the color its `[palette]` table gives them.
 - `trust-folder?`, `trust-code?`, `trust-program?`, `trust-ask!` and the `on-trust-changed` hook let a plugin check whether a folder is trusted first, and show nothing instead of being refused.
+- `find-buffer` returns the open buffer of a file, without opening it.
+- `core:stdlib`'s new `stdlib/resolve-path` reads a path written in a file, refusing one on another computer, which `stdlib/network-path?` tells. `stdlib/url?` tells whether text is a URL, and `stdlib/url-at` finds the URL at a place in a line.
+- `core:stdlib`'s new `stdlib/path-kind` tells a file from a folder, and `stdlib/split-fragment` cuts a link at its `#`.
+- `expand-home` and `split-path-position` read a `~` and a `:line:col` the way `:e` does.
 - `goto-location!` takes `'grapheme-col`, a column counted in characters as you see them, in place of `'char-col`.
 - `set-completion-triggers!` and `set-hook-triggers!` take `"*"` as the language, for every buffer.
 
 ### Fixes
 - `dir?`, `file?` and `symlink?` return `#f`, and `path-entries` an empty list, for a path that climbs out of a missing folder with `..`, instead of raising an error.
+- Opening a web address never opens a file of the project whose path reads like that address.
 - Accepting a completion with several cursors, or repeating it with `.`, replaces the word before each cursor and no longer deletes unrelated text.
 - The completion menu lists what matches after you erase part of the word it opened on, instead of filtering the earlier list.
 - The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.

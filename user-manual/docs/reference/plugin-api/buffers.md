@@ -93,6 +93,7 @@ A cursor on an empty line counts for neither `pane-selections-linewise?` nor `pa
 | Call | Effect |
 |------|--------|
 | `open-buffer!` | `(open-buffer! path)`{.sig} Open `path`, returning its buffer value |
+| `find-buffer` | `(find-buffer path)`{.sig} The buffer value of `path` when it is open, or `#f`. Finds the buffer `open-buffer!` would return, through symbolic links and for a file not saved yet, and opens nothing |
 | `read-only-buffer!` | `(read-only-buffer! name text)`{.sig} Put `text` in a read-only buffer named `[name]`, and return its buffer value. No pane shows it until you pass it to `switch-to-buffer!` or `split-pane!`. A second call with the same `name` replaces its text. Raises for an empty `name` and for a name one of HUME's own views uses |
 | `close-buffer!` | `(close-buffer! buffer [#:discard-unsaved bool])`{.sig} Close a buffer. Raises when it has unsaved changes, unless `#:discard-unsaved` is `#t` (default `#f`). Also raises while a `\|` runs in it: stop that first with `(call! "cancel-pipe" pane)`, which returns whether one was running |
 | `switch-to-buffer!` | `(switch-to-buffer! pane target)`{.sig} Redirect `pane` to the buffer `target` names, a buffer or pane value, and return the pane value now showing it; `pane` still names the buffer the pane left |

@@ -82,14 +82,12 @@
 
 (define-command! "markdown/follow-link"
   "Follow the link under the cursor."
-  md-links/follow!)
+  md-links/follow-or-read!)
 
-(bind-key! 'normal "g d" "markdown/follow-link" #:keymap md-preview/keymap)
-
-(register-completion-source! "markdown:paths" md-paths/complete!
-  #:target 'buffer #:priority 20 #:token-chars "!\"$%&'*+,-./:;=?@[]^`{|}~")
-
-(set-completion-triggers! "markdown" "markdown:paths" (list #\( #\/ #\<))
+;;; See docs/links.md's "Without core:paths".
+(if (name-exists? "paths/set-link-syntax!")
+    (call! "paths/set-link-syntax!" "markdown" (list #\( #\<) md-paths/site-at md-links/follow!)
+    (bind-key! 'normal "g o" "markdown/follow-link" #:keymap md-preview/keymap))
 
 ;; ── Lists ─────────────────────────────────────────────────────────────────────
 

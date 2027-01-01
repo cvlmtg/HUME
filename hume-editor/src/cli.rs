@@ -9,7 +9,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use hume_platform::path::AbsolutePath;
+use hume_platform::path::{AbsolutePath, Positioned, split_position};
 use hume_rope::column::GraphemeCol;
 use hume_rope::line::ContentLine;
 
@@ -129,58 +129,29 @@ pub(crate) fn literal_path_on_disk(typed: &AbsolutePath) -> bool {
     std::fs::symlink_metadata(typed).is_ok()
 }
 
-/// Splits `s` into a path and an optional trailing `:line[:col]` position.
+/// Splits `s` into a path and an optional trailing `:line[:col]` position,
+/// as [`split_position`] reads one.
 ///
-/// `literal_exists` is consulted only when `s` has a trailing `:<digits>`
-/// suffix to begin with (see [`split_trailing_number`]); if it returns
-/// `true`, `s` is returned unsplit rather than peeled apart. `0` in either
-/// position is an error naming `s` and which number was rejected.
+/// `literal_exists` is consulted only when `s` ends in a position; if it
+/// returns `true`, `s` is returned unsplit rather than peeled apart. `0` in
+/// either place is an error naming `s` and which number was rejected.
 pub(crate) fn split_path_position(
     s: &str,
     literal_exists: impl Fn(&str) -> bool,
 ) -> Result<(&str, Option<PathPosition>), String> {
-    let trimmed = s.strip_suffix(':').unwrap_or(s);
-    let Some((rest, last)) = split_trailing_number(trimmed) else {
+    let Some(Positioned { path, line, col }) = split_position(s) else {
         return Ok((s, None));
     };
     if literal_exists(s) {
         return Ok((s, None));
     }
-    let (path_str, line, grapheme_col) = match split_trailing_number(rest) {
-        Some((rest2, prev)) => (rest2, prev, last),
-        None => (rest, last, 1),
-    };
     let Some(line) = ContentLine::from_number(line) else {
         return Err(format!("{s}: {LINE_NUMBERS_START_AT_1}"));
     };
-    let Some(grapheme_col) = GraphemeCol::from_number(grapheme_col) else {
+    let Some(grapheme_col) = GraphemeCol::from_number(col.unwrap_or(1)) else {
         return Err(format!("{s}: {GRAPHEME_COL_NUMBERS_START_AT_1}"));
     };
-    Ok((path_str, Some(PathPosition { line, grapheme_col })))
-}
-
-/// Peels one trailing `:<digits>` group off `s`, returning `(remainder,
-/// value)`. `None` when there's no trailing colon, the tail isn't a
-/// non-empty run of ASCII digits, the remainder names no file (a bare
-/// `:12`, or a directory-only remainder like `/dir/:12`, checked by
-/// looking at the last char directly, since `Path::file_name` normalizes
-/// away a trailing separator and would read `/dir/` as naming `dir`), or,
-/// on Windows, the remainder is a single-letter drive (`C:12`, where the
-/// colon is the drive separator, not a position marker; `cfg!` rather than
-/// `#[cfg]` so this compiles identically on every platform and only the
-/// *check* is conditional).
-fn split_trailing_number(s: &str) -> Option<(&str, usize)> {
-    let (rest, tail) = s.rsplit_once(':')?;
-    if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    if rest.is_empty() || rest.ends_with(std::path::is_separator) {
-        return None;
-    }
-    if cfg!(windows) && rest.len() == 1 && rest.bytes().all(|b| b.is_ascii_alphabetic()) {
-        return None;
-    }
-    tail.parse().ok().map(|n| (rest, n))
+    Ok((path, Some(PathPosition { line, grapheme_col })))
 }
 
 #[cfg(test)]

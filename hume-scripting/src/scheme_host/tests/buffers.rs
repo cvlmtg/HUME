@@ -390,6 +390,29 @@ fn the_buffer_readers_answer_with_the_hosts_buffer() {
 }
 
 #[test]
+fn find_buffer_is_the_open_buffer_of_a_file_or_false() {
+    let mut host = editor_host();
+    let mut editor = editor_with_two_buffers();
+    holds_on(
+        &mut host,
+        &mut editor,
+        &format!(
+            r#"(and (equal? (find-buffer {open}) (cadr (buffers)))
+                    (eq? (find-buffer {other}) #f)
+                    (eq? (find-buffer "missing/../gone") #f)
+                    (= (length (buffers)) 2))"#,
+            open = script_path_literal(&AbsolutePath::rooted("/work/src/lib.rs")),
+            other = script_path_literal(&AbsolutePath::rooted("/work/src/main.rs")),
+        ),
+    );
+    assert_eq!(
+        refusal_on(&mut host, &mut editor, "(find-buffer 1)"),
+        refusal_on(&mut host, &mut editor, "(open-buffer! 1)")
+            .replace("open-buffer!", "find-buffer"),
+    );
+}
+
+#[test]
 fn buffer_display_path_with_no_base_is_the_display_form_and_with_one_is_relative_to_it() {
     let mut host = editor_host();
     let mut editor = editor_with_two_buffers();

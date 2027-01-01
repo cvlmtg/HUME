@@ -203,6 +203,9 @@ impl BufferReads for MockHost {
     ) -> Option<String> {
         None
     }
+    fn find_buffer(&self, _path: &hume_platform::path::AbsolutePath) -> Option<BufferId> {
+        None
+    }
     fn buffer_display_name(&self, _id: BufferId) -> Option<String> {
         None
     }

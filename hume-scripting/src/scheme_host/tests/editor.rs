@@ -109,6 +109,7 @@ const EDITOR_GROUPS: &[(&str, &[&str])] = &[
             "word-search-pattern",
             "symbol-under-cursor",
             "buffer-undo-tree",
+            "find-buffer",
             "open-buffer!",
             "close-buffer!",
             "switch-to-buffer!",

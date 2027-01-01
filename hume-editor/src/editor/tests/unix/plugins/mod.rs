@@ -43,11 +43,7 @@ fn setup_editor_with_init_files(
     let hume_config = config_tmp.path().join("hume");
     std::fs::create_dir_all(&hume_config).unwrap();
     std::fs::write(hume_config.join("init.scm"), init_scm).unwrap();
-    for (name, src) in files {
-        let path = hume_config.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, src).unwrap();
-    }
+    write_files(&hume_config, files);
 
     let mut ed = editor_from("-[a]>b\n");
     ed.state.dirs = Dirs {

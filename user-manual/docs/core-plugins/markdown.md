@@ -9,7 +9,13 @@ Draws Markdown without its syntax, in the style of a rendered preview, right in 
 (load-plugin! "core:markdown")
 ```
 
-Requires `core:stdlib` loaded first. It starts when you open a Markdown file, or when a Markdown popup opens with the `markdown` grammar installed.
+Requires `core:stdlib` loaded first. Load [`core:paths`](paths.md) too, to [follow links](#following-a-link) and to [complete their paths](#completing-a-link-s-path):
+
+```scheme
+(load-plugin! "core:paths")
+```
+
+It starts when you open a Markdown file, or when a Markdown popup opens with the `markdown` grammar installed.
 
 It needs the `markdown` and `markdown.inline` grammars: install them with `:plum-install-grammar` if HUME warns that one is missing. Without `markdown.inline`, the headings, lists, quotes, rules, code blocks and tables are drawn and the emphasis, links and escapes stay as written.
 
@@ -66,7 +72,7 @@ A URL or a path pastes as plain text, making no link, when you paste it:
 
 ## Completing a link's path
 
-In a link's destination, right after `](` or `](<`, `Ctrl-Space` lists the files and folders next to the Markdown file. After a folder you have typed, such as `](notes/`, it lists the ones in that folder. Typing `(` right after `]`, `<` right after `](`, or `/` after a folder's name, opens the list too.
+With [`core:paths`](paths.md) loaded, a link's path completes as you type it. In a link's destination, right after `](` or `](<`, `Ctrl-Space` lists the files and folders next to the Markdown file. After a folder you have typed, such as `](notes/`, it lists the ones in that folder. Typing `(` right after `]`, `<` right after `](`, or `/` after a folder's name, opens the list too.
 
 - The list narrows as you type, and the letters need only appear in order, so `rdm` finds `README.md`.
 - Start the name with `.` to list hidden files.
@@ -75,19 +81,19 @@ In a link's destination, right after `](` or `](<`, `Ctrl-Space` lists the files
 
 ## Following a link
 
-`g d` follows the link under the cursor:
+`g o` follows the link under the cursor. A link to a file or a web address needs [`core:paths`](paths.md), and without it `g o` shows an error:
 
-- A link to a file, such as `[notes](notes/todo.md)`, opens the file. A relative path is read from the Markdown file's folder, and `%20` in it stands for a space. A path to a missing file or to a folder shows an error.
+- A link to a file, such as `[notes](notes/todo.md)`, opens the file. A relative path is read from the Markdown file's folder, and `%20` in it stands for a space. A path to a missing file or to a folder shows an error, and so does one that starts with two slashes.
 - A link to a heading, such as `[today](notes/todo.md#today)` or `[intro](#intro)`, also moves to that heading.
   - The part after `#` is the heading's text as the preview shows it, written in lowercase, with spaces as `-` and punctuation dropped: `## [API](api.md) & more` is `#api--more`.
   - A second heading with the same text adds `-1`, a third `-2`, and so on.
   - A `#` alone, as in `[top](#)`, goes to the start.
   - When no heading matches, the file opens at its start and a warning says so. For a file that has just opened, the warning can take up to a second, and the cursor still moves to the heading if it turns up after that.
-- A web address or a mail link, such as `[site](https://example.com)`, `<https://example.com>`, `[me](mailto:me@example.com)` or `<me@example.com>`, opens in the app your system uses for it: your browser, or your mail app. A link with any other scheme, such as `file:` or `ftp:`, shows an error.
+- A web address or a mail link, such as `[site](https://example.com)`, `<https://example.com>`, `[me](mailto:me@example.com)` or `<me@example.com>`, opens in the app your system uses for it: your browser, or your mail app. A link with any other scheme, such as `file:` or `tel:`, shows an error.
 - An image, such as `![logo](logo.png)`, opens in your system's image viewer. An image link to a file that isn't an image opens that file in HUME.
-- A wiki link, such as `[[todo]]`, and a reference link, such as `[docs][1]`, or `[docs]` with a `[docs]: …` line, go to the Markdown [language server](../lsp.md#install-a-server). marksman follows them only when the project's folder is a git repository or holds a `.marksman.toml` file. Any text in square brackets counts as a reference link.
+- A wiki link, such as `[[todo]]`, and a reference link, such as `[docs][1]`, or `[docs]` with a `[docs]: …` line, go to the Markdown [language server](../lsp.md#install-a-server). marksman follows them only when the project's folder is a git repository or holds a `.marksman.toml` file. Any text in square brackets counts as a reference link. With no language server to ask, `g o` opens the [path or web address](paths.md#following-a-link-or-path) in the brackets, if there is one.
 
-Elsewhere, `g d` does nothing.
+Elsewhere, with `core:paths` loaded, `g o` opens the [path or web address](paths.md#following-a-link-or-path) under the cursor, as in any buffer.
 
 ## Lists
 
@@ -217,7 +223,7 @@ The keys are bound in Markdown buffers only, in the keymap named `"markdown"`. P
 | `markdown/italic` | `M I` | Toggle italic |
 | `markdown/code` | `M C` | Toggle inline code |
 | `markdown/strikethrough` | `M S` | Toggle strikethrough |
-| `markdown/follow-link` | `g d` | Follow the link under the cursor. See [Following a link](#following-a-link) |
+| `markdown/follow-link` | `g o` | Follow the link under the cursor. With [`core:paths`](paths.md) loaded, `g o` runs `paths/follow-link` instead, which follows links too. See [Following a link](#following-a-link) |
 | `markdown/select-cell` | `m i \|` | Select the text of a table cell. See [Selecting cells](#selecting-cells) |
 | `markdown/select-around-cell` | `m a \|` | Select a table cell with the `\|` before it and the blanks after it |
 | `markdown/select-column` | `m \|` | Select the cells of a table column. See [Selecting a column](#selecting-a-column) |
@@ -226,7 +232,7 @@ The keys are bound in Markdown buffers only, in the keymap named `"markdown"`. P
 | `markdown/move-column-left` | `G T h` / `G T Left` | Move table columns left |
 | `markdown/move-column-right` | `G T l` / `G T Right` | Move table columns right |
 
-Called with `call!`, `markdown/follow-link` returns `#f`, doing nothing, when the cursor is on no link, or on a wiki or reference link with no `lsp/goto-definition` command, so a key can run another command after it.
+Called with `call!`, `markdown/follow-link` returns `#f`, doing nothing, when the cursor is on no link, or on a wiki or reference link that no language server can look up and that holds no web address or path to a file, so a key can run another command after it.
 
 ## Configuration
 

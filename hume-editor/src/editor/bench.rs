@@ -11,6 +11,7 @@ pub(crate) mod long_line;
 pub(crate) mod markdown;
 pub(crate) mod markdown_preview;
 pub(crate) mod on_paste;
+pub(crate) mod path_completion;
 pub(crate) mod plugin_render;
 pub(crate) mod selection_history;
 pub(crate) mod shells;

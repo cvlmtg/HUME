@@ -50,22 +50,21 @@ enum Grammars {
     Neither,
 }
 
+/// An editor with `core:stdlib`, `core:paths` and the plugin loaded.
 /// `config` is the script source of the plugin's `#:config`.
 fn preview_with(config: Option<&str>, grammars: Grammars) -> Preview {
-    require_grammars(&["markdown", "markdown.inline"]);
-    let dirs = RealRuntimeDirs::new();
-    let tmp = tempfile::tempdir().unwrap();
-    let mut ed = Editor::open(
-        None,
-        crate::editor::run::HEADLESS_TERMINAL,
-        no_op_wake(),
-        dirs.dirs(),
-        test_cwd(),
+    let config = config.map(|c| format!(" #:config {c}")).unwrap_or_default();
+    preview_loading(
+        &format!("(load-plugin! \"core:paths\")\n(load-plugin! \"core:markdown\"{config})"),
+        grammars,
     )
-    .unwrap();
-    // The files are in a temp dir nobody answered for, and the plugin's
-    // subject here is Markdown: a test of trust sets its own store.
-    ed.state.trust = crate::editor::trust::FolderTrust::of_everything();
+}
+
+/// An editor whose `init.scm` loads `core:stdlib`, then runs `plugins`.
+fn preview_loading(plugins: &str, grammars: Grammars) -> Preview {
+    require_grammars(&["markdown", "markdown.inline"]);
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut ed, dirs) = setup_with_init(tmp.path(), plugins);
     ed.state
         .config
         .languages
@@ -87,15 +86,6 @@ fn preview_with(config: Option<&str>, grammars: Grammars) -> Preview {
             .unwrap();
         attach_fixture_grammar(&mut ed, "markdown.inline", "tree_sitter_markdown_inline");
     }
-    let config = config.map(|c| format!(" #:config {c}")).unwrap_or_default();
-    let mut host = new_host(&ed);
-    eval_with_real_host(
-        &mut ed,
-        &mut host,
-        &format!("(load-plugin! \"core:stdlib\")\n(load-plugin! \"core:markdown\"{config})"),
-        tmp.path(),
-    );
-    ed.scripting = Some(host);
     ed.state.clock.hold();
     ed.view.theme = crate::testing::build_snapshot_theme();
     Preview {
@@ -146,6 +136,43 @@ fn editing_without_lists(marked: &str) -> Preview {
     );
     p.open_marked("a.md", marked);
     p
+}
+
+/// Attaches a language server that finds definitions to `p`'s Markdown
+/// buffers, and stubs the command that asks it ([`stub_goto_definition`]).
+fn stub_server(p: &mut Preview) {
+    attach_server(p, serde_json::json!({ "definitionProvider": true }));
+    stub_goto_definition(p);
+}
+
+/// Attaches a running language server with `capabilities` to `p`'s Markdown
+/// buffers.
+fn attach_server(p: &mut Preview, capabilities: serde_json::Value) {
+    let (mut backend, _, _) = hume_lsp::test_util::RecordingLspBackend::new();
+    backend.respond_to(
+        "initialize",
+        serde_json::json!({ "capabilities": capabilities }),
+    );
+    p.ed.state.lsp = crate::editor::lsp::LspState::with_backend(Box::new(backend));
+    run(
+        &mut p.ed,
+        p.tmp.path(),
+        r#"(register-lsp-server! "marksman" #:command "marksman")
+           (set-language-servers! "markdown" '("marksman"))"#,
+    );
+    pump_lsp(&mut p.ed);
+    let attached = p.ed.state.lsp.instances_named_for_test("marksman");
+    assert_eq!(attached.len(), 1, "the server runs");
+}
+
+/// Defines `lsp/goto-definition` as a command writing `?` at the start of
+/// the buffer, so the text shows the language server was asked.
+fn stub_goto_definition(p: &mut Preview) {
+    run(
+        &mut p.ed,
+        p.tmp.path(),
+        r#"(define-command! "lsp/goto-definition" "" (lambda (pane) (edit-text! pane (list (hashmap (make-default-comparator) 'start-char 0 'end-char 0 'text "?")))))"#,
+    );
 }
 
 /// The plugin's editor, activated by a Markdown buffer, on `a.txt` holding
@@ -221,11 +248,7 @@ impl Preview {
     fn write_notes(&self, files: &[&str]) {
         let notes = self.tmp.path().join("notes");
         std::fs::create_dir_all(notes.join("sub")).unwrap();
-        for file in files {
-            let path = notes.join(file);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "").unwrap();
-        }
+        write_empty_files(&notes, files);
     }
 
     /// Draws frames until the focused buffer's tree matches its text: a
@@ -919,3 +942,5 @@ mod styles;
 mod table_moves;
 mod tables;
 mod tasks;
+mod with_paths;
+mod without_paths;

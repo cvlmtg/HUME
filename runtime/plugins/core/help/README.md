@@ -12,8 +12,8 @@ of its own.
 (load-plugin! "core:help")
 ```
 
-- **Depends on:** `core:stdlib`, for the picker keymap, the selection helpers and
-  `stdlib/open-externally!`.
+- **Depends on:** `core:stdlib`, for the picker keymap, the selection helpers,
+  `stdlib/url?` and `stdlib/open-externally!`.
 - **Activates on:** `:help`, `:h` and its three editor commands (`manifest.scm`).
 - **User docs:** [core:help](https://cvlmtg.github.io/HUME/core-plugins/help.html).
 
@@ -143,8 +143,8 @@ for leaves help in the focused pane. A help pane in another tab is left alone.
 ### Links
 
 `help/follow-link` reads the link under the cursor from the page's text, code spans
-masked: an inline link's destination, or an autolink's `<…>`. An `http`, `https` or
-`mailto` target opens through `stdlib/open-externally!`. Any other target is a page path
+masked: an inline link's destination, or a URL between `<` and `>`. A URL, as `stdlib/url?`
+reads one, opens through `stdlib/open-externally!`. Any other target is a page path
 read from the shown page's folder, then an optional `#anchor`.
 
 An anchor is built as the website builds it: the heading's text with links reduced to
@@ -169,7 +169,8 @@ start empty once the help buffer has been closed.
 - The help buffer wraps at its indent (`wrap-mode` `indent`) whatever the global setting:
   a page holds a paragraph on one line, and a block's lines wrap inside the block.
 
-- `Enter` follows a link, and `g d` does not. The help buffer is a Markdown buffer, so with
-  `core:markdown` loaded it gets that plugin's keymap too, attached after the `help`
-  keymap and so ahead of it, and its `g d` wins. `core:markdown` binds no Normal-mode
-  `Enter`, `[` or `]`.
+- `Enter` follows a link, and `g o` does not: `core:paths` and `core:markdown` know nothing of
+  the manual's pages, and the help buffer has no file to read a relative link from. The help
+  buffer is a Markdown buffer, so with `core:markdown` loaded it gets that plugin's keymap
+  too, attached after the `help` keymap and so ahead of it. `core:markdown` binds no
+  Normal-mode `Enter`, `[` or `]`.

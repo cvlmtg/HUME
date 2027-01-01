@@ -57,13 +57,31 @@ Both answer for HUME's working directory (`:pwd`), not necessarily the current b
 
 Both are also `#f` when the working directory or the file in view is in a folder you haven't [trusted](../trusted-folders.md), because HUME starts no program for a plugin there.
 
+## Paths in text
+
+| Call | Effect |
+|------|--------|
+| `stdlib/resolve-path` | `(call! "stdlib/resolve-path" text folder)`{.sig} The path `text` names when read from `folder`. With `folder` `#f`, only an absolute `text` names one. `#f` when it names none, and always for a network path. It doesn't check that the path exists |
+| `stdlib/network-path?` | `(call! "stdlib/network-path?" path)`{.sig} `#t` when `path` starts with two slashes, `/` or `\`. On Windows such a path names a file on another computer |
+| `stdlib/path-kind` | `(call! "stdlib/path-kind" path)`{.sig} `'file` when `path` is a regular file, `'folder` when it is a folder, `#f` when it is missing or anything else, such as a device |
+| `stdlib/split-fragment` | `(call! "stdlib/split-fragment" link)`{.sig} `link` cut at its first `#`, as a `(path . fragment)` pair. `fragment` is `#f` when there is no `#` |
+
+Use `stdlib/resolve-path` for every path you take from a file's text. On Windows, only checking whether a file on another computer exists connects to that computer and can send it the user's credentials.
+
+## URLs in text
+
+| Call | Effect |
+|------|--------|
+| `stdlib/url?` | `(call! "stdlib/url?" text)`{.sig} `#t` when the whole of `text` is a URL: `mailto:`, `tel:`, or a scheme such as `https` and `://`, then at least one character and no spaces |
+| `stdlib/url-at` | `(call! "stdlib/url-at" line col)`{.sig} Where the URL around column `col` of the string `line` is, as a `(start . end)` pair, or `#f`. Columns count characters from 0, `end` is the one after the URL, and the punctuation and brackets around the URL are left out |
+
 ## System apps
 
 | Call | Effect |
 |------|--------|
-| `stdlib/open-externally!` | `(call! "stdlib/open-externally!" target)`{.sig} Open `target`, a URL or a file's path, in the app your system uses for it, such as your browser for a web address. It returns at once, and a failure shows as a warning |
+| `stdlib/open-externally!` | `(call! "stdlib/open-externally!" target)`{.sig} Open `target`, a URL or a file's path, in the app your system uses for it, such as your browser for a web address. It returns at once, and a failure shows as a warning. Raises for a URL other than an `http`, `https` or `mailto` one |
 
-The system's opener runs whatever it is handed, including a program file, so open only targets you trust, such as `http`, `https` and `mailto` addresses.
+The system's opener runs a program file it is handed, so open only files you trust.
 
 ## Command arguments
 

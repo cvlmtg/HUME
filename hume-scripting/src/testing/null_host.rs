@@ -180,6 +180,9 @@ impl BufferReads for NullHost {
     ) -> Option<String> {
         None
     }
+    fn find_buffer(&self, _path: &AbsolutePath) -> Option<BufferId> {
+        None
+    }
     fn buffer_display_name(&self, _id: BufferId) -> Option<String> {
         None
     }

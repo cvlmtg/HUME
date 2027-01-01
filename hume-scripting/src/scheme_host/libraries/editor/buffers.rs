@@ -129,6 +129,7 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         symbol_under_cursor,
     ),
     HostNative::new("buffer-undo-tree", Arity::Exactly(1), buffer_undo_tree),
+    HostNative::new("find-buffer", Arity::Exactly(1), find_buffer),
     HostNative::new("open-buffer!", Arity::Exactly(1), open_buffer),
     HostNative::with_parameters("close-buffer!", &CLOSE_BUFFER),
     HostNative::new("switch-to-buffer!", Arity::Exactly(2), switch_to_buffer),
@@ -645,6 +646,22 @@ fn buffer_undo_tree(
     let tree = buffers::buffer_undo_tree(ctx.host.live().map_err(raise)?.buffers(), buffer)
         .map_err(raise)?;
     Ok(convert::script_value(heap, tree))
+}
+
+/// `(find-buffer path)`: see [`BufferReads::find_buffer`], `#f` for no buffer.
+///
+/// [`BufferReads::find_buffer`]: crate::host::BufferReads::find_buffer
+fn find_buffer(
+    ctx: &mut ScriptCtx<'_>,
+    heap: &mut Heap,
+    arguments: &[Value],
+) -> Result<Value, Error> {
+    let path = ctx.queried_path_arg(heap, arguments[0], "path")?;
+    let buffers = ctx.host.live().map_err(raise)?.buffers();
+    let found = path.and_then(|path| buffers.find_buffer(&path));
+    Ok(found.map_or(convert::ABSENT, |buffer| {
+        heap.alloc_opaque(ScriptBuffer(buffer))
+    }))
 }
 
 /// `(open-buffer! path)`: see [`buffers::open_buffer`].

@@ -37,6 +37,8 @@ a contributor needs beyond that.
 | [Filesystem](#filesystem) | `files.scm` | `stdlib/list-subdirs` |
 | [Downloads, digests and archives](#downloads-digests-and-archives) | `files.scm` | `stdlib/download!`, `stdlib/verify-sha256!`, `stdlib/find-extractor`, `stdlib/extract-archive!` |
 | [Git](#git) | `plugin.scm` | `stdlib/git-repo?`, `stdlib/git-toplevel` |
+| [Paths in text](#paths-in-text) | `plugin.scm` | `stdlib/resolve-path`, `stdlib/network-path?`, `stdlib/path-kind`, `stdlib/split-fragment` |
+| [URLs in text](#urls-in-text) | `plugin.scm` | `stdlib/url?`, `stdlib/url-at` |
 | [System apps](#system-apps) | `plugin.scm` | `stdlib/open-externally!` |
 | [Command arguments](#command-arguments) | `plugin.scm` | `stdlib/resolve-lang-arg` |
 | [Reports](#reports) | `plugin.scm` | `stdlib/report-section`, `stdlib/show-report!` |
@@ -110,6 +112,42 @@ run, and no git command is free of them. HUME would refuse the program anyway an
 refusal. The check answers quietly instead, which matters for a probe an `init.scm` calls
 at every start.
 
+### Paths in text
+
+`stdlib/network-path?` is `#t` for a path that starts with two slashes, `/` or `\` in any mix.
+Windows reads such a path as a file of the host it names, and only asking whether the file
+exists connects to that host and can sign the user in to it. It answers the same on every
+platform: elsewhere `//` in text is a comment or a web address with no scheme more often than
+a path.
+
+`stdlib/resolve-path` is how a plugin turns a path written in a buffer into one it can look
+at, and it makes that check itself. It reads the path from `folder`, or only an absolute one
+when `folder` is `#f`, and answers `#f` for a network path. The path need not exist. A plugin
+whose message tells the two reasons for `#f` apart asks `stdlib/network-path?`.
+
+`stdlib/path-kind` is `'file` only for a regular file. Reading a device or a pipe can block
+for good, so a plugin that opens what a text names counts each as missing.
+
+`stdlib/split-fragment` cuts a link at its first `#`. The text after it names a place in the
+file, by the rules of the language the link is in.
+
+### URLs in text
+
+A URL starts at `mailto:` or `tel:`, or at a scheme of two or more characters followed by
+`://`, and holds no whitespace. One letter is a Windows drive, and a colon alone also ends the
+path in `file.c:12`, so the schemes written with no `//` are named one by one.
+`stdlib/url?` tells whether a whole text is one.
+
+`stdlib/url-at` finds the one around a column of a line, as a `(start . end)` span with an
+exclusive end. There it also ends at `<`, `>`, `\`, `^`, `{`, `|`, `}`, a backtick, a quote or
+a bracket other than `(`, `)`, `[` and `]`. It ends before a `)` or `]` that has no partner
+inside it, and loses the punctuation `?!.,:;*_~` at its end, as GitHub's autolinks do. When
+one URL holds another, as an archive's address does, the outer one is found.
+
+Every plugin that reads links asks these two and has no pattern of its own, and
+`stdlib/open-externally!` asks `stdlib/url?` again. So a text one of them took for a URL is
+never opened as a file by another.
+
 ### System apps
 
 `stdlib/open-externally!` hands its target to `open` on macOS, `xdg-open` elsewhere on
@@ -118,7 +156,14 @@ as shell syntax, which `cmd /c start` does, running a URL's `&` as a command sep
 The function returns at once, and a non-zero exit logs a warning with the opener's stderr.
 
 Each opener runs a program it is handed, a `file:` URL, an `.exe` or a `.command` file
-alike, so the caller decides which targets are safe to open.
+alike. So the function opens only `http`, `https` and `mailto` URLs and raises for any other
+scheme, which lets a caller pass it a URL taken from a file's text. For a file, the caller
+decides what is safe to open.
+
+A target that is a URL ([`stdlib/url?`](#urls-in-text)) goes to the opener as it is and is
+never looked up as a file, since a project can hold a folder named `https:`. Any other target
+is a file's path, read from the working directory. It reaches the opener as an absolute path,
+so text such as `ms-msdt:x` can't run the program its scheme names.
 
 The opener runs in the plugin's folder. The target says what to open, so the working
 directory plays no part, and HUME starts no program in an untrusted one.

@@ -15,10 +15,12 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 mod absolute;
+mod position;
 pub mod programs;
 mod reach;
 
 pub use absolute::AbsolutePath;
+pub use position::{Positioned, split_position};
 pub use reach::Reach;
 
 // ── Path expansion ────────────────────────────────────────────────────────────
@@ -71,13 +73,9 @@ fn expand_with(
     let mut rest = s;
 
     // Stage 1: tilde
-    if let Some(tail) = strip_tilde(rest) {
-        if let Some(home) = home_fn() {
-            out.push_str(&home.to_string_lossy());
-        } else {
-            out.push('~'); // HOME unset: pass through literally
-        }
-        rest = tail; // tail is the portion after `~` (may start with `/`)
+    if let Some((home, tail)) = split_home(rest, home_fn) {
+        out.push_str(&home);
+        rest = tail;
     }
 
     // Stage 2: env vars
@@ -88,6 +86,28 @@ fn expand_with(
 
 fn needs_expansion(s: &str) -> bool {
     s.starts_with('~') || s.contains(ENV_SIGIL)
+}
+
+/// `text` with the home directory in place of a leading `~`, as
+/// [`AbsolutePath::from_typed`] reads one, and nothing else expanded.
+/// Unchanged when it starts with no such `~` or there is no home directory.
+pub fn expand_home(text: &str) -> Cow<'_, str> {
+    expand_home_with(text, crate::dirs::home_dir)
+}
+
+fn expand_home_with(text: &str, home_fn: impl FnOnce() -> Option<PathBuf>) -> Cow<'_, str> {
+    match split_home(text, home_fn) {
+        Some((home, tail)) => Cow::Owned(home + tail),
+        None => Cow::Borrowed(text),
+    }
+}
+
+/// The home directory a leading `~` of `text` stands for, with the rest of
+/// `text`, which is empty or starts with a separator. `None` when `text`
+/// starts with no expandable `~` or `home_fn` finds no home.
+fn split_home(text: &str, home_fn: impl FnOnce() -> Option<PathBuf>) -> Option<(String, &str)> {
+    let tail = strip_tilde(text)?;
+    Some((home_fn()?.to_string_lossy().into_owned(), tail))
 }
 
 /// If `s` begins with an expandable `~` (i.e. `~` alone, `~/`, or `~\` on

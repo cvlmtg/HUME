@@ -57,6 +57,7 @@ const CMD: &[&str] = &[
     "diff-buffer-lines",
     "drawer-selection",
     "edit-text!",
+    "find-buffer",
     "focus-pane!",
     "focused-pane",
     "fold-start?",

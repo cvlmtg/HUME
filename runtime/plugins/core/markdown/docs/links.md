@@ -13,11 +13,13 @@ or a path, and `previous`, the text it replaces:
 
 Otherwise the paste goes in unchanged.
 
-A **URL** is a scheme, `://` and no whitespace. A **path** is a one-line `pasted` whose
+A **URL** is what [`stdlib/url?`](../../stdlib/README.md#urls-in-text) says is one. A **path** is a one-line `pasted` whose
 part before its first `#` names an existing file or folder, read from the buffer's file's
 folder (`path-join` keeps an absolute path as it is). A `pasted` starting with `#` names a
 heading, not a path, so pasting a tag over text makes no link. A buffer without a file
-links only an absolute path: a relative one would be read from the working directory.
+links only an absolute path: a relative one would be read from the working directory. A path
+that starts with two slashes is not looked for, as [Destinations](#destinations) describes,
+and pastes unchanged.
 
 The link stays selected, so a second `p` replaces it with the bare text. Smart paste's
 repeat check compares the selection with the pasted text, and the link differs from it.
@@ -30,7 +32,10 @@ repeat check compares the selection with the pasted text, and the link differs f
   after.
 - **Reads** a path from the buffer's file's folder, the way a renderer does. An absolute
   path is read as it is, in a buffer without a file too, where a relative path names
-  nothing. A path is read as given, so a caller that decodes a destination splits it
+  nothing. One that starts with two slashes, `/` or `\`, is never read: a renderer takes `//`
+  for a web address, and Windows takes either for a file of another host and connects to it
+  ([`stdlib/resolve-path`](../../stdlib/README.md#paths-in-text)). Completing lists nothing
+  for it and following it raises. A path is read as given, so a caller that decodes a destination splits it
   first, and a `%23` in a path stays part of a file's name.
 - **Writes** every destination the plugin produces. A destination is written bare when
   CommonMark reads it bare: not empty, no whitespace, not starting with `<`, and
@@ -41,51 +46,52 @@ repeat check compares the selection with the pasted text, and the link differs f
 A destination written or completed is never backslash-escaped. A followed destination is
 read with its escapes, as [Following links](#following-links) describes.
 
+## Without core:paths
+
+`core:paths` opens files and URLs and answers path completion, in every buffer. When it is
+loaded, `plugin.scm` gives it this plugin's trigger characters and two procedures for
+Markdown buffers with `paths/set-link-syntax!`: `md-paths/site-at`, which finds the
+destination being typed, and `md-links/follow!`, which follows a link. It is looked for when
+a Markdown buffer first activates this plugin, after `init.scm` has run, so the order of
+the two `load-plugin!` lines does not matter.
+
+Without it, link paste, a link to a heading of the same file, and a reference or wiki link
+that a language server answers work as they do with it. With no server, such a link does
+nothing. Any other link raises, naming the plugin to load, and no path completes.
+
+`g o` follows a link either way. With `core:paths` it is that plugin's key, whose command
+runs `md-links/follow!` first. Without it, the `"markdown"` keymap binds `g o` to
+`markdown/follow-link`, so the key still follows what needs no other plugin and names the
+missing one on the rest.
+
 ## Link paths
 
-The `markdown:paths` source finds the last `](` before the cursor on its line. What
-follows is the destination typed so far, in one of two forms:
+`md-paths/site-at` finds the last `](` before the cursor on its line. What follows is the
+destination typed so far, in one of two forms:
 
 - the angle form after a `<`, holding no `<` or `>`;
 - the bare form otherwise, holding no whitespace and no unpaired `)`, which would end the
   link.
 
-The source answers an empty list, leaving the menu to the other sources:
+Outside both forms it returns `#f`, and `core:paths` reads the text as it does in any
+buffer. Inside one it returns a [site](../../paths/README.md#sites), whose folder is relative
+to the buffer's file. The site has no folder, so nothing is listed:
 
-- outside both forms;
 - for a relative destination in a buffer without a file;
-- for a destination starting with `/`, which joined to the buffer's folder would name the
-  filesystem root;
+- for a destination starting with `/`, which a renderer reads from the site's root and not
+  from the filesystem's;
 - for a destination holding `#`, since a fragment names no file.
 
-The typed destination splits at its last `/`. The part before it is a folder relative to
-the buffer's file. `path-entries` lists that folder, or its hidden entries when the part
-after the `/` starts with `.`. Each item:
+A completed path is written by the form it is in:
 
-- is a `textEdit` from the destination's start, matched as its path, since a space or a
-  parenthesis in the destination would end the menu's token early;
-- in the bare form, is written as [Destinations](#destinations) describes; in the angle
-  form, gets the closing `>`, covering a `>` already after the cursor;
-- for a folder, shows its `/` but inserts the path without it, so typing the `/` lists the
-  folder through its trigger. A folder the bare form cannot hold gets the opening `<`
-  alone, so the listing continues in the angle form.
+- In the bare form, as [Destinations](#destinations) describes. A folder the bare form
+  cannot hold gets the opening `<` alone, so the listing continues in the angle form.
+- In the angle form, a file gets the closing `>`, covering a `>` already after the cursor.
 
 An entry neither form can hold is left out.
 
-The menu's fuzzy matcher does the filtering, so typing does not read the folder on every
-keystroke:
-
-- `#:token-chars` hold every ASCII punctuation character but `(`, `)`, `<`, `>`, `#` and
-  `\`, so the answer stays while a path is typed. A `(` would carry the token start back
-  past `](`, and a `)` ends the link. A space or a parenthesis drops the answer until
-  `Ctrl-Space` or a trigger asks again.
-- The answer is incomplete only while the part after the last `/` is empty, so the first
-  character typed asks again, which a leading `.` needs, and later ones only narrow.
-  Erasing back over a `/` keeps the folder's answer, whose paths still match.
-- The empty answer outside a destination is complete, so typing elsewhere does not ask
-  again.
-- `(`, `<` and `/` are Markdown trigger characters for the source, so `](`, `](<` and a
-  folder's `/` open the menu.
+`(` and `<` are Markdown trigger characters for the `"paths"` source, so `](` and `](<` open
+the menu as a `/` does in every buffer.
 
 ## Following links
 
@@ -94,17 +100,23 @@ keystroke:
 - It follows an `inline_link`, `image`, `uri_autolink` or `email_autolink` itself, the last
   as a `mailto:` URL.
 - On a reference link (`full_reference_link`, `collapsed_reference_link` or
-  `shortcut_link`) it runs `lsp/goto-definition`, which is what `g d` runs without this
-  plugin. The server resolves the label against every file.
+  `shortcut_link`) it runs `lsp/goto-definition` when `lsp-route` says a server can answer.
+  The server resolves the label against every file. With none, the link's text is followed as
+  in any buffer, through `paths/follow-text!`.
 
 The grammar has no wiki link node and reads `[[b]]` as a shortcut link `[b]` between two
 brackets. So a reference link wrapped in one more pair of brackets also covers them, and a
 wiki link takes the same path. The grammar also reads any bracketed text as a shortcut
-link, so that text asks the server too.
+link, so that text, a URL or a file's path included, asks the server too.
 
 Anywhere else, or without the `markdown.inline` grammar, the command does nothing and
 returns `#f`, so a binding can try another command after it. It does the same on a
-reference link when `lsp/goto-definition` does not exist.
+reference link with no server to ask, when its text is neither a URL nor a file's path or
+`core:paths` is not loaded.
+
+`core:paths` runs `md-links/follow!`, which returns `#f` on a reference link with no server
+to ask, and then follows the text itself, with an error for a missing file.
+`markdown/follow-link` runs `md-links/follow-or-read!`, which adds that step for a link only.
 
 An `inline_link` and an `image` go by their destination, its `<` `>` dropped, and a
 `uri_autolink` by its text. Each reads as the preview shows it, with the conceals
@@ -115,9 +127,7 @@ like a `#`, as in a renderer.
 
 The destination is then one of three things:
 
-- a URL, when the part before its first `:` is a scheme as CommonMark defines one for
-  autolinks: a letter, then 1 to 31 letters, digits, `+`, `.` or `-`, so a drive letter is
-  not a scheme. The paste's URL pattern is narrower, since it also needs `://`;
+- a URL, when [`stdlib/url?`](../../stdlib/README.md#urls-in-text) says it is one;
 - a fragment, when it starts with `#`;
 - else a path, read as [Destinations](#destinations) describes.
 
@@ -125,12 +135,11 @@ The path and the fragment are percent-decoded apart, after the split at the firs
 `%20` names a space. A `%` without two hex digits stays as written, and an escape that
 decodes to malformed UTF-8 raises.
 
-A URL, and an image's path, open through `stdlib/open-externally!`. Its system opener runs
-a program it is handed, whether a `file:` URL, an `.exe` or a `.command` file. So only the
-`http`, `https` and `mailto` schemes reach it, and any other scheme raises. Of an image's
-paths, only those ending in a raster or SVG image extension reach it. A path must name an
-existing file, which opens through `open-buffer!` and `goto-location!`, an image's other
-paths included.
+A URL opens through `stdlib/open-externally!`, which raises for a scheme other than `http`,
+`https` and `mailto`. `core:paths` opens a path by the rules of its
+[Opening](../../paths/README.md#opening): an image's through `paths/open-image!`, and any
+other, an image's that is no image file included, through `paths/open-file!`. This plugin
+then moves to the fragment.
 
 A fragment names the first heading whose name equals it, ignoring case. The headings come
 from the file's syntax tree: ATX headings, their closing `#`s dropped, and setext headings,

@@ -150,6 +150,23 @@ fn an_absolute_path_makes_a_link_as_pasted() {
 }
 
 #[test]
+fn a_mail_link_pastes_as_a_link() {
+    assert_eq!(
+        pasted_over("-[me]>\n", "mailto:me@a.io"),
+        "[me](mailto:me@a.io)\n"
+    );
+}
+
+/// On Windows such a path names a host, which only looking for the file
+/// would sign the user in to.
+#[test]
+fn a_path_that_starts_with_two_slashes_pastes_as_is() {
+    let p = editing_in_notes("see -[foo]> here\n");
+    let path = format!("/{}", p.tmp.path().join("notes/todo.md").display());
+    assert_eq!(paste(p, &path), format!("see {path} here\n"));
+}
+
+#[test]
 fn a_path_with_a_space_makes_an_angle_bracketed_link() {
     assert_eq!(
         pasted_in_notes("see -[foo]> here\n", "my notes.md"),

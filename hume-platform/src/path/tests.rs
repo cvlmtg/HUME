@@ -61,6 +61,23 @@ fn expand_tilde_home_unset_leaves_literal() {
     assert_eq!(result, "~/foo");
 }
 
+// ── expand_home_with ──────────────────────────────────────────────────────
+
+#[test]
+fn expand_home_replaces_only_a_leading_tilde() {
+    for (text, expected) in [
+        ("~", "/home/user"),
+        ("~/foo", "/home/user/foo"),
+        ("~//etc", "/home/user//etc"),
+        ("~alice/foo", "~alice/foo"),
+        ("a/~/b", "a/~/b"),
+        ("~/$HOME/%HOME%", "/home/user/$HOME/%HOME%"),
+    ] {
+        assert_eq!(expand_home_with(text, home("/home/user")), expected);
+    }
+    assert_eq!(expand_home_with("~/foo", no_home), "~/foo");
+}
+
 // ── split_path_at_sep ─────────────────────────────────────────────────────
 
 #[test]

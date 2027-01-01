@@ -1,6 +1,6 @@
 ;;; core:help — lib/links.scm: a page's headings, a link's target, and the place it names. See README.md's "Links".
 
-(define help/link-pattern (regex "\\[[^\\]]*\\]\\([^)]*\\)|<[a-z]+:[^>]*>"))
+(define help/link-pattern (regex "\\[[^\\]]*\\]\\([^)]*\\)|<[^\\s<>]+>"))
 
 ;;; `line` with each code span's text blanked, its length kept, so a link
 ;;; written inside one is not found.
@@ -19,14 +19,10 @@
     (and span
          (let ([link (substring line (car span) (cdr span))])
            (if (string-prefix? "<" link)
-               (substring link 1 (- (string-length link) 1))
+               (let ([target (substring link 1 (- (string-length link) 1))])
+                 (and (call! "stdlib/url?" target) target))
                (let ([open (string-contains link "](")])
                  (substring link (+ open 2) (- (string-length link) 1))))))))
-
-(define (help/external? target)
-  (or (string-prefix? "http://" target)
-      (string-prefix? "https://" target)
-      (string-prefix? "mailto:" target)))
 
 ;;; `relative`, read from the folder of `page`, as a page path: "." and ".."
 ;;; parts resolved.
@@ -110,9 +106,9 @@
 
 ;;; The `(page . line)` place the link `target` names from `page`.
 (define (help/link-place page target)
-  (let* ([hash-at (string-contains target "#")]
-         [path (if hash-at (substring target 0 hash-at) target)]
-         [anchor (and hash-at (string-drop target (+ hash-at 1)))]
+  (let* ([parts (call! "stdlib/split-fragment" target)]
+         [path (car parts)]
+         [anchor (cdr parts)]
          [linked (if (string-null? path) page (help/join-page page path))])
     (unless (file? (help/page-path linked))
       (error (string-append "help: the link " target " names no page of the manual")))

@@ -33,12 +33,96 @@
 (define (stdlib/git-toplevel)
   (stdlib/git-stdout '("rev-parse" "--show-toplevel")))
 
+;; ── Paths in text ────────────────────────────────────────────────────────────
+
+;;; See README.md's "Paths in text".
+(define stdlib/network-pattern (regex "^[/\\\\]{2}"))
+
+(define (stdlib/network-path? path)
+  (pair? (string-matches path stdlib/network-pattern)))
+
+(define (stdlib/resolve-path text folder)
+  (cond
+    [(stdlib/network-path? text) #f]
+    [folder (path-join folder text)]
+    [(path-absolute? text) text]
+    [else #f]))
+
+(define (stdlib/path-kind path)
+  (cond
+    [(file? path) 'file]
+    [(dir? path) 'folder]
+    [else #f]))
+
+(define (stdlib/split-fragment link)
+  (let ([at (string-contains link "#")])
+    (if at
+        (cons (substring link 0 at) (string-drop link (+ at 1)))
+        (cons link #f))))
+
+;; ── URLs in text ─────────────────────────────────────────────────────────────
+
+;;; See README.md's "URLs in text".
+(define stdlib/url-start "(?:\\b(?:mailto|tel):|[a-z][a-z0-9+.-]+://)")
+(define stdlib/url-start-pattern (regex stdlib/url-start))
+(define stdlib/url-pattern (regex (string-append "^" stdlib/url-start "[^\\s]+$")))
+
+(define (stdlib/url? text)
+  (pair? (string-matches text stdlib/url-pattern)))
+
+(define stdlib/url-run
+  (regex "[^\\s\"'<>\\\\^`{|}[\\p{ps}\\p{pe}\\p{pi}\\p{pf}--()\\[\\]]]+"))
+
+(define (stdlib/url-trailing? c)
+  (string-index "?!.,:;*_~" (lambda (trailing) (char=? c trailing))))
+
+;;; Where the URL that starts at `start` in `run` ends.
+(define (stdlib/url-end run start)
+  (let loop ([i start] [parens 0] [brackets 0])
+    (let ([c (and (< i (string-length run)) (string-ref run i))])
+      (cond
+        [(or (not c)
+             (and (char=? c #\)) (= parens 0))
+             (and (char=? c #\]) (= brackets 0)))
+         (string-length (string-trim-right (substring run 0 i) stdlib/url-trailing?))]
+        [(char=? c #\() (loop (+ i 1) (+ parens 1) brackets)]
+        [(char=? c #\)) (loop (+ i 1) (- parens 1) brackets)]
+        [(char=? c #\[) (loop (+ i 1) parens (+ brackets 1))]
+        [(char=? c #\]) (loop (+ i 1) parens (- brackets 1))]
+        [else (loop (+ i 1) parens brackets)]))))
+
+(define (stdlib/url-at line col)
+  (let ([span (find (lambda (span) (and (<= (car span) col) (< col (cdr span))))
+                    (string-matches line stdlib/url-run))])
+    (and span
+         (let* ([run-start (car span)]
+                [run (substring line run-start (cdr span))]
+                [at (- col run-start)])
+           (let loop ([starts (string-matches run stdlib/url-start-pattern)])
+             (and (pair? starts)
+                  (<= (car (car starts)) at)
+                  (let* ([start (car (car starts))]
+                         [end (stdlib/url-end run start)])
+                    (if (and (> end at) (> end (cdr (car starts))))
+                        (cons (+ run-start start) (+ run-start end))
+                        (loop (cdr starts))))))))))
+
 ;; ── System apps ───────────────────────────────────────────────────────────────
 
 ;;; See README.md's "System apps".
+(define stdlib/opened-url-pattern (regex "^(https?|mailto):"))
+
+;;; The URL or file `target` as the system's opener takes it.
+(define (stdlib/opener-target target)
+  (cond
+    [(not (stdlib/url? target)) (path-join (cwd) target)]
+    [(pair? (string-matches target stdlib/opened-url-pattern)) target]
+    [else
+     (error (string-append "stdlib/open-externally!: opens only http, https and mailto links, not "
+                           target))]))
+
 (define (stdlib/open-externally! target)
-  (let* ([here (path-join (cwd) target)]
-         [target (if (file-exists? here) here target)]
+  (let* ([target (stdlib/opener-target target)]
          [command (case (platform-os)
                     [(macos) (list "open" target)]
                     [(windows) (list "rundll32" "url.dll,FileProtocolHandler" target)]
@@ -291,6 +375,30 @@
 (define-function! "stdlib/git-toplevel"
   "Return the git root of the working directory."
   stdlib/git-toplevel)
+
+(define-function! "stdlib/network-path?"
+  "#t for a path that starts with two slashes."
+  stdlib/network-path?)
+
+(define-function! "stdlib/resolve-path"
+  "The path a text names when read from a folder, or #f."
+  stdlib/resolve-path)
+
+(define-function! "stdlib/path-kind"
+  "'file for a regular file, 'folder for a folder, else #f."
+  stdlib/path-kind)
+
+(define-function! "stdlib/split-fragment"
+  "A link's text before its first #, paired with the text after it or #f."
+  stdlib/split-fragment)
+
+(define-function! "stdlib/url?"
+  "#t for text that is a URL."
+  stdlib/url?)
+
+(define-function! "stdlib/url-at"
+  "The span of the URL around a column of a line, or #f."
+  stdlib/url-at)
 
 (define-function! "stdlib/open-externally!"
   "Open a URL or a file in the system's app for it."

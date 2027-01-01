@@ -1,13 +1,5 @@
 ;;; core:markdown — links.scm. See docs/links.md.
 
-(define md-links/url-pattern (regex "^[a-z][a-z0-9+.-]*://[^\\s]+$"))
-(define md-links/scheme-pattern (regex "^[a-z][a-z0-9+.-]{1,31}$"))
-(define md-links/opened-schemes '("http" "https" "mailto"))
-(define md-links/image-pattern (regex "\\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|tiff?)$"))
-
-(define (md-links/matches? text pattern)
-  (pair? (string-matches text pattern)))
-
 ;;; See docs/links.md's "Link paste".
 (define (md-links/paste-link pane pasted previous)
   (and previous
@@ -15,16 +7,16 @@
        (not (string-contains previous "["))
        (not (string-contains previous "]"))
        (not (string-suffix? "\\" previous))
-       (not (md-links/matches? previous md-links/url-pattern))
+       (not (call! "stdlib/url?" previous))
        (let ([destination (md-links/destination pane pasted)])
          (and destination (string-append "[" previous "](" destination ")")))))
 
 (define (md-links/destination pane pasted)
   (let ([destination (md-destinations/encode pasted)])
     (and destination
-         (or (md-links/matches? pasted md-links/url-pattern)
+         (or (call! "stdlib/url?" pasted)
              (and (not (string-prefix? "#" pasted))
-                  (let ([path (md-destinations/resolve pane (car (md-destinations/split pasted)))])
+                  (let ([path (md-destinations/resolve pane (car (call! "stdlib/split-fragment" pasted)))])
                     (and path (file-exists? path)))))
          destination)))
 
@@ -87,6 +79,9 @@
       (+ head 1)
       car)))
 
+(define (md-links/link-under-cursor pane)
+  (md-links/link-at pane (call! "stdlib/cursor-char-offset" (pane-selections pane))))
+
 ;;; `capture` widened over one more pair of brackets around it. See docs/links.md's "Following links".
 (define (md-links/bracketed pane capture)
   (let ([start (md-preview/capture-start capture)]
@@ -106,28 +101,11 @@
         (substring text 1 (- (string-length text) 1))
         text)))
 
+;;; Asks the language server for the definition, or returns `#f` when none can answer.
 (define (md-links/ask-server! pane)
   (and (name-exists? "lsp/goto-definition")
+       (not (hashmap-ref (lsp-route pane #:method "textDocument/definition") 'err))
        (begin (call! "lsp/goto-definition" pane) #t)))
-
-;;; `target`'s scheme, lowercased, or `#f`. See docs/links.md's "Following links".
-(define (md-links/scheme target)
-  (let* ([at (string-contains target ":")]
-         [scheme (and at (substring target 0 at))])
-    (and scheme
-         (md-links/matches? scheme md-links/scheme-pattern)
-         (string-downcase scheme))))
-
-;;; Opens a URL or an image's path in the system's app. See docs/links.md's "Following links".
-(define (md-links/open-externally! target)
-  (let ([scheme (md-links/scheme target)])
-    (cond
-      [(and scheme (not (member scheme md-links/opened-schemes)))
-       (error (string-append "markdown: g d opens only http, https and mailto links, not " scheme ":"))]
-      [(not (or scheme (md-links/matches? target md-links/image-pattern)))
-       (error (string-append "markdown: g d opens only an image's file in the system's app, not " target))]))
-  (call! "stdlib/open-externally!" target)
-  #t)
 
 (define (md-links/slug text)
   (let ([lower (string-downcase text)])
@@ -227,27 +205,39 @@
               [(md-links/wait-timer waiting) (md-links/warn-missed fragment)])))))))
 
 (define (md-links/follow-target! pane target image?)
-  (let ([parts (md-destinations/split target)])
+  (let ([parts (call! "stdlib/split-fragment" target)])
     (cond
-      [(md-links/scheme target) (md-links/open-externally! target)]
       [(string-prefix? "#" target) (md-links/show! pane pane (cdr parts))]
+      [(not (name-exists? "paths/open-file!"))
+       (error "markdown: following this link needs (load-plugin! \"core:paths\") in init.scm")]
+      [(call! "stdlib/url?" target) (call! "stdlib/open-externally!" target) #t]
       [else
-       (let ([path (md-destinations/resolve pane (md-destinations/decode (car parts)))])
+       (let* ([named (md-destinations/decode (car parts))]
+              [path (md-destinations/resolve pane named)])
          (cond
-           [(not path) (error (string-append "markdown: a buffer with no file can't follow " target))]
-           [(not (file-exists? path)) (error (string-append "markdown: no file " path))]
-           [(dir? path) (error (string-append "markdown: " path " is a folder"))]
-           [(and image? (md-links/matches? path md-links/image-pattern)) (md-links/open-externally! path)]
-           [else (md-links/show! pane (open-buffer! path) (cdr parts))]))])))
+           [(not path)
+            (error (if (call! "stdlib/network-path?" named)
+                       (string-append "markdown: " target " is a network path. Open it with :e")
+                       (string-append "markdown: a buffer with no file can't follow " target)))]
+           [(and image? (call! "paths/open-image!" path)) #t]
+           [else (md-links/show! pane (call! "paths/open-file!" path) (cdr parts))]))])))
 
 ;;; See docs/links.md's "Following links".
 (define (md-links/follow! pane)
   (md-links/stop-waiting!)
-  (let ([match (md-links/link-at pane (call! "stdlib/cursor-char-offset" (pane-selections pane)))])
+  (let ([match (md-links/link-under-cursor pane)])
     (and match
          (let ([kind (car (car match))])
            (cond
              [(equal? kind "reference") (md-links/ask-server! pane)]
              [(equal? kind "email")
-              (md-links/open-externally! (string-append "mailto:" (md-links/target pane match)))]
+              (md-links/follow-target! pane (string-append "mailto:" (md-links/target pane match)) #f)]
              [else (md-links/follow-target! pane (md-links/target pane match) (equal? kind "image"))])))))
+
+;;; `md-links/follow!`, then the text of a link it left as in any buffer. See docs/links.md's
+;;; "Following links".
+(define (md-links/follow-or-read! pane)
+  (or (md-links/follow! pane)
+      (and (name-exists? "paths/follow-text!")
+           (md-links/link-under-cursor pane)
+           (call! "paths/follow-text!" pane))))

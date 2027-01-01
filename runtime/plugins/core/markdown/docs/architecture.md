@@ -42,7 +42,7 @@
   `G H` and `G X` read `markdown`, and the style keys read `markdown.inline` too. Their
   edit depends on the parse: only it tells a heading from a fence line or a rule, and a
   style key that cannot see a span would wrap it again.
-  - Enter, `o`, `O`, `g d` and renumbering stay quiet, since without the parse they run as
+  - Enter, `o`, `O`, `g o` and renumbering stay quiet, since without the parse they run as
     plain line breaks, a miss or no change.
   - The preview toggle only flips a setting, and the missing grammar is warned about when
     the buffer opens.
@@ -90,7 +90,7 @@
 | File | Role |
 |---|---|
 | `manifest.scm` | Lazy activation on the language and the commands |
-| `plugin.scm` | Config, hooks, command definitions, keymap and the `markdown:paths` completion source |
+| `plugin.scm` | Config, hooks, command definitions, keymap and the link syntax given to `core:paths` |
 | `lib/state.scm` | Per-buffer state (preview on or off, the generation of the last parsed tree), the grammars warned about, `md-preview/box-insert!` and `md-preview/memo` |
 | `lib/queries.scm` | The block, inline, list and heading queries, capture accessors, [match grouping](#matches), the task-box rule, conceal order |
 | `lib/blocks.scm`, `lib/inline.scm` | Block and inline captures to conceals, line backgrounds and highlights |
@@ -98,7 +98,7 @@
 | `lib/entities.scm` | The named entities replaced and the numeric references accepted |
 | `lib/render.scm` | `md-preview/elements` (the [fenced-block filter](#fenced-blocks), conceal order), and the buffer render |
 | `lib/text.scm` | `md-preview/elements` over a popup's text |
-| `lib/destinations.scm`, `lib/links.scm`, `lib/paths.scm` | Link destinations, link paste, link-path completion and following links: [`links.md`](links.md) |
+| `lib/destinations.scm`, `lib/links.scm`, `lib/paths.scm` | Link destinations, link paste, the destination a path completes in, and following links: [`links.md`](links.md) |
 | `lib/lists.scm` | List prefixes, ending a list, renumbering, task boxes: [`lists.md`](lists.md) |
 | `lib/list-commands.scm` | Enter, `o`, `O`, task toggles and the renumbering pass, applied to a buffer |
 | `lib/headings.scm` | The heading each line belongs to, from the parse, and the edits that set or remove it |

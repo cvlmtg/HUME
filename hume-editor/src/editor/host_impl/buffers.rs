@@ -74,6 +74,9 @@ impl<'a> BufferReads for EditorHostImpl<'a> {
         });
         Some(relative.map_or_else(|| file.display().to_owned(), |p| p.display().to_string()))
     }
+    fn find_buffer(&self, path: &AbsolutePath) -> Option<BufferId> {
+        self.state.buffers.find_named(path)
+    }
     fn buffer_display_name(&self, id: BufferId) -> Option<String> {
         self.buffer(id).map(|buf| buf.display_name())
     }

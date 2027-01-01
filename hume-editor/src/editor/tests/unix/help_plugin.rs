@@ -168,6 +168,8 @@ const BUFFERS: &str = "# Buffers, Panes & Selections
 #### `buffer-text`
 
 The buffer's text
+
+See [the site](HTTPS://a.io/b) or [a file](file:///tmp/x), <git+ssh://a.io>, <b>.
 ";
 
 /// Every name the fixture defines, each place counted once.
@@ -198,18 +200,17 @@ fn help_editor_on(mut ed: Editor, cols: u16, rows: u16, manual: bool) -> Help {
     copy_core_plugin_files(&guard, "help");
     if manual {
         let root = guard.runtime.path().join("manual");
-        for (path, text) in [
-            ("reference/command-mode.md", COMMAND_MODE),
-            ("reference/settings.md", SETTINGS),
-            ("reference/default-keys.md", DEFAULT_KEYS),
-            ("reference/editor-commands.md", EDITOR_COMMANDS),
-            ("core-plugins/demo.md", DEMO),
-            ("reference/plugin-api/buffers.md", BUFFERS),
-        ] {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        }
+        write_files(
+            &root,
+            &[
+                ("reference/command-mode.md", COMMAND_MODE),
+                ("reference/settings.md", SETTINGS),
+                ("reference/default-keys.md", DEFAULT_KEYS),
+                ("reference/editor-commands.md", EDITOR_COMMANDS),
+                ("core-plugins/demo.md", DEMO),
+                ("reference/plugin-api/buffers.md", BUFFERS),
+            ],
+        );
     }
     let tmp = tempfile::tempdir().unwrap();
     ed.state.dirs = guard.dirs();
@@ -509,6 +510,59 @@ fn a_missing_manual_is_an_error() {
     );
 }
 
+/// Opens the fixture's buffers page with the cursor on the link whose target
+/// starts with `target`, and follows it.
+fn follow_outside_link(h: &mut Help, target: &str) {
+    help(&mut h.ed, ":help buffer-text");
+    let at = BUFFERS[..BUFFERS.find(target).unwrap()].chars().count();
+    let page = shown(&h.ed);
+    assert!(page.starts_with(BUFFERS.trim_end()), "{page}");
+    let marked: String = page
+        .chars()
+        .enumerate()
+        .map(|(i, c)| {
+            if i == at {
+                format!("-[{c}]>")
+            } else {
+                c.to_string()
+            }
+        })
+        .collect();
+    select_marked(&mut h.ed, &marked);
+    h.ed.feed_event(key_enter());
+}
+
+#[test]
+fn a_web_link_of_a_page_opens_in_the_system_app_and_another_scheme_raises() {
+    let mut h = help_editor("-[a]>bc\n", 200, 61, true);
+    let _bin = stub_openers(&mut h.ed, PRINT_AND_FAIL);
+    follow_outside_link(&mut h, "HTTPS:");
+    assert_eq!(opener_received(&mut h.ed), "HTTPS://a.io/b");
+
+    follow_outside_link(&mut h, "file:");
+    assert!(
+        has_error(&h.ed, "opens only http, https and mailto links, not file:"),
+        "{:?}",
+        error_log(&h.ed)
+    );
+
+    follow_outside_link(&mut h, "git+ssh:");
+    assert!(
+        has_error(
+            &h.ed,
+            "opens only http, https and mailto links, not git+ssh:"
+        ),
+        "{:?}",
+        error_log(&h.ed)
+    );
+
+    follow_outside_link(&mut h, "b>.");
+    assert_eq!(
+        h.ed.state.status_msg.text(),
+        Some("help: no link under the cursor")
+    );
+}
+
 /// Every link a page of the compiled manual holds, outside code, names a
 /// page of it and, with an anchor, one of that page's headings.
 #[test]
@@ -522,7 +576,7 @@ fn every_link_of_the_manual_names_a_page_and_heading() {
 (define (targets page)
   (append-map
     (lambda (line)
-      (filter (lambda (target) (and target (not (help/external? target))))
+      (filter (lambda (target) (and target (not (call! "stdlib/url?" target))))
               (map (lambda (span) (help/link-at line (car span)))
                    (string-matches (help/without-code line) help/link-pattern))))
     (help/page-lines page)))

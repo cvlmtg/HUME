@@ -80,13 +80,15 @@ A path given to any of these calls is taken as written, and a relative path is t
 | `path-absolute?` | `(path-absolute? path)`{.sig} `#t` if `path` names the same place from any working directory. See [Paths](#paths) |
 | `path-separator` | `(path-separator)`{.sig} The operating system's directory separator, `"/"` or `"\\"` |
 | `safe-path-segment?` | `(safe-path-segment? name)`{.sig} `#t` if `name` is a string safe to use as one path component on every platform: not empty, not `.` or `..`, and free of `/`, `\`, `:`, `"` and NUL; `#f` for anything else. Use it before joining a user-typed or downloaded name onto a path |
+| `expand-home` | `(expand-home text)`{.sig} `text` with the home directory in place of a leading `~`, as `:e` reads it. Anything else is returned as it is, `~user` and variables like `$HOME` included |
+| `split-path-position` | `(split-path-position text)`{.sig} The path and the position `text` ends in, as `:e` reads them: `("a.c" 12)` for `"a.c:12"`, `("a.c" 12 5)` for `"a.c:12:5"`, `#f` when it ends in none. It doesn't check that the path exists, and a number can be 0 |
 | `path->display` | `(path->display path [#:relative dir])`{.sig} `path` as `buffer-display-path` shows a file: absolute with the home directory as `~`, or with `#:relative dir`, relative to `dir` when inside it. See [Paths](#paths) |
 
 HUME has one working directory: `(cwd)` reads it, and `(set-cwd! path)` and `:cd` move it. A path given to a HUME call is taken as written:
 
 - A relative path joins onto that directory.
 - `~` and variables like `$HOME` are not expanded.
-- `..` resolves the way the operating system resolves it: after a symlink it leaves the link's target, and after a directory that doesn't exist it raises. `dir?`, `file?`, `symlink?` and `path-entries` find nothing there instead. Other links stay as typed.
+- `..` resolves the way the operating system resolves it: after a symlink it leaves the link's target, and after a directory that doesn't exist it raises. `dir?`, `file?`, `symlink?`, `path-entries` and `find-buffer` find nothing there instead. Other links stay as typed.
 
 The standard file procedures, `load` and the programs HUME starts resolve a relative path against the same directory, since `set-cwd!` and `:cd` move the process's working directory too.
 

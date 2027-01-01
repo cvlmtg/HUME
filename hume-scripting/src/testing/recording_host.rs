@@ -1143,6 +1143,12 @@ impl BufferReads for RecordingHost {
                 .map_or_else(|| display_form(path), |inside| inside.display().to_string()),
         )
     }
+    fn find_buffer(&self, path: &AbsolutePath) -> Option<BufferId> {
+        self.buffers
+            .iter()
+            .find(|buffer| buffer.path.as_ref() == Some(path))
+            .map(|buffer| buffer.id)
+    }
     fn buffer_display_name(&self, id: BufferId) -> Option<String> {
         Some(self.canned(id)?.name.clone())
     }
@@ -1193,12 +1199,8 @@ impl BufferWrites for RecordingHost {
     }
     fn open_buffer(&mut self, path: &AbsolutePath) -> Result<BufferId, String> {
         self.calls.push(Call::OpenBuffer(path.clone()));
-        if let Some(open) = self
-            .buffers
-            .iter()
-            .find(|buffer| buffer.path.as_ref() == Some(path))
-        {
-            return Ok(open.id);
+        if let Some(open) = self.find_buffer(path) {
+            return Ok(open);
         }
         let name = path
             .file_name()

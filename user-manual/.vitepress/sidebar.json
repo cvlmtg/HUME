@@ -120,6 +120,10 @@
             "link": "/core-plugins/help"
           },
           {
+            "text": "core:paths",
+            "link": "/core-plugins/paths"
+          },
+          {
             "text": "core:markdown",
             "link": "/core-plugins/markdown"
           },
