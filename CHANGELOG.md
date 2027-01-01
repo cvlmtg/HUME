@@ -37,6 +37,7 @@
 - `set-completion-triggers!` and `set-hook-triggers!` take `"*"` as the language, for every buffer.
 
 ### Fixes
+- The completion menu lists what matches after you erase part of the word it opened on, instead of filtering the earlier list.
 - The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.
 - The hint that a language server is available to install goes away at the next key, and no longer counts as a warning in `:messages`.
 - The prompt to reload a file changed on disk no longer opens over the `|` line.

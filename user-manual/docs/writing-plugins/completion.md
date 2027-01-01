@@ -108,6 +108,8 @@ If the user keeps typing or closes the menu before `git` answers, the request is
   - A request answered in full is never cancelled.
 - **Names**: `'buffer` and `'minibuf` sources have separate names. Registering `name` again under the same target replaces the earlier source; the same `name` under the other target is a second, independent source.
 
+HUME filters the answer as the user types on, and calls a `'buffer` source again only when the user erases part of the `prefix` it was called with.
+
 `completion-emit!` takes these options:
 
 - **`#:incomplete #t`** (`'buffer` sources only): call the source again as the user keeps typing, instead of filtering the first answer. A server response marked incomplete does the same.

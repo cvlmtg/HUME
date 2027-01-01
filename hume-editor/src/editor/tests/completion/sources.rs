@@ -553,6 +553,30 @@ fn counting_source(incomplete: &str) -> String {
     )
 }
 
+/// A whole answer holds for the token it was asked about and for what extends
+/// it: typing on, and erasing what was typed since, filters it. Erasing into
+/// that token asks again.
+#[test]
+fn erasing_into_the_token_a_source_was_asked_about_calls_it_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ed = editor_from("fo-[\n]>");
+    insert_with_script(&mut ed, tmp.path(), &counting_source("#f"));
+    for (press, calls) in [
+        (key('o'), "1"),
+        (key_backspace(), "1"),
+        (key_backspace(), "2"),
+        (key('o'), "2"),
+        (key_backspace(), "2"),
+        (key_backspace(), "3"),
+    ] {
+        ed.feed_key(press);
+        ed.settle();
+        ed.execute_keymap_command("report", Count::UNTYPED, false);
+        assert_eq!(status(&ed), calls, "at {:?}", ed.doc().text().to_string());
+        assert_eq!(menu_labels(&ed), vec!["foobar"]);
+    }
+}
+
 /// A source whose latest answer was `isIncomplete` is called again on every
 /// keystroke: the LSP `isIncomplete` flow, with no hook for the plugin to
 /// subscribe to.

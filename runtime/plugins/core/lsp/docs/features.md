@@ -113,7 +113,8 @@ because its items come from the buffer's attached server. The editor calls it:
 - on `Ctrl-Space`;
 - on a trigger character of a server attached to the buffer, registered at attach (see
   [Trigger characters](architecture.md#other-helpers));
-- again after each keystroke while the last answer was incomplete.
+- again after each keystroke while the last answer was incomplete;
+- again when part of the identifier it was asked about is erased.
 
 The source answers with an empty list when no server of the buffer offers completion.
 Otherwise it asks every server that does with `lsp-request-all!` under one `#:supersede`

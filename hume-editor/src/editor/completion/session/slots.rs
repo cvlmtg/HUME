@@ -430,16 +430,12 @@ impl<Id: Copy + PartialEq, S> SlotSet<Id, S> {
         any
     }
 
-    /// The sources to call again after an edit: those that flagged their
-    /// latest answer `isIncomplete`, and those still pending (their
-    /// in-flight call saw an older document, so it is superseded rather
-    /// than waited for).
-    pub(super) fn sources_to_reinvoke(&self) -> Vec<Id> {
+    /// The sources to call again after an edit: those whose shown answer is
+    /// `outdated`, and those with a call in flight.
+    pub(super) fn sources_to_reinvoke(&self, outdated: impl Fn(&Invocation<S>) -> bool) -> Vec<Id> {
         self.slots
             .iter()
-            .filter(|s| {
-                s.inflight.is_some() || s.shown.as_ref().is_some_and(Invocation::incomplete)
-            })
+            .filter(|s| s.inflight.is_some() || s.shown.as_ref().is_some_and(&outdated))
             .map(|s| s.source)
             .collect()
     }

@@ -165,7 +165,8 @@ often enough to earn a bare key.
 Every request carries a deadline, so a server that never answers doesn't
 hang the editor. Some requests can be superseded: as the user types,
 completion may need a fresh request (when the server said its list was
-incomplete), and each new request cancels the one still in flight. If a
+incomplete, or part of the word it was asked about is erased), and each new
+request cancels the one still in flight. If a
 server process dies, HUME marks it dead and stops sending it requests. It
 does not restart it automatically, so a crash loop caused by a bad project
 config doesn't spin unnoticed in the background. `:lsp-restart` restarts it

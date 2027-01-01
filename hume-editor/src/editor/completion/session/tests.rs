@@ -97,7 +97,7 @@ fn invoke_and_answer(
     session.contribute(reg, id, items(labels), false, AnswerEnd::Final);
 }
 
-/// One call of `source` whose token starts at `start`, left unanswered.
+/// One call of `source` for the empty token at `start`, left unanswered.
 fn buffer_invoke(
     session: &mut BufferSession,
     source: BufferSourceId,
@@ -106,7 +106,11 @@ fn buffer_invoke(
 ) -> HostToken {
     session.invoke(
         source,
-        Invocation::buffer(text.rope().clone(), CharOffset::new(start)),
+        Invocation::buffer(
+            text.rope().clone(),
+            CharOffset::new(start),
+            CharOffset::new(start),
+        ),
     )
 }
 
@@ -296,7 +300,7 @@ fn an_item_with_edits_is_never_hidden_as_a_duplicate() {
     let reg = registry(&[("lo", 0), ("hi", 10)]);
     let (mut session, text) = buffer_session("\n");
     let head = CharOffset::new(0);
-    let inv = Invocation::buffer(text.rope().clone(), head);
+    let inv = Invocation::buffer(text.rope().clone(), head, head);
     let id = session.invoke(id_of(&reg, "lo"), inv);
     assert!(session.contribute(
         &reg,
@@ -394,7 +398,7 @@ fn dotted_session_with(
     let (mut session, text) = buffer_session("> foo.ba\n");
     let id = session.invoke(
         id_of(&reg, "s"),
-        Invocation::buffer(text.rope().clone(), CharOffset::new(6)),
+        Invocation::buffer(text.rope().clone(), CharOffset::new(6), CharOffset::new(8)),
     );
     assert!(session.contribute(
         &reg,
@@ -439,7 +443,7 @@ fn an_item_whose_edit_range_starts_after_the_cursor_is_not_shown() {
     items.push(item("bar"));
     let id = session.invoke(
         id_of(&reg, "s"),
-        Invocation::buffer(text.rope().clone(), CharOffset::new(0)),
+        Invocation::buffer(text.rope().clone(), CharOffset::new(0), CharOffset::new(0)),
     );
     assert!(session.contribute(&reg, id, items, false, AnswerEnd::Final));
     session.rank(&reg, live(&text, 0));
@@ -523,7 +527,7 @@ fn backspacing_past_the_dropped_word_brings_it_back() {
 fn an_item_with_a_text_edit_is_kept_even_if_its_insert_text_matches() {
     let reg = registry(&[("s", 0)]);
     let (mut session, text) = buffer_session("cat\n");
-    let inv = Invocation::buffer(text.rope().clone(), CharOffset::new(0));
+    let inv = Invocation::buffer(text.rope().clone(), CharOffset::new(0), CharOffset::new(3));
     let id = session.invoke(id_of(&reg, "s"), inv);
     assert!(session.contribute(
         &reg,
@@ -544,7 +548,7 @@ fn an_item_with_a_text_edit_is_kept_even_if_its_insert_text_matches() {
 fn an_item_with_additional_text_edits_is_kept_even_if_its_insert_text_matches() {
     let reg = registry(&[("s", 0)]);
     let (mut session, text) = buffer_session("cat\n");
-    let inv = Invocation::buffer(text.rope().clone(), CharOffset::new(0));
+    let inv = Invocation::buffer(text.rope().clone(), CharOffset::new(0), CharOffset::new(3));
     let id = session.invoke(id_of(&reg, "s"), inv);
     assert!(session.contribute(
         &reg,
@@ -573,8 +577,8 @@ fn an_answer_to_a_superseded_invocation_is_dropped() {
     let (mut session, text) = buffer_session("\n");
     let src = id_of(&reg, "s");
     let head = CharOffset::new(0);
-    let first = session.invoke(src, Invocation::buffer(text.rope().clone(), head));
-    let second = session.invoke(src, Invocation::buffer(text.rope().clone(), head));
+    let first = session.invoke(src, Invocation::buffer(text.rope().clone(), head, head));
+    let second = session.invoke(src, Invocation::buffer(text.rope().clone(), head, head));
     assert!(!session.contribute(&reg, first, items(&["stale"]), false, AnswerEnd::Final));
     assert!(session.contribute(&reg, second, items(&["fresh"]), false, AnswerEnd::Final));
     session.rank(&reg, live(&text, 0));
@@ -587,7 +591,7 @@ fn a_part_with_more_to_follow_is_replaced_by_the_next() {
     let (mut session, text) = buffer_session("\n");
     let src = id_of(&reg, "s");
     let head = CharOffset::new(0);
-    let id = session.invoke(src, Invocation::buffer(text.rope().clone(), head));
+    let id = session.invoke(src, Invocation::buffer(text.rope().clone(), head, head));
     assert!(session.contribute(&reg, id, items(&["x", "y"]), false, AnswerEnd::More));
     assert!(session.contribute(&reg, id, items(&["x", "z"]), false, AnswerEnd::Final));
     session.rank(&reg, live(&text, 0));
@@ -602,20 +606,43 @@ fn pending_and_live_track_each_slots_latest_call() {
     let head = CharOffset::new(0);
     assert!(!session.is_pending());
     assert!(!session.has_live_sources());
-    let id = session.invoke(src, Invocation::buffer(text.rope().clone(), head));
+    let id = session.invoke(src, Invocation::buffer(text.rope().clone(), head, head));
     assert!(session.is_pending());
     assert!(session.contribute(&reg, id, items(&["x"]), true, AnswerEnd::Final));
     assert!(!session.is_pending());
     assert!(session.has_live_sources());
     assert_eq!(
-        session.sources_to_reinvoke(),
+        session.sources_to_reinvoke(&text, head),
         vec![src],
         "flagged incomplete"
     );
-    let id = session.invoke(src, Invocation::buffer(text.rope().clone(), head));
+    let id = session.invoke(src, Invocation::buffer(text.rope().clone(), head, head));
     assert!(session.contribute(&reg, id, items(&[]), false, AnswerEnd::Final));
     assert!(!session.has_live_sources(), "an empty answer is not live");
-    assert!(session.sources_to_reinvoke().is_empty());
+    assert!(session.sources_to_reinvoke(&text, head).is_empty());
+}
+
+/// A whole answer holds for the token it was asked about and what extends
+/// it, whichever edit changed the token.
+#[test]
+fn a_source_is_called_again_for_a_token_its_answer_does_not_cover() {
+    let reg = registry(&[("s", 0)]);
+    let src = id_of(&reg, "s");
+    for (edit, head, again) in [
+        ((2, 2, "x"), 3, false),
+        ((1, 2, ""), 1, true),
+        ((1, 1, "x"), 2, true),
+        ((0, 2, "ba"), 2, true),
+        ((0, 2, "fo"), 2, false),
+    ] {
+        let (mut session, text) = buffer_session("fo\n");
+        let (start, end) = (CharOffset::new(0), CharOffset::new(2));
+        let id = session.invoke(src, Invocation::buffer(text.rope().clone(), start, end));
+        assert!(session.contribute(&reg, id, items(&["foo"]), false, AnswerEnd::Final));
+        let (text, _) = change(&mut session, &reg, text, edit, head);
+        let asked = session.sources_to_reinvoke(&text, CharOffset::new(head));
+        assert_eq!(asked == vec![src], again, "{edit:?}");
+    }
 }
 
 // ── Spans through edits ──────────────────────────────────────────────────────

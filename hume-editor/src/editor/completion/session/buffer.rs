@@ -32,8 +32,8 @@ pub(super) struct DocSnapshot {
     pub(super) cs_since: ChangeSet,
 }
 
-/// Where a `Buffer` invocation's token starts in live coordinates. The token
-/// ends at the cursor, so only its start is stored.
+/// Where a `Buffer` invocation's token starts, in live coordinates, and what
+/// it read when the source was asked. The live token ends at the cursor.
 pub(in crate::editor) struct BufferSpan {
     pub(super) doc: DocSnapshot,
     /// Fixed at invoke time by the source's token class and mapped
@@ -43,6 +43,9 @@ pub(in crate::editor) struct BufferSpan {
     /// The character before `start` was deleted by a carried change: the
     /// edit reached past the token, so the answer no longer applies.
     crossed: bool,
+    /// The token the source was asked about: the answer is for it and for
+    /// what extends it.
+    asked: String,
     /// The distinct edit-range starts of this answer's items, ascending and
     /// carried like `start`; an item's `token_group` indexes it. The server
     /// says where an item's token starts, which need not be where the
@@ -85,21 +88,27 @@ impl BufferSpan {
 }
 
 impl Invocation<BufferSpan> {
-    /// A `Buffer`-target invocation whose token starts at `start`.
-    pub(in crate::editor) fn buffer(rope: ropey::Rope, start: CharOffset) -> Self {
+    /// A `Buffer`-target invocation whose token is `start..head`.
+    pub(in crate::editor) fn buffer(
+        rope: ropey::Rope,
+        start: CharOffset,
+        head: CharOffset,
+    ) -> Self {
         let cs_since = ChangeSet::identity(rope.len_chars());
+        let asked = rope.slice(start.index()..head.index()).to_string();
         Self::new(BufferSpan {
             doc: DocSnapshot { rope, cs_since },
             start,
             crossed: false,
+            asked,
             starts: Vec::new(),
         })
     }
 
-    /// The seeded filter text for this invocation (`text[start..head]`),
-    /// handed to a script source as its `prefix` argument.
-    pub(in crate::editor) fn prefix(&self, text: &BufferText, head: CharOffset) -> String {
-        token_text(text, self.span.start, head)
+    /// The token the source is asked about, handed to a script source as its
+    /// `prefix` argument.
+    pub(in crate::editor) fn prefix(&self) -> &str {
+        &self.span.asked
     }
 
     /// Composes `cs` into this invocation's snapshot and maps its token
@@ -111,8 +120,9 @@ impl Invocation<BufferSpan> {
             start,
             crossed,
             starts,
+            ..
         } = &mut self.span;
-        // One cursor over the non-decreasing pair `[start-1, start]`:
+        // One cursor over the non-decreasing `[start-1, start]`:
         // `anchor_deleted` on `start-1` answers "was the token's start
         // character itself deleted?" (a Backspace at the token's own
         // start) directly, rather than inferring it from two positions
@@ -145,6 +155,13 @@ impl Invocation<BufferSpan> {
                 .slice(ExclusiveRange::new(*start, head))
                 .chars()
                 .all(|c| chars.classify(c) == CharClass::Word)
+    }
+
+    /// Whether the token `start..head` is the one the source was asked about
+    /// or extends it, so a whole answer holds what matches it.
+    fn covers(&self, text: &BufferText, head: CharOffset) -> bool {
+        let BufferSpan { start, asked, .. } = &self.span;
+        *start <= head && token_text(text, *start, head).starts_with(asked.as_str())
     }
 }
 
@@ -335,12 +352,18 @@ impl BufferSession {
         self.core.take_cancels(sources)
     }
 
-    /// The sources to call again after an edit: those that flagged their
-    /// latest answer `isIncomplete`, and those still pending (their
-    /// in-flight call saw an older document, so it is superseded rather
-    /// than waited for).
-    pub(in crate::editor) fn sources_to_reinvoke(&self) -> Vec<BufferSourceId> {
-        self.core.sources_to_reinvoke()
+    /// The sources to call again after an edit that left the primary cursor
+    /// at `head` of `text`: those that flagged their latest answer
+    /// `isIncomplete`, those whose answer is for a token the live one does
+    /// not extend, and those still pending (their in-flight call saw an
+    /// older document, so it is superseded rather than waited for).
+    pub(in crate::editor) fn sources_to_reinvoke(
+        &self,
+        text: &BufferText,
+        head: CharOffset,
+    ) -> Vec<BufferSourceId> {
+        self.core
+            .sources_to_reinvoke(|inv| inv.incomplete() || !inv.covers(text, head))
     }
 
     // ── Edits ────────────────────────────────────────────────────────────────
@@ -653,9 +676,8 @@ impl BufferSession {
 }
 
 /// `text[start..head]`: a `Buffer` invocation's token text in the live
-/// buffer, for [`Invocation::prefix`]'s script-facing seed and
-/// [`BufferSession::rank`]'s scoring pass. Both callers already know
-/// `start <= head` before calling this.
+/// buffer, for [`Invocation::covers`] and [`BufferSession::rank`]'s scoring
+/// pass. Both callers check `start <= head` before calling this.
 fn token_text(text: &BufferText, start: CharOffset, head: CharOffset) -> String {
     text.slice(ExclusiveRange::new(start, head)).to_string()
 }

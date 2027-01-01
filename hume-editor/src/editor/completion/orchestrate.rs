@@ -238,7 +238,7 @@ impl EditorState {
             Reconciled::Changed { text_changed } => {
                 if text_changed {
                     let to_reinvoke = self.config.completion_sources.visible_in(
-                        session.sources_to_reinvoke(),
+                        session.sources_to_reinvoke(buf.text(), head),
                         bid,
                         &self.buffers,
                         &self.config.languages,
@@ -652,8 +652,8 @@ fn invoke_buffer_sources(
         .map(|&id| {
             let entry = sources.buffer_get(id);
             let start = entry.token_start(text, head, word_chars);
-            let invocation = Invocation::buffer(text.rope().clone(), start);
-            let prefix = invocation.prefix(text, head);
+            let invocation = Invocation::buffer(text.rope().clone(), start, head);
+            let prefix = invocation.prefix().to_owned();
             let invocation_id = session.invoke(id, invocation);
             let call = ScriptCall::new(
                 entry.proc.clone(),

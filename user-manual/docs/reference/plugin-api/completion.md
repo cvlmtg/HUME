@@ -61,7 +61,7 @@ A source answers request `id` by calling `completion-emit!` with it, at once or 
 
 `completion-emit!` takes:
 
-- `#:incomplete #t` (`'buffer` sources only): call the source again as the user keeps typing, instead of filtering the first answer.
+- `#:incomplete #t` (`'buffer` sources only): call the source again as the user keeps typing, instead of filtering the first answer. Without it, the source is called again only when the user erases part of the `prefix` it was called with.
 - `#:more #t`: more of the answer follows. Each part replaces the one before, so send every item found so far, and send the last part without `#:more`.
 - `#:span` (`'minibuf` sources registered with `#:match 'delegated` only): a hashmap of `'start-char` and `'end-char`, the part of the line the answer completes, in place of the argument the cursor is in.
 - `#:prefix` (the same sources only): what the first `Tab` inserts when the answer has several items, a string or `#f` for nothing. When it is left out, `Tab` inserts what the items' insert texts all start with.
