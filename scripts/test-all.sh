@@ -39,7 +39,9 @@ cargo doc --workspace --no-deps --document-private-items
 
 # Plain `cargo test` runs unit, integration and doc tests but not benches:
 # those run on demand with `cargo bench`. Clippy above still compiles them.
-cargo test
+# `--no-fail-fast` runs the test binaries after a failing one too, so one run
+# reports every failure.
+cargo test --no-fail-fast
 
 # tools/unicode-tables is a workspace of its own. Its test regenerates
 # hume-scheme's Unicode tables from the pinned data and fails when a

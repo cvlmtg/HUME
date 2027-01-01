@@ -145,9 +145,10 @@ jobs:
         run: bash scripts/fetch-test-grammars.sh
 
       # Benches are not run: `cargo bench` runs them on demand, and the clippy
-      # job still compiles them.
+      # job still compiles them. `--no-fail-fast` runs the test binaries after
+      # a failing one too, so one run reports every failure on this OS.
       - name: Test
-        run: cargo test
+        run: cargo test --no-fail-fast
 
       # tools/unicode-tables is a workspace of its own. Its test regenerates
       # hume-scheme's Unicode tables from the pinned data and fails when a
