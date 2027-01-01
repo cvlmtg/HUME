@@ -334,7 +334,7 @@ fn trust_of_a_folder_inside_a_repository_is_refused_naming_the_repository() {
         .ed
         .execute_typed("trust", Some(folder.to_str().unwrap()))
         .expect_err("the repository takes the answer");
-    let refused = format!("{refused:?}");
+    let refused = refused.to_string();
     assert!(refused.contains(&display_form(&rig.root)), "{refused}");
     assert_eq!(servers_running(&rig), 0);
     assert!(!rig.ed.state.runs_code_from(&folder));
@@ -491,8 +491,8 @@ fn a_server_starts_only_where_its_root_and_the_files_repository_are_both_trusted
 }
 
 /// What the user reads about a folder's trust, with `<repository>` for the
-/// rig's root, `<home>` for the home directory and `<plain>` for a folder
-/// outside a repository.
+/// rig's root, `<inside>` for a folder in it, `<home>` for the home directory
+/// and `<plain>` for a folder outside a repository.
 #[test]
 fn the_messages_about_trust_read_as_follows() {
     let tmp = tempfile::tempdir().unwrap();
@@ -501,10 +501,12 @@ fn the_messages_about_trust_read_as_follows() {
     let home = home_in(&mut rig, elsewhere.path());
     std::fs::create_dir(elsewhere.path().join("plain")).unwrap();
     let plain = canonical(&elsewhere.path().join("plain"));
-    let inside = rig.root.join("src");
+    let inside = canonical(&rig.root.join("src"));
     let root = rig.root.clone();
     let shown = |text: &str| {
+        // `<inside>` goes first: its path starts with the repository's.
         [
+            (&inside, "<inside>"),
             (&root, "<repository>"),
             (&home, "<home>"),
             (&plain, "<plain>"),
@@ -539,7 +541,7 @@ fn the_messages_about_trust_read_as_follows() {
     trusted for this session only (there is no state directory): <repository>
     not trusted: <repository>
     trusted for this session only (there is no state directory): <plain>, not the repositories below it
-    <repository>/src is inside the repository <repository>: trust the repository itself
+    <inside> is inside the repository <repository>: trust the repository itself
     <home> holds everything you have, your downloads included: trust a folder inside it, or :cd to a trusted one
     ");
 }
