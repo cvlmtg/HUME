@@ -19,6 +19,7 @@ use hume_platform::path::AbsolutePath;
 use hume_rope::cluster::ClusterStart;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_rope::position_encoding::{PositionEncoding, WirePos};
+use hume_scripting::host::TargetCol;
 
 use super::introspect;
 use crate::editor::EditorState;
@@ -409,7 +410,7 @@ pub(in crate::editor) fn apply_workspace_edit(
 ///   `encoding`, the host trait layer's own read of the handle's tagged
 ///   producing-server encoding, resolved before this ever needing a `bid`
 ///   or live `LspState` lookup);
-/// - a hashmap of `'target` (a path), `'line` and `'char-col`, already char-indexed.
+/// - a hashmap of `'target` (a path), `'line`, and `'grapheme-col` or `'char-col`.
 ///
 /// Either names a place that no longer exists when its line is past the
 /// last content line (a server's answer, a file changed on disk), and the
@@ -423,25 +424,25 @@ pub(in crate::editor) enum GotoTarget {
     Path {
         path: AbsolutePath,
         line: usize,
-        char_col: hume_rope::column::CharCol,
+        col: TargetCol,
     },
 }
 
-/// The cluster at `(line, char_col)` in `bid`: the column clamps and snaps
+/// The cluster at `(line, col)` in `bid`: the column clamps and snaps
 /// to the line's content, but a `line` past the last content line names no
 /// place, so `None`.
-fn char_indexed_to_cluster(
+fn target_to_cluster(
     state: &EditorState,
     bid: BufferId,
     line: usize,
-    char_col: hume_rope::column::CharCol,
+    col: TargetCol,
 ) -> Option<ClusterStart> {
     let text = state.buffers.get(bid).text();
-    let line = hume_rope::line::ContentLine::checked(text.rope(), line)?;
-    Some(
-        text.columns()
-            .place_char(hume_rope::line::RopeyLine::from(line), char_col),
-    )
+    let line = hume_rope::line::ContentLine::checked(text.rope(), line)?.into();
+    Some(match col {
+        TargetCol::Char(col) => text.columns().place_char(line, col),
+        TargetCol::Grapheme(col) => text.columns().place_grapheme(line, col),
+    })
 }
 
 /// `landed` as a jump destination in `bid`. A buffer this call opened for a
@@ -484,18 +485,14 @@ fn resolve_goto_target(
                 .map(|(_, cluster)| cluster);
             Ok(settle_opened(state, view, bid, opened, landed))
         }
-        GotoTarget::Path {
-            path,
-            line,
-            char_col,
-        } => {
+        GotoTarget::Path { path, line, col } => {
             let (bid, opened) = crate::editor::buffer::lifecycle::open_or_dedup_and_notify(
                 view,
                 state,
                 path.clone(),
             )
             .map_err(|e| named(&path, e))?;
-            let landed = char_indexed_to_cluster(state, bid, line, char_col);
+            let landed = target_to_cluster(state, bid, line, col);
             Ok(settle_opened(state, view, bid, opened, landed))
         }
     }

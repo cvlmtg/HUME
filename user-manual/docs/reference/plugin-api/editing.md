@@ -45,7 +45,7 @@ With an empty list of edits, `apply-text-edits!`, `edit-text!` and `apply-worksp
 `goto-location!` takes `loc` in one of three forms:
 
 - an LSP `Location`/`LocationLink` JSON handle from a server's response;
-- a hashmap of `'target`, a file path, and `'line` and `'char-col`, char-indexed. The path is:
+- a hashmap of `'target`, a file path, `'line`, and either `'grapheme-col`, which counts characters as you see them, or `'char-col`, which counts char offsets. The path is:
   - never a URI such as `file://…`;
   - written as `./part:x` when it is relative and its first part holds a colon, since `part:x` alone reads as a URI;
 - a hashmap of `'target`, a buffer or pane value, and `'char-offset`.

@@ -4,16 +4,18 @@
 //! paste finishing of `editor.scm` are written over.
 
 use hume_core::BufferTarget;
+use hume_rope::column::{CharCol, GraphemeCol};
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use crate::ScriptValue;
-use crate::host::CharTextEdit;
+use crate::host::{CharTextEdit, TargetCol};
 use crate::ids::{BufferGeneration, ScriptPane};
 use crate::json::JsonHandle;
 use crate::keys::single_key;
 use crate::procedures::edits::{
-    self, EDIT_TEXT_KEYS, EDITS, GotoTarget, LOCATION_KEYS, LOCATION_SHAPES, PlaceKeys,
+    self, EDIT_TEXT_KEYS, EDITS, GotoTarget, LOCATION_KEYS, LOCATION_SHAPES,
 };
+use crate::procedures::shapes::CHAR_OFFSET;
 use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::libraries::{keyword, raise};
@@ -157,12 +159,57 @@ fn holds_target(heap: &Heap, loc: Value) -> bool {
     })
 }
 
+/// The place a hashmap location with a `target` key names. A buffer or a pane
+/// is paired with a `char-offset`, a path with a `line` and one of the two
+/// columns; a key of the other shape is refused.
+fn indexed_target(heap: &Heap, loc: Value) -> Result<GotoTarget<'static>, Error> {
+    let [target, line, char_col, grapheme_col, char_offset] =
+        decode::entry(heap, loc, &"loc", LOCATION_KEYS)?;
+    let target = target.required()?;
+    if let Some(named) = decode::named_target(heap, target) {
+        let other = [
+            ("line", line),
+            ("char-col", char_col),
+            ("grapheme-col", grapheme_col),
+        ]
+        .into_iter()
+        .find(|(_, slot)| slot.optional().is_some());
+        if let Some((key, _)) = other {
+            return Err(raise(format!(
+                "a buffer target takes '{CHAR_OFFSET}, not '{key}"
+            )));
+        }
+        return Ok(GotoTarget::Buffer {
+            buffer: BufferTarget::buffer(named),
+            char_offset: char_offset.non_negative()?,
+        });
+    }
+    if char_offset.optional().is_some() {
+        return Err(raise(format!(
+            "a path target takes 'line and 'grapheme-col or 'char-col, not '{CHAR_OFFSET}"
+        )));
+    }
+    let col = match (char_col.optional(), grapheme_col.optional()) {
+        (Some(_), None) => TargetCol::Char(CharCol::new(char_col.non_negative()?)),
+        (None, Some(_)) => TargetCol::Grapheme(GraphemeCol::new(grapheme_col.non_negative()?)),
+        (None, None) | (Some(_), Some(_)) => {
+            return Err(raise(
+                "a path target takes one of 'grapheme-col and 'char-col".to_owned(),
+            ));
+        }
+    };
+    Ok(GotoTarget::Path {
+        path: decode::string(heap, target, "target")?.into_owned(),
+        line: line.non_negative()?,
+        col,
+    })
+}
+
 /// `(goto-location! pane loc)`: the pane that now shows the place, `#f` when
 /// the place no longer exists. `loc` is a JSON handle onto a server's
 /// `Location`, a hashmap with `target` a path and the keys `line` and
-/// `char-col`, or one with `target` a buffer or a pane and the key
-/// `char-offset`. See
-/// [`edits::goto_location`].
+/// `grapheme-col` or `char-col`, or one with `target` a buffer or a pane and
+/// the key `char-offset`. See [`edits::goto_location`].
 fn goto_location(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
@@ -172,29 +219,7 @@ fn goto_location(
     let loc = arguments[1];
     let handle;
     let target = match loc {
-        Value::Hashmap(_) if holds_target(heap, loc) => {
-            let [target, line, char_col, char_offset] =
-                decode::entry(heap, loc, &"loc", LOCATION_KEYS)?;
-            let target = target.required()?;
-            let buffer_target = decode::named_target(heap, target).map(BufferTarget::buffer);
-            let keys = PlaceKeys {
-                line: line.optional().is_some(),
-                char_col: char_col.optional().is_some(),
-                char_offset: char_offset.optional().is_some(),
-            };
-            edits::check_place_keys(buffer_target.is_some(), &keys).map_err(raise)?;
-            match buffer_target {
-                Some(buffer) => GotoTarget::Buffer {
-                    buffer,
-                    char_offset: char_offset.non_negative()?,
-                },
-                None => GotoTarget::Path {
-                    path: decode::string(heap, target, "target")?.into_owned(),
-                    line: line.non_negative()?,
-                    char_col: char_col.non_negative()?,
-                },
-            }
-        }
+        Value::Hashmap(_) if holds_target(heap, loc) => indexed_target(heap, loc)?,
         _ if heap.opaque::<JsonHandle>(loc).is_some() => {
             let (tagged, encoding) = decode::tagged_json(heap, loc, "loc")?;
             handle = tagged;

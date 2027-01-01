@@ -56,7 +56,8 @@ pub use decorations::{
 };
 pub use diff::DiffHost;
 pub use edits::{
-    CharTextEdit, EditHost, EditWrites, PasteAudience, PasteQuestion, PasteReads, WireTextEdit,
+    CharTextEdit, EditHost, EditWrites, PasteAudience, PasteQuestion, PasteReads, TargetCol,
+    WireTextEdit,
 };
 pub use events::{EventHost, EventReads, EventShape, EventSubject, EventWrites};
 pub use language::{LanguageHost, LanguageReads, LanguageWrites, ParsedTextReads};

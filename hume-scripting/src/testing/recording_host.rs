@@ -43,8 +43,8 @@ use crate::host::{
     PickerSourceOpts, PickerStep, PopupKind, PositionParams, RangeParams, RangesParams,
     RegisterHost, RegisterReads, RegisterWrites, RowDisplay, SelectionInfo, SetError, SettingsHost,
     SettingsReads, SettingsWrites, ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost,
-    TimerHost, TrackedFate, TrackedHold, UiHost, UiReads, UiWrites, UndoNode, ViewportLines,
-    WireTextEdit, WorkspaceHost, WorkspaceReads, WorkspaceWrites,
+    TargetCol, TimerHost, TrackedFate, TrackedHold, UiHost, UiReads, UiWrites, UndoNode,
+    ViewportLines, WireTextEdit, WorkspaceHost, WorkspaceReads, WorkspaceWrites,
 };
 use crate::host::{RunSubject, UntrustedFolder};
 use crate::json::JsonHandle;
@@ -144,7 +144,7 @@ pub(crate) enum Call {
         pane: PaneRef,
         path: AbsolutePath,
         line: usize,
-        char_col: usize,
+        col: TargetCol,
     },
     GotoLocationBuffer {
         pane: PaneRef,
@@ -1427,14 +1427,14 @@ impl EditWrites for RecordingHost {
         pane: ShownHandle,
         path: AbsolutePath,
         line: usize,
-        char_col: usize,
+        col: TargetCol,
     ) -> Result<Option<PaneRef>, String> {
         let pane = self.shown(pane)?;
         self.calls.push(Call::GotoLocationPath {
             pane,
             path,
             line,
-            char_col,
+            col,
         });
         Ok((!self.place_gone).then_some(pane))
     }

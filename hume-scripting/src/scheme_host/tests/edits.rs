@@ -1,5 +1,6 @@
 use hume_core::{ConfigOrigin, OptionInput, OptionValue};
 use hume_platform::path::AbsolutePath;
+use hume_rope::column::{CharCol, GraphemeCol};
 use hume_rope::offset::ExclusiveRange;
 use hume_rope::position_encoding::{PositionEncoding, WirePos};
 use serde_json::json;
@@ -8,7 +9,7 @@ use termina::event::{KeyCode, Modifiers};
 use super::editor::editor_host;
 use super::plugins::plugin_host;
 use super::*;
-use crate::host::{CharTextEdit, WireTextEdit};
+use crate::host::{CharTextEdit, TargetCol, WireTextEdit};
 use crate::testing::null_host::CommandStoreHost;
 use crate::testing::recording_host::{Call, ParkedPaste, RecordingHost};
 
@@ -321,6 +322,17 @@ fn goto_location_takes_a_path_a_pane_or_a_server_location() {
     holds_on(
         &mut host,
         &mut editor,
+        &format!(
+            r#"(equal? (goto-location! (open-pane)
+                         (hashmap (make-default-comparator)
+                                  'target {} 'line 2 'grapheme-col 3))
+                       (open-pane))"#,
+            script_path_literal(&path)
+        ),
+    );
+    holds_on(
+        &mut host,
+        &mut editor,
         r#"(equal? (goto-location! (open-pane)
                      (hashmap (make-default-comparator)
                               'target (open-pane) 'char-offset 4))
@@ -347,9 +359,15 @@ fn goto_location_takes_a_path_a_pane_or_a_server_location() {
         [
             Call::GotoLocationPath {
                 pane,
+                path: path.clone(),
+                line: 2,
+                col: TargetCol::Char(CharCol::new(3)),
+            },
+            Call::GotoLocationPath {
+                pane,
                 path,
                 line: 2,
-                char_col: 3,
+                col: TargetCol::Grapheme(GraphemeCol::new(3)),
             },
             Call::GotoLocationBuffer {
                 pane,
@@ -394,8 +412,16 @@ fn goto_location_refuses_a_target_of_the_other_shape_and_a_value_that_is_no_loca
             "a buffer target takes 'char-offset, not 'char-col",
         ),
         (
+            "(hashmap (make-default-comparator) 'target (open-pane) 'char-offset 0 'grapheme-col 1)",
+            "a buffer target takes 'char-offset, not 'grapheme-col",
+        ),
+        (
             "(hashmap (make-default-comparator) 'target \"a\" 'line 0 'char-col 0 'char-offset 1)",
-            "a path target takes 'line and 'char-col, not 'char-offset",
+            "a path target takes 'line and 'grapheme-col or 'char-col, not 'char-offset",
+        ),
+        (
+            "(hashmap (make-default-comparator) 'target \"a\" 'line 0 'char-col 0 'grapheme-col 0)",
+            "a path target takes one of 'grapheme-col and 'char-col",
         ),
         (
             "(hashmap (make-default-comparator) 'target \"file:///x\" 'line 0 'char-col 0)",
@@ -403,7 +429,7 @@ fn goto_location_refuses_a_target_of_the_other_shape_and_a_value_that_is_no_loca
         ),
         (
             "(hashmap (make-default-comparator) 'target \"a\" 'line 0)",
-            "loc: missing 'char-col",
+            "a path target takes one of 'grapheme-col and 'char-col",
         ),
         (
             "(hashmap (make-default-comparator) 'target 5 'line 0 'char-col 0)",
@@ -422,7 +448,7 @@ fn goto_location_refuses_a_target_of_the_other_shape_and_a_value_that_is_no_loca
     assert_eq!(
         refusal_on(&mut host, &mut editor, "(goto-location! (open-pane) 5)"),
         "loc: expected a Location handle from a server response or a hashmap with the keys \
-         'target 'line 'char-col or 'target 'char-offset 5"
+         'target 'line 'grapheme-col, 'target 'line 'char-col or 'target 'char-offset 5"
     );
     assert!(editor.calls.is_empty());
 }
@@ -468,7 +494,7 @@ fn goto_location_refuses_a_target_with_a_uri_scheme_and_takes_a_path_that_holds_
                 call,
                 Call::GotoLocationPath {
                     line: 0,
-                    char_col: 0,
+                    col: TargetCol::Char(_),
                     ..
                 }
             ),
@@ -513,7 +539,7 @@ fn goto_location_takes_the_hashmap_arm_only_for_a_hashmap_that_holds_target() {
     assert!(
         text.starts_with(
             "loc: expected a Location handle from a server response or a hashmap with the \
-             keys 'target 'line 'char-col or 'target 'char-offset"
+             keys 'target 'line 'grapheme-col, 'target 'line 'char-col or 'target 'char-offset"
         ),
         "got: {text}"
     );

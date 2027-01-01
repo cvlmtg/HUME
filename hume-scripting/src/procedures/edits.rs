@@ -9,7 +9,9 @@ use hume_core::{BufferId, BufferTarget, PaneRef, Severity};
 use hume_rope::position_encoding::PositionEncoding;
 
 use crate::Rooted;
-use crate::host::{CharTextEdit, FocusedHandle, PasteAudience, ShownHandle, WireTextEdit};
+use crate::host::{
+    CharTextEdit, FocusedHandle, PasteAudience, ShownHandle, TargetCol, WireTextEdit,
+};
 use crate::ids::BufferGeneration;
 use crate::procedures::fs::under_cwd;
 use crate::procedures::shapes::{CHAR_OFFSET, END_CHAR, START_CHAR};
@@ -24,11 +26,13 @@ pub(crate) const EDITS: &str = "edits";
 pub(crate) const EDIT_TEXT_KEYS: &[&str; 3] = &[START_CHAR, END_CHAR, "text"];
 
 /// The keys of a `goto-location!` location that is a hashmap.
-pub(crate) const LOCATION_KEYS: &[&str; 4] = &["target", "line", "char-col", CHAR_OFFSET];
+pub(crate) const LOCATION_KEYS: &[&str; 5] =
+    &["target", "line", "char-col", "grapheme-col", CHAR_OFFSET];
 
 /// What a `goto-location!` location is, for the refusal of anything else.
 pub(crate) const LOCATION_SHAPES: &str = "a Location handle from a server response or \
-     a hashmap with the keys 'target 'line 'char-col or 'target 'char-offset";
+     a hashmap with the keys 'target 'line 'grapheme-col, 'target 'line 'char-col or \
+     'target 'char-offset";
 
 /// What a `goto-location!` call names.
 pub(crate) enum GotoTarget<'a> {
@@ -39,12 +43,11 @@ pub(crate) enum GotoTarget<'a> {
         value: &'a serde_json::Value,
         encoding: PositionEncoding,
     },
-    /// A file, as the path a script wrote, and a char-indexed position in
-    /// it.
+    /// A file, as the path a script wrote, and a line and column in it.
     Path {
         path: String,
         line: usize,
-        char_col: usize,
+        col: TargetCol,
     },
     /// A char offset in `buffer`.
     Buffer {
@@ -147,32 +150,6 @@ pub(crate) fn edit_text(
         .edit_text(target, edits, expect_gen)
 }
 
-/// Which of the keys of the two char-indexed shapes a hashmap location
-/// holds.
-pub(crate) struct PlaceKeys {
-    pub(crate) line: bool,
-    pub(crate) char_col: bool,
-    pub(crate) char_offset: bool,
-}
-
-/// `Err` when a hashmap location holds a key of the other char-indexed
-/// shape. `buffer_target` says which shape its target names.
-pub(crate) fn check_place_keys(buffer_target: bool, keys: &PlaceKeys) -> Result<(), String> {
-    if buffer_target {
-        let other = [("line", keys.line), ("char-col", keys.char_col)]
-            .into_iter()
-            .find_map(|(key, held)| held.then_some(key));
-        if let Some(key) = other {
-            return Err(format!("a buffer target takes '{CHAR_OFFSET}, not '{key}"));
-        }
-    } else if keys.char_offset {
-        return Err(format!(
-            "a path target takes 'line and 'char-col, not '{CHAR_OFFSET}"
-        ));
-    }
-    Ok(())
-}
-
 /// Moves `pane` to `target`, opening the file when it is not open. Returns
 /// the pane that now shows the place, or `None` when the place's line is
 /// past its file's last line. `Err` for a path that is a URI or leaves the
@@ -188,11 +165,7 @@ pub(crate) fn goto_location(
             .live_write()?
             .edits()?
             .goto_location_value(pane, value, encoding),
-        GotoTarget::Path {
-            path,
-            line,
-            char_col,
-        } => {
+        GotoTarget::Path { path, line, col } => {
             if has_uri_scheme(&path) {
                 return Err(format!(
                     "target must be a buffer, a pane or a path, not the URI {path}"
@@ -203,7 +176,7 @@ pub(crate) fn goto_location(
             run.host
                 .live_write()?
                 .edits()?
-                .goto_location_path(pane, path, line, char_col)
+                .goto_location_path(pane, path, line, col)
         }
         GotoTarget::Buffer {
             buffer,

@@ -9,6 +9,7 @@ use std::rc::Rc;
 use crate::keys::CanonicalKey;
 use hume_core::{BufferId, BufferTarget, PaneRef};
 use hume_platform::path::AbsolutePath;
+use hume_rope::column::{CharCol, GraphemeCol};
 use hume_rope::position_encoding::PositionEncoding;
 
 use super::{FocusedHandle, ShownHandle};
@@ -32,6 +33,13 @@ pub struct CharTextEdit {
     pub start: usize,
     pub end: usize,
     pub text: String,
+}
+
+/// The column of a `goto-location!` path target, in the unit its key names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetCol {
+    Char(CharCol),
+    Grapheme(GraphemeCol),
 }
 
 /// Who handles a waiting paste: the hook its handlers registered on, and
@@ -109,18 +117,18 @@ pub trait EditWrites {
         encoding: PositionEncoding,
     ) -> Result<Option<PaneRef>, String>;
 
-    /// `(goto-location! pane target)` for a hashmap `'target 'line 'char-col`
-    /// path target, made absolute against the working directory, already
-    /// char-indexed. `line` is a bare `usize` because the file may not be
+    /// `(goto-location! pane target)` for a path target, made absolute
+    /// against the working directory, with a `'line` and a `'grapheme-col`
+    /// or `'char-col`. `line` is a bare `usize` because the file may not be
     /// open; the host checks it with `ContentLine::checked` against the text
     /// it opens. `Ok(None)` when `line` is past the last content line, with
-    /// [`Self::goto_location_value`]'s cleanup. `char_col` clamps to its line.
+    /// [`Self::goto_location_value`]'s cleanup. `col` clamps to its line.
     fn goto_location_path(
         &mut self,
         pane: ShownHandle,
         path: AbsolutePath,
         line: usize,
-        char_col: usize,
+        col: TargetCol,
     ) -> Result<Option<PaneRef>, String>;
 
     /// `(goto-location! pane target)` for a hashmap `'target 'char-offset`

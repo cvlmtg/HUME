@@ -78,7 +78,7 @@ fn a_malformed_argument_is_reported_before_a_pane_refusal() {
         ),
         (
             r#"(goto-location! p (hashmap (make-default-comparator) 'target "x.txt" 'char-offset 0))"#,
-            "a path target takes 'line and 'char-col, not 'char-offset",
+            "a path target takes 'line and 'grapheme-col or 'char-col, not 'char-offset",
         ),
         (
             "(prompt-show! p 42 (lambda (s) s))",

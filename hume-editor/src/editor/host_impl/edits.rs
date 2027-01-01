@@ -4,7 +4,6 @@
 
 use hume_core::{BufferId, BufferTarget, NonEmpty, PaneRef};
 use hume_platform::path::AbsolutePath;
-use hume_rope::column::CharCol;
 
 use super::EditorHostImpl;
 use crate::editor::buffer::offsets::widened_to_clusters;
@@ -13,6 +12,7 @@ use crate::editor::input_stack::PastedText;
 use hume_scripting::CanonicalKey;
 use hume_scripting::host::{
     CharTextEdit, EditWrites, FocusedHandle, PasteAudience, PasteQuestion, PasteReads, ShownHandle,
+    TargetCol,
 };
 
 impl<'a> PasteReads for EditorHostImpl<'a> {
@@ -94,14 +94,10 @@ impl<'a> EditWrites for EditorHostImpl<'a> {
         pane: ShownHandle,
         path: AbsolutePath,
         line: usize,
-        char_col: usize,
+        col: TargetCol,
     ) -> Result<Option<PaneRef>, String> {
         let t = self.shown(pane)?;
-        let target = crate::editor::lsp::edits::GotoTarget::Path {
-            path,
-            line,
-            char_col: CharCol::new(char_col),
-        };
+        let target = crate::editor::lsp::edits::GotoTarget::Path { path, line, col };
         crate::editor::lsp::edits::goto_location(self.state, self.view, t, target)
     }
 

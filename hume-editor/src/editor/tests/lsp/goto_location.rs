@@ -116,6 +116,32 @@ fn goto_location_unopened_path_opens_it() {
     assert_eq!(ed.current_view().primary().head().offset(), co(2));
 }
 
+/// Each `é` here is two chars and one character as the user sees it.
+#[test]
+fn goto_location_path_target_counts_its_column_in_the_unit_its_key_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("accents.txt");
+    std::fs::write(&file, "one\ne\u{301}e\u{301}xy\n").unwrap();
+    for (col, landed) in [
+        ("'char-col 2", "one\ne\u{301}-[e\u{301}]>xy\n"),
+        ("'grapheme-col 2", "one\ne\u{301}e\u{301}-[x]>y\n"),
+        ("'grapheme-col 99", "one\ne\u{301}e\u{301}x-[y]>\n"),
+    ] {
+        let mut ed = editor_from("-[a]>bcdef\n");
+        run(
+            &mut ed,
+            tmp.path(),
+            &format!(
+                r#"(define-typed-command! "go" "" (lambda (pane)
+                     (goto-location! pane (hashmap (make-default-comparator) 'target {:?} 'line 1 {col}))))"#,
+                file.to_str().unwrap()
+            ),
+        );
+        type_cmd(&mut ed, ":go");
+        assert_eq!(state(&ed), landed, "{col}");
+    }
+}
+
 /// The offset at the buffer's end follows the final line break: the jump
 /// lands on the last character, the structural newline.
 #[test]
