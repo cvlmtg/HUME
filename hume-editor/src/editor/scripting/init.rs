@@ -136,7 +136,7 @@ impl Editor {
         host: hume_scripting::SchemeHost,
         snapshot: &mut ReloadSnapshot,
     ) {
-        let declared_languages = host.entries_with_languages();
+        let limited_entries = host.entries_limited_to_languages();
         self.scripting = Some(host);
         // Every language is registered by now, so the startup buffer and
         // the buffers init.scm opened announce `on-language-set` before
@@ -165,10 +165,8 @@ impl Editor {
         // open/dynamic (a future define-language! + reload may make the name
         // valid), but until then the entry neither activates on nor acts in
         // a buffer of that name.
-        for (plugin, langs) in &declared_languages {
-            // "*" is the any-language wildcard (manifest.scm can't enumerate every
-            // language it might ever support), not a language identity to look up.
-            for lang in langs.iter().filter(|lang| *lang != "*") {
+        for (plugin, langs) in &limited_entries {
+            for lang in langs.iter() {
                 if self.state.config.languages.defined_id(lang).is_none() {
                     self.report(
                         Severity::Warning,

@@ -9,6 +9,11 @@
 
 use std::rc::Rc;
 
+/// The language name a script writes for every language: in a `#:languages`
+/// list, and as the language of a trigger set, where a buffer with no
+/// language counts too.
+pub(crate) const EVERY_LANGUAGE: &str = "*";
+
 /// The buffers a piece of code sees, resolved from its owner by
 /// `LazyRegistry::visibility_of`.
 ///
@@ -19,21 +24,24 @@ use std::rc::Rc;
 pub struct BufferVisibility(Option<Rc<[String]>>);
 
 impl BufferVisibility {
-    /// The buffers an entry declared with `languages` acts on: only those
-    /// of a listed language, never one with no language, unless the list
-    /// does not [limit](Self::limits) it.
-    pub(crate) fn declared(languages: Rc<[String]>) -> Self {
-        if Self::limits(&languages) {
-            Self(Some(languages))
+    /// The buffers an entry declared with the `#:languages` list
+    /// `languages` acts on: every one when the list names
+    /// [`EVERY_LANGUAGE`], else those of a listed language, never one with
+    /// no language. `None` for an empty list, which declares no languages.
+    pub(crate) fn declared(languages: Vec<String>) -> Option<Self> {
+        if languages.is_empty() {
+            None
+        } else if languages.iter().any(|lang| lang == EVERY_LANGUAGE) {
+            Some(Self::default())
         } else {
-            Self::default()
+            Some(Self(Some(languages.into())))
         }
     }
 
-    /// Whether a `#:languages` list limits the buffers its entry acts on:
-    /// it does unless it is empty or names the wildcard `"*"`.
-    pub(crate) fn limits(languages: &[String]) -> bool {
-        !languages.is_empty() && !languages.iter().any(|lang| lang == "*")
+    /// The languages that limit the buffers seen, `None` when every buffer
+    /// is.
+    pub(crate) fn languages(&self) -> Option<&Rc<[String]>> {
+        self.0.as_ref()
     }
 
     /// Whether a buffer whose language is `language` (`None`: it has none)

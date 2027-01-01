@@ -476,6 +476,23 @@ fn the_language_trigger_setters_queue_their_listener_kind_with_the_language_scop
 }
 
 #[test]
+fn the_language_trigger_setters_take_every_buffer_as_a_star() {
+    for (call, listener) in [
+        ("set-hook-triggers!", TriggerListener::Hook("src".into())),
+        (
+            "set-completion-triggers!",
+            TriggerListener::Completion("src".into()),
+        ),
+    ] {
+        assert_eq!(
+            triggers(&format!(r#"({call} "*" "src" '(#\/))"#)),
+            (listener, TriggerScope::EveryBuffer, vec!['/']),
+            "{call}"
+        );
+    }
+}
+
+#[test]
 fn the_attachment_trigger_setters_queue_their_listener_kind_with_the_attachment_scope() {
     for (source, listener) in [
         (

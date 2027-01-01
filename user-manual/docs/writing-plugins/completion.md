@@ -62,6 +62,8 @@ To open the menu without `Ctrl-Space`, give the source trigger characters for a 
 (set-completion-triggers! "markdown" "todo-markers" '(#\@))
 ```
 
+Write `"*"` as the language to fire in every buffer, whatever its language.
+
 A source can also complete the argument of a `:` command. A `'minibuf` source is called with the whole `:` line and the cursor position, counted in characters. The source below answers asynchronously, once `git` has listed the branches. `#:complete` connects it to the command:
 
 ```scheme

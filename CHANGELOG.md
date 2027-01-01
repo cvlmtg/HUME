@@ -34,6 +34,7 @@
 ### Plugins & scripting
 - `core:colorizer` paints the palette names of a theme file, such as the `sand` in `fg = "sand"`, with the color its `[palette]` table gives them.
 - `trust-folder?`, `trust-code?`, `trust-program?`, `trust-ask!` and the `on-trust-changed` hook let a plugin check whether a folder is trusted first, and show nothing instead of being refused.
+- `set-completion-triggers!` and `set-hook-triggers!` take `"*"` as the language, for every buffer.
 
 ### Fixes
 - The statusline keeps a blank cell between its sections when the row is too narrow for the full file path.

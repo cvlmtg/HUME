@@ -1,7 +1,7 @@
 use super::*;
 
 fn rust_only() -> BufferVisibility {
-    BufferVisibility::declared(Rc::from(vec!["rust".to_string()]))
+    BufferVisibility::declared(vec!["rust".to_string()]).unwrap()
 }
 
 #[test]
@@ -14,7 +14,7 @@ fn unscoped_sees_every_buffer_and_one_without_language() {
 
 #[test]
 fn scoped_sees_only_its_languages() {
-    let v = BufferVisibility::declared(Rc::from(vec!["rust".to_string(), "toml".to_string()]));
+    let v = BufferVisibility::declared(vec!["rust".to_string(), "toml".to_string()]).unwrap();
     assert!(v.sees(Some("rust")));
     assert!(v.sees(Some("toml")));
     assert!(!v.sees(Some("markdown")));
@@ -55,6 +55,6 @@ fn crossing_admits_only_handlers_that_see_one_language_and_not_the_other() {
 
 #[test]
 fn a_list_naming_the_wildcard_sees_every_buffer() {
-    let v = BufferVisibility::declared(Rc::from(vec!["rust".to_string(), "*".to_string()]));
+    let v = BufferVisibility::declared(vec!["rust".to_string(), "*".to_string()]).unwrap();
     assert_eq!(v, BufferVisibility::default());
 }

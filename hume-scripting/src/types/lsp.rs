@@ -107,13 +107,14 @@ pub struct LspServerStatusEntry {
     pub encoding: hume_rope::position_encoding::PositionEncoding,
 }
 
-/// Where a trigger-char set applies: the buffers of a language, or one
-/// buffer's attachment to one server for one feature, whose entries go when
-/// that buffer detaches from the server. An attachment set applies only
-/// while the attachment's list entry admits `feature` and the server
-/// advertises it.
+/// Where a trigger-char set applies: every buffer, one with no language
+/// included, the buffers of a language, or one buffer's attachment to one
+/// server for one feature, whose entries go when that buffer detaches from
+/// the server. An attachment set applies only while the attachment's list
+/// entry admits `feature` and the server advertises it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TriggerScope {
+    EveryBuffer,
     Language(String),
     Attachment {
         buffer: BufferId,

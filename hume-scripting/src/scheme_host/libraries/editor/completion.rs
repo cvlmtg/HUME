@@ -15,6 +15,7 @@ use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::libraries::{keyword, raise};
 use crate::scheme_host::{ScriptCtx, convert, decode};
 use crate::types::TriggerScope;
+use crate::visibility::EVERY_LANGUAGE;
 
 const REGISTER_COMPLETION_SOURCE: Keyed<2, 6> = Keyed {
     named: &[
@@ -186,7 +187,8 @@ fn completion_dismiss(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Res
 }
 
 /// The native behind the two trigger setters of a language: `(f language
-/// source chars)`, queued for `listener`'s kind. See [`completion::set_triggers`].
+/// source chars)`, queued for `listener`'s kind. The language
+/// [`EVERY_LANGUAGE`] names every buffer. See [`completion::set_triggers`].
 fn language_triggers(
     ctx: &mut ScriptCtx<'_>,
     heap: &Heap,
@@ -196,14 +198,12 @@ fn language_triggers(
     let language = decode::string(heap, arguments[0], "language")?.into_owned();
     let source = decode::source_name(heap, arguments[1], "source")?;
     let chars = decode::chars(heap, arguments[2], "chars")?;
-    completion::set_triggers(
-        ctx,
-        listener,
-        source,
-        TriggerScope::Language(language),
-        chars,
-    )
-    .map_err(raise)?;
+    let scope = if language == EVERY_LANGUAGE {
+        TriggerScope::EveryBuffer
+    } else {
+        TriggerScope::Language(language)
+    };
+    completion::set_triggers(ctx, listener, source, scope, chars).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

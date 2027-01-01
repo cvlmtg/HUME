@@ -528,7 +528,7 @@ fn declare_plugin_defaults_each_keyword_and_passes_each_it_is_given() {
     let plain = main_entry("acme/plain");
     assert!(registry.plugins.contains_key(&plain));
     assert_eq!(registry.activation_events.len(), 1);
-    assert!(registry.declared_languages(&plain).is_none());
+    assert!(registry.declared_scope(&plain).is_none());
     let full = EntryId::new(
         PluginId::parse("acme/full").expect("a valid plugin id"),
         crate::attribution::EntryFile::parse("extra.scm").expect("a valid entry"),
@@ -540,10 +540,8 @@ fn declare_plugin_defaults_each_keyword_and_passes_each_it_is_given() {
     );
     let lang = main_entry("acme/lang");
     assert_eq!(
-        registry
-            .declared_languages(&lang)
-            .map(|languages| languages.to_vec()),
-        Some(vec!["rust".to_owned()])
+        registry.declared_scope(&lang).cloned(),
+        crate::BufferVisibility::declared(vec!["rust".to_owned()])
     );
     for (name, kind, entry) in [
         ("plain-run", CommandKind::Mappable, plain),

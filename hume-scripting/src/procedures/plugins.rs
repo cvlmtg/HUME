@@ -221,6 +221,7 @@ pub(crate) fn declare_plugin(
 
     check_not_declared(run, &entry_id, name)?;
 
+    let scope = BufferVisibility::declared(languages);
     let evt_label = declare_arg_label(run, "#:events");
     let evt_shapes: Vec<(&String, EventShape)> = events
         .iter()
@@ -232,7 +233,10 @@ pub(crate) fn declare_plugin(
         .collect::<Result<_, _>>()?;
     // Setting a buffer to one of the languages loads the entry, before any
     // event about that buffer can reach it.
-    if BufferVisibility::limits(&languages) {
+    if scope
+        .as_ref()
+        .is_some_and(|scope| scope.languages().is_some())
+    {
         let buffer_events: Vec<&str> = evt_shapes
             .iter()
             .filter(|(_, shape)| shape.subject == EventSubject::Buffer)
@@ -257,7 +261,7 @@ pub(crate) fn declare_plugin(
     check_names_free(run, &names)?;
 
     // Hard error: nothing declared at all.
-    if names.is_empty() && events.is_empty() && languages.is_empty() && formatters.is_empty() {
+    if names.is_empty() && events.is_empty() && scope.is_none() && formatters.is_empty() {
         return Err(format!(
             "'{name}' declares no activation entries; it could never be activated. \
              Add #:commands/#:typed-commands/#:functions/#:events/#:languages/#:text-formatters."
@@ -303,7 +307,7 @@ pub(crate) fn declare_plugin(
     run.registries.plugin_records.note_declared(&entry_id);
     run.registries
         .lazy_registry
-        .declare(entry_id, path, events, languages, formatters);
+        .declare(entry_id, path, events, scope, formatters);
 
     Ok(())
 }
@@ -388,7 +392,7 @@ pub(crate) fn load_plugin(
     if let Some(path) = entry_path(run.dirs, &main)? {
         run.registries
             .lazy_registry
-            .declare(main, path, Vec::new(), Vec::new(), Vec::new());
+            .declare(main, path, Vec::new(), None, Vec::new());
         return Ok(LoadStep::Activate);
     }
     Err(format!(

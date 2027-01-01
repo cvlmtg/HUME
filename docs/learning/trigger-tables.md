@@ -55,9 +55,10 @@ scope's table holds as many entries as there are features registering
 triggers for it, a handful, so asking it a question means reading one small
 map and comparing: there is no second structure to keep in step.
 
-Which table to read is part of the address. Tables are keyed by scope: one per
-language, and one per buffer's attachment to a server. Answering for a buffer
-reads its language's table and its attachments' tables, and the union of what
+Which table to read is part of the address. Tables are keyed by scope: one for
+every buffer, one per language, and one per buffer's attachment to a server.
+Answering for a buffer reads the every-buffer table, its language's table and
+its attachments' tables, and the union of what
 fires is the answer, each listener once.
 
 ## Testing a data structure against a naive model

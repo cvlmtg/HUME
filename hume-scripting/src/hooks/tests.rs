@@ -22,6 +22,7 @@ fn unscoped() -> BufferVisibility {
 
 fn scoped(langs: &[&str]) -> BufferVisibility {
     BufferVisibility::declared(langs.iter().map(|l| l.to_string()).collect())
+        .expect("a list of languages")
 }
 
 fn procs<'a>(entries: impl Iterator<Item = &'a HookEntry>) -> Vec<ScriptValue> {

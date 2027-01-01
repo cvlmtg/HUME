@@ -142,10 +142,9 @@ pub(crate) struct ConfigState {
     pub(in crate::editor) completion_sources: completion::SourceRegistry,
     /// Registry of configured language identities.
     pub(crate) languages: LanguageRegistry,
-    /// Trigger characters set for a language, by language name; a language
-    /// with no set has no entry. An attachment-scoped set lives on the
-    /// attachment instead.
-    pub(in crate::editor) triggers: rustc_hash::FxHashMap<Box<str>, triggers::TriggerTable>,
+    /// Trigger characters set for every buffer or for a language. An
+    /// attachment-scoped set lives on the attachment instead.
+    pub(in crate::editor) triggers: triggers::ConfigTriggers,
     /// script-writable decoration stores (inlay hints, signs, virtual
     /// lines, EOL text, extra highlights, line backgrounds). The render
     /// providers read these.
@@ -209,7 +208,7 @@ impl ConfigState {
             registry: CommandRegistry::with_defaults(),
             completion_sources: completion::SourceRegistry::with_defaults(),
             languages: LanguageRegistry::new(library_wait.clone()),
-            triggers: rustc_hash::FxHashMap::default(),
+            triggers: triggers::ConfigTriggers::default(),
             decorations: hume_decorations::DecorationStores::reset(prior_clock),
             messages_highlighted: false,
             statusline_text: rustc_hash::FxHashMap::default(),

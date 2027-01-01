@@ -457,10 +457,15 @@ impl SchemeHost {
         self.registries.hooks.has_match(name, key, audience)
     }
 
-    /// Every entry declared with `#:languages`, with its list, in
-    /// declaration order.
-    pub fn entries_with_languages(&self) -> Vec<(EntryId, Rc<[String]>)> {
-        self.registries.lazy_registry.languages.clone()
+    /// Every entry its `#:languages` limits, with the languages it lists,
+    /// in declaration order.
+    pub fn entries_limited_to_languages(&self) -> Vec<(EntryId, Rc<[String]>)> {
+        self.registries
+            .lazy_registry
+            .languages
+            .iter()
+            .filter_map(|(id, scope)| Some((id.clone(), Rc::clone(scope.languages()?))))
+            .collect()
     }
 
     /// Plugin ids that should be activated when the event named `name` fires:
@@ -477,8 +482,8 @@ impl SchemeHost {
     }
 
     /// Plugin ids that should be activated when `language` is set on a buffer:
-    /// the `Declared` entries listing `language`, then those listing the
-    /// wildcard `"*"`, each once.
+    /// the `Declared` entries listing `language`, then those listing every
+    /// language.
     pub fn activation_language_plugins(&self, language: &str) -> Vec<EntryId> {
         self.registries.lazy_registry.language_plugins(language)
     }

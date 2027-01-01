@@ -11,11 +11,10 @@
 
 use rustc_hash::FxHashMap;
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use super::attribution::{EntryId, Owner, PluginId};
 use super::host::CommandKind;
-use super::visibility::BufferVisibility;
+use super::visibility::{BufferVisibility, EVERY_LANGUAGE};
 
 /// The activations column of a row with nothing waiting to trigger it.
 const NO_ACTIVATIONS: &str = "\u{2014}";
@@ -91,11 +90,11 @@ pub(crate) struct LazyRegistry {
     /// 1:many map: event name → the entries declared with it in
     /// `#:events`, for the whole session. Only a `Declared` one activates.
     pub(crate) activation_events: FxHashMap<String, Vec<EntryId>>,
-    /// Each entry's `#:languages`, in declaration order, for the whole
-    /// session: what activates the entry while it is `Declared`, and its
-    /// language scope once its code runs. An entry declared with none has
-    /// no row.
-    pub(crate) languages: Vec<(EntryId, Rc<[String]>)>,
+    /// The buffers each entry's `#:languages` names, in declaration order,
+    /// for the whole session: what activates the entry while it is
+    /// `Declared`, and its language scope once its code runs. An entry
+    /// declared with none has no row.
+    pub(crate) languages: Vec<(EntryId, BufferVisibility)>,
     /// 1:many map: language → the entries declared with it in
     /// `#:text-formatters`, for the whole session. Only a `Declared` one
     /// activates.
@@ -119,7 +118,7 @@ impl LazyRegistry {
         id: EntryId,
         path: PathBuf,
         events: Vec<String>,
-        languages: Vec<String>,
+        languages: Option<BufferVisibility>,
         formatters: Vec<String>,
     ) {
         let previous = self
@@ -135,9 +134,7 @@ impl LazyRegistry {
                 map.entry(key).or_default().push(id.clone());
             }
         }
-        if !languages.is_empty() {
-            self.languages.push((id, languages.into()));
-        }
+        self.languages.extend(languages.map(|scope| (id, scope)));
     }
 
     /// Whether any entry of `plugin` has been declared.
@@ -182,34 +179,26 @@ impl LazyRegistry {
     }
 
     /// `Declared` entries to activate when `language` is set on a buffer:
-    /// those listing `language`, then those listing the wildcard `"*"` (a
-    /// manifest that can't enumerate every language it might support), each
-    /// once, in declaration order.
+    /// those listing `language`, then those listing every language (a
+    /// manifest that can't enumerate the ones it might support), in
+    /// declaration order.
     pub(crate) fn language_plugins(&self, language: &str) -> Vec<EntryId> {
-        let mut plugins: Vec<EntryId> = self.declared_listing(language).cloned().collect();
-        for id in self.declared_listing("*") {
-            if !plugins.contains(id) {
-                plugins.push(id.clone());
-            }
-        }
-        plugins
-    }
-
-    /// The `Declared` entries whose `#:languages` names `lang`.
-    fn declared_listing<'a>(&'a self, lang: &'a str) -> impl Iterator<Item = &'a EntryId> {
-        self.languages
+        let mut seeing: Vec<_> = self
+            .languages
             .iter()
-            .filter(move |(id, langs)| self.is_declared(id) && langs.iter().any(|l| l == lang))
-            .map(|(id, _)| id)
+            .filter(|(id, scope)| self.is_declared(id) && scope.sees(Some(language)))
+            .collect();
+        seeing.sort_by_key(|(_, scope)| scope.languages().is_none());
+        seeing.into_iter().map(|(id, _)| id.clone()).collect()
     }
 
-    /// The `#:languages` `id` was declared with, or `None` for an entry
+    /// The buffers the `#:languages` of `id` names, or `None` for an entry
     /// declared with none.
-    pub(crate) fn declared_languages(&self, id: &EntryId) -> Option<&Rc<[String]>> {
+    pub(crate) fn declared_scope(&self, id: &EntryId) -> Option<&BufferVisibility> {
         self.languages
             .iter()
             .find(|(entry, _)| entry == id)
-            .map(|(_, langs)| langs)
+            .map(|(_, scope)| scope)
     }
 
     /// The buffers code `owner` wrote acts on: a plugin entry's declared
@@ -219,9 +208,7 @@ impl LazyRegistry {
         let Owner::Plugin(entry) = owner else {
             return BufferVisibility::default();
         };
-        self.declared_languages(entry)
-            .map(|langs| BufferVisibility::declared(Rc::clone(langs)))
-            .unwrap_or_default()
+        self.declared_scope(entry).cloned().unwrap_or_default()
     }
 
     /// Build a human-readable status table for `:plugin-status`.
@@ -254,7 +241,7 @@ impl LazyRegistry {
                 let state_label = state.status().label();
                 let activations = match state {
                     PluginState::Declared { .. } => self.pending_activations(id, lazy_cmds),
-                    PluginState::Loaded => self.scope_column(id).unwrap_or_default(),
+                    PluginState::Loaded => self.languages_column(id).unwrap_or_default(),
                     PluginState::Loading | PluginState::Failed => String::new(),
                 };
                 (id_s, state_label, activations)
@@ -352,26 +339,13 @@ impl LazyRegistry {
         }
     }
 
-    /// The buffers loaded entry `id` acts on: `lang:*` when its
-    /// `#:languages` does not limit it, else its languages as for
-    /// [`Self::languages_column`]. `None` for an entry declared with none.
-    fn scope_column(&self, id: &EntryId) -> Option<String> {
-        let langs = self.declared_languages(id)?;
-        if BufferVisibility::limits(langs) {
-            self.languages_column(id)
-        } else {
-            Some("lang:*".to_string())
-        }
-    }
-
-    /// `id`'s declared languages as `lang:a,b`, sorted, or `None` for an
-    /// entry declared with none.
+    /// `id`'s declared languages as `lang:a,b`, sorted, `lang:*` for every
+    /// language, or `None` for an entry declared with none.
     fn languages_column(&self, id: &EntryId) -> Option<String> {
-        let mut langs: Vec<&str> = self
-            .declared_languages(id)?
-            .iter()
-            .map(String::as_str)
-            .collect();
+        let mut langs: Vec<&str> = match self.declared_scope(id)?.languages() {
+            Some(langs) => langs.iter().map(String::as_str).collect(),
+            None => vec![EVERY_LANGUAGE],
+        };
         langs.sort_unstable();
         Some(format!("lang:{}", langs.join(",")))
     }

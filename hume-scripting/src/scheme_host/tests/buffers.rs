@@ -30,10 +30,7 @@ fn declare_entry_for(host: &mut SchemeHost, languages: &[&str]) {
         entry(),
         PathBuf::from("plugin.scm"),
         Vec::new(),
-        languages
-            .iter()
-            .map(|language| (*language).to_owned())
-            .collect(),
+        crate::BufferVisibility::declared(languages.iter().map(|&l| l.to_owned()).collect()),
         Vec::new(),
     );
 }

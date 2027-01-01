@@ -1217,7 +1217,7 @@ fn begin_lazy_activation_depth_cap_fails_the_entry_and_drops_its_stub() {
         id.clone(),
         path,
         vec!["on-buffer-save".to_string()],
-        vec!["rust".to_string()],
+        crate::BufferVisibility::declared(vec!["rust".to_string()]),
         Vec::new(),
     );
 

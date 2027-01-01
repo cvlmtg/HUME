@@ -217,3 +217,77 @@ fn a_buffer_with_no_language_fires_nothing() {
         .unwrap();
     assert!(ed.state.triggered_by('(', bid).hooks.is_empty());
 }
+
+/// The hooks and the completion source names `ch` fires in `bid`.
+fn fired(ed: &crate::editor::Editor, ch: char, bid: BufferId) -> (Vec<String>, Vec<String>) {
+    let triggered = ed.state.triggered_by(ch, bid);
+    let sources = &ed.state.config.completion_sources;
+    (
+        triggered.hooks.iter().map(|h| h.to_string()).collect(),
+        triggered
+            .completions
+            .iter()
+            .map(|id| sources.buffer_get(*id).name.to_string())
+            .collect(),
+    )
+}
+
+#[test]
+fn an_every_buffer_set_fires_with_a_language_and_with_none() {
+    let plain = editor_from("-[a]>b\n");
+    let bid = plain.focused_buffer_id();
+    for (mut ed, bid) in [(plain, bid), rust_buffer()] {
+        ed.state
+            .config
+            .completion_sources
+            .register_buffer(source("paths"));
+        for listener in [Hook("help".into()), Completion("paths".into())] {
+            ed.state
+                .set_triggers(listener, TriggerScope::EveryBuffer, vec!['/'])
+                .unwrap();
+        }
+        assert_eq!(
+            fired(&ed, '/', bid),
+            (vec!["help".to_owned()], vec!["paths".to_owned()])
+        );
+        assert_eq!(fired(&ed, 'x', bid), (vec![], vec![]));
+    }
+}
+
+#[test]
+fn an_every_buffer_set_joins_the_languages_own_and_fires_each_listener_once() {
+    let (mut ed, bid) = rust_buffer();
+    for name in ["paths", "words"] {
+        ed.state
+            .config
+            .completion_sources
+            .register_buffer(source(name));
+    }
+    for (listener, scope, chars) in [
+        (Completion("paths".into()), TriggerScope::EveryBuffer, "/"),
+        (Completion("paths".into()), language("rust"), "/("),
+        (Completion("words".into()), language("rust"), "/"),
+    ] {
+        ed.state
+            .set_triggers(listener, scope, chars.chars().collect())
+            .unwrap();
+    }
+    assert_eq!(fired(&ed, '/', bid).1, ["paths", "words"]);
+    assert_eq!(fired(&ed, '(', bid).1, ["paths"]);
+}
+
+#[test]
+fn clearing_an_every_buffer_set_keeps_the_languages_own() {
+    let (mut ed, bid) = rust_buffer();
+    for (scope, chars) in [
+        (TriggerScope::EveryBuffer, vec!['/']),
+        (language("rust"), vec!['(']),
+        (TriggerScope::EveryBuffer, vec![]),
+    ] {
+        ed.state
+            .set_triggers(Hook("help".into()), scope, chars)
+            .unwrap();
+    }
+    assert_eq!(fired(&ed, '/', bid).0, Vec::<String>::new());
+    assert_eq!(fired(&ed, '(', bid).0, ["help"]);
+}
