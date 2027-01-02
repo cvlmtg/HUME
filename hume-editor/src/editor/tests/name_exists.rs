@@ -91,7 +91,7 @@ fn builtin_procedures_exist() {
         &mut ed,
         tmp.path(),
         "",
-        &["hume-version", "hume-version>=?", "call!"],
+        &["platform-os", "hume-version>=?", "call!"],
     );
     assert_eq!(got, [true, true, true]);
 }

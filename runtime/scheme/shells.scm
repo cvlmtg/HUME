@@ -3,7 +3,7 @@
 
 (import (scheme base) (scheme char) (scheme process-context)
         (srfi 1) (srfi 128) (srfi 146 hash) (srfi 152)
-        (hume editor) (hume fs) (hume process) (hume text))
+        (hume editor) (hume fs) (hume platform) (hume process) (hume text))
 (export register-shell-dialect! shell-word shell-word? shell-word-start
         shell-word-end shell-word-command? shell-word-typed shell-word-dir
         shell-word-open shell-word-prefix shell/posix-parse shell/posix-write
@@ -358,7 +358,7 @@
   (define %pwsh-special
     (string->list " \t'\"`$&;|(){}<>,@#"))
 
-  (define %pwsh-separator (path-separator))
+  (define %pwsh-separator (if (eq? (platform-os) 'windows) "\\" "/"))
 
   (define (shell/pwsh-write word name close?)
     (let ((open (shell-word-open word))

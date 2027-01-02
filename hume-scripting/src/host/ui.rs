@@ -166,13 +166,6 @@ pub struct PickerSourceOpts {
     pub ok_exit_codes: Vec<i32>,
 }
 
-/// How [`UiWrites::picker_feed`] merges a batch into the open picker's item
-/// list: `picker-push!` (`Append`) vs `picker-replace!` (`Replace`).
-pub enum PickerFeedMode {
-    Append,
-    Replace,
-}
-
 /// The open drawer's selection.
 pub trait UiReads {
     /// `(drawer-selection token)`: the open drawer's selected row as its
@@ -305,11 +298,10 @@ pub trait UiWrites {
     /// fuzzy-finder panel, filtered locally over `items` (a query that drives
     /// an external command is [`picker_show_live`](Self::picker_show_live)).
     /// `items` are `(display . payload)` pairs; Rust never interprets a
-    /// payload. Returns the token later `picker-push!`/`picker-replace!`/
-    /// `picker-source-spawn!`/`picker-move!`/`picker-close!` calls are scoped
-    /// to, or `None` under `.` replay, which opens no picker. Allowed from
-    /// any mode; closes a live completion session first, since only one
-    /// modal owner may be active.
+    /// payload. Returns the token later `picker-replace!`/`picker-source-spawn!`/
+    /// `picker-move!`/`picker-close!` calls are scoped to, or `None` under `.`
+    /// replay, which opens no picker. Allowed from any mode; closes a live
+    /// completion session first, since only one modal owner may be active.
     ///
     /// `keymap` is every key the picker answers besides typing: a bound key
     /// runs its binding ([`PickerProc`]), queued, and nothing else, so the
@@ -327,7 +319,7 @@ pub trait UiWrites {
     /// being removed under a layer that closes. `pending` shows a "results
     /// still arriving" indicator for a caller that opens empty and feeds
     /// through `spawn-async!` (`picker-source-spawn!` implies it); the first
-    /// applied `push!`/`replace!` clears it.
+    /// applied `picker-replace!` clears it.
     ///
     /// `render`, when given, shows each row. Before a frame shows rows not
     /// yet rendered at the panel's current width, the editor calls
@@ -353,9 +345,9 @@ pub trait UiWrites {
     /// opens the fuzzy-finder panel with the query driving an external source
     /// instead of the local filter, so rows show unfiltered in item order.
     /// The session starts empty and is fed only by its `on_query_change`,
-    /// through `picker-push!`/`picker-replace!`/`picker-source-spawn!`. Same
-    /// return, keymap, `#:render`, `#:on-close` and modal-ownership contract
-    /// as [`Self::picker_show`].
+    /// through `picker-replace!`/`picker-source-spawn!`. Same return, keymap,
+    /// `#:render`, `#:on-close` and modal-ownership contract as
+    /// [`Self::picker_show`].
     ///
     /// Never fires `on_query_change` itself: the `picker-show-live!` wrapper runs
     /// the source for a non-empty `query` right after this returns, so a
@@ -367,22 +359,16 @@ pub trait UiWrites {
         opts: LivePickerOpts,
     ) -> Result<Option<HostToken>, String>;
 
-    /// `(picker-push! token items)` / `(picker-replace! token items)` appends
-    /// to, or replaces, the open picker's items and reranks, if `token`
-    /// matches the open session. A stale token is a normal race for an async
-    /// source, so it is a no-op, not an error; returns whether the feed
-    /// applied. A live picker accepts only the token of its current query,
-    /// so a late answer for an old query cannot overwrite the current rows
-    /// or settle its pending state. `Replace` is a live source's requery: the
-    /// previous rows stay on screen through the stop/debounce/respawn gap
-    /// until the new search has rows to show or settles on none. Apart from
-    /// `Replace`, items are append-only.
-    fn picker_feed(
-        &mut self,
-        token: HostToken,
-        items: Vec<(String, crate::Rooted)>,
-        mode: PickerFeedMode,
-    ) -> bool;
+    /// `(picker-replace! token items)` replaces the open picker's items and
+    /// reranks, if `token` matches the open session. A stale token is a
+    /// normal race for an async source, so it is a no-op, not an error;
+    /// returns whether the items applied. A live picker accepts only the
+    /// token of its current query, so a late answer for an old query cannot
+    /// overwrite the current rows or settle its pending state. A live
+    /// source's previous rows stay on screen through the
+    /// stop/debounce/respawn gap until the new search has rows to show or
+    /// settles on none.
+    fn picker_replace(&mut self, token: HostToken, items: Vec<(String, crate::Rooted)>) -> bool;
 
     /// `(picker-source-spawn! token cmd args #:cwd dir #:nul flag
     /// #:ok-exit-codes '(0))` attaches a streaming external-command source to

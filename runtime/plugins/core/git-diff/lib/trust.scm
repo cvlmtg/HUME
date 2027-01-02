@@ -8,8 +8,7 @@
 
 ;;; Whether `git` may run for `buffer` now, telling the user about its folder when that is why not.
 (define (git-diff/ensure-trust! buffer path)
-  (unless (git-diff/git-allowed? path)
-    (trust-ask! buffer))
+  (trust-ask! buffer)
   (git-diff/git-runs? path))
 
 ;;; Refreshes `buffer`, or clears all git gave it when git may no longer run for it.

@@ -87,8 +87,7 @@ pub trait CompletionReads {
     fn completion_top(&self, n: usize) -> Vec<RankedCompletion>;
 }
 
-/// The answers emitted into the completion session, and its acceptance or
-/// dismissal.
+/// The answers emitted into the completion session, and its acceptance.
 pub trait CompletionWrites {
     /// `(completion-emit! id items #:incomplete f #:more m)`: a source's answer to
     /// invocation `id`. `parts` is `items`, each element decoded as JSON, so
@@ -125,13 +124,6 @@ pub trait CompletionWrites {
     /// ranked/filtered list, not the raw response order) and ends the
     /// session, success or failure.
     fn completion_accept(&mut self, idx: usize) -> Result<(), String>;
-
-    /// `(completion-dismiss!)`: clears any open session, wherever it sits
-    /// on the stack; no-op if none is open. A session can be buried (a
-    /// picker opened mid-session, unrelated to Insert) without that being
-    /// an error, the same "closes regardless of what's on top" contract every
-    /// other `close-*!` builtin has.
-    fn completion_dismiss(&mut self) -> Result<(), String>;
 }
 
 /// Completion session orchestration, accessed through

@@ -1,6 +1,6 @@
 // Signature help: trigger chars fire a debounced
 // textDocument/signatureHelp, composing `lsp-request!`,
-// `lsp-capabilities`, debounce, `on-lsp-attach`, `on-trigger-char`.
+// `lsp-capability`, debounce, `on-lsp-attach`, `on-trigger-char`.
 // Loads the real shipped `core:lsp` plugin in place (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not

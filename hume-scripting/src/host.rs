@@ -74,9 +74,9 @@ pub use syntax::{CaptureEntry, Captures, SyntaxHost};
 pub use timers::{TimerHandle, TimerHost};
 pub use tracked::{TrackedFate, TrackedHold};
 pub use ui::{
-    DrawerItems, LivePickerOpts, PickerBinding, PickerCommonOpts, PickerFeedMode, PickerOpts,
-    PickerProc, PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiHost,
-    UiReads, UiWrites, display_item,
+    DrawerItems, LivePickerOpts, PickerBinding, PickerCommonOpts, PickerOpts, PickerProc,
+    PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiHost, UiReads, UiWrites,
+    display_item,
 };
 pub use workspace::{RunSubject, UntrustedFolder, WorkspaceHost, WorkspaceReads, WorkspaceWrites};
 

@@ -26,7 +26,7 @@
 (define (md-destinations/from-root root path)
   (let ([below (path->display path #:relative root)])
     (and (not (equal? below (path->display path)))
-         (string-append "/" (if (equal? (path-separator) "\\")
+         (string-append "/" (if (eq? (platform-os) 'windows)
                                 (string-map (lambda (c) (if (char=? c #\\) #\/ c)) below)
                                 below)))))
 

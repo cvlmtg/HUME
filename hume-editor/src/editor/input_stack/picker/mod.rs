@@ -273,7 +273,7 @@ pub(in crate::editor) fn session_for_token(
 }
 
 /// The open picker's session, but only if `token` is the one feeds for its
-/// current query carry: the guard for `picker-push!`, `picker-replace!` and
+/// current query carry: the guard for `picker-replace!` and
 /// `picker-source-spawn!`. A live session mints a new feed token on every
 /// query change, so a source answering an earlier query is refused here with
 /// the same silent `None` as any stale token.

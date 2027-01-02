@@ -64,11 +64,7 @@
 
 (register-completion-source! "lsp:servers"
   (lambda (id input cursor)
-    (let ((sdir (lsp-install/servers-dir)))
-      (completion-emit! id
-        (if (file-exists? sdir)
-            (call! "stdlib/list-subdirs" sdir)
-            '()))))
+    (completion-emit! id (call! "stdlib/list-subdirs" (lsp-install/servers-dir))))
   #:target 'minibuf #:match 'string)
 
 (define-typed-command! "lsp-uninstall"
@@ -122,5 +118,5 @@
                           (let ((blocker (lsp-install/install-blocker name)))
                             (if blocker blocker "not installed"))))))
                 (string-append name " [" (string-join langs ", ") "]: " status)))
-            (lsp-install/server-names))
+            (stems-with-suffix (lsp-install/data-path "registrations") ".scm"))
           #f)))))

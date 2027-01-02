@@ -1,5 +1,5 @@
 //! The plugins group of `(hume editor)`: `declare-plugin!`,
-//! `loaded-plugins`, `declared-plugins`, `declared-plugin-ref`,
+//! `declared-plugins`, `declared-plugin-ref`,
 //! `plugin-config` and `plugin-dir`, and the private natives that
 //! `load-plugin!` and the activation procedures of `editor.scm` call.
 
@@ -47,7 +47,6 @@ const DECLARE_PLUGIN: Keyed<1, 8> = Keyed {
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::with_parameters("declare-plugin!", &DECLARE_PLUGIN),
-    HostNative::new("loaded-plugins", Arity::Exactly(0), loaded_plugins),
     HostNative::new("declared-plugins", Arity::Exactly(0), declared_plugins),
     HostNative::new(
         "declared-plugin-ref",
@@ -161,11 +160,6 @@ fn declare_plugin(
     plugins::declare_plugin(ctx, &name, entry, names, events, languages, formatters)
         .map_err(raise)?;
     Ok(Value::Unspecified)
-}
-
-/// `(loaded-plugins)`: see [`plugins::loaded_plugins`].
-fn loaded_plugins(ctx: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    Ok(string_list(heap, plugins::loaded_plugins(ctx)))
 }
 
 /// `(declared-plugins)`: see [`plugins::declared_plugins`].

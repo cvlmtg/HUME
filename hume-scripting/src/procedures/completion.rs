@@ -172,8 +172,3 @@ pub(crate) fn completion_top(run: &mut RunState<'_>, n: usize) -> Result<ScriptV
 pub(crate) fn completion_accept(run: &mut RunState<'_>, idx: usize) -> Result<(), String> {
     run.host.live_write()?.completions()?.completion_accept(idx)
 }
-
-/// Closes any open completion session.
-pub(crate) fn completion_dismiss(run: &mut RunState<'_>) -> Result<(), String> {
-    run.host.live_write()?.completions()?.completion_dismiss()
-}

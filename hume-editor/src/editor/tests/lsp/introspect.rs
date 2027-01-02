@@ -1,5 +1,5 @@
-// Introspection builtins: lsp-capabilities, lsp-servers,
-// lsp-server-status, buffer-generation, lsp-position-params,
+// Introspection builtins: lsp-capability, lsp-servers,
+// buffer-generation, lsp-position-params,
 // lsp-primary-range-params, lsp-linewise-ranges-params,
 // lsp-position->char-offset, lsp-range->char-range.
 
@@ -60,61 +60,7 @@ fn run_tagged_probe(ed: &mut Editor, tmp: &std::path::Path, assertion: &str) -> 
 }
 
 #[test]
-fn lsp_capabilities_reads_raw_wire_caps_after_handshake() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut rig = LspRig::rust(
-        tmp.path(),
-        "-[a]>bcdef\n",
-        serde_json::json!({"capabilities": {"hoverProvider": true}}),
-    );
-
-    let host = editor_host(&mut rig.ed);
-    let fired = run_probe(
-        &mut rig.ed,
-        host,
-        tmp.path(),
-        r#"(equal? (json-ref (lsp-capabilities (car (lsp-servers pane))) "hoverProvider") #t)"#,
-    );
-    assert!(
-        fired,
-        "lsp-capabilities must return the server's raw wire capabilities"
-    );
-}
-
-/// `lsp-capabilities` must read the server's raw wire JSON, not a
-/// re-serialization of a typed `lsp_types::ServerCapabilities` decode: that
-/// round-trip silently drops any field the pinned crate version doesn't
-/// model. `documentRangeFormattingProvider.rangesSupport` (LSP 3.18) is
-/// exactly such a field: `lsp_types` 0.97 has no representation for it at
-/// all, so this is a regression guard on `LspClient::capabilities_json`
-/// carrying the raw value through.
-#[test]
-fn lsp_capabilities_surfaces_a_field_lsp_types_does_not_model() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut rig = LspRig::rust(
-        tmp.path(),
-        "-[a]>bcdef\n",
-        serde_json::json!({"capabilities": {
-            "documentRangeFormattingProvider": {"rangesSupport": true}
-        }}),
-    );
-
-    let host = editor_host(&mut rig.ed);
-    let fired = run_probe(
-        &mut rig.ed,
-        host,
-        tmp.path(),
-        r#"(equal? (json-ref (lsp-capabilities (car (lsp-servers pane))) "documentRangeFormattingProvider" "rangesSupport")
-                   #t)"#,
-    );
-    assert!(
-        fired,
-        "rangesSupport must survive to script even though lsp_types can't model it"
-    );
-}
-
-#[test]
-fn lsp_capabilities_is_false_before_running() {
+fn lsp_capability_is_false_before_running() {
     let tmp = tempfile::tempdir().unwrap();
     // No `initialize` answer is scripted, so the server stays Starting.
     let (backend, _, _) = RecordingLspBackend::new();
@@ -125,41 +71,11 @@ fn lsp_capabilities_is_false_before_running() {
         &mut rig.ed,
         host,
         tmp.path(),
-        r#"(equal? (lsp-capabilities (car (lsp-servers pane))) #f)"#,
+        r#"(equal? (lsp-capability (car (lsp-servers pane)) #:feature 'hover) #f)"#,
     );
     assert!(
         fired,
-        "capabilities must be #f before the handshake completes"
-    );
-}
-
-#[test]
-fn lsp_server_status_lists_the_running_server() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut rig = LspRig::rust(
-        tmp.path(),
-        "-[a]>bcdef\n",
-        serde_json::json!({"capabilities": {}}),
-    );
-
-    let host = editor_host(&mut rig.ed);
-    let fired = run_probe(
-        &mut rig.ed,
-        host,
-        tmp.path(),
-        &format!(
-            r#"(let ((entry (car (lsp-server-status))))
-                 (and (equal? (hashmap-ref entry 'name) "rust-analyzer")
-                      (equal? (hashmap-ref entry 'languages) '("rust"))
-                      (equal? (hashmap-ref entry 'root) {:?})
-                      (eq? (hashmap-ref entry 'state) 'running)
-                      (equal? (hashmap-ref entry 'pending) 0)))"#,
-            rig.root.as_path()
-        ),
-    );
-    assert!(
-        fired,
-        "lsp-server-status must list the running server correctly"
+        "a capability must be #f before the handshake completes"
     );
 }
 
@@ -1396,6 +1312,8 @@ fn a_false_token_answers_false_and_never_raises() {
     assert!(fired);
 }
 
+/// The provider is the server's own wire JSON: `rangesSupport` (LSP 3.18) has
+/// no field in `lsp_types` 0.97, so a typed decode would drop it.
 #[test]
 fn lsp_capability_reads_the_provider_of_a_feature_or_a_method() {
     let tmp = tempfile::tempdir().unwrap();

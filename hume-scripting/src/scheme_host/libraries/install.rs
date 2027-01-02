@@ -3,6 +3,13 @@
 //! checking that links stay inside one, listing the names an installer wrote,
 //! and locking a file against another install. A script imports the library
 //! by name.
+//!
+//! `(hume %install)` holds the natives, and `install.scm` the declarations of
+//! `(hume install)`, which re-exports the public ones and defines
+//! `call-with-file-lock`: it takes the lock, runs the procedure and releases
+//! the lock however the procedure ends, so a script never holds a lock it
+//! has to remember to release. A run the budget stops skips that release, and
+//! the end of the run drops the lock.
 
 use hume_scheme::{Arity, Error, Heap, Value};
 
@@ -11,8 +18,11 @@ use crate::procedures::fs::{first_path_outside, replace_dir, stems_with_suffix};
 use crate::scheme_host::HostNative;
 use crate::scheme_host::{ScriptCtx, decode};
 
-/// The name of the library.
-pub(super) const NAME: &[&str] = &["hume", "install"];
+/// The name of the source library `(hume install)`.
+pub(super) const SOURCE_NAME: &[&str] = &["hume", "install"];
+
+/// The library of natives `(hume install)` is written over.
+pub(super) const NAME: &[&str] = &["hume", "%install"];
 
 pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("replace-dir!", Arity::Exactly(2), replace_dir_native),
@@ -21,9 +31,13 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(2),
         first_path_outside_native,
     ),
-    HostNative::new("try-lock-file!", Arity::Exactly(1), try_lock_file),
-    HostNative::new("unlock-file!", Arity::Exactly(1), unlock_file),
     HostNative::new("stems-with-suffix", Arity::Exactly(2), stems),
+];
+
+/// The natives `call-with-file-lock` is written over.
+pub(in crate::scheme_host) const PRIVATE: &[HostNative] = &[
+    HostNative::new("%try-lock-file!", Arity::Exactly(1), try_lock_file),
+    HostNative::new("%unlock-file!", Arity::Exactly(0), unlock_file),
 ];
 
 /// `(replace-dir! src dest)`: see [`replace_dir`].
@@ -52,7 +66,7 @@ fn first_path_outside_native(
     Ok(string_or_absent(heap, outside))
 }
 
-/// `(try-lock-file! path)`: see
+/// `(%try-lock-file! path)`: see
 /// [`FileLocks::try_lock`](crate::procedures::fs::FileLocks::try_lock).
 fn try_lock_file(
     ctx: &mut ScriptCtx<'_>,
@@ -60,21 +74,16 @@ fn try_lock_file(
     arguments: &[Value],
 ) -> Result<Value, Error> {
     let path = ctx.path_arg(heap, arguments[0], "path")?;
-    let permit = ctx.permit_outside("try-lock-file!").map_err(raise)?;
+    let permit = ctx.permit_outside("call-with-file-lock").map_err(raise)?;
     ctx.file_locks
         .try_lock(&permit, &path)
         .map(Value::Bool)
         .map_err(raise_fs)
 }
 
-/// `(unlock-file! path)`: releases the lock this run took on `path`.
-fn unlock_file(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let path = ctx.path_arg(heap, arguments[0], "path")?;
-    ctx.file_locks.unlock(&path).map_err(raise)?;
+/// `(%unlock-file!)`: releases the lock this run took last.
+fn unlock_file(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
+    ctx.file_locks.unlock_last().map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

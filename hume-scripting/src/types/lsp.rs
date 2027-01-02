@@ -93,20 +93,6 @@ pub enum PendingLspServerOp {
     },
 }
 
-/// One entry of `(lsp-server-status)`, mirroring `:lsp-status`'s data
-/// (`Editor::lsp_status_text`) in structured form for Scheme.
-#[derive(Debug, Clone)]
-pub struct LspServerStatusEntry {
-    pub name: ServerName,
-    pub languages: Vec<String>,
-    pub root: std::path::PathBuf,
-    /// Scheme reads it as the symbol [`hume_lsp::client::ServerState::name`]
-    /// spells.
-    pub state: hume_lsp::client::ServerState,
-    pub pending: usize,
-    pub encoding: hume_rope::position_encoding::PositionEncoding,
-}
-
 /// Where a trigger-char set applies: every buffer, one with no language
 /// included, the buffers of a language, or one buffer's attachment to one
 /// server for one feature, whose entries go when that buffer detaches from

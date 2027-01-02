@@ -151,6 +151,4 @@ It returns the hunks where they differ, which is what a git-status indicator or 
 
 `(diff-buffer-lines pane ref-text)` returns the same, comparing `ref-text` against the current, unsaved content of `pane`'s buffer. It is faster than passing `(buffer-text pane)` to `diff-lines`, so use it in a hook that fires on every keystroke.
 
-`(diff-words old-text new-text)` compares two short texts word by word, such as the two sides of one changed line, to highlight the words that differ rather than the whole line. For long texts, compare lines with `diff-lines` first.
-
 [Diffing](../reference/plugin-api/editing.md#diffing) has the exact shape of each result. To draw hunks the way `core:git-diff` draws its own, see [core:git-diff](../core-plugins/git-diff.md).

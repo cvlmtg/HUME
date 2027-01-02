@@ -403,7 +403,12 @@ fn lsp_install_gz_asset_is_decoded_and_marked_executable() {
         std::fs::metadata(&bin).unwrap().permissions().mode() & 0o777,
         0o755
     );
-    assert!(!install_dir.join("rust-analyzer-fake.gz").exists());
+    let mut left: Vec<_> = std::fs::read_dir(&install_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["receipt.scm", "rust-analyzer"]);
     let cmd = ed
         .state
         .lsp

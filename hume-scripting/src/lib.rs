@@ -67,11 +67,11 @@ pub use scheme_host::{
 };
 pub use types::{
     CapabilityQuery, ConcealOverlaps, ConcealSpec, ConcealSpecSpan, ConcealSpecText, DocSpan,
-    Effect, EvalError, GrammarReg, LeadingParams, LspErrKind, LspRoute, LspServerStatusEntry,
-    LspServerTarget, Params, PendingLanguageReg, PendingLspNotify, PendingLspRequest,
-    PendingLspServerOp, PendingLspServerReg, RequestMode, RequestParams, RouteSpec, ScopedSpans,
-    ScriptCmdBody, ScriptCmdDef, ScriptFnBody, ScriptFnDef, ScriptTypedCmdBody, ScriptTypedCmdDef,
-    TextFormatSpec, TriggerScope, VirtualLineSpec, WhenUnavailable,
+    Effect, EvalError, GrammarReg, LeadingParams, LspErrKind, LspRoute, LspServerTarget, Params,
+    PendingLanguageReg, PendingLspNotify, PendingLspRequest, PendingLspServerOp,
+    PendingLspServerReg, RequestMode, RequestParams, RouteSpec, ScopedSpans, ScriptCmdBody,
+    ScriptCmdDef, ScriptFnBody, ScriptFnDef, ScriptTypedCmdBody, ScriptTypedCmdDef, TextFormatSpec,
+    TriggerScope, VirtualLineSpec, WhenUnavailable,
 };
 pub use value::ScriptValue;
 

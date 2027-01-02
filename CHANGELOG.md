@@ -19,6 +19,19 @@
 - `stdlib/open-externally!` refuses a URL other than an `http`, `https` or `mailto` one. Open other kinds with `spawn-async!`.
 - `stdlib/git-toplevel` is removed. Use `(repository-root (cwd))`, in the `session-root` line of your `init.scm` too.
 - `remove-file!` is removed. Use the standard `delete-file`, which raises when the file is missing.
+- `rename-file!` is removed. Write the file under its final name, or move a folder with `replace-dir!`.
+- `path-separator` is removed. Join paths with `path-join`, or check `(platform-os)`.
+- `data-file-names` is removed. Use `(stems-with-suffix dir ".scm")` from `(hume install)`.
+- `dir-entries` and `stdlib/list-subdirs` return `'()` for a missing folder instead of raising. Check `dir?` where a missing folder is a mistake.
+- `picker-push!` is removed. Give the whole list to `picker-replace!`, which now keeps the selected item selected, or stream a program's output with `picker-source-spawn!`.
+- `diff-words` is removed. Read the `'words` of a `diff-lines` hunk.
+- `lsp-capabilities` is removed. Ask for one capability with `lsp-capability`.
+- `completion-dismiss!` is removed. A command bound to an Insert-mode key closes the completion menu on its own.
+- `try-lock-file!` and `unlock-file!` are replaced by `(call-with-file-lock path proc)`, which releases the lock itself.
+- `loaded-plugins` is removed. To check for a dependency, use `declared-plugins`.
+- `command-plugin` is removed.
+- `lsp-server-status` is removed. `:lsp-status` shows the same information.
+- `hume-version` is removed. Compare versions with `hume-version>=?`.
 
 ### Installation
 - Install with winget on Windows: `winget install cvlmtg.HUME`.

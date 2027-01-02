@@ -120,5 +120,3 @@ To name the missing plugin instead, check `(declared-plugins)`, the plugins name
 This check fails at load time (startup or `:reload-config`) and names what's missing, even for a dependency used only from a command, which would otherwise fail the first time that command runs.
 
 `(declared-plugins)` includes a plugin that is named but not installed, which `:plugin-status` shows as `absent`. A dependency declared with a narrower list than its manifest may not provide the command you call, and the `call!` then raises the same way.
-
-Don't check `(loaded-plugins)` for this. It lists a plugin only once its `plugin.scm` has loaded, so a dependency with a manifest is missing from it until something wakes it ([Plugin lifecycle](../reference/plugin-api/plugins.md#plugin-lifecycle)).

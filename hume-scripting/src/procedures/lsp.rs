@@ -225,17 +225,6 @@ pub(crate) fn lsp_route(
     ]))
 }
 
-/// A handle onto `server`'s wire `ServerCapabilities`, `#f` once it has
-/// stopped.
-pub(crate) fn lsp_capabilities(
-    run: &mut RunState<'_>,
-    server: &ServerRef,
-) -> Result<ScriptValue, String> {
-    Ok(wire_value(
-        run.host.live()?.lsp()?.lsp_capabilities(server.id),
-    ))
-}
-
 /// What `server` advertises for `feature`, or for the one capability
 /// `method` needs, as the provider's wire value; `#f` when it advertises
 /// none or has stopped. Exactly one of the two is given.
@@ -261,42 +250,6 @@ fn wire_value(value: Option<std::sync::Arc<serde_json::Value>>) -> ScriptValue {
         value,
         origin: WireOrigin::Local,
     })
-}
-
-/// One hashmap `'name 'languages 'root 'state 'pending` per running server
-/// instance.
-pub(crate) fn lsp_server_status(run: &mut RunState<'_>) -> Result<ScriptValue, String> {
-    let entries = run.host.live()?.lsp()?.lsp_server_status();
-    Ok(ScriptValue::List(
-        entries
-            .into_iter()
-            .map(|entry| {
-                ScriptValue::Hash(vec![
-                    ("name", ScriptValue::String(entry.name.as_str().to_owned())),
-                    (
-                        "languages",
-                        ScriptValue::List(
-                            entry
-                                .languages
-                                .into_iter()
-                                .map(ScriptValue::String)
-                                .collect(),
-                        ),
-                    ),
-                    (
-                        "root",
-                        ScriptValue::String(
-                            hume_platform::path::strip_unc_prefix(entry.root)
-                                .to_string_lossy()
-                                .into_owned(),
-                        ),
-                    ),
-                    ("state", ScriptValue::Symbol(entry.state.name())),
-                    ("pending", ScriptValue::Int(entry.pending as i64)),
-                ])
-            })
-            .collect(),
-    ))
 }
 
 /// A new `#:supersede` key, equal only to itself.

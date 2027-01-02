@@ -12,7 +12,6 @@ Every call here follows the Plugin API's [Conventions](../plugin-api.md#conventi
 | `call!` | `(call! name arg ... [#:count n] [#:extend bool])`{.sig} Run an editor command (built-in or Scheme-defined) or a script function, activating its plugin on demand, and return its result. See [Calling a command](#calling-a-command) |
 | `run-command-as-key!` | `(run-command-as-key! pane name)`{.sig} Run editor command `name` on `pane` as pressing a key bound to it would, once your code has returned. See [Running a command as a key](#running-a-command-as-a-key). `pane` must be the focused pane |
 | `on-next-char!` | `(on-next-char! callback)`{.sig} Call `callback` with the next key typed as a character, or with `#f` when that key isn't one |
-| `command-plugin` | `(command-plugin name)`{.sig} The id string of the plugin that registered editor command or script function `name`, loaded or not. `"user"` when the top level of `init.scm` defined it. `"hume"` for a built-in command and for a command HUME's runtime files define. `#f` for a name that is neither a command nor a script function |
 | `name-exists?` | `(name-exists? name)`{.sig} `#t` if your code can use `name`, `#f` otherwise. See [Checking a name](#checking-a-name) |
 | `key-commands` | `(key-commands buffer)`{.sig} The editor commands a key can run in `buffer`, in the current mode, as a list of hashmaps of `'name`, `'keys` and `'doc`. See [Listing commands](#listing-commands) |
 

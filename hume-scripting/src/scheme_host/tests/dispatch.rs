@@ -1,6 +1,6 @@
 use hume_core::{CommandArg, Count};
 
-use super::plugins::{load_failure, plugin_host};
+use super::plugins::{load_failure, plugin_host, status};
 use super::*;
 use crate::host::NativeCall;
 use crate::testing::null_host::{CLAIM_REFUSAL, CommandStoreHost};
@@ -67,17 +67,13 @@ fn a_lazy_function_activates_its_entry_and_runs() {
     )
     .outcome
     .expect("the manifests load");
-    holds_on(&mut host, &mut store, r#"(null? (loaded-plugins))"#);
     holds_on(
         &mut host,
         &mut store,
         r#"(= (call! "lib/scale" 1 2 3 4) 24)"#,
     );
-    holds_on(
-        &mut host,
-        &mut store,
-        r#"(equal? (loaded-plugins) '("acme/lib"))"#,
-    );
+    assert_eq!(status(&host, "acme/lib"), Some(PluginStatus::Loaded));
+    assert_eq!(status(&host, "acme/mixed"), Some(PluginStatus::Declared));
     assert_eq!(
         refusal_on(&mut host, &mut store, r#"(call! "mixed/f")"#),
         "'mixed/f' unavailable: plugin 'acme/mixed' failed to load"
@@ -424,17 +420,13 @@ fn a_lazy_command_activates_its_entry_and_runs() {
     )
     .outcome
     .expect("the manifests load");
-    holds_on(&mut host, &mut store, r#"(null? (loaded-plugins))"#);
     holds_on(
         &mut host,
         &mut store,
         r#"(= (call! "lazy-run" (open-pane) #:count 21) 42)"#,
     );
-    holds_on(
-        &mut host,
-        &mut store,
-        r#"(equal? (loaded-plugins) '("acme/lazy"))"#,
-    );
+    assert_eq!(status(&host, "acme/lazy"), Some(PluginStatus::Loaded));
+    assert_eq!(status(&host, "acme/partial"), Some(PluginStatus::Declared));
     assert_eq!(
         refusal_on(&mut host, &mut store, r#"(call! "partial-run")"#),
         "'partial-run': plugin 'acme/partial' loaded but did not define it"

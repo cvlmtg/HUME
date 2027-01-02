@@ -4,4 +4,4 @@
   (lsp-install/read-record "sources" name))
 
 (define (lsp-install/source-names)
-  (data-file-names (lsp-install/data-path "sources")))
+  (stems-with-suffix (lsp-install/data-path "sources") ".scm"))

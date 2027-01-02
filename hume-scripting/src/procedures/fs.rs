@@ -1,6 +1,5 @@
 //! The filesystem procedures.
 
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{File, TryLockError};
@@ -179,10 +178,10 @@ fn entry_names_if_present(dir: &AbsolutePath) -> Result<Vec<String>, FsError> {
     }
 }
 
-/// The names of the entries of `dir`, sorted by byte order. Refused when
-/// `dir` cannot be read, a missing one included.
+/// The names of the entries of `dir`, sorted by byte order. A missing `dir`
+/// has none. Refused when `dir` exists and cannot be read.
 pub(crate) fn dir_entries(dir: &AbsolutePath) -> Result<Vec<String>, FsError> {
-    let mut names = entry_names(dir).map_err(|e| FsError::at(dir, &e))?;
+    let mut names = entry_names_if_present(dir)?;
     names.sort_unstable();
     Ok(names)
 }
@@ -276,14 +275,15 @@ pub(crate) fn first_path_outside(
     })
 }
 
-/// The exclusive OS locks one run holds, by resolved path.
+/// The exclusive OS locks one run holds, each with its resolved path, in the
+/// order they were taken.
 #[derive(Default)]
-pub(crate) struct FileLocks(HashMap<PathBuf, HeldLock>);
+pub(crate) struct FileLocks(Vec<(AbsolutePath, HeldLock)>);
 
 impl FileLocks {
     /// Takes the exclusive OS lock on the file `path`, creating the file when
     /// absent: `true` when taken, `false` when another holder has it. The
-    /// lock lasts until [`FileLocks::unlock`] or [`FileLocks::clear`], and
+    /// lock lasts until [`FileLocks::unlock_last`] or [`FileLocks::clear`], and
     /// the OS drops it when the process exits, so no lock is ever left over.
     /// Taking a lock already held is refused.
     pub(crate) fn try_lock(
@@ -291,7 +291,7 @@ impl FileLocks {
         permit: &OutsidePermit,
         path: &AbsolutePath,
     ) -> Result<bool, FsError> {
-        if self.0.contains_key(path.as_path()) {
+        if self.0.iter().any(|(held, _)| held == path) {
             return Err(FsError::Other(format!(
                 "this session already holds {}",
                 path.display()
@@ -302,7 +302,7 @@ impl FileLocks {
             .map_err(|e| FsError::at(path, &e))?;
         match file.try_lock() {
             Ok(()) => {
-                self.0.insert(path.to_path_buf(), HeldLock(file));
+                self.0.push((path.clone(), HeldLock(file)));
                 Ok(true)
             }
             Err(TryLockError::WouldBlock) => Ok(false),
@@ -310,12 +310,12 @@ impl FileLocks {
         }
     }
 
-    /// Releases the lock held on `path`, refused when none is.
-    pub(crate) fn unlock(&mut self, path: &AbsolutePath) -> Result<(), String> {
+    /// Releases the lock taken last, refused when none is held.
+    pub(crate) fn unlock_last(&mut self) -> Result<(), String> {
         self.0
-            .remove(path.as_path())
+            .pop()
             .map(|_| ())
-            .ok_or_else(|| format!("this session does not hold {}", path.display()))
+            .ok_or_else(|| "this session holds no file lock".to_owned())
     }
 
     /// Releases every lock held.

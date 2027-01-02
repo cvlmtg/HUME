@@ -5,7 +5,6 @@ use hume_core::{
     LspServerConfig, ServerName,
 };
 use hume_lsp::backend::ServerId;
-use hume_lsp::client::ServerState;
 use hume_rope::column::GraphemeCol;
 use hume_rope::offset::{CharOffset, ExclusiveRange};
 use hume_rope::position_encoding::PositionEncoding;
@@ -19,8 +18,8 @@ use crate::json::JsonHandle;
 use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
 use crate::testing::recording_host::{Call, RecordingHost};
 use crate::types::{
-    DocSpan, LspServerStatusEntry, LspServerTarget, Params, PendingLspServerOp, RequestMode,
-    RequestParams, WhenUnavailable,
+    DocSpan, LspServerTarget, Params, PendingLspServerOp, RequestMode, RequestParams,
+    WhenUnavailable,
 };
 use crate::{DocPos, DocRange, DocUri, Effect, ServerRef};
 
@@ -106,7 +105,7 @@ fn capabilities_that_are_json_null_read_back_as_the_symbol_null() {
     holds_on(
         &mut host,
         &mut editor,
-        "(eq? (lsp-capabilities (open-server)) 'null)",
+        "(eq? (lsp-capability (open-server) #:feature 'hover) 'null)",
     );
 }
 
@@ -861,15 +860,13 @@ fn a_capability_is_read_for_a_feature_or_a_method_and_is_false_for_none() {
     holds_on(
         &mut host,
         &mut editor,
-        "(and (not (lsp-capabilities (open-server)))
-              (not (lsp-capability (open-server) #:feature 'hover)))",
+        "(not (lsp-capability (open-server) #:feature 'hover))",
     );
     editor.capabilities = Some(Arc::new(json!({"hoverProvider": true})));
     holds_on(
         &mut host,
         &mut editor,
-        r#"(and (json-ref (lsp-capabilities (open-server)) "hoverProvider")
-                (json-ref (lsp-capability (open-server) #:feature 'hover) "hoverProvider")
+        r#"(and (json-ref (lsp-capability (open-server) #:feature 'hover) "hoverProvider")
                 (json-ref (lsp-capability (open-server) #:method "textDocument/hover")
                           "hoverProvider"))"#,
     );
@@ -877,13 +874,11 @@ fn a_capability_is_read_for_a_feature_or_a_method_and_is_false_for_none() {
     assert_eq!(
         *editor.reads.borrow(),
         [
-            Call::LspCapabilities(server),
             Call::LspCapability {
                 server,
                 feature: Some(LspFeature::Hover),
                 method: None,
             },
-            Call::LspCapabilities(server),
             Call::LspCapability {
                 server,
                 feature: Some(LspFeature::Hover),
@@ -906,10 +901,6 @@ fn a_capability_is_read_for_a_feature_or_a_method_and_is_false_for_none() {
             "give exactly one of #:feature and #:method",
         ),
         (
-            "(lsp-capabilities 5)",
-            "server: expected a language server 5",
-        ),
-        (
             "(lsp-capability 5 #:feature 'hover)",
             "server: expected a language server 5",
         ),
@@ -925,7 +916,7 @@ fn a_capability_is_read_for_a_feature_or_a_method_and_is_false_for_none() {
 }
 
 #[test]
-fn the_servers_of_a_buffer_and_their_names_and_status_are_read_from_the_host() {
+fn the_servers_of_a_buffer_and_their_names_are_read_from_the_host() {
     let (mut host, mut editor) = host_with_server();
     holds_on(
         &mut host,
@@ -939,24 +930,6 @@ fn the_servers_of_a_buffer_and_their_names_and_status_are_read_from_the_host() {
     assert_eq!(
         *editor.reads.borrow(),
         [Call::LspServers(editor.first_buffer())]
-    );
-    editor.statuses = vec![LspServerStatusEntry {
-        name: server_name("ra-lint"),
-        languages: vec!["rust".to_owned(), "toml".to_owned()],
-        root: "/work".into(),
-        state: ServerState::Starting,
-        pending: 3,
-        encoding: PositionEncoding::Utf8,
-    }];
-    holds_on(
-        &mut host,
-        &mut editor,
-        r#"(let ((status (car (lsp-server-status))))
-             (and (equal? (hashmap-ref status 'name) "ra-lint")
-                  (equal? (hashmap-ref status 'languages) '("rust" "toml"))
-                  (equal? (hashmap-ref status 'root) "/work")
-                  (eq? (hashmap-ref status 'state) 'starting)
-                  (= (hashmap-ref status 'pending) 3)))"#,
     );
     assert_eq!(
         refusal_on(&mut host, &mut editor, "(lsp-server-name 5)"),
@@ -1419,7 +1392,7 @@ fn a_position_that_is_no_server_value_is_refused() {
             "position: expected a JSON handle 5".to_owned(),
         ),
         (
-            "(lsp-position->char-offset (open-pane) (lsp-capabilities (open-server)))".to_owned(),
+            "(lsp-position->char-offset (open-pane) (lsp-capability (open-server) #:feature 'hover))".to_owned(),
             format!("position: {NO_ENCODING}"),
         ),
         (
@@ -1459,7 +1432,7 @@ fn a_wire_range_converts_to_half_open_chars_and_an_end_past_the_document_is_fals
         refusal_on(
             &mut host,
             &mut editor,
-            "(lsp-range->char-range (open-pane) (lsp-capabilities (open-server)))"
+            "(lsp-range->char-range (open-pane) (lsp-capability (open-server) #:feature 'hover))"
         ),
         format!("range: {NO_ENCODING}")
     );
@@ -1559,7 +1532,7 @@ fn a_location_pairs_a_uri_with_a_server_range_and_keeps_the_ranges_encoding() {
     }
     for (call, expected) in [
         (
-            "(lsp-location 5 (lsp-capabilities (open-server)))".to_owned(),
+            "(lsp-location 5 (lsp-capability (open-server) #:feature 'hover))".to_owned(),
             "uri: expected a string 5".to_owned(),
         ),
         (
@@ -1567,7 +1540,7 @@ fn a_location_pairs_a_uri_with_a_server_range_and_keeps_the_ranges_encoding() {
             "range: expected a JSON handle 5".to_owned(),
         ),
         (
-            "(lsp-location \"u\" (lsp-capabilities (open-server)))".to_owned(),
+            "(lsp-location \"u\" (lsp-capability (open-server) #:feature 'hover))".to_owned(),
             format!("range: {NO_ENCODING}"),
         ),
     ] {

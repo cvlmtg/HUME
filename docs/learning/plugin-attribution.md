@@ -1,9 +1,8 @@
 # Plugin Attribution: Who Owns What
 
 When several plugins and the user's own `init.scm` all register commands,
-HUME needs to know who owns each one: to refuse a conflicting definition, to
-roll back what a failed plugin registered, and to answer
-`(command-plugin name)`.
+HUME needs to know who owns each one: to refuse a conflicting definition and
+to roll back what a failed plugin registered.
 
 ## Owners
 
@@ -62,23 +61,12 @@ Buffer options draw one more line. Among the user's writes, a value set by
 hand outranks a value a file set on its own, so what was typed at the prompt
 holds against the hook or the per-language script that runs later.
 
-## `(command-plugin name)`
-
-`command-plugin` answers who owns a command:
-
-```scheme
-(command-plugin "move-right")   ; => "hume"            (built in)
-(command-plugin "my-cmd")       ; => "alice/my-plugin" (defined by that plugin)
-(command-plugin "setup-hook")   ; => "user"            (defined in init.scm)
-```
-
-A command defined by one of HUME's runtime files also answers `"hume"`. A name
-nothing defines answers `#f`.
+## Commands a lazy plugin promises
 
 A lazy plugin's manifest lists the commands it will provide. Each listed name
-answers with the plugin from the moment the plugin is declared, before its
-body runs. A listed command the body never defines stops existing once the
-plugin loads, and from then on answers `#f` like any unknown name.
+belongs to the plugin from the moment the plugin is declared, before its body
+runs. A listed command the body never defines stops existing once the plugin
+loads, like any unknown name.
 
 ## Conflicts
 

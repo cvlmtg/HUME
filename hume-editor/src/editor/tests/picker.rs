@@ -571,9 +571,9 @@ fn session_for_token_is_none_with_no_picker_open() {
 }
 
 #[test]
-fn picker_feed_rejects_a_stale_token_and_leaves_items_and_pending_untouched() {
+fn picker_replace_rejects_a_stale_token_and_leaves_pending_untouched() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::{PickerFeedMode, PickerOpts};
+    use hume_scripting::host::PickerOpts;
 
     let mut ed = editor_from("-[a]>bc\n");
     let pane = focused_pane(&ed);
@@ -591,10 +591,9 @@ fn picker_feed_rejects_a_stale_token_and_leaves_items_and_pending_untouched() {
 
     let _pane = focused_pane(&ed);
     let mut host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
-    assert!(!host.picker_feed(
+    assert!(!host.picker_replace(
         hume_core::HostToken::mint(),
         vec![("x".to_string(), Rooted::for_test(marker("p")))],
-        PickerFeedMode::Append,
     ));
     let session = ed.state.input.picker().unwrap();
     assert_eq!(
@@ -609,9 +608,9 @@ fn picker_feed_rejects_a_stale_token_and_leaves_items_and_pending_untouched() {
 }
 
 #[test]
-fn picker_feed_replace_mode_rejects_a_stale_token_and_leaves_items_untouched() {
+fn picker_replace_rejects_a_stale_token_and_leaves_items_untouched() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::{PickerFeedMode, PickerOpts};
+    use hume_scripting::host::PickerOpts;
 
     let mut ed = editor_from("-[a]>bc\n");
     let pane = focused_pane(&ed);
@@ -626,10 +625,9 @@ fn picker_feed_replace_mode_rejects_a_stale_token_and_leaves_items_untouched() {
 
     let _pane = focused_pane(&ed);
     let mut host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
-    assert!(!host.picker_feed(
+    assert!(!host.picker_replace(
         hume_core::HostToken::mint(),
         vec![("z".to_string(), Rooted::for_test(marker("z")))],
-        PickerFeedMode::Replace,
     ));
     assert_eq!(
         ed.state.input.picker().unwrap().total_len(),

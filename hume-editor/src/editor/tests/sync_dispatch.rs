@@ -1297,8 +1297,7 @@ fn plugin_calls_plugin_cursor_read_is_live() {
     );
 }
 
-/// `define-command!` stores each proc on the host inline during eval, owned
-/// by the user at init's top level.
+/// `define-command!` stores each proc on the host inline during eval.
 ///
 /// That proc is what `%enter-call-target!` reads to decide whether to apply
 /// a command inline in Scheme, so this is the precondition for all in-script
@@ -1321,13 +1320,6 @@ fn procs_recorded_after_define_command() {
                 Some(hume_scripting::CommandProc::Mappable(_))
             ),
             "{name} must be stored as a mappable proc"
-        );
-        let owner = host
-            .eval_source_for_value(&format!(r#"(command-plugin "{name}")"#), &mut mock)
-            .map(|owner| host.read_for_test(&owner));
-        assert!(
-            matches!(&owner, Ok(hume_scripting::ScriptValue::String(s)) if s == "user"),
-            "{name} must be owned by the user; got {owner:?}"
         );
     }
     assert!(

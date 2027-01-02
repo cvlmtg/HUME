@@ -229,9 +229,6 @@
                (and dep (string-append "skipped, it needs " dep ", which did not install"))))
     #:progress "installing grammar"))
 
-(define (plum/entries-if-present dir)
-  (if (file-exists? dir) (dir-entries dir) '()))
-
 ;;; Paths relative to `<data>/grammars/`; see docs/grammars.md's "Leftovers".
 (define (plum/grammar-leftovers in-use)
   (append-map (lambda (entry)
@@ -241,11 +238,11 @@
                         (map (lambda (inner) (path-join entry inner))
                              (delete current (dir-entries (grammar-dir entry)))))
                       (list entry))))
-              (plum/entries-if-present (grammars-dir))))
+              (dir-entries (grammars-dir))))
 
 ;;; See docs/grammars.md's "Leftovers".
 (define (plum/staging-leftovers)
-  (plum/entries-if-present (plum/grammar-staging-dir)))
+  (dir-entries (plum/grammar-staging-dir)))
 
 ;;; A string argument wins; otherwise falls back to the current buffer's language.
 (define (plum/resolve-grammar-arg pane arg)

@@ -6,11 +6,11 @@
 //!   `HISTOGRAM_WORK_LIMIT`, and Myers otherwise. The estimate counts the
 //!   Myers diff's hunks, unless inputs this short fit even at the most hunks
 //!   a diff of them can have. [`LineHunk`] ranges are line indices.
-//! - [`diff_words`]: word-level Myers diff, meant for refining a replaced
-//!   line. [`WordHunk`] ranges are char offsets.
+//! - `word_change_ranges`: word-level Myers diff, meant for refining a
+//!   replaced hunk. Its ranges are char offsets.
 //!
 //! `imara-diff` stays an implementation detail: consumers depend only on the
-//! hunk types defined here.
+//! types defined here.
 
 use std::hash::Hash;
 use std::ops::Range;
@@ -152,84 +152,7 @@ fn token_ranges(diff: &Diff) -> impl Iterator<Item = (Range<usize>, Range<usize>
     })
 }
 
-// ── Word-level types ──────────────────────────────────────────────────────────
-
-/// The kind of a [`WordHunk`]. Unlike [`LineHunkKind`], the change variants
-/// here do own their text: a word hunk is the fine-grained refinement of a
-/// single already-short line, so a consumer can move the payload directly
-/// into its own shape rather than re-slicing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[must_use]
-pub enum WordHunkKind {
-    /// Words are identical on both sides.
-    Equal,
-    /// Words were removed from the old side.
-    Delete(String),
-    /// Words were added on the new side.
-    Insert(String),
-    /// A contiguous block of old words was replaced by a contiguous block of
-    /// new words.
-    Replace { old: String, new: String },
-}
-
-/// A single word-level change. `old` and `new` are **char-offset** ranges into
-/// the inputs passed to [`diff_words`]. Note: `&str` indexing is byte-based, so
-/// slicing `&old[hunk.old]` panics on non-ASCII inputs. Convert char offsets
-/// to byte offsets (e.g. via `char_indices`) before slicing. This matches
-/// [`crate::text::BufferText`]'s char-offset invariant.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[must_use]
-pub struct WordHunk {
-    /// Char offsets in the old input covered by this hunk.
-    pub old: Range<usize>,
-    /// Char offsets in the new input covered by this hunk.
-    pub new: Range<usize>,
-    /// What kind of change this is, plus any changed-word payloads.
-    pub kind: WordHunkKind,
-}
-
-/// Word-level Myers diff: the hunks partition both inputs, in order.
-///
-/// Meant for short strings (e.g. the contents of a single replaced line, or
-/// two short snippets for plugin use). For large inputs, diff at the line
-/// level first and refine per-line with this.
-///
-/// Tokenization uses Unicode word boundaries (UAX #29) via
-/// `unicode-segmentation`, so token boundaries are grapheme-safe: a combining
-/// sequence or ZWJ emoji is never split across two tokens. Char offsets in the
-/// returned hunks are into the `old` / `new` strings passed here.
-///
-/// Note: this UAX #29 notion of "word" is linguistic and distinct from the
-/// vim `w`/`W` semantics in [`crate::word`]; the two intentionally do not
-/// agree.
-pub fn diff_words(old: &str, new: &str) -> Vec<WordHunk> {
-    let tokens = WordTokens::new(old, new);
-    let input = interned(&tokens.old, &tokens.new);
-    partition(
-        &computed(Algorithm::Myers, &input),
-        tokens.old.len(),
-        tokens.new.len(),
-    )
-    .into_iter()
-    .map(|LineHunk { old, new, kind }| {
-        let joined = |side: &[&str], range: &Range<usize>| side[range.clone()].concat();
-        let kind = match kind {
-            LineHunkKind::Equal => WordHunkKind::Equal,
-            LineHunkKind::Delete => WordHunkKind::Delete(joined(&tokens.old, &old)),
-            LineHunkKind::Insert => WordHunkKind::Insert(joined(&tokens.new, &new)),
-            LineHunkKind::Replace => WordHunkKind::Replace {
-                old: joined(&tokens.old, &old),
-                new: joined(&tokens.new, &new),
-            },
-        };
-        WordHunk {
-            old: char_range(&tokens.old_offsets, &old),
-            new: char_range(&tokens.new_offsets, &new),
-            kind,
-        }
-    })
-    .collect()
-}
+// ── Word-level ranges ─────────────────────────────────────────────────────────
 
 /// Changed char ranges of the old side, then of the new side.
 pub(crate) type ChangedRanges = (Vec<Range<usize>>, Vec<Range<usize>>);
@@ -241,6 +164,10 @@ pub(crate) type ChangedRanges = (Vec<Range<usize>>, Vec<Range<usize>>);
 /// the budget's. Myers keeps its cost near-linear in the token count. A pure
 /// insertion or deletion contributes a zero-width range to the side it
 /// leaves untouched.
+///
+/// Tokens end at Unicode word boundaries (UAX #29), so no range splits a
+/// combining sequence or a ZWJ emoji. This "word" is linguistic and distinct
+/// from the vim `w`/`W` semantics in [`crate::word`].
 pub(crate) fn word_change_ranges(
     old: &str,
     new: &str,
@@ -270,22 +197,8 @@ struct WordTokens<'a> {
 }
 
 impl<'a> WordTokens<'a> {
-    /// Every token of both inputs.
-    fn new(old: &'a str, new: &'a str) -> Self {
-        // Whitespace runs are tokens of their own, so the ops cover all of
-        // both inputs.
-        let (old, old_offsets) = tokenize_with_offsets(old, usize::MAX);
-        let (new, new_offsets) = tokenize_with_offsets(new, usize::MAX);
-        Self {
-            old,
-            old_offsets,
-            new,
-            new_offsets,
-        }
-    }
-
-    /// The tokens of both inputs, or `None` when together they outnumber
-    /// `limit`.
+    /// The tokens of both inputs, whitespace runs included, or `None` when
+    /// together they outnumber `limit`.
     fn within(old: &'a str, new: &'a str, limit: usize) -> Option<Self> {
         let (old, old_offsets) = tokenize_with_offsets(old, limit);
         let left = limit.checked_sub(old.len())?;

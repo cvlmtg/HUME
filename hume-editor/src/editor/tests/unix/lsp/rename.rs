@@ -1,4 +1,4 @@
-// Rename: `lsp/rename` composing `lsp-request!`, `lsp-capabilities`,
+// Rename: `lsp/rename` composing `lsp-request!`, `lsp-capability`,
 // `apply-workspace-edit!`, `prompt-show!`, `symbol-under-cursor`. Loads the real
 // shipped `core:lsp` plugin in place
 // (`RealRuntimeDirs`).

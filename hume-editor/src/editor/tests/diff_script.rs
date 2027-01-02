@@ -1,5 +1,4 @@
-// End-to-end script coverage for `diff-lines` / `diff-buffer-lines` and
-// `diff-words`.
+// End-to-end script coverage for `diff-lines` / `diff-buffer-lines`.
 
 use super::*;
 use hume_core::Severity;
@@ -251,29 +250,6 @@ fn buffer_changes_since_with_another_buffers_generation_raises() {
         "got: {:?}",
         error_log(&ed)
     );
-}
-
-/// `diff-words` returns a list of hunks, each a hashmap of char offsets and
-/// texts.
-///
-/// This is the one test of the whole shape registered at the Scheme
-/// boundary. Offsets worked out by hand from `split_word_bounds()`'s
-/// tokenization of "foo bar" (`"foo"`, `" "`, `"bar"`/`"baz"`: offsets
-/// `0,3,4,7`).
-#[test]
-fn diff_words_returns_a_list_of_hunks() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut ed = editor_from("-[a]>\n");
-
-    let fired = run_probe(
-        &mut ed,
-        bare_host(&Dirs::none()),
-        tmp.path(),
-        r#"(equal? (diff-words "foo bar" "foo baz")
-                   (list (hashmap (make-default-comparator) 'old-start-char 4 'old-end-char 7 'new-start-char 4 'new-end-char 7
-                                 'old-text "bar" 'new-text "baz")))"#,
-    );
-    assert!(fired, "diff-words must return the expected hunk/pair shape");
 }
 
 /// A replaced hunk with more old lines than new ones marks the edited words

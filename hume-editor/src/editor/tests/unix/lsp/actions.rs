@@ -1,5 +1,5 @@
 // Code actions: `lsp/code-actions`, composing `lsp-request!`,
-// `lsp-capabilities`, `buffer-diagnostics`'s `raw`
+// `lsp-capability`, `buffer-diagnostics`'s `raw`
 // field (echoed back as context.diagnostics; servers gate diagnostic-
 // derived quickfixes on this), `apply-workspace-edit!`, `menu-show!`.
 // Loads the real shipped `core:lsp` plugin in place (`RealRuntimeDirs`).

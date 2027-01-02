@@ -104,7 +104,7 @@ in it is installed.
 uninstall both use it, so two HUME processes, or two `:lsp-install` calls, never work on
 the same server directory at once.
 
-- The lock is the OS lock `try-lock-file!` takes on that file, not the file itself, which
+- The lock is the OS lock `call-with-file-lock` takes on that file, not the file itself, which
   stays on disk. Taking it is atomic: while one HUME holds it, another's attempt fails.
 - Nothing has to recover a lock left behind. The OS releases it when the HUME holding it
   exits, and the eval that took it releases it when it ends. An install the script budget

@@ -152,9 +152,9 @@ HUME's libraries:
 |---------|-------|
 | `(hume editor)` | Settings, keys, commands, plugins, hooks, registers, buffers, edits, syntax, decorations, completion, pickers and other widgets, timers, language servers, `hash`, `log!`, `error-text`, `name-exists?` |
 | `(hume fs)` | Directories, paths and files, and the data files a plugin reads |
-| `(hume install)` | Imported by name. What an installer needs: `replace-dir!`, `first-path-outside`, `stems-with-suffix` and the file locks. See [Importable Libraries](reference/libraries.md#hume-install) |
+| `(hume install)` | Imported by name. What an installer needs: `replace-dir!`, `first-path-outside`, `stems-with-suffix` and `call-with-file-lock`. See [Importable Libraries](reference/libraries.md#hume-install) |
 | `(hume process)` | Running programs: `run-capture!`, `spawn-async!`, `cancel-async!`, `run-inline-output!`, `find-program`, `path-programs` |
-| `(hume platform)` | `platform-os`, `platform-arch`, `hume-version`, `hume-version>=?` |
+| `(hume platform)` | `platform-os`, `platform-arch`, `hume-version>=?` |
 | `(hume text)` | Regular expressions, word splitting, text fitted to terminal cells, diffs and JSON |
 | `(hume prelude)` | `bind-keys!`, `unbind-keys!` and `configure-statusline!` |
 | `(hume shells)` | Imported by name. The [shell dialects](writing-plugins/completion.md#shell-dialects) of the `\|` prompt: `register-shell-dialect!`, the `shell-word` record and the shipped dialects' procedures |

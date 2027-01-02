@@ -3,7 +3,7 @@
 //! `AttributionStack` tracks whose code is running; `RunState::owner` reads
 //! it. The owner is recorded with every proc a script hands HUME (a
 //! command, a hook handler, a callback), so the proc runs as the code that
-//! defined it, and is exposed to Scheme via `(command-plugin …)`.
+//! defined it.
 
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -252,8 +252,7 @@ impl fmt::Display for EntryId {
 /// ranks as.
 ///
 /// - [`Owner::Core`]: HUME's own runtime files, its language scripts
-///   included, and built-in Rust commands
-///   (`(command-plugin …)`'s answer for a command no script defined).
+///   included.
 /// - [`Owner::User`]: `init.scm`, the user's language scripts, and the procs
 ///   they define.
 /// - [`Owner::Plugin`]: a plugin's entry file, and the procs it defines.

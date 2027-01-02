@@ -31,8 +31,8 @@ own error, so the message names the command the user pressed. A cancelled read h
 and inserts nothing. The command is `#:repeatable`, so `.` in Insert mode reuses the key read.
 
 It lives here, not in Rust, so it stays plain Scheme a user can read and copy. Two consequences:
-it is defined at startup as HUME's own, so `command-plugin` reports it as `"hume"` and an
-`init.scm` `define-command!` of the same name raises; and without a `runtime/` directory
+it is defined at startup as HUME's own, so an `init.scm` `define-command!` of the same name
+raises; and without a `runtime/` directory
 neither it nor its keys exist. The bindings are ordinary `bind-key!` calls, so a later binding
 of `ctrl-r` in `init.scm` replaces them.
 

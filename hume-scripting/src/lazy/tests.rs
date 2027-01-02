@@ -200,30 +200,6 @@ fn multiple_events_for_one_plugin() {
     assert!(reg.activation_events["on-buffer-save"].contains(&id));
 }
 
-// ── Loaded-plugins derivation (used by (loaded-plugins) builtin) ──────
-
-#[test]
-fn loaded_plugins_derived_from_state() {
-    let mut reg = LazyRegistry::default();
-    let loaded_id = id_user("loaded", "one");
-    let declared_id = id_user("pending", "two");
-
-    reg.declare(loaded_id.clone(), fake_path(), vec![], None, vec![]);
-    reg.declare(declared_id.clone(), fake_path(), vec![], None, vec![]);
-
-    // Manually advance one to Loaded to simulate finish_lazy_activation.
-    *reg.plugins.get_mut(&loaded_id).unwrap() = PluginState::Loaded;
-
-    let loaded: Vec<_> = reg
-        .plugins
-        .iter()
-        .filter(|(_, s)| matches!(s, PluginState::Loaded))
-        .map(|(id, _)| id.to_string())
-        .collect();
-
-    assert_eq!(loaded, vec!["loaded/one"]);
-}
-
 // ── format_status ─────────────────────────────────────────────────────
 
 #[test]

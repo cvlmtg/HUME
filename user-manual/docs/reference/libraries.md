@@ -23,14 +23,13 @@ An import is a separate form at the top level of `init.scm`, or of a plugin's en
 | `replace-dir!` | `(replace-dir! src dest)`{.sig} Move directory `src` to `dest`, replacing the directory at `dest` and creating `dest`'s parent if needed. Either `src` ends up at `dest`, or the call raises and leaves `dest` as it was, even if the [script time budget](plugin-api.md#script-time-budget) runs out during it |
 | `first-path-outside` | `(first-path-outside dir paths)`{.sig} The first of `paths` that lies outside directory `dir` once every symbolic link in both is resolved, returned as you wrote it, or `#f` when none does. Use it to check that links, such as the ones an archive held, stay inside a directory. A path is taken as [Paths](plugin-api/files-and-processes.md#paths) describes |
 | `stems-with-suffix` | `(stems-with-suffix dir suffix)`{.sig} The names of `dir`'s entries that end in `suffix`, with `suffix` cut off, sorted; `'()` when `dir` doesn't exist |
-| `try-lock-file!` | `(try-lock-file! path)`{.sig} Take an exclusive lock on file `path`, creating the file if needed: `#t` when taken, `#f` when another HUME or program holds it. Taking a lock the same run already holds raises. [File locks](#file-locks) says how long it lasts |
-| `unlock-file!` | `(unlock-file! path)`{.sig} Release a lock `try-lock-file!` took; raises when this run doesn't hold it |
+| `call-with-file-lock` | `(call-with-file-lock path proc)`{.sig} Call `proc`, a procedure of no arguments, while holding an exclusive lock on file `path`, and return what it returns. Returns `#f` without calling it when another HUME or program holds the lock. Creates the file if needed, and leaves it there. Raises when the same run already holds the lock. [File locks](#file-locks) says when it is released |
 
 For `first-path-outside`, `dir` itself counts as inside. A link to a missing file counts as the path it points to. The call raises when a path can't be resolved, such as a link that points back to itself.
 
 ### File locks
 
-A lock from `try-lock-file!` lasts until `unlock-file!`, or until the [run](plugin-api.md#runs) that took it ends, or until HUME exits, so no lock is left behind.
+`call-with-file-lock` releases its lock when `proc` returns or raises, and when the [run](plugin-api.md#runs) is stopped or HUME exits, so no lock is left behind.
 
 ## (hume grammars)
 

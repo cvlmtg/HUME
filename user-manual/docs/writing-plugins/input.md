@@ -164,9 +164,9 @@ A spawned source's nonzero exit is reported as an error. For a command where som
 (picker-source-spawn! token "rg" (list "--vimgrep" "--" pattern ".") #:ok-exit-codes '(0 1))
 ```
 
-Closing or replacing the picker before the command finishes stops the command. For results your plugin produces itself (an LSP request, a timer), append batches of `(display . payload)` items with `(picker-push! token items)` instead.
+Closing or replacing the picker before the command finishes stops the command. For results your plugin produces itself (an LSP request, a timer), set the whole list of `(display . payload)` items with `(picker-replace! token items)` instead. When results come in batches, call it again with the longer list: the item the user has selected stays selected.
 
-`picker-source-spawn!` shows the user that results are still loading. A picker filled by `picker-push!` from a `spawn-async!` callback has no such signal, so pass `#:pending #t` to `picker-show!` when opening it empty. That marks the panel as "results still arriving" until the first `picker-push!` or `picker-replace!` call lands.
+`picker-source-spawn!` shows the user that results are still loading. A picker filled by `picker-replace!` from a `spawn-async!` callback has no such signal, so pass `#:pending #t` to `picker-show!` when opening it empty. That marks the panel as "results still arriving" until the first `picker-replace!` call lands.
 
 For a query that drives the source itself instead of filtering an already-fetched list, see [Live requery](#live-requery-live-grep) below.
 
@@ -255,9 +255,9 @@ A non-empty `#:query` (the `seed` above, resuming a search where the last one le
 
 ### A source of your own
 
-`#:source` is a function of the picker token and the current query. HUME calls it on every keystroke, after the debounce window, and it fills the picker with `picker-replace!`, which swaps in a new list of items, `picker-push!` or `picker-source-spawn!`. A source that does not answer a query leaves the previous rows up, and a key that acts on the selected item waits for the answer until `Ctrl-c` stops it.
+`#:source` is a function of the picker token and the current query. HUME calls it on every keystroke, after the debounce window, and it fills the picker with `picker-replace!`, which swaps in a new list of items, or `picker-source-spawn!`. A source that does not answer a query leaves the previous rows up, and a key that acts on the selected item waits for the answer until `Ctrl-c` stops it.
 
-Each query gets its own token, the one `#:source` is called with. Fill the picker through that token, not the one `picker-show-live!` returns. Once the user has typed on, `picker-replace!`, `picker-push!` and `picker-source-spawn!` on an earlier query's token do nothing and return `#f`, so a late answer never overwrites newer rows.
+Each query gets its own token, the one `#:source` is called with. Fill the picker through that token, not the one `picker-show-live!` returns. Once the user has typed on, `picker-replace!` and `picker-source-spawn!` on an earlier query's token do nothing and return `#f`, so a late answer never overwrites newer rows.
 
 The token `picker-show-live!` returns, which is also the one a binding gets, is for `picker-close!`, `picker-move!` and `picker-source-stop!`, and keeps working after the user types on. The picker shows "refreshing" until an answer for the current query arrives, so a source should reply even with nothing to show, with an empty list.
 
@@ -266,7 +266,7 @@ The token `picker-show-live!` returns, which is also the one a binding gets, is 
 When `.` repeats a `#:repeatable` command that asked the user to pick something, it hands the command the same pick without asking (see [Dot-repeat](commands.md#dot-repeat)):
 
 - A `picker-show!` pick, or a choice in a [`menu-show!`](../reference/plugin-api/ui.md#other-ui-widgets) selection menu, is matched by its text in the list the command builds this time, so the second of two "foo" items stays the second.
-- A `picker-show-live!` pick, or one from a `picker-show!` that got items after it opened (`#:pending`, `picker-push!`, `picker-source-spawn!`), reuses its original payload, which a configuration reload forgets.
+- A `picker-show-live!` pick, or one from a `picker-show!` that got items after it opened (`#:pending`, `picker-replace!`, `picker-source-spawn!`), reuses its original payload, which a configuration reload forgets.
 - A picker is repeated through the binding of the key that closed it, called with the item it got the first time, without opening the picker.
   - Bindings that left the picker open (moving the selection, say) are not repeated.
   - The closing binding runs again in full, including whatever it did before its `picker-close!`, so call `picker-close!` before anything else.

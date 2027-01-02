@@ -64,10 +64,8 @@ list is picked apart.
 ### Filesystem
 
 `list-subdirs` returns the names of a directory's entries that are directories, sorted,
-skipping stray files that sit alongside a directory tree (`.install-lock`, `.DS_Store`). It
-raises when the directory cannot be read, a missing one included: a general listing cannot
-tell a directory that does not exist yet from a wrong path, so a caller that means "empty"
-checks `dir?` first.
+skipping stray files that sit alongside a directory tree (`.install-lock`, `.DS_Store`). A
+missing directory has none, as for `dir-entries`, and one that cannot be read raises.
 
 ### Downloads, digests and archives
 

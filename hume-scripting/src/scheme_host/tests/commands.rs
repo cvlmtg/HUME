@@ -445,7 +445,7 @@ fn a_script_function_and_a_command_share_one_namespace() {
 #[test]
 fn a_command_is_owned_by_the_code_that_defines_it() {
     let mut host = editor_host();
-    let mut store = CommandStoreHost::with_natives(&["native-command"]);
+    let mut store = CommandStoreHost::default();
     define(
         &mut host,
         &mut store,
@@ -465,32 +465,9 @@ fn a_command_is_owned_by_the_code_that_defines_it() {
         ("typed-by-user", "user"),
         ("by-plugin", "core:test-plugin"),
         ("typed-by-plugin", "core:test-plugin"),
-        ("native-command", "hume"),
     ] {
-        holds_on(
-            &mut host,
-            &mut store,
-            &format!(r#"(equal? (command-plugin "{name}") "{owner}")"#),
-        );
+        assert_eq!(store.proc(name).owner().to_string(), owner, "{name}");
     }
-    holds_on(
-        &mut host,
-        &mut store,
-        r#"(not (command-plugin "no-such-command"))"#,
-    );
-    assert_eq!(
-        store.proc("by-plugin").owner().to_string(),
-        "core:test-plugin"
-    );
-}
-
-#[test]
-fn command_plugin_refuses_a_name_that_is_no_string() {
-    let mut host = editor_host();
-    assert_eq!(
-        refusal(&mut host, "(command-plugin 5)"),
-        "name: expected a string 5"
-    );
 }
 
 #[test]

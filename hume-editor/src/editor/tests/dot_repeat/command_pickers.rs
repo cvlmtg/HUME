@@ -195,7 +195,7 @@ fn a_replayed_live_picker_returns_false() {
         &format!(
             r#"(let ((tok (picker-show-live! pane (test-picker-keys {PK_SELECT}) #:source (picker-command-source (lambda (q) #f)))))
                  (log! 'warning (if tok "token" "no-token"))
-                 (picker-push! tok (list (cons "b" "B"))))"#
+                 (picker-replace! tok (list (cons "b" "B"))))"#
         ),
         &[key_enter()],
     );
@@ -216,7 +216,7 @@ fn dot_repeats_a_commands_live_picker_selection() {
         tmp.path(),
         &format!(
             r#"(let ((tok (picker-show-live! pane (test-picker-keys {PK_SELECT}) #:source (picker-command-source (lambda (q) #f)))))
-                 (picker-push! tok (list (cons "b" "B"))))"#
+                 (picker-replace! tok (list (cons "b" "B"))))"#
         ),
         &[key_enter()],
     );
@@ -294,7 +294,7 @@ fn reload_forgets_a_live_picks_payload() {
     let tmp = tempfile::tempdir().unwrap();
     let body = format!(
         r#"(let ((tok (picker-show-live! pane (test-picker-keys {PK_SELECT}) #:source (picker-command-source (lambda (q) #f)))))
-             (picker-push! tok (list (cons "b" "B"))))"#
+             (picker-replace! tok (list (cons "b" "B"))))"#
     );
     let mut ed = record_pk(tmp.path(), &body, &[key_enter()]);
     assert_eq!(ed.doc().text().to_string(), "(B)ello\nworld\n");
@@ -318,13 +318,13 @@ fn reload_forgets_a_live_picks_payload() {
 /// payload its pick got: the re-run picker holds none of them yet when `.`
 /// answers it.
 #[test]
-fn dot_repeats_a_pick_from_items_pushed_after_the_picker_opened() {
+fn dot_repeats_a_pick_from_items_fed_after_the_picker_opened() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = record_pk(
         tmp.path(),
         &format!(
             r#"(let ((tok (picker-show! pane '() (test-picker-keys {PK_SELECT}))))
-                 (picker-push! tok (list (cons "b" "B"))))"#
+                 (picker-replace! tok (list (cons "b" "B"))))"#
         ),
         &[key_enter()],
     );

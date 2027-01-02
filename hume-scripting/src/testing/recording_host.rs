@@ -39,19 +39,18 @@ use crate::host::{
     DrawerItems, EditHost, EditWrites, EditorHost, EmittedWord, EventHost, FocusedHandle,
     LanguageHost, LanguageReads, LanguageWrites, LivePickerOpts, LocationPlace, LspHost, LspReads,
     LspRegistryReads, LspWrites, MarkedLines, PaneSplit, ParsedTextReads, PasteAudience,
-    PasteQuestion, PasteReads, PickerBinding, PickerCommonOpts, PickerFeedMode, PickerOpts,
-    PickerSourceOpts, PickerStep, PopupKind, PositionParams, RangeParams, RangesParams,
-    RegisterHost, RegisterReads, RegisterWrites, RowDisplay, SelectionInfo, SetError, SettingsHost,
-    SettingsReads, SettingsWrites, ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost,
-    TargetCol, TimerHost, TrackedFate, TrackedHold, UiHost, UiReads, UiWrites, UndoNode,
-    ViewportLines, WireTextEdit, WorkspaceHost, WorkspaceReads, WorkspaceWrites,
+    PasteQuestion, PasteReads, PickerBinding, PickerCommonOpts, PickerOpts, PickerSourceOpts,
+    PickerStep, PopupKind, PositionParams, RangeParams, RangesParams, RegisterHost, RegisterReads,
+    RegisterWrites, RowDisplay, SelectionInfo, SetError, SettingsHost, SettingsReads,
+    SettingsWrites, ShownHandle, StoredLanguage, SupersedeKey, SyntaxHost, TargetCol, TimerHost,
+    TrackedFate, TrackedHold, UiHost, UiReads, UiWrites, UndoNode, ViewportLines, WireTextEdit,
+    WorkspaceHost, WorkspaceReads, WorkspaceWrites,
 };
 use crate::host::{RunSubject, UntrustedFolder};
 use crate::json::JsonHandle;
 use crate::procedures::lsp::LSP_NOTIFICATION_EVENT;
 use crate::types::{
-    CapabilityQuery, ConcealOverlaps, ConcealSpec, LspRoute, LspServerStatusEntry, ScopedSpans,
-    VirtualLineSpec,
+    CapabilityQuery, ConcealOverlaps, ConcealSpec, LspRoute, ScopedSpans, VirtualLineSpec,
 };
 use crate::{Callback, Rooted};
 use crate::{DocPos, DocRange, DocUri, ServerRef};
@@ -191,7 +190,6 @@ pub(crate) enum Call {
         line: ContentLine,
     },
     CompletionAccept(usize),
-    CompletionDismiss,
     SetInlayHints {
         source: String,
         buffer: BufferId,
@@ -255,7 +253,6 @@ pub(crate) enum Call {
         feature: Option<LspFeature>,
         method: Option<String>,
     },
-    LspCapabilities(ServerId),
     LspCapability {
         server: ServerId,
         feature: Option<LspFeature>,
@@ -270,10 +267,9 @@ pub(crate) enum Call {
     UntrackPosition(HostToken),
     HoldTrackedPosition(HostToken),
     LspLocationPlaces(Vec<(JsonHandle, PositionEncoding)>),
-    PickerFeed {
+    PickerReplace {
         token: HostToken,
         items: Vec<String>,
-        replace: bool,
     },
     PickerSourceSpawn {
         token: HostToken,
@@ -564,8 +560,6 @@ pub(crate) struct RecordingHost {
     pub(crate) servers: Vec<ServerRef>,
     /// What every server advertises, for any capability asked.
     pub(crate) capabilities: Option<Arc<serde_json::Value>>,
-    /// The running server instances the status reports.
-    pub(crate) statuses: Vec<LspServerStatusEntry>,
     /// The row each location of a `lsp-locations->places` batch decodes to,
     /// in order.
     pub(crate) places: Vec<LocationPlace>,
@@ -643,7 +637,6 @@ impl RecordingHost {
             reads: RefCell::default(),
             servers: Vec::new(),
             capabilities: None,
-            statuses: Vec::new(),
             places: Vec::new(),
             tracked: Vec::new(),
             lsp: EmptyLspHost::default(),
@@ -975,11 +968,6 @@ impl CompletionWrites for RecordingHost {
 
     fn completion_accept(&mut self, idx: usize) -> Result<(), String> {
         self.calls.push(Call::CompletionAccept(idx));
-        Ok(())
-    }
-
-    fn completion_dismiss(&mut self) -> Result<(), String> {
-        self.calls.push(Call::CompletionDismiss);
         Ok(())
     }
 }
@@ -1701,11 +1689,6 @@ impl LspRegistryReads for RecordingHost {
 }
 
 impl LspReads for RecordingHost {
-    fn lsp_capabilities(&self, server: ServerId) -> Option<Arc<serde_json::Value>> {
-        self.reads.borrow_mut().push(Call::LspCapabilities(server));
-        self.capabilities.clone()
-    }
-
     fn lsp_capability(
         &self,
         server: ServerId,
@@ -1743,10 +1726,6 @@ impl LspReads for RecordingHost {
             return self.lsp.lsp_route(bid, feature, method);
         }
         Ok(LspRoute::Servers(self.servers.clone()))
-    }
-
-    fn lsp_server_status(&self) -> Vec<LspServerStatusEntry> {
-        self.statuses.clone()
     }
 
     /// The start of `pane`'s buffer.
@@ -2019,18 +1998,9 @@ impl UiWrites for RecordingHost {
         self.picker = Some(token);
         Ok(Some(token))
     }
-    fn picker_feed(
-        &mut self,
-        token: HostToken,
-        items: Vec<(String, Rooted)>,
-        mode: PickerFeedMode,
-    ) -> bool {
+    fn picker_replace(&mut self, token: HostToken, items: Vec<(String, Rooted)>) -> bool {
         let (items, payloads): (Vec<_>, Vec<_>) = items.into_iter().unzip();
-        self.calls.push(Call::PickerFeed {
-            token,
-            items,
-            replace: matches!(mode, PickerFeedMode::Replace),
-        });
+        self.calls.push(Call::PickerReplace { token, items });
         self.handed.payloads.extend(payloads);
         self.picker == Some(token)
     }

@@ -230,7 +230,18 @@ pub(super) const LIBRARIES: &[HumeLibrary] = &[
             text: SourceText::Embedded(include_str!("libraries/fs.scm")),
         },
     }),
-    natives_only(install::NAME, &[install::NATIVES]).on_request(),
+    HumeLibrary::new(LibraryParts::Both {
+        natives: NativeLibrary {
+            name: install::NAME,
+            exported: &[install::NATIVES],
+            private: &[install::PRIVATE],
+        },
+        source: SourceLibrary {
+            name: install::SOURCE_NAME,
+            text: SourceText::Embedded(include_str!("libraries/install.scm")),
+        },
+    })
+    .on_request(),
     natives_only(platform::NAME, &[platform::NATIVES]),
     natives_only(process::NAME, &[process::NATIVES]),
     natives_only(text::NAME, &[text::NATIVES]),

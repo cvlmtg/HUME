@@ -83,77 +83,48 @@ fn diff_lines_replace_block() {
 
 // … word-level ………………………………………………………………………………………
 
+/// [`word_change_ranges`] of inputs no budget cuts short.
+fn word_changes(old: &str, new: &str) -> ChangedRanges {
+    word_change_ranges(old, new, &mut { usize::MAX }).expect("an unlimited budget")
+}
+
 #[test]
-fn diff_words_basic() {
-    let d = diff_words("foo bar baz", "foo baz qux");
+fn word_changes_basic() {
     // Tokens: old ["foo", " ", "bar", " ", "baz"], new ["foo", " ", "baz",
     // " ", "qux"]. Any minimal diff keeps three tokens and changes four: it
     // keeps either the second space or "baz". Myers keeps "baz", so "bar "
     // goes and " qux" arrives around it.
     assert_eq!(
-        d,
-        vec![
-            WordHunk {
-                old: 0..4,
-                new: 0..4,
-                kind: WordHunkKind::Equal
-            },
-            WordHunk {
-                old: 4..8,
-                new: 4..4,
-                kind: WordHunkKind::Delete("bar ".into())
-            },
-            WordHunk {
-                old: 8..11,
-                new: 4..7,
-                kind: WordHunkKind::Equal
-            },
-            WordHunk {
-                old: 11..11,
-                new: 7..11,
-                kind: WordHunkKind::Insert(" qux".into())
-            },
-        ]
+        word_changes("foo bar baz", "foo baz qux"),
+        (vec![4..8, 11..11], vec![4..4, 7..11])
     );
 }
 
 #[test]
-fn diff_words_replace() {
-    let d = diff_words("hello world", "hello there");
-    let replace = d
-        .iter()
-        .find(|h| matches!(h.kind, WordHunkKind::Replace { .. }))
-        .expect("should have a replace hunk");
+#[allow(clippy::single_range_in_vec_init)] // each side's list holds one changed range
+fn word_changes_replace() {
+    // "world" and "there" both start at char offset 6.
     assert_eq!(
-        replace.kind,
-        WordHunkKind::Replace {
-            old: "world".into(),
-            new: "there".into()
-        }
+        word_changes("hello world", "hello there"),
+        (vec![6..11], vec![6..11])
     );
-    // "world" starts at char offset 6 in "hello world".
-    assert_eq!(replace.old, 6..11);
-    // "there" starts at char offset 6 in "hello there".
-    assert_eq!(replace.new, 6..11);
 }
 
 #[test]
-fn diff_words_grapheme_safe() {
+#[allow(clippy::single_range_in_vec_init)] // each side's list holds one changed range
+fn word_changes_grapheme_safe() {
     // `é` as `e` + U+0301 combining accent. Unicode word boundaries treat
-    // the combining sequence as part of the same word, so the token split
-    // must not land between `e` and U+0301.
-    let old = "cafe\u{0301} bar";
-    let new = "cafe\u{0301} baz";
-    let d = diff_words(old, new);
-    // The change should be "bar" → "baz"; the "café" prefix (with its
-    // combining sequence) must be an Equal run covering chars 0..6
-    // (c, a, f, e, U+0301, space).
-    let prefix = d
-        .iter()
-        .find(|h| matches!(h.kind, WordHunkKind::Equal))
-        .expect("should have an equal prefix hunk");
-    assert_eq!(prefix.old, 0..6);
-    assert_eq!(prefix.new, 0..6);
+    // the combining sequence as part of the same word, so the "café " prefix
+    // is unchanged chars 0..6 (c, a, f, e, U+0301, space).
+    assert_eq!(
+        word_changes("cafe\u{0301} bar", "cafe\u{0301} baz"),
+        (vec![6..9], vec![6..9])
+    );
+    // Dropping the accent changes the whole word, never the accent alone.
+    assert_eq!(
+        word_changes("cafe\u{0301} bar", "cafe bar"),
+        (vec![0..5], vec![0..4])
+    );
 }
 
 // ── edge cases ────────────────────────────────────────────────────────────
@@ -194,78 +165,41 @@ fn diff_lines_trailing_newline() {
 }
 
 #[test]
-fn diff_words_empty() {
-    // Empty strings → no hunks, guard not triggered. Pins the empty-input
-    // contract.
-    let d = diff_words("", "");
-    assert!(d.is_empty());
+fn word_changes_empty() {
+    assert_eq!(word_changes("", ""), (vec![], vec![]));
 }
 
 #[test]
-fn diff_words_zwj_emoji() {
+#[allow(clippy::single_range_in_vec_init)] // each side's list holds one changed range
+fn word_changes_zwj_emoji() {
     // 👨‍👩‍👧 = man + ZWJ + woman + ZWJ + girl (5 chars). UAX #29 must treat
     // the whole ZWJ sequence as one word, so the token boundary never lands
     // inside it. Input layout: "x " (2 chars) + family (5 chars) + " " (1)
     // + "y" (1) = 9 chars total; the family word covers chars 2..7.
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
     assert_eq!(family.chars().count(), 5);
-    let old = format!("x {} y", family);
-    let new = format!("x {} z", family);
-    let d = diff_words(&old, &new);
-    // Equal prefix "x 👨‍👩‍👧 " covers chars 0..8 on both sides; the ZWJ
-    // sequence is inside it and never split.
-    let prefix = d
-        .iter()
-        .find(|h| matches!(h.kind, WordHunkKind::Equal))
-        .expect("should have an equal prefix hunk");
-    assert_eq!(prefix.old, 0..8);
-    assert_eq!(prefix.new, 0..8);
-    // "y" → "z" is the only change, at char offset 8..9 on both sides.
-    assert_eq!(d.len(), 2);
-    assert_eq!(d[1].old, 8..9);
-    assert_eq!(d[1].new, 8..9);
     assert_eq!(
-        d[1].kind,
-        WordHunkKind::Replace {
-            old: "y".into(),
-            new: "z".into(),
-        }
+        word_changes(&format!("x {family} y"), &format!("x {family} z")),
+        (vec![8..9], vec![8..9])
+    );
+    // A family of two shares its first three chars, and changes whole.
+    let pair = "\u{1F468}\u{200D}\u{1F469}";
+    assert_eq!(
+        word_changes(&format!("x {family} y"), &format!("x {pair} y")),
+        (vec![2..7], vec![2..5])
     );
 }
 
 #[test]
-fn diff_words_cjk() {
+fn word_changes_cjk() {
     // CJK scripts have no whitespace word boundaries under UAX #29: each
     // ideograph is its own word. "日本語 abc" tokenizes as
     // ["日","本","語"," ","abc"], so editing "語" and "abc" exercises the
-    // per-ideograph granularity.
-    let old = "日本語 abc";
-    let new = "日本 go";
-    let d = diff_words(old, new);
-    // Expected hunks (char offsets):
-    //   Equal "日本"     old 0..2  new 0..2
-    //   Delete "語"      old 2..3  new 2..2
-    //   Equal " "        old 3..4  new 2..3
-    //   Replace abc→go   old 4..7  new 3..5
-    assert_eq!(d.len(), 4);
-    assert_eq!(d[0].kind, WordHunkKind::Equal);
-    assert_eq!(d[0].old, 0..2);
-    assert_eq!(d[0].new, 0..2);
-    assert_eq!(d[1].kind, WordHunkKind::Delete("語".into()));
-    assert_eq!(d[1].old, 2..3);
-    assert_eq!(d[1].new, 2..2);
-    assert_eq!(d[2].kind, WordHunkKind::Equal);
-    assert_eq!(d[2].old, 3..4);
-    assert_eq!(d[2].new, 2..3);
+    // per-ideograph granularity: "語" goes, and "abc" becomes "go".
     assert_eq!(
-        d[3].kind,
-        WordHunkKind::Replace {
-            old: "abc".into(),
-            new: "go".into(),
-        }
+        word_changes("日本語 abc", "日本 go"),
+        (vec![2..3, 4..7], vec![2..2, 3..5])
     );
-    assert_eq!(d[3].old, 4..7);
-    assert_eq!(d[3].new, 3..5);
 }
 
 // ── Algorithm choice ─────────────────────────────────────────────────────
@@ -369,36 +303,29 @@ proptest! {
         prop_assert_eq!(new_end, new_lines.len());
     }
 
+    /// What the ranges leave out is the text both sides share, in order.
     #[test]
-    fn diff_words_round_trip(old in arb_small_text(12), new in arb_small_text(12)) {
-        let old_n = old.chars().count();
-        let new_n = new.chars().count();
-        // Hunk ranges are char offsets, but `&str[range]` slices by bytes, so
-        // we build char→byte tables to reconstruct by byte range.
-        let old_bytes: Vec<usize> = old.char_indices().map(|(b, _)| b).chain(std::iter::once(old.len())).collect();
-        let new_bytes: Vec<usize> = new.char_indices().map(|(b, _)| b).chain(std::iter::once(new.len())).collect();
-        let d = diff_words(&old, &new);
-        // Char-offset ranges must partition the input string: slicing and
-        // concatenating reconstructs the original.
-        let recon_old: String =
-            d.iter().map(|h| &old[old_bytes[h.old.start]..old_bytes[h.old.end]]).collect();
-        prop_assert_eq!(&recon_old, &old);
-        let recon_new: String =
-            d.iter().map(|h| &new[new_bytes[h.new.start]..new_bytes[h.new.end]]).collect();
-        prop_assert_eq!(&recon_new, &new);
-        // Ranges contiguous and cover the whole input.
-        let mut old_end = 0;
-        for h in &d {
-            prop_assert_eq!(h.old.start, old_end);
-            old_end = h.old.end;
+    fn word_changes_leave_the_same_text_on_both_sides(
+        old in arb_small_text(12),
+        new in arb_small_text(12),
+    ) {
+        let (old_changed, new_changed) = word_changes(&old, &new);
+        let kept = |text: &str, changed: &[Range<usize>]| -> String {
+            text.chars()
+                .enumerate()
+                .filter(|(at, _)| !changed.iter().any(|range| range.contains(at)))
+                .map(|(_, c)| c)
+                .collect()
+        };
+        prop_assert_eq!(kept(&old, &old_changed), kept(&new, &new_changed));
+        for (text, changed) in [(&old, &old_changed), (&new, &new_changed)] {
+            let mut end = 0;
+            for range in changed {
+                prop_assert!(end <= range.start && range.start <= range.end);
+                end = range.end;
+            }
+            prop_assert!(end <= text.chars().count());
         }
-        prop_assert_eq!(old_end, old_n);
-        let mut new_end = 0;
-        for h in &d {
-            prop_assert_eq!(h.new.start, new_end);
-            new_end = h.new.end;
-        }
-        prop_assert_eq!(new_end, new_n);
     }
 }
 

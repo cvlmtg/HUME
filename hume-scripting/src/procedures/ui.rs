@@ -9,8 +9,8 @@ use hume_core::{HostToken, NonEmpty, PopupLayout, TruncateEnd};
 use hume_platform::path::AbsolutePath;
 
 use crate::host::{
-    DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerFeedMode, PickerOpts,
-    PickerSourceOpts, PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiWrites,
+    DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerOpts, PickerSourceOpts,
+    PickerStep, PopupKind, RowDisplay, RowSpanScopes, UiWrites,
 };
 use crate::procedures::label::spanned_text;
 use crate::procedures::shapes::{END_CHAR, START_CHAR};
@@ -200,16 +200,14 @@ pub(crate) fn picker_show_live(
     ui(run)?.picker_show_live(pane, keymap, opts)
 }
 
-/// Appends `items` to the open picker, or replaces its items with them, as
-/// `mode` says. Whether `token` matched the open picker: a stale one is not
-/// an error.
-pub(crate) fn picker_feed(
+/// Replaces the open picker's items with `items`. Whether `token` matched
+/// the open picker: a stale one is not an error.
+pub(crate) fn picker_replace(
     run: &mut RunState<'_>,
     token: HostToken,
     items: Vec<(String, Rooted)>,
-    mode: PickerFeedMode,
 ) -> Result<bool, String> {
-    Ok(ui(run)?.picker_feed(token, items, mode))
+    Ok(ui(run)?.picker_replace(token, items))
 }
 
 /// Attaches the program `cmd` with `args` as the open picker's source. `cwd`

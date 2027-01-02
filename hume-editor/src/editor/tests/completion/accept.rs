@@ -265,15 +265,16 @@ fn accept_is_one_undo_step() {
 // ── Preconditions that refuse ─────────────────────────────────────────────
 
 #[test]
-fn dismiss_clears_the_session_so_a_later_accept_errors() {
+fn esc_clears_the_session_so_a_later_accept_errors() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[a]>bcdef\n");
     insert_with_source_and(
         &mut ed,
         tmp.path(),
         r#"(list (hashmap (make-default-comparator) "label" "x" "insertText" "z"))"#,
-        r#"(define-command! "finish" "" (lambda () (completion-dismiss!) (completion-accept! 0)))"#,
+        ACCEPT_0,
     );
+    ed.feed_key(key_esc());
     accept_via_script(&mut ed);
     assert_eq!(ed.doc().text().to_string(), "abcdef\n");
     assert!(

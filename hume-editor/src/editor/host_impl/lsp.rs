@@ -31,10 +31,6 @@ impl<'a> LspRegistryReads for EditorHostImpl<'a> {
 }
 
 impl<'a> LspReads for EditorHostImpl<'a> {
-    fn lsp_capabilities(&self, server: ServerId) -> Option<std::sync::Arc<serde_json::Value>> {
-        introspect::capabilities(&self.state.lsp, server)
-    }
-
     fn lsp_capability(
         &self,
         server: ServerId,
@@ -54,10 +50,6 @@ impl<'a> LspReads for EditorHostImpl<'a> {
         method: Option<&str>,
     ) -> Result<hume_scripting::LspRoute, String> {
         introspect::route_servers(self.state, bid, feature, method)
-    }
-
-    fn lsp_server_status(&self) -> Vec<hume_scripting::LspServerStatusEntry> {
-        crate::editor::lsp::introspect::server_status(&self.state.lsp)
     }
 
     fn lsp_position_params(&self, pane: ShownHandle) -> Result<PositionParams, String> {

@@ -657,28 +657,17 @@ fn a_local_body_sees_its_own_directory_and_an_empty_config() {
 fn a_local_plugin_is_loaded_but_never_listed_for_plum() {
     let mut editor_host = CommandStoreHost::default();
     let (_dir, mut host, result) = init_host(
-        &[(
-            "my.scm",
-            r#"(log! 'info (if (member "./my.scm" (loaded-plugins)) "listed" "unlisted"))"#,
-        )],
+        &[("my.scm", r#"(log! 'info "ran")"#)],
         r#"(declare-plugin! "./my.scm" #:typed-commands '("local-cmd"))"#,
         &mut editor_host,
     );
     result.unwrap();
     assert!(host.declared_plugins().is_empty());
 
-    host.eval_source(
-        r#"(%activate-plugin-inline! "./my.scm" #f)
-           (log! 'info (if (member "./my.scm" (loaded-plugins)) "listed" "unlisted"))"#,
-        &mut NullHost,
-    )
-    .unwrap();
+    host.eval_source(r#"(%activate-plugin-inline! "./my.scm" #f)"#, &mut NullHost)
+        .unwrap();
 
-    assert!(
-        host.peek_pending_messages()
-            .iter()
-            .any(|(_, m)| m == "listed")
-    );
+    assert!(host.peek_pending_messages().iter().any(|(_, m)| m == "ran"));
     assert!(host.declared_plugins().is_empty());
 }
 

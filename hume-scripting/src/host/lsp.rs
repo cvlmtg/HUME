@@ -92,12 +92,6 @@ pub trait LspRegistryReads {
 /// The servers attached and running, and the params of a request read from
 /// a pane or a tracked position. Live: a config's top level has none.
 pub trait LspReads {
-    /// `server`'s wire `ServerCapabilities`, or `None` if it is no longer
-    /// running or has not finished its handshake. Shared through `Arc` so
-    /// the `JsonHandle` `(lsp-capabilities …)` returns is not rebuilt per
-    /// call.
-    fn lsp_capabilities(&self, server: ServerId) -> Option<Arc<serde_json::Value>>;
-
     /// What `server` advertises for `feature`, or for the one capability
     /// `method` needs: the provider's wire value (`true` or an options
     /// object). `None` when it advertises none, the method belongs to no
@@ -122,9 +116,6 @@ pub trait LspReads {
         feature: Option<LspFeature>,
         method: Option<&str>,
     ) -> Result<crate::LspRoute, String>;
-
-    /// One entry per running server instance.
-    fn lsp_server_status(&self) -> Vec<crate::types::LspServerStatusEntry>;
 
     /// The document and primary cursor head of `pane`'s pane.
     fn lsp_position_params(&self, pane: ShownHandle) -> Result<PositionParams, String>;

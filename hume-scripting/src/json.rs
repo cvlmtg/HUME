@@ -27,7 +27,7 @@ pub(crate) enum Seg {
 }
 
 /// Opaque handle onto a JSON value shared from a common root: what every
-/// external JSON crossing (LSP responses, `lsp-capabilities`, `json-parse`,
+/// external JSON crossing (LSP responses, `lsp-capability`, `json-parse`,
 /// ...) hands Scheme instead of a deep decode. `json-ref`/`json-list` navigate
 /// it by extending `path`, sharing the `Arc` root, so drilling into one field
 /// of a large capabilities blob copies nothing.
@@ -52,7 +52,7 @@ pub enum WireOrigin {
         id: ServerId,
         encoding: PositionEncoding,
     },
-    /// Not a server response: `json-parse`, `lsp-capabilities`, or a
+    /// Not a server response: `json-parse`, `lsp-capability`, or a
     /// hashmap/handle a plugin built by hand. No encoding to decode a wire
     /// position with (see [`JsonHandle::position_encoding`]).
     Local,

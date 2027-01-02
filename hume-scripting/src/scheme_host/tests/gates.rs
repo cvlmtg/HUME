@@ -48,7 +48,6 @@ const CMD: &[&str] = &[
     "menu-close!",
     "popup-close!",
     "completion-accept!",
-    "completion-dismiss!",
     "completion-emit!",
     "completion-top",
     "detach-keymap!",
@@ -70,7 +69,6 @@ const CMD: &[&str] = &[
     "line->char-offset",
     "picker-show-live!",
     "lsp-cancel!",
-    "lsp-capabilities",
     "lsp-capability",
     "lsp-document-params",
     "lsp-linewise-ranges-params",
@@ -85,7 +83,6 @@ const CMD: &[&str] = &[
     "lsp-request-all!",
     "lsp-restart!",
     "lsp-route",
-    "lsp-server-status",
     "lsp-servers",
     "lsp-show-status!",
     "lsp-stop!",
@@ -102,7 +99,6 @@ const CMD: &[&str] = &[
     "picker-show!",
     "picker-close!",
     "picker-move!",
-    "picker-push!",
     "picker-replace!",
     "picker-source-spawn!",
     "picker-source-stop!",
@@ -228,13 +224,13 @@ fn the_list_calls_each_name_once_and_every_gated_name() {
 /// servers, a global option, the working directory.
 const OUTSIDE: &[&str] = &[
     "%check-grammar!",
+    "%try-lock-file!",
     "lsp-restart!",
     "make-dir!",
     "picker-source-spawn!",
     "register-grammar!",
     "register-lsp-server!",
     "remove-dir!",
-    "rename-file!",
     "replace-dir!",
     "run-capture!",
     "run-inline-output!",
@@ -243,7 +239,6 @@ const OUTSIDE: &[&str] = &[
     "set-language-servers!",
     "set-option!",
     "spawn-async!",
-    "try-lock-file!",
     "write-file!",
 ];
 
@@ -449,7 +444,7 @@ fn matrix_host() -> SchemeHost {
     run_on(
         &mut host,
         &mut RecordingHost::new(),
-        "(import (hume editor) (hume %editor) (hume fs) (hume install) (hume platform) (hume process) (hume text) (srfi 128))",
+        "(import (hume editor) (hume %editor) (hume fs) (hume install) (hume %install) (hume platform) (hume process) (hume text) (srfi 128))",
     );
     host
 }

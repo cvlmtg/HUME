@@ -56,7 +56,7 @@ fn set_cwd_works_from_init() {
 }
 
 #[test]
-fn a_lock_taken_through_a_dot_dot_path_is_released_by_its_plain_name() {
+fn a_lock_on_a_relative_path_is_released_after_its_procedure_moves_the_cwd() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir(tmp.path().join("sub")).unwrap();
     let mut ed = editor_in(tmp.path());
@@ -65,7 +65,9 @@ fn a_lock_taken_through_a_dot_dot_path_is_released_by_its_plain_name() {
     let out = log_probe(
         &mut ed,
         tmp.path(),
-        r#"(begin (try-lock-file! "sub/../lock") (unlock-file! "lock") "released")"#,
+        r#"(begin
+             (call-with-file-lock "lock" (lambda () (set-cwd! "sub")))
+             (call-with-file-lock "../lock" (lambda () "released")))"#,
     );
 
     assert_eq!(out, "released");

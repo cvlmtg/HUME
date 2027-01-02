@@ -301,7 +301,7 @@ fn a_second_attach_source_kills_the_first_source_child() {
 }
 
 // ── `attach_source`'s `supersedes_rows`: a live session's own requery
-// ── swaps its first batch in instead of appending — see `PickerSession::push`
+// ── swaps its first batch in instead of appending — see `PickerSession::append`
 // ── and `AttachedSource::supersedes_rows`'s docs in `picker.rs`.
 
 #[test]
@@ -310,7 +310,7 @@ fn live_session_first_batch_after_attach_replaces_the_previous_rows() {
     open_live_test_picker(&mut ed);
     {
         let session = ed.state.input.picker_mut().unwrap();
-        session.push(vec![
+        session.replace(vec![
             PickerItem::line("stale-a".to_owned()),
             PickerItem::line("stale-b".to_owned()),
         ]);
@@ -453,7 +453,7 @@ fn filter_session_attach_source_still_appends_not_replaces() {
         .input
         .picker_mut()
         .unwrap()
-        .push(vec![PickerItem::line("seeded".to_owned())]);
+        .replace(vec![PickerItem::line("seeded".to_owned())]);
 
     attach_sh(&mut ed, "printf 'fresh\\n'", vec![0]);
 

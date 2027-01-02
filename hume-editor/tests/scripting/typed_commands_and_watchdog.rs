@@ -350,7 +350,7 @@ fn remove_dir_accepts_a_missing_directory() {
     assert_eq!(result.err(), None);
 }
 
-// ── try-lock-file! / unlock-file! ────────────────────────────────────────
+// ── call-with-file-lock ──────────────────────────────────────────────────
 
 /// Whether another holder could take the lock on `path` right now.
 fn lock_is_free(path: &std::path::Path) -> bool {
@@ -383,7 +383,7 @@ fn a_file_lock_is_released_when_the_budget_stops_its_session() {
         &mut mock,
         "lock-and-spin",
         &lock,
-        "(try-lock-file! path) (let loop () (loop))",
+        "(call-with-file-lock path (lambda () (let loop () (loop))))",
     );
     mock.settings.script_command_budget_ms = 50;
 
@@ -418,29 +418,6 @@ fn define_lock_command(
     .expect("the command defines");
 }
 
-/// A lock not released by `unlock-file!` is released when its session
-/// returns.
-#[test]
-fn a_file_lock_is_released_when_its_session_returns() {
-    let tmp = tempfile::tempdir().unwrap();
-    let lock = tmp.path().join("lock");
-    let mut h = host();
-    let mut mock = MockHost::new();
-    define_lock_command(
-        &mut h,
-        &mut mock,
-        "take",
-        &lock,
-        r#"(log! 'info (if (try-lock-file! path) "taken" "held elsewhere"))"#,
-    );
-
-    h.call_script_cmd_by_name("take", vec![], &mut mock)
-        .unwrap();
-
-    assert_eq!(logged(&mut h), ["taken"]);
-    assert!(lock_is_free(&lock), "the lock must not outlive its session");
-}
-
 /// A lock another holder has answers `#f` and leaves that holder's lock in
 /// place.
 #[test]
@@ -456,7 +433,7 @@ fn a_file_lock_another_holder_has_answers_false() {
         &mut mock,
         "take",
         &lock,
-        r#"(log! 'info (if (try-lock-file! path) "taken" "held elsewhere"))"#,
+        r#"(log! 'info (if (call-with-file-lock path (lambda () #t)) "taken" "held elsewhere"))"#,
     );
 
     h.call_script_cmd_by_name("take", vec![], &mut mock)
@@ -466,10 +443,10 @@ fn a_file_lock_another_holder_has_answers_false() {
     other.unlock().unwrap();
 }
 
-/// `unlock-file!` releases the lock at once: a fresh take in the same
-/// session gets it.
+/// The lock is free as soon as the procedure returns, for this process and
+/// any other, and its file stays.
 #[test]
-fn unlock_file_releases_the_lock_within_the_session() {
+fn a_file_lock_is_released_when_its_procedure_returns() {
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("lock");
     let mut h = host();
@@ -479,13 +456,15 @@ fn unlock_file_releases_the_lock_within_the_session() {
         &mut mock,
         "retake",
         &lock,
-        r#"(try-lock-file! path) (unlock-file! path) (log! 'info (if (try-lock-file! path) "taken" "held elsewhere"))"#,
+        r#"(call-with-file-lock path (lambda () (log! 'info "first")))
+           (call-with-file-lock path (lambda () (log! 'info "second")))"#,
     );
 
     h.call_script_cmd_by_name("retake", vec![], &mut mock)
         .unwrap();
 
-    assert_eq!(logged(&mut h), ["taken"]);
+    assert_eq!(logged(&mut h), ["first", "second"]);
+    assert!(lock_is_free(&lock));
 }
 
 /// Taking a lock the session already holds is an error, not a second hold.
@@ -500,7 +479,7 @@ fn taking_a_held_file_lock_again_raises() {
         &mut mock,
         "twice",
         &lock,
-        "(try-lock-file! path) (try-lock-file! path)",
+        "(call-with-file-lock path (lambda () (call-with-file-lock path (lambda () #t))))",
     );
 
     let err = h
@@ -508,20 +487,4 @@ fn taking_a_held_file_lock_again_raises() {
         .unwrap_err();
 
     assert!(err.message.contains("already holds"), "{err}");
-}
-
-/// Releasing a lock the session does not hold is an error.
-#[test]
-fn unlocking_a_file_lock_not_held_raises() {
-    let tmp = tempfile::tempdir().unwrap();
-    let lock = tmp.path().join("lock");
-    let mut h = host();
-    let mut mock = MockHost::new();
-    define_lock_command(&mut h, &mut mock, "release", &lock, "(unlock-file! path)");
-
-    let err = h
-        .call_script_cmd_by_name("release", vec![], &mut mock)
-        .unwrap_err();
-
-    assert!(err.message.contains("does not hold"), "{err}");
 }

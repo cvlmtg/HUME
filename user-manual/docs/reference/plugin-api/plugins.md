@@ -8,7 +8,6 @@ Every call here follows the Plugin API's [Conventions](../plugin-api.md#conventi
 |------|--------|
 | `declare-plugin!` | `(declare-plugin! name [#:entry file] [#:commands names] [#:typed-commands names] [#:functions names] [#:events events] [#:languages languages] [#:text-formatters languages])`{.sig} Declare the triggers that load a plugin lazily. Call it in the plugin's `manifest.scm`, or in `init.scm` for a local `./file.scm` or to give an installed plugin custom triggers. See [Declaring a plugin](#declaring-a-plugin) |
 | `load-plugin!` | `(load-plugin! name [#:config hashmap] [#:ref ref])`{.sig} Bring in an installed or core plugin: lazily when it ships a `manifest.scm`, at startup otherwise. `#:config`, a hashmap with symbol keys, is the only way to pass configuration. `#:ref` pins an installed plugin to a tag, branch or commit (see [Pinning a version](../../plugins.md#pinning-a-version)). See [Loading a plugin](#loading-a-plugin) |
-| `loaded-plugins` | `(loaded-plugins)`{.sig} A list of the names of the plugins whose `plugin.scm` has finished loading, local files included; a plugin with only another `#:entry` file loaded is not listed |
 | `declared-plugins` | `(declared-plugins)`{.sig} A list of the names of the plugins `load-plugin!` or `declare-plugin!` named, `core:*` included, installed or not; local `./file.scm` entries are not listed |
 | `declared-plugin-ref` | `(declared-plugin-ref name)`{.sig} The `#:ref` the last `load-plugin!` of `name` passed, or `#f` |
 | `plugin-config` | `(plugin-config)`{.sig} The `#:config` hashmap the user passed to `load-plugin!`, or an empty one. Works in the plugin's body and in every command, hook and callback it defines; raises anywhere else |
@@ -53,7 +52,6 @@ For the full picture (load timing, `#:config` semantics, dependency checks), see
 
 | Call | Effect |
 |------|--------|
-| `hume-version` | `(hume-version)`{.sig} The running editor's version as a hashmap of `'major`, `'minor`, `'patch` and `'commit`. `'commit` is the short git hash on a development build and `#f` on a release |
 | `hume-version>=?` | `(hume-version>=? major minor patch)`{.sig} `#t` if the running editor is at least that version |
 
 A development build reports the release it is heading toward: `(hume-version>=? 0 15 0)` is `#t` on a nightly of the 0.15.0 cycle. Use it to gate on a release.

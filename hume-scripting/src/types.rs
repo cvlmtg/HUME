@@ -13,9 +13,9 @@ use crate::run_state::OutsidePermit;
 
 mod lsp;
 pub use lsp::{
-    CapabilityQuery, DocSpan, LspErrKind, LspRoute, LspServerStatusEntry, LspServerTarget, Params,
-    PendingLspNotify, PendingLspRequest, PendingLspServerOp, PendingLspServerReg, RequestMode,
-    RequestParams, RouteSpec, TriggerScope, WhenUnavailable,
+    CapabilityQuery, DocSpan, LspErrKind, LspRoute, LspServerTarget, Params, PendingLspNotify,
+    PendingLspRequest, PendingLspServerOp, PendingLspServerReg, RequestMode, RequestParams,
+    RouteSpec, TriggerScope, WhenUnavailable,
 };
 
 /// How many leading arguments the editor passes a command's procedure: the

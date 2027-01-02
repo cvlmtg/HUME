@@ -1,10 +1,9 @@
 //! The text procedures: the compiled regex, word and
-//! cluster handling, the diffs and JSON parsing.
+//! cluster handling, and JSON parsing.
 
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use hume_editing::diff::{WordHunkKind, diff_words};
 use hume_editing::text::BufferText;
 use hume_editing::word::{WordChars, word_runs};
 use hume_ops::search::{compile_search_input, find_all_str_matches};
@@ -85,34 +84,6 @@ pub(crate) fn common_prefix(strings: &[String]) -> &str {
             hume_rope::grapheme::common_str_prefix(prefix, s)
         })
     })
-}
-
-/// The word-level changes from `old` to `new`, in order, with the runs both
-/// share dropped, as the list `diff-words` returns: one hashmap per change,
-/// with the char offsets it covers in each text and its text there, which
-/// is empty on the side that has none.
-pub(crate) fn word_diff(old: &str, new: &str) -> ScriptValue {
-    let offset = |n: usize| ScriptValue::Int(n as i64);
-    let hunks = diff_words(old, new)
-        .into_iter()
-        .filter_map(|hunk| {
-            let (old_text, new_text) = match hunk.kind {
-                WordHunkKind::Equal => return None,
-                WordHunkKind::Delete(old) => (old, String::new()),
-                WordHunkKind::Insert(new) => (String::new(), new),
-                WordHunkKind::Replace { old, new } => (old, new),
-            };
-            Some(ScriptValue::Hash(vec![
-                ("old-start-char", offset(hunk.old.start)),
-                ("old-end-char", offset(hunk.old.end)),
-                ("new-start-char", offset(hunk.new.start)),
-                ("new-end-char", offset(hunk.new.end)),
-                ("old-text", ScriptValue::String(old_text)),
-                ("new-text", ScriptValue::String(new_text)),
-            ]))
-        })
-        .collect();
-    ScriptValue::List(hunks)
 }
 
 /// Every match of `regex` in `text`, in order, as char ranges into `text`.

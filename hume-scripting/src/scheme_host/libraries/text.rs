@@ -7,9 +7,7 @@ use hume_scheme::{Arity, Error, Heap, Value};
 
 use super::{raise, string_list};
 use crate::json::JsonHandle;
-use crate::procedures::text::{
-    self as procedures, ScriptRegex, common_prefix, split_words, word_diff,
-};
+use crate::procedures::text::{self as procedures, ScriptRegex, common_prefix, split_words};
 use crate::scheme_host::HostNative;
 use crate::scheme_host::{ScriptCtx, convert, decode};
 
@@ -27,7 +25,6 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("string-fit", Arity::Exactly(3), string_fit),
     HostNative::new("string-width", Arity::Exactly(1), string_width),
     HostNative::new("diff-lines", Arity::Exactly(2), diff_lines),
-    HostNative::new("diff-words", Arity::Exactly(2), diff_words),
     HostNative::new("json-parse", Arity::Exactly(1), json_parse),
     HostNative::new("json-ref", Arity::AtLeast(2), json_ref),
     HostNative::new("json-contains?", Arity::AtLeast(1), json_contains),
@@ -117,14 +114,6 @@ fn diff_lines(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Re
         heap,
         crate::ScriptValue::Hunks(hunks),
     ))
-}
-
-/// `(diff-words old-text new-text)`: the word changes from `old-text` to
-/// `new-text`.
-fn diff_words(_: &mut ScriptCtx<'_>, heap: &mut Heap, arguments: &[Value]) -> Result<Value, Error> {
-    let old = decode::string(heap, arguments[0], "old-text")?;
-    let new = decode::string(heap, arguments[1], "new-text")?;
-    Ok(convert::script_value(heap, word_diff(&old, &new)))
 }
 
 /// `(json-parse text)`: the JSON in `text`, a container as a handle.

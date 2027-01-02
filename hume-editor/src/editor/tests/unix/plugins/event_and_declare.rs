@@ -372,7 +372,7 @@ fn declare_plugin_no_triggers_is_hard_error() {
 
 /// Top-level `(load-plugin! "user/tp")` with the plugin absent on disk → silent
 /// skip (PLUM-friendly bootstrap), no error, and the plugin is recorded in
-/// `declared-plugins` but absent from `loaded-plugins`.
+/// `declared-plugins` but not loaded.
 ///
 /// An error here would stop users from declaring third-party plugins before
 /// running `:plum-install-plugins` on a fresh setup.

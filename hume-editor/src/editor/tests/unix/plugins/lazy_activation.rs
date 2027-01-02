@@ -445,19 +445,22 @@ fn a_drawer_render_cannot_activate_a_plugin_and_leaves_it_declared() {
 
 /// A `#:typed-commands` stub names its plugin before activation. The real
 /// registry tells the two stub kinds apart, unlike `MockHost`, so the test
-/// checks `command-plugin` on a typed stub against it.
+/// reads the stub from it.
 #[test]
-fn command_plugin_names_a_typed_stubs_plugin_before_activation() {
+fn a_typed_stub_names_its_plugin_before_activation() {
     let (ed, _dir) = setup_lazy_editor(
-        r#"(declare-plugin! "user/tp" #:typed-commands '("bar"))
-           (log! 'warning (command-plugin "bar"))"#,
+        r#"(declare-plugin! "user/tp" #:typed-commands '("bar"))"#,
         r#"(define-typed-command! "bar" "doc" (lambda () (+ 1 0)))"#,
     );
 
-    let messages = ed.scripting.as_ref().unwrap().peek_pending_messages();
+    let holder = ed.state.config.registry.holder("bar");
     assert!(
-        messages.iter().any(|(_, msg)| msg == "user/tp"),
-        "command-plugin must name the typed stub's plugin; logged: {messages:?}"
+        matches!(
+            &holder,
+            Some(hume_scripting::host::CommandHolder::Lazy { entry, .. })
+                if entry.to_string() == "user/tp"
+        ),
+        "the typed stub must name its plugin; held by {holder:?}"
     );
 }
 

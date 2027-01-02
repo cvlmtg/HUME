@@ -1,6 +1,6 @@
 // Goto definition family: `lsp/goto-definition` /
 // `-declaration` / `-type-definition` / `-implementation`, composing
-// `lsp-request!`, `lsp-capabilities`, `goto-location!`,
+// `lsp-request!`, `lsp-capability`, `goto-location!`,
 // `drawer-show-list!` (via locations.scm's lsp/show-locations!). Loads the real
 // shipped `core:lsp` plugin in place (`RealRuntimeDirs`).
 //
@@ -20,7 +20,7 @@ const FIXTURE: &str = "fn main() {\n    foo();\n}\n";
 
 /// A [`core_lsp_rig`] over `content` (cursor at its start), its server
 /// providing every goto method, with a driven handshake so
-/// `lsp-capabilities` decodes.
+/// `lsp-capability` decodes.
 fn setup(
     tmp: &Path,
     content: &str,

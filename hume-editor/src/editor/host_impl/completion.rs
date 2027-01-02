@@ -1,5 +1,5 @@
 //! `EditorHostImpl`'s completion capability: a source's answer in
-//! (`completion-emit!`), the ranked view out, accept/dismiss.
+//! (`completion-emit!`), the ranked view out, accept.
 
 use crate::editor::completion::{
     BufferSourceEntry, MinibufBody, MinibufSourceEntry, RegisterOutcome,
@@ -159,11 +159,6 @@ impl<'a> CompletionWrites for EditorHostImpl<'a> {
             return Err("no active completion session".to_string());
         };
         session.accept(self.state, self.view, idx, input)
-    }
-
-    fn completion_dismiss(&mut self) -> Result<(), String> {
-        self.state.dismiss_completion(self.view);
-        Ok(())
     }
 }
 

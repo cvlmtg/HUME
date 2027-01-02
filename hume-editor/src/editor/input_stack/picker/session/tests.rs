@@ -89,19 +89,19 @@ fn not_pending_by_default() {
 }
 
 #[test]
-fn pending_flag_set_on_open_and_cleared_by_a_matching_push() {
+fn pending_flag_set_on_open_and_cleared_by_a_replace() {
     let mut s = open_pending();
     assert!(s.is_pending());
-    s.push(items(&["a"]));
-    assert!(!s.is_pending(), "a matching push must clear pending");
+    s.replace(items(&["a"]));
+    assert!(!s.is_pending(), "a replace must clear pending");
 }
 
 #[test]
-fn pending_flag_cleared_by_a_matching_push_even_with_an_empty_batch() {
+fn replace_clears_pending_even_with_an_empty_batch() {
     // A clean `git status` still means the job finished, so pending must
     // not stay stuck just because there was nothing to add.
     let mut s = open_pending();
-    s.push(items(&[]));
+    s.replace(items(&[]));
     assert!(!s.is_pending());
 }
 
@@ -146,24 +146,24 @@ fn two_sessions_get_distinct_tokens() {
 }
 
 #[test]
-fn push_with_empty_query_keeps_insertion_order() {
+fn an_empty_query_keeps_insertion_order() {
     let mut s = open();
-    s.push(items(&["b", "a", "c"]));
+    s.replace(items(&["b", "a", "c"]));
     assert_eq!(window_vec(&s, 10), vec!["b", "a", "c"]);
 }
 
 #[test]
-fn second_push_appends_after_first() {
+fn a_second_batch_appends_after_the_first() {
     let mut s = open();
-    s.push(items(&["a", "b"]));
-    s.push(items(&["c", "d"]));
+    s.replace(items(&["a", "b"]));
+    s.append(items(&["c", "d"]));
     assert_eq!(window_vec(&s, 10), vec!["a", "b", "c", "d"]);
 }
 
 #[test]
 fn set_query_filters_non_matches() {
     let mut s = open();
-    s.push(items(&["foo", "bar"]));
+    s.replace(items(&["foo", "bar"]));
     s.set_query("f".to_string());
     assert_eq!(window_vec(&s, 10), vec!["foo"]);
 }
@@ -181,27 +181,20 @@ fn query_prefill_is_visible_and_applied_at_construction() {
         Vec::new(),
     );
     assert_eq!(s.query(), "f");
-    // Applied through the same `rerank` a later push would use: a
+    // Applied through the same `rerank` a later feed would use: a
     // batch arriving after open is filtered by the prefilled query
     // immediately, not just once a keystroke re-triggers ranking.
-    s.push(items(&["foo", "bar"]));
+    s.replace(items(&["foo", "bar"]));
     assert_eq!(window_vec(&s, 10), vec!["foo"]);
 }
 
 #[test]
 fn replace_swaps_the_item_list_instead_of_appending() {
     let mut s = open();
-    s.push(items(&["a", "b"]));
+    s.replace(items(&["a", "b"]));
     s.replace(items(&["c"]));
     assert_eq!(window_vec(&s, 10), vec!["c"]);
     assert_eq!(s.total_len(), 1);
-}
-
-#[test]
-fn replace_clears_pending_even_with_an_empty_batch() {
-    let mut s = open_pending();
-    s.replace(items(&[]));
-    assert!(!s.is_pending());
 }
 
 #[test]
@@ -210,7 +203,7 @@ fn live_session_keeps_insertion_order_regardless_of_query() {
     // scoring entirely, the same branch an empty query already takes.
     let mut s = open_live();
     s.set_query("zzz-does-not-fuzzy-match-anything".to_string());
-    s.push(items(&["b", "a", "c"]));
+    s.replace(items(&["b", "a", "c"]));
     assert_eq!(window_vec(&s, 10), vec!["b", "a", "c"]);
 }
 
@@ -222,7 +215,7 @@ fn live_session_query_edit_keeps_insertion_order_and_still_resets_the_cursor() {
     // the cursor reset rides along exactly as it would for a real
     // rebuild.
     let mut s = open_live();
-    s.push(items(&["b", "a", "c"]));
+    s.replace(items(&["b", "a", "c"]));
     s.move_selection(2, 3);
     assert_eq!(s.selected(), 2);
     let before: Vec<String> = window_vec(&s, 10).into_iter().map(str::to_string).collect();
@@ -257,20 +250,6 @@ fn live_session_query_change_is_pending_until_the_next_batch() {
 }
 
 #[test]
-fn a_push_for_the_current_query_ends_a_live_requerys_pending_window() {
-    // `picker-push!` reaches `push` through the current query's feed token,
-    // so its rows are the requery's answer as much as a `replace`'s are.
-    let mut s = open_live_requerying();
-    assert!(s.is_pending());
-
-    s.push(items(&["x"]));
-    assert!(
-        !s.is_pending(),
-        "a push answers the query the session waits on"
-    );
-}
-
-#[test]
 fn non_live_session_query_change_never_sets_pending() {
     let mut s = open();
     assert!(
@@ -290,7 +269,7 @@ fn non_live_session_with_the_same_query_still_filters() {
     // query happening to fail to fuzzy-match anyway.
     let mut s = open();
     s.set_query("zzz-does-not-fuzzy-match-anything".to_string());
-    s.push(items(&["b", "a", "c"]));
+    s.replace(items(&["b", "a", "c"]));
     assert!(window_vec(&s, 10).is_empty());
 }
 
@@ -339,7 +318,7 @@ fn a_cursor_move_on_a_live_session_fires_no_query_change() {
 #[test]
 fn ctrl_w_widens_a_filter_sessions_matches() {
     let mut s = open();
-    s.push(items(&["foo", "bar"]));
+    s.replace(items(&["foo", "bar"]));
     s.set_query("foo zz".to_string());
     assert_eq!(s.matched_len(), 0);
     let _ = s.edit_query(key_ctrl('w'));
@@ -350,8 +329,8 @@ fn ctrl_w_widens_a_filter_sessions_matches() {
 #[test]
 fn better_match_ranks_first_regardless_of_insertion() {
     let mut s = open();
-    // Scattered subsequence pushed before the boundary match.
-    s.push(items(&["fxxbxx", "foo/bar"]));
+    // Scattered subsequence fed before the boundary match.
+    s.replace(items(&["fxxbxx", "foo/bar"]));
     s.set_query("fb".to_string());
     assert_eq!(window_vec(&s, 10), vec!["foo/bar", "fxxbxx"]);
 }
@@ -360,7 +339,7 @@ fn better_match_ranks_first_regardless_of_insertion() {
 fn equal_scores_tie_break_by_insertion_order() {
     let mut s = open();
     // Two score tiers (lower-scoring "fxxbxx" scattered matches, then
-    // higher-scoring "foo/bar" boundary matches), pushed low-score tier
+    // higher-scoring "foo/bar" boundary matches), fed low-score tier
     // first, so the pre-sort array is not already in the target
     // (descending-score) order and the sort must do genuine rearranging
     // work, not just detect an already-sorted/already-reversed run and
@@ -380,7 +359,7 @@ fn equal_scores_tie_break_by_insertion_order() {
             Rooted::for_test(marker(&format!("high{i}"))),
         ));
     }
-    s.push(picker_items(tagged));
+    s.replace(picker_items(tagged));
     s.set_query("fb".to_string());
     assert_eq!(s.matched_len(), (2 * TIER) as usize);
     for i in 0..TIER {
@@ -404,44 +383,92 @@ fn equal_scores_tie_break_by_insertion_order() {
 }
 
 #[test]
-fn push_keeps_the_selection_on_the_same_item() {
-    // A streaming source pushes once per frame. Snapping the selection
+fn append_keeps_the_selection_on_the_same_item() {
+    // A streaming source appends once per frame. Snapping the selection
     // back to row 0 on every batch would make an actively-scrolled
     // picker unnavigable, so a plain append must keep pointing at the
     // same item instead of resetting.
     let mut s = open();
-    s.push(items(&["a", "b", "c", "d", "e"]));
+    s.replace(items(&["a", "b", "c", "d", "e"]));
     s.move_selection(3, 2);
     assert_eq!(
         payload_str(&selected_payload(&s).expect("has a match")),
         "d"
     );
-    s.push(items(&["f"]));
+    s.append(items(&["f"]));
     assert_eq!(
         payload_str(&selected_payload(&s).expect("has a match")),
         "d",
-        "a push must not move the selection off the item the user had selected"
+        "an append must not move the selection off the item the user had selected"
     );
 }
 
 #[test]
-fn replace_always_resets_selection_and_scroll() {
-    // Unlike `push`, `replace` swaps in an unrelated item list: the old
-    // selection's index cannot mean the same thing afterward, so it must
-    // always land back on row 0, never a same-index coincidence.
+fn replace_keeps_the_selection_on_the_same_item() {
+    // A feed that gathers results in batches gives the whole list again each
+    // time, with the new rows anywhere in it.
     let mut s = open();
-    s.push(items(&["a", "b", "c", "d", "e"]));
+    s.replace(items(&["b", "d"]));
+    s.move_selection(1, 10);
+    s.replace(items(&["a", "b", "c", "d", "e"]));
+    assert_eq!(
+        payload_str(&selected_payload(&s).expect("has a match")),
+        "d"
+    );
+    assert_eq!(s.selected(), 3);
+}
+
+#[test]
+fn replace_keeps_the_selection_on_the_same_one_of_equal_rows() {
+    let mut s = open();
+    s.replace(items(&["same", "x", "same"]));
+    s.move_selection(2, 10);
+    s.replace(items(&["same", "x", "y", "same", "same"]));
+    assert_eq!(s.selected(), 3);
+}
+
+#[test]
+fn replace_without_the_selected_item_selects_the_first_row() {
+    let mut s = open();
+    s.replace(items(&["a", "b", "c", "d", "e"]));
     s.move_selection(3, 2);
     assert_ne!(s.selected(), 0);
-    s.replace(items(&["x", "y", "z"]));
+    s.replace(items(&["x", "y", "z", "a", "b"]));
     assert_eq!(s.selected(), 0);
     assert_eq!(s.scroll(), 0);
 }
 
 #[test]
+fn replace_for_a_new_live_query_selects_the_first_row() {
+    let mut s = open_live();
+    s.replace(items(&["a", "b", "c"]));
+    let _ = s.edit_query(key('z'));
+    s.move_selection(2, 10);
+    s.replace(items(&["a", "b", "c"]));
+    assert_eq!(s.selected(), 0);
+
+    s.move_selection(2, 10);
+    s.replace(items(&["a", "b", "b2", "c"]));
+    assert_eq!(s.selected(), 3, "a second answer to the same query");
+}
+
+#[test]
+fn a_shorter_list_leaves_no_blank_rows_in_the_window() {
+    let mut s = open();
+    s.replace(items(&["a", "b", "c", "d", "e", "f"]));
+    s.move_selection(5, 3);
+    s.move_selection(-2, 3);
+    assert_eq!((s.selected(), s.scroll()), (3, 3));
+    s.replace(items(&["a", "b", "c", "d"]));
+    s.move_selection(0, 3);
+    assert_eq!(window_vec(&s, 3), vec!["b", "c", "d"]);
+    assert_eq!(s.selected(), 3);
+}
+
+#[test]
 fn set_query_resets_selection_and_scroll() {
     let mut s = open();
-    s.push(items(&["apple", "banana", "cherry", "date"]));
+    s.replace(items(&["apple", "banana", "cherry", "date"]));
     s.move_selection(2, 2);
     assert_ne!(s.selected(), 0);
     s.set_query("a".to_string());
@@ -452,7 +479,7 @@ fn set_query_resets_selection_and_scroll() {
 #[test]
 fn widening_query_restores_matches() {
     let mut s = open();
-    s.push(items(&["foo", "bar"]));
+    s.replace(items(&["foo", "bar"]));
     let _ = s.edit_query(key('z'));
     assert_eq!(s.matched_len(), 0);
     let _ = s.edit_query(key_backspace());
@@ -485,7 +512,7 @@ fn backspace_removes_full_cluster() {
 #[test]
 fn move_selection_is_bounded_no_wrap() {
     let mut s = open();
-    s.push(items(&["a", "b", "c"]));
+    s.replace(items(&["a", "b", "c"]));
     s.move_selection(-5, 10);
     assert_eq!(s.selected(), 0);
     s.move_selection(10, 10);
@@ -498,7 +525,7 @@ fn move_selection_is_bounded_no_wrap() {
 #[test]
 fn move_selection_scrolls_to_keep_selected_visible() {
     let mut s = open();
-    s.push(items(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]));
+    s.replace(items(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]));
     s.move_selection(5, 3);
     assert_eq!(s.selected(), 5);
     assert_eq!(s.scroll(), 3); // 5 + 1 - 3
@@ -514,7 +541,7 @@ fn move_selection_scrolls_to_keep_selected_visible() {
 #[test]
 fn empty_filter_result_is_safe() {
     let mut s = open();
-    s.push(items(&["foo", "bar"]));
+    s.replace(items(&["foo", "bar"]));
     s.set_query("zzz".to_string());
     assert_eq!(s.selected(), 0);
     s.move_selection(5, 3); // must not panic
@@ -526,7 +553,7 @@ fn empty_filter_result_is_safe() {
 #[test]
 fn window_respects_scroll_and_rows() {
     let mut s = open();
-    s.push(items(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]));
+    s.replace(items(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]));
     s.move_selection(6, 3); // scroll becomes 4
     assert_eq!(s.scroll(), 4);
     assert_eq!(window_vec(&s, 3), vec!["4", "5", "6"]);
@@ -535,7 +562,7 @@ fn window_respects_scroll_and_rows() {
 #[test]
 fn selection_starts_on_the_top_ranked_item() {
     let mut s = open();
-    s.push(items(&["fxxbxx", "foo/bar"]));
+    s.replace(items(&["fxxbxx", "foo/bar"]));
     s.set_query("fb".to_string());
     assert_eq!(
         payload_str(&selected_payload(&s).expect("has a match")),
@@ -562,15 +589,10 @@ fn rows_are_due_while_a_requery_is_out_or_nothing_matches_what_still_arrives() {
         s.replace(items(batch));
         s
     };
-    let pushed = |batch: &[&str]| {
-        let mut s = open_live_requerying();
-        s.push(items(batch));
-        s
-    };
     let pending_fed = |query: &str, batch: &[&str]| {
         let mut s = open_pending();
         s.set_query(query.to_owned());
-        s.push(items(batch));
+        s.replace(items(batch));
         s
     };
     for (case, session, due) in [
@@ -578,7 +600,6 @@ fn rows_are_due_while_a_requery_is_out_or_nothing_matches_what_still_arrives() {
         ("a live requery not delivered", open_live_requerying(), true),
         ("a live requery that delivered", delivered(&["a"]), false),
         ("a live requery that found nothing", delivered(&[]), false),
-        ("a live requery a push answered", pushed(&["a"]), false),
         (
             "a complete list",
             open_with(PickerOpts::default(), items(&["a"])),

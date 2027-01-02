@@ -23,8 +23,7 @@ use lsp_types::notification::Notification as _;
 use lsp_types::request::Request as _;
 
 hume_core::named_enum! {
-    /// A server's lifecycle state, named as scripting sees it
-    /// (`lsp-server-status`'s `'state`).
+    /// A server's lifecycle state, named as `:lsp-status` shows it.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum ServerState {
         Starting => "starting",
@@ -204,7 +203,7 @@ pub struct LspClient {
     /// the capabilities source of truth. A typed `ServerCapabilities` decode
     /// would drop any field the pinned `lsp_types` version doesn't model
     /// (e.g. LSP 3.18's `documentRangeFormattingProvider.rangesSupport`),
-    /// and `(lsp-capabilities …)` must hand Scheme the wire value verbatim.
+    /// and `(lsp-capability …)` must hand Scheme the wire value verbatim.
     /// `Arc`-wrapped so every capability-guarded command's read of it (a
     /// `JsonHandle`, once it crosses to Scheme) shares this one allocation
     /// instead of cloning the whole capabilities blob per read.
@@ -377,7 +376,7 @@ impl LspClient {
     }
 
     /// Requests currently awaiting a response: the "N in flight" count for
-    /// `:lsp-status` and `lsp-server-status`. Includes the in-flight
+    /// `:lsp-status`. Includes the in-flight
     /// `initialize`/`shutdown` handshake requests; those are ordinary
     /// `pending` entries too.
     pub fn pending_count(&self) -> usize {

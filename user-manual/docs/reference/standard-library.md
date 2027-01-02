@@ -31,7 +31,7 @@ For lists, strings and files, use the procedures every script already has: [SRFI
 |------|--------|
 | `stdlib/list-subdirs` | `(call! "stdlib/list-subdirs" dir)`{.sig} Sorted names of `dir`'s subdirectories |
 
-`list-subdirs` skips stray non-directory entries such as `.DS_Store`. It raises when `dir` can't be read, including when it is missing. Check it with `dir?` first when a missing directory means there is nothing to list.
+`list-subdirs` skips stray non-directory entries such as `.DS_Store`. A missing `dir` has none, and a `dir` that can't be read raises.
 
 ## Downloads
 

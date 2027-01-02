@@ -1,6 +1,5 @@
 //! The commands group of `(hume editor)`: `define-command!`,
-//! `define-function!`, `define-typed-command!`, `command-plugin`,
-//! `key-commands` and `run-command-as-key!`, and the private natives `call!`
+//! `define-function!`, `define-typed-command!`, `key-commands` and `run-command-as-key!`, and the private natives `call!`
 //! is written over.
 
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
@@ -11,7 +10,7 @@ use crate::ids::ScriptPane;
 use crate::procedures::commands::{self, Called, FirstArg, NativeArg};
 use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
-use crate::scheme_host::libraries::{keyword, raise, string_list, string_or_absent};
+use crate::scheme_host::libraries::{keyword, raise, string_list};
 use crate::scheme_host::{ScriptCtx, convert, decode, keep, report};
 use crate::types::LeadingParams;
 
@@ -44,7 +43,6 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::with_parameters("define-command!", &DEFINE_COMMAND),
     HostNative::with_parameters("define-function!", &DEFINE_FUNCTION),
     HostNative::with_parameters("define-typed-command!", &DEFINE_TYPED_COMMAND),
-    HostNative::new("command-plugin", Arity::Exactly(1), command_plugin),
     HostNative::new("key-commands", Arity::Exactly(1), key_commands),
     HostNative::new("run-command-as-key!", Arity::Exactly(2), run_command_as_key),
 ];
@@ -152,17 +150,6 @@ fn define_typed_command(
     };
     commands::define_typed_command(ctx, name, doc, proc, params, options).map_err(raise)?;
     Ok(Value::Unspecified)
-}
-
-/// `(command-plugin name)`: the owner of the command `name`, as
-/// [`commands::command_plugin`] says, or `#f` for a name nothing holds.
-fn command_plugin(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let name = decode::string(heap, arguments[0], "name")?;
-    Ok(string_or_absent(heap, commands::command_plugin(ctx, &name)))
 }
 
 /// `(key-commands buffer)`: see [`commands::key_commands`].

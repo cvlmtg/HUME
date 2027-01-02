@@ -622,9 +622,9 @@ fn a_picker_is_fed_moved_and_closed_by_the_token_its_opener_returned() {
         &mut editor,
         &format!(
             r#"(define t (picker-show! (open-pane) '() {KEYMAP}))
-               (define pushed (picker-push! t (list (cons "b" 2))))
-               (define replaced (picker-replace! t '()))
-               (define stale (picker-push! 12345 '()))
+               (define fed (picker-replace! t (list (cons "b" 2))))
+               (define emptied (picker-replace! t '()))
+               (define stale (picker-replace! 12345 '()))
                (define stopped (picker-source-stop! t))
                (picker-move! t -1)
                (picker-move! t 2 #:by 'page)
@@ -636,27 +636,24 @@ fn a_picker_is_fed_moved_and_closed_by_the_token_its_opener_returned() {
     holds_on(
         &mut host,
         &mut editor,
-        "(and (eq? pushed #t) (eq? replaced #t) (eq? stale #f) (eq? stopped #t) (eq? after-close #f))",
+        "(and (eq? fed #t) (eq? emptied #t) (eq? stale #f) (eq? stopped #t) (eq? after-close #f))",
     );
     let t = token_of(&mut host, "t");
     let stale = HostToken::from_script(12345);
     assert_eq!(
         editor.calls[1..],
         [
-            Call::PickerFeed {
+            Call::PickerReplace {
                 token: t,
                 items: vec!["b".to_owned()],
-                replace: false,
             },
-            Call::PickerFeed {
+            Call::PickerReplace {
                 token: t,
                 items: Vec::new(),
-                replace: true,
             },
-            Call::PickerFeed {
+            Call::PickerReplace {
                 token: stale,
                 items: Vec::new(),
-                replace: false,
             },
             Call::PickerSourceStop(t),
             Call::PickerMove {
@@ -1074,10 +1071,9 @@ fn a_source_that_raises_empties_the_rows_and_raises() {
     assert_eq!(report.lines().next(), Some(r#"source failed "q""#));
     assert_eq!(
         editor.calls[2..],
-        [Call::PickerFeed {
+        [Call::PickerReplace {
             token,
             items: Vec::new(),
-            replace: true,
         }]
     );
 }
@@ -1145,10 +1141,9 @@ fn a_command_source_spawns_the_argv_or_clears_the_rows_for_none() {
     assert_eq!(
         editor.calls[..2],
         [
-            Call::PickerFeed {
+            Call::PickerReplace {
                 token: HostToken::from_script(7),
                 items: Vec::new(),
-                replace: true,
             },
             Call::PickerSourceSpawn {
                 token: HostToken::from_script(7),

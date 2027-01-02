@@ -1,5 +1,5 @@
 //! `bind-key!`, `load-plugin!` path resolution, `configure-statusline!`,
-//! `command-plugin` and `define-command!` tests.
+//! and `define-command!` tests.
 
 use super::*;
 
@@ -368,34 +368,6 @@ fn configure_statusline_wrong_arity_errors() {
         .eval_source("(configure-statusline! '())", &mut mock)
         .unwrap_err();
     assert!(!err.is_empty(), "expected arity error");
-}
-
-// ── command-plugin ────────────────────────────────────────────────────────
-
-/// A built-in command is HUME's own.
-#[test]
-fn command_plugin_names_hume_for_a_native_command() {
-    let mut h = host();
-    let mut mock = MockHost::new();
-    mock.native_names = ["move-right"].into_iter().collect();
-
-    let owner = h
-        .eval_source_for_value(r#"(command-plugin "move-right")"#, &mut mock)
-        .map(|owner| h.read_for_test(&owner));
-    assert_eq!(owner, Ok(ScriptValue::String("hume".to_owned())));
-}
-
-/// A name nothing holds has no owner.
-#[test]
-fn command_plugin_is_false_for_a_free_name() {
-    let mut h = host();
-    let mut mock = MockHost::new();
-    mock.native_names = ["move-right"].into_iter().collect();
-
-    let owner = h
-        .eval_source_for_value(r#"(command-plugin "move-rihgt")"#, &mut mock)
-        .map(|owner| h.read_for_test(&owner));
-    assert_eq!(owner, Ok(ScriptValue::Bool(false)));
 }
 
 // ── define-command! keywords ──────────────────────────────────────────────

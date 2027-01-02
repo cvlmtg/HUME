@@ -144,8 +144,8 @@ fn install_lock_is_released_after_a_failed_install() {
 
 /// A lock another process holds (as another HUME mid-install would) must
 /// refuse the install loudly, before any network activity.
-/// `lsp-install/acquire-lock!` fails first, so this never reaches
-/// rust-analyzer's real download path.
+/// The lock is refused first, so this never reaches rust-analyzer's real
+/// download path.
 #[test]
 fn lsp_install_refuses_when_the_cross_process_lock_is_already_held() {
     let data_tmp = tempfile::tempdir().unwrap();

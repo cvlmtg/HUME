@@ -257,8 +257,7 @@ fn core_stdlib_file_helpers_activate_only_their_own_entry() {
 /// config read runs.
 ///
 /// `core:stdlib` is still `Declared` when `core:pickers`'s dependency guard
-/// runs, so the guard checks `(declared-plugins)` rather than
-/// `(loaded-plugins)`.
+/// runs, so the guard checks `(declared-plugins)`.
 #[test]
 fn declared_core_stdlib_serves_dependent_body_time_call() {
     use hume_scripting::attribution::PluginId;

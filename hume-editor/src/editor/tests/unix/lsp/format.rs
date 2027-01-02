@@ -1,5 +1,5 @@
 // Formatting: `:format-source`, composing `lsp-request!`,
-// `lsp-capabilities`, `pane-selections-linewise?`/`pane-selections-charwise?`, `apply-text-edits!`.
+// `lsp-capability`, `pane-selections-linewise?`/`pane-selections-charwise?`, `apply-text-edits!`.
 // Loads the real shipped `core:lsp` plugin in place (`RealRuntimeDirs`).
 //
 // Not on Windows: Scheme require strings embed OS paths; backslashes are not

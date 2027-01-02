@@ -69,7 +69,7 @@ pub(crate) enum Picked {
     /// built for the new spot.
     Choice(Choice),
     /// By the payload the callback got, when items arrived after the picker
-    /// opened (`#:pending`, `picker-push!`, a spawned source, a
+    /// opened (`#:pending`, `picker-replace!`, a spawned source, a
     /// `picker-show-live!`): the re-run picker holds none of them yet when `.`
     /// answers it.
     Payload(hume_scripting::ScriptValue),

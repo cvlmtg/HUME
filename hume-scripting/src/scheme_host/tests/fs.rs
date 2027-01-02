@@ -34,14 +34,11 @@ pub(super) const FS_NAMES: &[&str] = &[
     "dir-entries",
     "make-dir!",
     "remove-dir!",
-    "rename-file!",
     "read-file",
     "write-file!",
     "path-parent",
     "path-file-name",
     "path-absolute?",
-    "path-separator",
-    "data-file-names",
     "data-file",
 ];
 
@@ -49,8 +46,7 @@ pub(super) const FS_NAMES: &[&str] = &[
 pub(super) const INSTALL_NAMES: &[&str] = &[
     "replace-dir!",
     "first-path-outside",
-    "try-lock-file!",
-    "unlock-file!",
+    "call-with-file-lock",
     "stems-with-suffix",
 ];
 
@@ -285,34 +281,46 @@ fn lock_file(tmp: &tempfile::TempDir) -> String {
     script_path_literal(&tmp.path().join("lock"))
 }
 
+/// The call running `body` with the lock file under `tmp` held.
+fn locked(tmp: &tempfile::TempDir, body: &str) -> String {
+    format!(
+        "(call-with-file-lock {} (lambda () {body}))",
+        lock_file(tmp)
+    )
+}
+
 #[test]
-fn a_lock_is_held_for_the_run_that_took_it_and_released_when_the_run_ends() {
+fn a_lock_is_held_while_its_procedure_runs_and_answers_what_it_returns() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
-    let lock = lock_file(&tmp);
-    let take = format!("(try-lock-file! {lock})");
-    holds_on(&mut host, &mut editor, &take);
-    holds_on(&mut host, &mut editor, &take);
+    let twice = format!("(list {0} {0})", locked(&tmp, "42"));
+    holds_on(
+        &mut host,
+        &mut editor,
+        &format!("(equal? {twice} '(42 42))"),
+    );
 
-    let twice = format!("(begin {take} {take})");
-    let refused = refusal_on(&mut host, &mut editor, &twice);
+    let nested = locked(&tmp, &locked(&tmp, "1"));
+    let refused = refusal_on(&mut host, &mut editor, &nested);
     assert!(
         refused.starts_with("this session already holds "),
         "{refused}"
     );
-    holds_on(&mut host, &mut editor, &take);
+}
 
-    let unheld = format!("(unlock-file! {lock})");
-    let refused = refusal_on(&mut host, &mut editor, &unheld);
-    assert!(
-        refused.starts_with("this session does not hold "),
-        "{refused}"
-    );
-
+#[test]
+fn a_lock_is_released_when_its_procedure_raises() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
     holds_on(
         &mut host,
         &mut editor,
-        &format!("(let* ((a {take}) (u (unlock-file! {lock})) (b {take})) (and a b))"),
+        &format!(
+            "(let ((caught (guard (e (#t 'caught)) {})))
+               (and (eq? caught 'caught) {}))",
+            locked(&tmp, "(error \"x\")"),
+            locked(&tmp, "#t")
+        ),
     );
 }
 
@@ -320,22 +328,20 @@ fn a_lock_is_held_for_the_run_that_took_it_and_released_when_the_run_ends() {
 fn a_lock_is_released_whether_the_run_raised_exited_or_was_interrupted() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
-    let take = format!("(try-lock-file! {})", lock_file(&tmp));
     for (ending, budget) in [
         ("(error \"x\")", 1000),
         ("(exit 1)", 1000),
         ("(let loop () (loop))", 50),
     ] {
-        let source = format!("(begin {take} {ending})");
-        host.eval("test", &source, budget, &mut editor)
+        host.eval("test", &locked(&tmp, ending), budget, &mut editor)
             .outcome
             .expect_err("the run halts");
-        holds_on(&mut host, &mut editor, &take);
+        holds_on(&mut host, &mut editor, &locked(&tmp, "#t"));
     }
 }
 
 #[test]
-fn a_lock_another_holder_has_is_not_taken() {
+fn a_lock_another_holder_has_answers_false_and_runs_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
     let other = File::create(tmp.path().join("lock")).unwrap();
@@ -343,7 +349,10 @@ fn a_lock_another_holder_has_is_not_taken() {
     holds_on(
         &mut host,
         &mut editor,
-        &format!("(eq? (try-lock-file! {}) #f)", lock_file(&tmp)),
+        &format!(
+            "(let* ((ran #f) (answer {})) (and (not answer) (not ran)))",
+            locked(&tmp, "(set! ran #t) 1")
+        ),
     );
 }
 
@@ -355,7 +364,7 @@ fn a_lock_on_a_file_that_cannot_be_opened_is_a_file_error() {
     holds_on(
         &mut host,
         &mut editor,
-        &format!("(guard (e ((file-error? e) #t)) (try-lock-file! {path}) #f)"),
+        &format!("(guard (e ((file-error? e) #t)) (call-with-file-lock {path} (lambda () #t)) #f)"),
     );
 }
 
@@ -697,7 +706,6 @@ fn path_parts_are_what_path_gives() {
         ("(path-parent \"foo\")", Some("")),
         ("(path-file-name \"a/b.scm\")", Some("b.scm")),
         ("(path-file-name \"/\")", None),
-        ("(path-separator)", Some(MAIN_SEPARATOR_STR)),
     ] {
         assert_eq!(
             string_or_false(&mut host, source),
@@ -762,10 +770,14 @@ fn dir_entries_are_the_sorted_names_in_a_directory() {
         strings_on(&mut host, &mut editor, "(dir-entries \".\")"),
         ["a", "b", "c"]
     );
+    assert_eq!(
+        strings_on(&mut host, &mut editor, "(dir-entries \"missing\")"),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
-fn directories_and_files_are_made_replaced_moved_and_removed() {
+fn directories_and_files_are_made_replaced_and_removed() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
     run_on(
@@ -791,10 +803,6 @@ fn directories_and_files_are_made_replaced_moved_and_removed() {
         Some("short".to_owned())
     );
 
-    run_on(&mut host, &mut editor, "(rename-file! \"x/f\" \"x/g\")");
-    assert!(!tmp.path().join("x/f").exists());
-    assert!(tmp.path().join("x/g").is_file());
-
     run_on(
         &mut host,
         &mut editor,
@@ -809,13 +817,11 @@ fn a_failed_file_operation_is_a_file_error() {
     std::fs::write(tmp.path().join("file"), "").unwrap();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
     for call in [
-        "(dir-entries \"missing\")",
+        "(dir-entries \"file\")",
         "(read-file \"missing\")",
         "(write-file! \"missing/f\" \"x\")",
-        "(rename-file! \"missing\" \"other\")",
         "(make-dir! \"file/sub\")",
         "(stems-with-suffix \"file\" \".scm\")",
-        "(data-file-names \"file\")",
         "(data-file \"file\" \"x\")",
     ] {
         holds_on(
@@ -827,7 +833,7 @@ fn a_failed_file_operation_is_a_file_error() {
 }
 
 #[test]
-fn a_file_error_names_the_path_and_a_rename_names_both() {
+fn a_file_error_names_the_path_and_a_replaced_directory_names_both() {
     let tmp = tempfile::tempdir().unwrap();
     let (mut host, mut editor) = (fs_host(), site(&tmp));
     let missing = tmp.path().join("missing");
@@ -839,7 +845,7 @@ fn a_file_error_names_the_path_and_a_rename_names_both() {
     let message = refusal_on(
         &mut host,
         &mut editor,
-        "(rename-file! \"missing\" \"other\")",
+        "(replace-dir! \"missing\" \"other\")",
     );
     assert!(
         message.contains(&format!(
@@ -882,20 +888,6 @@ fn data_tree() -> tempfile::TempDir {
         std::fs::write(tmp.path().join(file), "").unwrap();
     }
     tmp
-}
-
-#[test]
-fn data_file_names_are_the_sorted_stems_of_the_scm_files() {
-    let tmp = data_tree();
-    let (mut host, mut editor) = (fs_host(), site(&tmp));
-    assert_eq!(
-        strings_on(&mut host, &mut editor, "(data-file-names \"data\")"),
-        ["a", "a-b", "b"]
-    );
-    assert_eq!(
-        strings_on(&mut host, &mut editor, "(data-file-names \"missing\")"),
-        Vec::<String>::new()
-    );
 }
 
 #[test]
@@ -943,6 +935,14 @@ fn stems_with_suffix_cuts_the_suffix_and_sorts_after_the_cut() {
             "(stems-with-suffix \".\" \".toml\")"
         ),
         ["a", "a-b", "x", "y"]
+    );
+    assert_eq!(
+        strings_on(
+            &mut host,
+            &mut editor,
+            "(stems-with-suffix \"missing\" \".toml\")"
+        ),
+        Vec::<String>::new()
     );
 }
 

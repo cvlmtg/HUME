@@ -733,20 +733,6 @@ pub(crate) fn entry_loaded(
 
 // ── Queries ───────────────────────────────────────────────────────────────────
 
-/// The names of the plugins whose `plugin.scm` entry is in `Loaded` state.
-///
-/// Derived from `LazyRegistry` so lazy plugins correctly read as not-yet-loaded
-/// until their body has been evaluated.
-pub(crate) fn loaded_plugins(run: &RunState<'_>) -> Vec<String> {
-    run.registries
-        .lazy_registry
-        .plugins
-        .iter()
-        .filter(|(id, state)| id.file.is_main() && matches!(state, PluginState::Loaded))
-        .map(|(id, _)| id.plugin.to_string())
-        .collect()
-}
-
 /// Every declared plugin name, `core:*` included. PLUM filters out `core:*`
 /// itself where install policy requires it (core plugins are bundled, never
 /// installed by PLUM).

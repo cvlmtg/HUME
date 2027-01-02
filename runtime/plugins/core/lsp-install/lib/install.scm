@@ -9,12 +9,15 @@
 ;; ── Install pipeline ──────────────────────────────────────────────────────────
 
 (define (lsp-install/install-download! name url asset sha bin fmt dir)
-  (let ((archive (path-join dir asset)))
+  ;; `gzip -d` names the decoded file by cutting `.gz`: see docs/install.md, "Verifying and unpacking".
+  (let ((archive (path-join dir (if (eq? fmt 'gz) (string-append bin ".gz") asset))))
     (call! "stdlib/download!" url archive)
     (lsp-install/verify-sha256! archive sha)
     (case fmt
       ((raw) (lsp-install/mark-executable! (list archive)))
-      ((gz) (lsp-install/unpack-gz! archive (path-join dir bin)))
+      ((gz)
+       (lsp-install/run-tool! lsp-install/dir "gzip" (list "-d" "-f" archive))
+       (lsp-install/mark-executable! (list (path-join dir bin))))
       (else
        (lsp-install/mark-executable!
          (call! "stdlib/extract-archive!" (symbol->string fmt) archive dir))

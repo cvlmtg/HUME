@@ -7,9 +7,7 @@ use hume_core::{HostToken, PopupLayout, TruncateEnd};
 use hume_scheme::{Arity, Error, Heap, Value};
 
 use crate::ScriptValue;
-use crate::host::{
-    LivePickerOpts, PickerCommonOpts, PickerFeedMode, PickerOpts, PickerStep, PopupKind,
-};
+use crate::host::{LivePickerOpts, PickerCommonOpts, PickerOpts, PickerStep, PopupKind};
 use crate::procedures::ui;
 use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
@@ -70,7 +68,6 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::with_parameters("drawer-update-list!", &DRAWER_UPDATE_LIST),
     HostNative::new("drawer-selection", Arity::Exactly(1), drawer_selection),
     HostNative::with_parameters("picker-show!", &PICKER_SHOW),
-    HostNative::new("picker-push!", Arity::Exactly(2), picker_push),
     HostNative::new("picker-replace!", Arity::Exactly(2), picker_replace),
     HostNative::with_parameters("picker-source-spawn!", &PICKER_SOURCE_SPAWN),
     HostNative::new("picker-source-stop!", Arity::Exactly(1), picker_source_stop),
@@ -339,37 +336,16 @@ fn picker_show_live(
     Ok(token_or_absent(heap, token))
 }
 
-/// `(picker-push! token items)`: whether the push applied. See
-/// [`ui::picker_feed`].
-fn picker_push(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    feed(ctx, heap, arguments, PickerFeedMode::Append)
-}
-
 /// `(picker-replace! token items)`: whether the replace applied. See
-/// [`ui::picker_feed`].
+/// [`ui::picker_replace`].
 fn picker_replace(
     ctx: &mut ScriptCtx<'_>,
     heap: &mut Heap,
     arguments: &[Value],
 ) -> Result<Value, Error> {
-    feed(ctx, heap, arguments, PickerFeedMode::Replace)
-}
-
-/// The body of `picker-push!` and `picker-replace!`, which differ in `mode`
-/// alone.
-fn feed(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-    mode: PickerFeedMode,
-) -> Result<Value, Error> {
     let token = decode::token_or_none(arguments[0], "token")?;
     let items = decode::ui::picker_items(heap, arguments[1])?;
-    let applied = ui::picker_feed(ctx, token, items, mode).map_err(raise)?;
+    let applied = ui::picker_replace(ctx, token, items).map_err(raise)?;
     Ok(Value::Bool(applied))
 }
 

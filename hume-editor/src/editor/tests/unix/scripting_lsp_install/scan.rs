@@ -304,7 +304,7 @@ fn install_lock_sentinel_file_is_never_scanned_as_a_server_directory() {
     let servers_dir = servers_dir(data_tmp.path());
     std::fs::create_dir_all(&servers_dir).unwrap();
     // A file, not a directory, sitting directly under servers/, exactly
-    // where lsp-install/acquire-lock! puts it and register-installed-servers!
+    // where lsp-install/with-lock! puts it and register-installed-servers!
     // scans.
     std::fs::write(servers_dir.join(".install-lock"), b"").unwrap();
 

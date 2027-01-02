@@ -71,7 +71,7 @@ pub(crate) struct RunState<'a> {
     /// [`Self::registration_origin`] answer from it while no frame this
     /// session pushed overrides it.
     base: Provenance,
-    /// The file locks `try-lock-file!` took this session, by resolved path.
+    /// The file locks `call-with-file-lock` took this session.
     /// [`Self::close_session`] drops what is left when the session ends, so a
     /// lock never outlives the session that took it.
     pub(crate) file_locks: FileLocks,

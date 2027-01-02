@@ -19,9 +19,7 @@ use hume_platform::path::{Reach, completion_entries, expand_home, split_position
 use hume_scheme::{Arity, Error, Heap, NamedParameter, Value};
 
 use super::{keyword, raise, raise_fs, string_list, string_or_absent, text_or_absent};
-use crate::procedures::fs::{
-    FsError, data_file, data_file_names, dir_entries, path_join, path_to_display,
-};
+use crate::procedures::fs::{FsError, data_file, dir_entries, path_join, path_to_display};
 use crate::scheme_host::HostNative;
 use crate::scheme_host::libraries::{Arguments, Keyed, or_false};
 use crate::scheme_host::{ScriptCtx, convert, decode};
@@ -65,14 +63,11 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("dir-entries", Arity::Exactly(1), dir_entries_native),
     HostNative::new("make-dir!", Arity::Exactly(1), make_dir),
     HostNative::new("remove-dir!", Arity::Exactly(1), remove_dir),
-    HostNative::new("rename-file!", Arity::Exactly(2), rename_file),
     HostNative::new("read-file", Arity::Exactly(1), read_file),
     HostNative::new("write-file!", Arity::Exactly(2), write_file),
     HostNative::new("path-parent", Arity::Exactly(1), path_parent),
     HostNative::new("path-file-name", Arity::Exactly(1), path_file_name),
     HostNative::new("path-absolute?", Arity::Exactly(1), path_absolute),
-    HostNative::new("path-separator", Arity::Exactly(0), path_separator),
-    HostNative::new("data-file-names", Arity::Exactly(1), data_file_stems),
     HostNative::new("data-file", Arity::Exactly(2), data_file_path),
 ];
 
@@ -300,21 +295,6 @@ fn remove_dir(
     Ok(Value::Unspecified)
 }
 
-/// `(rename-file! from to)`: renames as the operating system does.
-fn rename_file(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let from = ctx.path_arg(heap, arguments[0], "from")?;
-    let to = ctx.path_arg(heap, arguments[1], "to")?;
-    let permit = ctx.permit_outside("rename-file!").map_err(raise)?;
-    permit
-        .rename(&from, &to)
-        .map_err(|e| raise_fs(FsError::between(&from, &to, &e)))?;
-    Ok(Value::Unspecified)
-}
-
 /// `(read-file path)`: the whole text of the file.
 fn read_file(
     ctx: &mut ScriptCtx<'_>,
@@ -375,24 +355,6 @@ fn path_absolute(
 ) -> Result<Value, Error> {
     let path = decode::text(heap, arguments[0], "path")?;
     Ok(Value::Bool(Path::new(&*path).is_absolute()))
-}
-
-/// `(path-separator)`: the operating system's separator.
-fn path_separator(_: &mut ScriptCtx<'_>, heap: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    Ok(Value::String(
-        heap.alloc_string(std::path::MAIN_SEPARATOR_STR.to_owned()),
-    ))
-}
-
-/// `(data-file-names dir)`: see [`data_file_names`].
-fn data_file_stems(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let dir = ctx.path_arg(heap, arguments[0], "dir")?;
-    let names = data_file_names(&dir).map_err(raise_fs)?;
-    Ok(string_list(heap, names))
 }
 
 /// `(data-file dir name)`: see [`data_file`].

@@ -8,10 +8,10 @@ use hume_core::{BufferId, CommandArg, Count, PaneRef};
 
 use crate::Rooted;
 use crate::ScriptValue;
-use crate::attribution::{EntryId, Owner};
+use crate::attribution::EntryId;
 use crate::command_procs::{CallableProc, TypedProc};
 use crate::host::{
-    CallTarget, CommandHolder, CommandReads, CommandRefused, FocusedHandle, NativeCall, TypedNames,
+    CallTarget, CommandReads, CommandRefused, FocusedHandle, NativeCall, TypedNames,
 };
 use crate::procedures::plugins::{self, Failures};
 use crate::run_state::RunState;
@@ -378,19 +378,6 @@ pub(crate) fn enter_command(run: &mut RunState<'_>, name: &str) -> Option<Called
 pub(crate) fn leave_command(run: &mut RunState<'_>, failures: &mut Failures, depth: usize) {
     let opened = run.host.leave_frames_above(depth);
     plugins::fail_opened(run, failures, opened, BODY_OPEN_AT_CALL_END);
-}
-
-/// The owner of whatever holds the command name `name`: `"hume"` for a
-/// built-in command, the plugin id (e.g. `"core:plum"`, `"user/repo"`) or
-/// `"user"` for a script's, and the declaring plugin for a lazy stub whose
-/// body has not run. `None` for a name nothing holds.
-pub(crate) fn command_plugin(run: &mut RunState<'_>, name: &str) -> Option<String> {
-    let holder = run.host.read().commands().command_holder(name)?;
-    Some(match holder {
-        CommandHolder::Native => Owner::Core.to_string(),
-        CommandHolder::Defined(proc) => proc.owner().to_string(),
-        CommandHolder::Lazy { entry, .. } => Owner::Plugin(entry).to_string(),
-    })
 }
 
 /// Whether `(call! name …)` can reach `name`: it is in the command table

@@ -1,4 +1,4 @@
-// Hover: `lsp/hover` composing `lsp-request!`, `lsp-capabilities`,
+// Hover: `lsp/hover` composing `lsp-request!`, `lsp-capability`,
 // `popup-show!`, `drawer-show-list!`. Loads the
 // real shipped `core:lsp` plugin in place (`RealRuntimeDirs` points
 // the runtime dir at the actual on-disk runtime/ dir) so tests exercise the
@@ -15,7 +15,7 @@ use hume_lsp::backend::ServerId;
 use hume_lsp::test_util::RecordingLspBackend;
 
 /// A [`core_lsp_rig`] whose server answers `initialize` with
-/// `initialize_result` (so `lsp-capabilities` decodes real data). The file
+/// `initialize_result` (so `lsp-capability` decodes real data). The file
 /// is real because `lsp-position-params` requires `buf.path()` to be
 /// `Some`; a bare `editor_from` buffer won't do.
 ///

@@ -56,7 +56,7 @@ A path given to any of these calls is taken as written, and a relative path is t
 | `trust-program?` | `(trust-program? dir)`{.sig} `#t` if the code running may start a program in `dir`: `(trust-code?)` holds and `dir` is in a trusted folder. Check first to show nothing instead of an error |
 | `make-dir!` | `(make-dir! dir)`{.sig} Create directory `dir` and its missing parents. A directory already there is no error |
 | `remove-dir!` | `(remove-dir! dir)`{.sig} Delete directory `dir` and everything in it. A missing `dir` is no error |
-| `dir-entries` | `(dir-entries dir)`{.sig} The names of every entry of `dir`, files and directories, sorted. Raises when `dir` can't be read, a missing `dir` included |
+| `dir-entries` | `(dir-entries dir)`{.sig} The names of every entry of `dir`, files and directories, sorted; `'()` when `dir` doesn't exist. Raises when it can't be read |
 | `path-entries` | `(path-entries dir prefix)`{.sig} The names in directory `dir` starting with `prefix` (ignoring letter case on Windows), sorted, as `:e` completes them. A directory's name ends in `/` (a link to a directory included), and hidden entries appear only when `prefix` starts with `.`. `'()` when `dir` can't be read |
 
 ### Files
@@ -67,7 +67,6 @@ A path given to any of these calls is taken as written, and a relative path is t
 | `symlink?` | `(symlink? path)`{.sig} `#t` if `path` itself is a symbolic link |
 | `read-file` | `(read-file path)`{.sig} The whole text of the file at `path` |
 | `write-file!` | `(write-file! path text)`{.sig} Create the file at `path` with `text`, or replace its content |
-| `rename-file!` | `(rename-file! from to)`{.sig} Rename or move `from` to `to`, as the operating system does |
 
 ### Paths
 
@@ -77,7 +76,6 @@ A path given to any of these calls is taken as written, and a relative path is t
 | `path-parent` | `(path-parent path)`{.sig} `path` without its last part, as written: `"a/b"` for `"a/b/c.txt"`, `""` for `"c.txt"`, `#f` for `"/"` |
 | `path-file-name` | `(path-file-name path)`{.sig} The last part of `path`, as written, or `#f` when it has none, such as `"/"` or a path ending in `..` |
 | `path-absolute?` | `(path-absolute? path)`{.sig} `#t` if `path` names the same place from any working directory. See [Paths](#paths) |
-| `path-separator` | `(path-separator)`{.sig} The operating system's directory separator, `"/"` or `"\\"` |
 | `safe-path-segment?` | `(safe-path-segment? name)`{.sig} `#t` if `name` is a string safe to use as one path component on every platform: not empty, not `.` or `..`, and free of `/`, `\`, `:`, `"` and NUL; `#f` for anything else. Use it before joining a user-typed or downloaded name onto a path |
 | `expand-home` | `(expand-home text)`{.sig} `text` with the home directory in place of a leading `~`, as `:e` reads it. Anything else is returned as it is, `~user` and variables like `$HOME` included |
 | `split-path-position` | `(split-path-position text)`{.sig} The path and the position `text` ends in, as `:e` reads them: `("a.c" 12)` for `"a.c:12"`, `("a.c" 12 5)` for `"a.c:12:5"`, `#f` when it ends in none. It doesn't check that the path exists, and a number can be 0 |
@@ -111,6 +109,5 @@ For `path->display`, a relative `path` or `dir` is taken against the working dir
 |------|--------|
 | `read-data-file` | `(read-data-file path)`{.sig} The one Scheme value written in the file at `path`, with `;` comments allowed around it. Raises, naming the file, when its text doesn't parse or holds more or fewer than one value, an empty file included. See [Data files](#data-files) |
 | `data-file` | `(data-file dir name)`{.sig} The path of `name.scm` in `dir` when `dir` holds that file, else `#f`. Only a name spelled like one of `dir`'s files, letter case included, matches: `Rust` does not match `rust.scm` on any platform, and `../x` never reaches outside `dir` |
-| `data-file-names` | `(data-file-names dir)`{.sig} The names of `dir`'s `.scm` files without the suffix, sorted; `'()` when `dir` doesn't exist |
 
 `read-data-file` reads with `read`, so text that doesn't parse raises. It adds the file's name to the error and checks that the file holds one value and nothing more.

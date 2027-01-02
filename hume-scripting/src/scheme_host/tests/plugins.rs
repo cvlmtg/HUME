@@ -73,7 +73,7 @@ fn main_entry(plugin: &str) -> EntryId {
 }
 
 /// Where the lazy registry has the main entry of `plugin`.
-fn status(host: &SchemeHost, plugin: &str) -> Option<PluginStatus> {
+pub(super) fn status(host: &SchemeHost, plugin: &str) -> Option<PluginStatus> {
     host.registries
         .lazy_registry
         .plugins
@@ -152,7 +152,6 @@ fn a_manifest_declares_the_lazy_command_and_the_entry_loads_on_call() {
             ..
         })
     ));
-    holds_on(&mut host, &mut store, "(null? (loaded-plugins))");
 
     let demo = text_on(
         &mut host,
@@ -172,11 +171,8 @@ fn a_manifest_declares_the_lazy_command_and_the_entry_loads_on_call() {
         demo.ends_with("buffer: expected a buffer or a pane 5"),
         "buffer-text is bound and called with no import: {demo}"
     );
-    holds_on(
-        &mut host,
-        &mut store,
-        r#"(equal? (loaded-plugins) '("acme/demo"))"#,
-    );
+    assert_eq!(status(&host, "acme/demo"), Some(PluginStatus::Loaded));
+    assert_eq!(status(&host, "acme/other"), Some(PluginStatus::Declared));
     assert!(
         refusal_on(&mut host, &mut store, "secret").starts_with("unbound variable"),
         "the caller does not see the entry's definitions"
@@ -462,7 +458,6 @@ fn a_run_stopped_by_its_budget_inside_a_body_leaves_the_entry_failed_and_reports
     let messages = errors(&mut host);
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(messages[0].starts_with("plugin 'acme/spin' failed to load: "));
-    holds_on(&mut host, &mut store, "(null? (loaded-plugins))");
 }
 
 #[test]
@@ -602,7 +597,7 @@ fn refused_in_init(host: &mut SchemeHost, store: &mut CommandStoreHost, source: 
 }
 
 #[test]
-fn declared_plugins_declared_plugin_ref_and_loaded_plugins_read_the_registries() {
+fn declared_plugins_and_declared_plugin_ref_read_the_registries() {
     let (mut host, _dir) = plugin_host(&[
         ("acme/refd/plugin.scm", "1"),
         ("acme/eager/plugin.scm", "1"),
@@ -620,8 +615,7 @@ fn declared_plugins_declared_plugin_ref_and_loaded_plugins_read_the_registries()
         &mut store,
         r#"(and (equal? (declared-plugin-ref "acme/refd") "v1")
                 (not (declared-plugin-ref "acme/eager"))
-                (lset= equal? (declared-plugins) '("acme/eager" "acme/refd"))
-                (lset= equal? (loaded-plugins) '("acme/eager" "acme/refd")))"#,
+                (lset= equal? (declared-plugins) '("acme/eager" "acme/refd")))"#,
     );
 }
 

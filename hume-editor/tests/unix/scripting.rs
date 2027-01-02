@@ -1,6 +1,6 @@
 use hume::testing::MockHost;
 use hume_platform::dirs::Dirs;
-use hume_scripting::testing::lazy_stub_owner;
+use hume_scripting::testing::{defined_command, lazy_stub_owner};
 use hume_scripting::*;
 
 fn host_with_data_dir(data: std::path::PathBuf) -> SchemeHost {
@@ -279,22 +279,10 @@ fn declare_collision_with_builtin_raises_and_claims_nothing() {
 // `CommandRegistry` collision detection (a real `Editor` + `EditorHostImpl`),
 // which `MockHost` (this file's host) does not reimplement.
 
-/// What `(command-plugin name)` returns: `None` for `#f`.
-fn command_plugin(h: &mut SchemeHost, mock: &mut MockHost, name: &str) -> Option<String> {
-    match h
-        .eval_source_for_value(&format!(r#"(command-plugin "{name}")"#), mock)
-        .map(|value| h.read_for_test(&value))
-    {
-        Ok(ScriptValue::String(s)) => Some(s),
-        Ok(ScriptValue::Bool(false)) => None,
-        other => panic!("command-plugin {name} must return a string or #f: {other:?}"),
-    }
-}
-
-/// After a lazy declare, `(command-plugin "bar")` names the plugin, even
-/// before the plugin body is evaluated.
+/// After a lazy declare, the stub names the plugin before the plugin body is
+/// evaluated.
 #[test]
-fn command_plugin_names_lazy_stub_owner_before_activation() {
+fn a_lazy_stub_names_its_plugin_before_activation() {
     let (dir, init_path) = plugin_fixture(
         r#"(declare-plugin! "user/tp" #:commands '("bar"))"#,
         r#"(define-command! "bar" "doc" (lambda () (+ 1 0)))"#,
@@ -306,15 +294,15 @@ fn command_plugin_names_lazy_stub_owner_before_activation() {
         .expect("init must succeed");
 
     assert_eq!(
-        command_plugin(&mut h, &mut mock, "bar").as_deref(),
-        Some("user/tp")
+        lazy_stub_owner(&mock, "bar").map(|entry| entry.to_string()),
+        Some("user/tp".to_owned())
     );
 }
 
 /// A declared command the plugin body never defines stops existing once the
-/// plugin activates, so `(command-plugin …)` stops naming the plugin for it.
+/// plugin activates.
 #[test]
-fn command_plugin_forgets_undefined_stub_after_activation() {
+fn a_stub_the_body_never_defines_is_gone_after_activation() {
     let (dir, init_path) = plugin_fixture(
         r#"(declare-plugin! "user/tp" #:commands '("bar" "baz"))"#,
         r#"(define-command! "bar" "doc" (lambda () (+ 1 0)))"#,
@@ -331,11 +319,9 @@ fn command_plugin_forgets_undefined_stub_after_activation() {
     h.activate_plugin_inline(&id, 10_000, &mut mock)
         .expect("activate_plugin_inline must succeed");
 
-    assert_eq!(
-        command_plugin(&mut h, &mut mock, "bar").as_deref(),
-        Some("user/tp")
-    );
-    assert_eq!(command_plugin(&mut h, &mut mock, "baz"), None);
+    assert!(defined_command(&mock, "bar").is_some());
+    assert!(lazy_stub_owner(&mock, "baz").is_none());
+    assert!(defined_command(&mock, "baz").is_none());
 }
 
 /// `activate_plugin` drops the plugin's `Lazy` stub after the plugin body is

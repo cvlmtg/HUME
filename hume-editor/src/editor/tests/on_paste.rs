@@ -328,7 +328,6 @@ fn a_handler_is_refused_a_write_that_returns_nothing_at_its_call() {
         "(keep-tracked-position! 1)",
         "(picker-close! 1)",
         "(picker-move! 1 1)",
-        "(picker-push! 1 '())",
         "(picker-replace! 1 '())",
         "(picker-source-stop! 1)",
     ] {

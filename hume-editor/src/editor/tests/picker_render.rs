@@ -37,7 +37,7 @@ const PRELUDE: &str = r##"
 (define-command! "requests" "" (lambda (pane) (log! 'info requests)))
 (define-command! "rendered" "" (lambda (pane) (log! 'info rendered)))
 (define-command! "closes" "" (lambda (pane) (log! 'info (number->string closes))))
-(define-command! "push-more" "" (lambda (pane) (picker-push! tok (items 500 503))))
+(define-command! "feed-some" "" (lambda (pane) (picker-replace! tok (items 500 503))))
 (define-command! "replace-all" "" (lambda (pane) (picker-replace! tok (items 900 903))))
 (define-command! "indent-width" "" (lambda (pane)
   (log! 'info (text-of (get-buffer-option pane "indent-width")))))
@@ -225,13 +225,13 @@ fn typing_renders_the_visible_rows_again_with_the_new_query() {
 }
 
 #[test]
-fn pushed_and_replaced_rows_render_when_shown() {
+fn fed_and_replaced_rows_render_when_shown() {
     let tmp = tempfile::tempdir().unwrap();
     let mut ed = editor_from("-[x]>abc\n");
     open(&mut ed, tmp.path(), "'()", "#:render render");
     frame(&mut ed, WIDTH, HEIGHT);
 
-    ed.execute_keymap_command("push-more", Count::UNTYPED, false);
+    ed.execute_keymap_command("feed-some", Count::UNTYPED, false);
     frame(&mut ed, WIDTH, HEIGHT);
     assert_eq!(picker_view_rows(&ed), vec![row(500), row(501), row(502)]);
 
@@ -492,7 +492,7 @@ fn a_failed_render_leaves_no_view_of_a_layer_above_the_picker() {
         "setup: the menu shows"
     );
 
-    ed.execute_keymap_command("push-more", Count::UNTYPED, false);
+    ed.execute_keymap_command("feed-some", Count::UNTYPED, false);
     ed.settle();
     frame(&mut ed, WIDTH, HEIGHT);
 

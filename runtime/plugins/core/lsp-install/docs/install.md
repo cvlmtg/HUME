@@ -88,10 +88,10 @@ macOS and Windows `tar` decompress xz and bzip2 themselves. Linux `tar` shells o
 compressor, so that tool is also required.
 
 The archive is checked against the sha256 recorded in its `sources/` file before anything
-is unpacked, and a mismatch fails the install. A gz asset is decoded in place next to the
-archive, then renamed to its bin path. After extraction the bin path must exist, or the
-install fails. The check is `file-exists?`, which follows a symlink and accepts a
-directory.
+is unpacked, and a mismatch fails the install. A gz asset is saved as its bin path plus
+`.gz`, since `gzip -d` names the decoded file by cutting that suffix. After extraction the
+bin path must exist, or the install fails. The check is `file-exists?`, which follows a
+symlink and accepts a directory.
 
 Before anything is chmod'd, every symlink in the extracted tree must resolve inside the
 install folder (`first-path-outside`, in `stdlib/extract-archive!`). A dangling link is

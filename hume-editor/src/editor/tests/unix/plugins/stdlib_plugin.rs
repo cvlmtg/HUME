@@ -452,10 +452,9 @@ fn core_stdlib_list_subdirs_filters_stray_files() {
     );
 }
 
-/// `stdlib/list-subdirs` raises for a directory that does not exist rather
-/// than reading it as empty.
+/// `stdlib/list-subdirs` reads a directory that does not exist as empty.
 #[test]
-fn core_stdlib_list_subdirs_raises_for_a_missing_directory() {
+fn core_stdlib_list_subdirs_is_empty_for_a_missing_directory() {
     let (mut ed, mut host, _guard, _init_dir) = setup_stdlib_editor();
 
     let scan_dir = tempfile::tempdir().unwrap();
@@ -463,10 +462,8 @@ fn core_stdlib_list_subdirs_raises_for_a_missing_directory() {
 
     let assertions = format!(
         r#"
-(define (raises? thunk)
-  (guard (err (#t #t)) (thunk) #f))
-(unless (raises? (lambda () (call! "stdlib/list-subdirs" {missing})))
-  (error "list-subdirs must raise for a missing directory"))
+(unless (equal? (call! "stdlib/list-subdirs" {missing}) '())
+  (error "list-subdirs must be empty for a missing directory"))
 "#
     );
 

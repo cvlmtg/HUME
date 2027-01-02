@@ -75,7 +75,7 @@ impl PickerItem {
 }
 
 /// `UiHost`'s wire shape for a batch of items, converted. `open_picker` and
-/// `picker_feed` in `EditorHostImpl` each need this same conversion before
+/// `picker_replace` in `EditorHostImpl` each need this same conversion before
 /// handing a batch to the store; kept here rather than duplicated at each
 /// call site because `hume-scripting`'s `UiHost` trait cannot name
 /// `PickerItem`, an `hume-editor`-private type.
@@ -141,9 +141,9 @@ enum Population {
     /// Everything the session will ever get is already in `items`.
     Complete,
     /// `#:pending`: results arrive out-of-band (`spawn-async!` +
-    /// `picker-push!`), so there is no source here to ask. Cleared by the
-    /// first applied `push`/`replace`, even an empty batch. A clean
-    /// `git status`, say, still means the job is done.
+    /// `picker-replace!`), so there is no source here to ask. Cleared by the
+    /// first applied `replace`, even an empty batch. A clean `git status`,
+    /// say, still means the job is done.
     Awaiting,
     /// A streaming `picker-source-spawn!` source is attached; cleared on
     /// disconnect (`take_source`), explicit stop, or respawn.
@@ -151,13 +151,13 @@ enum Population {
 }
 
 /// Rust-side store for one open picker: items, query, ranked indices,
-/// selection, scroll, keymap, and a stale-push-or-replace guard token. Scheme
-/// drives it through `picker-show!`/`picker-show-live!`/`picker-push!`/
-/// `picker-replace!`/`picker-move!`/`picker-close!`;
-/// this module has no script-facing surface of its own.
+/// selection, scroll, keymap, and a stale-replace guard token. Scheme
+/// drives it through `picker-show!`/`picker-show-live!`/`picker-replace!`/
+/// `picker-move!`/`picker-close!`; this module has no script-facing surface
+/// of its own.
 pub(in crate::editor) struct PickerSession {
     /// Append-only via `append`, the common case, and what lets it preserve
-    /// a selection by index (see `rerank_keeping_selection`).
+    /// a selection by index (see `append`).
     /// `replace_items` is the one mutator that breaks this: it clears the
     /// vec wholesale before re-extending it, for a live requery that must
     /// drop the previous pattern's rows. `append` itself can also take this
@@ -221,8 +221,8 @@ pub(in crate::editor) struct PickerSession {
     /// the session when the picker closes.
     waiting: Option<(CanonicalKey, Callback)>,
     /// Whether every item came from the list `picker-show!` opened with: no
-    /// `#:pending`, no `picker-show-live!`, and nothing fed since (`push`,
-    /// `replace`, an attached source). Only then does a re-run `picker-show!`
+    /// `#:pending`, no `picker-show-live!`, and nothing fed since
+    /// (`replace`, an attached source). Only then does a re-run `picker-show!`
     /// rebuild the same items as it opens, so `.` can replay a pick by its
     /// text; see [`Self::picked`].
     items_from_opener: bool,
@@ -256,9 +256,9 @@ impl PickerSession {
     /// empty: unlike `picker-show!`, there is no `items`/`#:pending` here for the
     /// caller to seed with, since a live session is populated entirely
     /// through its own `on_query_change` (which itself drives
-    /// `picker-push!`/`picker-replace!`/`picker-source-spawn!`):
-    /// `population` starts `Complete` and only changes once a source
-    /// actually attaches. `Err` as for [`Self::new`].
+    /// `picker-replace!`/`picker-source-spawn!`): `population` starts
+    /// `Complete` and only changes once a source actually attaches. `Err` as
+    /// for [`Self::new`].
     pub(in crate::editor) fn new_live(
         keymap: Vec<PickerBinding>,
         opts: LivePickerOpts,
@@ -323,8 +323,8 @@ impl PickerSession {
         self.token
     }
 
-    /// The token a feed must carry to add rows (`picker-push!`,
-    /// `picker-replace!`, `picker-source-spawn!`).
+    /// The token a feed must carry to set rows (`picker-replace!`,
+    /// `picker-source-spawn!`).
     pub(in crate::editor) fn feed_token(&self) -> HostToken {
         self.feed_token
     }
@@ -405,24 +405,12 @@ impl PickerSession {
         }
     }
 
-    /// `picker-push!`: appends `items` and reranks. No token guard here: its
-    /// caller, `EditorHostImpl::picker_feed`, has already gone through
-    /// [`super::session_for_feed`], so the rows answer the current query.
-    pub(in crate::editor) fn push(&mut self, items: Vec<PickerItem>) {
-        self.items_from_opener = false;
-        self.append(items);
-        self.rows_answer(self.feed_token, self.query.text().to_owned());
-    }
-
-    /// Appends `items` and reranks: the body of `push`, `new` and
-    /// `source_batch`.
+    /// Appends `items` and reranks: the body of `new` and `source_batch`.
     ///
-    /// Reranks via [`rerank_keeping_selection`](Self::rerank_keeping_selection),
-    /// not a hard reset: a streaming source pushes once per frame, and
-    /// snapping back to row 0 on every batch would make a picker the user
-    /// is actively scrolling through unnavigable. Safe here specifically
-    /// because this only ever appends, so every index a pre-append
-    /// `filtered` held still names the same item afterward.
+    /// Keeps the selected item selected: a streaming source appends once per
+    /// frame, and snapping back to row 0 on every batch would make a picker
+    /// the user is actively scrolling through unnavigable. Appending moves no
+    /// item, so the index it had still names it.
     ///
     /// Exception: the attached source's first batch after a live requery
     /// (`take_supersede`) replaces `items` wholesale instead; see
@@ -431,41 +419,54 @@ impl PickerSession {
     /// row-0 reset.
     fn append(&mut self, items: Vec<PickerItem>) {
         if self.take_supersede() {
-            self.replace_items(items);
+            self.replace_items(items, None);
             return;
         }
+        let selected = self.selected_index();
         self.batch_arrived();
         self.items.extend(items);
-        self.rerank_keeping_selection();
+        self.rerank_selecting(selected);
     }
 
-    /// `picker-replace!`: replaces the item list wholesale and reranks, with
-    /// the same [`super::session_for_feed`]-guarded contract as `push`, so
-    /// the rows answer the current query.
+    /// `picker-replace!`: replaces the item list wholesale and reranks. The
+    /// selected item stays selected when the rows it was among answer the
+    /// same query and `items` has it too, so a feed that grows its list in
+    /// batches does not move the user. No token guard here: its caller,
+    /// `EditorHostImpl::picker_replace`, has already gone through
+    /// [`super::session_for_feed`], so the rows answer the current query.
     pub(in crate::editor) fn replace(&mut self, items: Vec<PickerItem>) {
-        self.replace_items(items);
+        let selected = if self.requery_out() {
+            None
+        } else {
+            self.selected_in(&items)
+        };
+        self.replace_items(items, selected);
         self.rows_answer(self.feed_token, self.query.text().to_owned());
     }
 
+    /// The index in `items` of the selected item, known by its display text:
+    /// a script builds a new payload for each list it gives.
+    fn selected_in(&self, items: &[PickerItem]) -> Option<usize> {
+        let selected = self.selected_index()?;
+        Choice::of(&self.items, selected, PickerItem::display).find(items, PickerItem::display)
+    }
+
     /// Replaces the item list wholesale and reranks, with the same
-    /// `pending`-clearing contract as `append`, but always lands on row `0`
-    /// (`rerank`, not `append`'s keep-the-same-item
-    /// `rerank_keeping_selection`): every index the pre-replace `filtered`
-    /// held names a *different* item (or nothing) once `items` is cleared,
-    /// so there is no selection worth trying to preserve. Items are
+    /// `pending`-clearing contract as `append`. Selects the item at index
+    /// `selected` of the new list, or the first row for `None`. Items are
     /// otherwise append-only; this is the only way to drop stale rows: a
     /// plugin driving `picker-replace!` directly, or `source_batch` clearing
     /// a live requery's stale rows on a no-results exit. Also consumes
     /// `take_supersede`: an explicit replace already *is* the swap a live
     /// requery's first batch would otherwise perform, so that later batch
     /// must append, not replace again.
-    fn replace_items(&mut self, items: Vec<PickerItem>) {
+    fn replace_items(&mut self, items: Vec<PickerItem>, selected: Option<usize>) {
         self.items_from_opener = false;
         self.take_supersede();
         self.batch_arrived();
         self.items = items;
         self.forget_rendered();
-        self.rerank();
+        self.rerank_selecting(selected);
     }
 
     /// The attached source's lines since the last drain, and whether it has
@@ -488,7 +489,7 @@ impl PickerSession {
             // nothing (rg exit 1, "no matches") must still drop the previous
             // pattern's rows: `append`'s wholesale-replace-on-first-batch
             // never ran, so `supersedes_rows` is still armed here to say so.
-            self.replace_items(Vec::new());
+            self.replace_items(Vec::new(), None);
         } else {
             return;
         }
@@ -718,8 +719,12 @@ impl PickerSession {
         if visible_rows == 0 {
             return;
         }
+        // A list that got shorter leaves no blank rows below its last one.
+        let scroll = self
+            .scroll
+            .min(self.filtered.len().saturating_sub(visible_rows));
         self.scroll =
-            hume_ui::menu_box::clamp_scroll_to_window(self.selected, self.scroll, visible_rows);
+            hume_ui::menu_box::clamp_scroll_to_window(self.selected, scroll, visible_rows);
         debug_assert!(self.scroll <= self.selected && self.selected < self.scroll + visible_rows);
     }
 
@@ -752,7 +757,7 @@ impl PickerSession {
         self.filtered.len()
     }
 
-    /// Total number of items ever pushed, regardless of the current query.
+    /// Total number of items, regardless of the current query.
     pub(in crate::editor) fn total_len(&self) -> usize {
         self.items.len()
     }
@@ -874,10 +879,9 @@ impl PickerSession {
             .find_map(|(bound, binding)| (*bound == key).then_some(binding))
     }
 
-    /// Rebuilds `filtered` from `items`/`query`: the ranking-only half
-    /// shared by [`rerank`](Self::rerank) and
-    /// [`rerank_keeping_selection`](Self::rerank_keeping_selection); neither
-    /// touches `selected`/`scroll` itself.
+    /// Rebuilds `filtered` from `items`/`query`: the ranking-only half of
+    /// [`rerank_selecting`](Self::rerank_selecting), which sets
+    /// `selected`/`scroll`.
     fn rebuild_filtered(&mut self) {
         // `mode.is_live()` skips the local fuzzy filter at any query,
         // separately from an empty query, which always takes this branch
@@ -914,48 +918,21 @@ impl PickerSession {
         debug_assert!(self.filtered.len() <= self.items.len());
     }
 
-    /// Resets `selected`/`scroll` to `0`, used directly by `rerank`, and by
-    /// `rerank_keeping_selection`'s fallback when the previously selected
-    /// item didn't survive the rebuild: there is no old selection worth
-    /// trying to preserve once the ranking (or the query driving it) has
-    /// changed meaning.
-    fn reset_cursor(&mut self) {
-        self.selected = 0;
-        self.scroll = 0;
-    }
-
-    /// Rebuilds `filtered` and resets the cursor, for an item-list mutation
-    /// under a changed set of items (`replace_items`), where the previous
-    /// `filtered` no longer names anything reliable.
+    /// Rebuilds `filtered` and selects the first row, for a changed query,
+    /// under which the old selection means nothing.
     fn rerank(&mut self) {
-        self.rebuild_filtered();
-        self.reset_cursor();
+        self.rerank_selecting(None);
     }
 
-    /// Rebuilds `filtered` like `rerank`, but tries to keep the selection on
-    /// the same *item* instead of resetting it, for an item-list mutation
-    /// under an unchanged query (`append`), where a source streaming in the
-    /// background must not keep yanking the cursor back to the top row every
-    /// frame. Falls back to row `0`, same as `rerank`, when the previously
-    /// selected item is no longer in `filtered` (e.g. a query already
-    /// excluded it and a later batch still doesn't match it).
-    ///
-    /// Only valid when every index the pre-call `filtered` held still names
-    /// the same item afterward, i.e. `items` was purely appended to, never
-    /// cleared or reordered. `append` is `self`'s only caller and guarantees
-    /// that; a caller that clears `items` first (`replace_items`) uses `rerank`
-    /// instead, since a same-index match there would be coincidental, not a
-    /// real preserved selection.
-    fn rerank_keeping_selection(&mut self) {
-        let selected_item = self.filtered.get(self.selected).copied();
+    /// Rebuilds `filtered` and selects the item at index `item` of `items`.
+    /// Selects the first row for `None`, or when the query excludes that
+    /// item.
+    fn rerank_selecting(&mut self, item: Option<usize>) {
         self.rebuild_filtered();
-        match selected_item.and_then(|item| self.filtered.iter().position(|&idx| idx == item)) {
-            Some(pos) => {
-                self.selected = pos;
-                self.scroll = self.scroll.min(self.selected);
-            }
-            None => self.reset_cursor(),
-        }
+        let position =
+            item.and_then(|item| self.filtered.iter().position(|&idx| idx as usize == item));
+        self.selected = position.unwrap_or(0);
+        self.scroll = self.scroll.min(self.selected);
     }
 }
 

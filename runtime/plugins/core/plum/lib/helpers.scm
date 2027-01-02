@@ -24,15 +24,13 @@
 
 ;;; "user/repo" for each `root`/<user>/<repo>/ holding `marker` — see docs/repos.md's "Plugin discovery".
 (define (plum/two-level-repos root marker)
-  (if (not (file-exists? root))
-      '()
-      (append-map (lambda (user)
-                    (let ((udir (path-join root user)))
-                      (map (lambda (repo) (string-append user "/" repo))
-                           (filter (lambda (repo)
-                                     (file-exists? (path-join udir repo marker)))
-                                   (call! "stdlib/list-subdirs" udir)))))
-                  (call! "stdlib/list-subdirs" root))))
+  (append-map (lambda (user)
+                (let ((udir (path-join root user)))
+                  (map (lambda (repo) (string-append user "/" repo))
+                       (filter (lambda (repo)
+                                 (file-exists? (path-join udir repo marker)))
+                               (call! "stdlib/list-subdirs" udir)))))
+              (call! "stdlib/list-subdirs" root)))
 
 ;; ── Clone and checkout ────────────────────────────────────────────────────────
 

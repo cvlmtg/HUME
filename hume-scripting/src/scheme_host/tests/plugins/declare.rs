@@ -163,8 +163,7 @@ fn declare_plugin_malformed_command_name_errors() {
 
 // ── Absent-path plugins attribute nothing ──────────────────────────────────
 
-/// A plugin absent on disk claims no lazy stub, so `(command-plugin …)` does
-/// not name it for a command it declared.
+/// A plugin absent on disk claims no lazy stub for a command it declared.
 #[test]
 fn declare_plugin_absent_on_disk_attributes_nothing() {
     let mut host = activation_host(&Dirs::none());
@@ -178,10 +177,7 @@ fn declare_plugin_absent_on_disk_attributes_nothing() {
         result.is_ok(),
         "absent-path declare-plugin! must not error; got: {result:?}"
     );
-    let owner = host
-        .eval_source_for_value(r#"(command-plugin "my-cmd")"#, &mut editor_host)
-        .map(|owner| host.read_for_test(&owner));
-    assert_eq!(owner, Ok(ScriptValue::Bool(false)));
+    assert!(editor_host.command_holder("my-cmd").is_none());
 }
 
 // ── Absent plugin logging ──────────────────────────────────────────────────

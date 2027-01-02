@@ -107,12 +107,10 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
         Arity::Exactly(2),
         config!(register_lsp_notification_hook),
     ),
-    HostNative::new("lsp-capabilities", Arity::Exactly(1), lsp_capabilities),
     HostNative::with_parameters("lsp-capability", &LSP_CAPABILITY),
     HostNative::new("lsp-servers", Arity::Exactly(1), lsp_servers),
     HostNative::with_parameters("lsp-route", &LSP_ROUTE),
     HostNative::new("lsp-server-name", Arity::Exactly(1), lsp_server_name),
-    HostNative::new("lsp-server-status", Arity::Exactly(0), lsp_server_status),
     HostNative::new(
         "lsp-server-registered?",
         Arity::Exactly(1),
@@ -478,17 +476,6 @@ fn register_lsp_notification_hook(
     Ok(Value::Unspecified)
 }
 
-/// `(lsp-capabilities server)`: see [`lsp::lsp_capabilities`].
-fn lsp_capabilities(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let server = decode::opaque::<ServerRef>(heap, arguments[0], "server")?;
-    let capabilities = lsp::lsp_capabilities(ctx, &server).map_err(raise)?;
-    Ok(convert::script_value(heap, capabilities))
-}
-
 /// `(lsp-capability server #:feature #f #:method #f)`: see
 /// [`lsp::lsp_capability`].
 fn lsp_capability(
@@ -505,16 +492,6 @@ fn lsp_capability(
     let method = decode::optional_string(heap, or_false(method), "#:method")?;
     let capability = lsp::lsp_capability(ctx, &server, feature, method).map_err(raise)?;
     Ok(convert::script_value(heap, capability))
-}
-
-/// `(lsp-server-status)`: see [`lsp::lsp_server_status`].
-fn lsp_server_status(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    _: &[Value],
-) -> Result<Value, Error> {
-    let status = lsp::lsp_server_status(ctx).map_err(raise)?;
-    Ok(convert::script_value(heap, status))
 }
 
 /// `(lsp-server-registered? name)`: see [`lsp::lsp_server_registered`].

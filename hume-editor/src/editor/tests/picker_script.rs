@@ -1,6 +1,6 @@
 // The script surface for the fuzzy picker:
 // (picker-show! pane items keymap #:prompt "…") / (picker-show-live! pane keymap #:source …) /
-// (picker-push! token items) / (picker-replace! token items) /
+// (picker-replace! token items) /
 // (picker-move! token count) / (picker-close! token).
 // The Rust store/widget/key-handling underneath is covered by
 // `tests/picker.rs`, which builds sessions directly. This file exercises
@@ -405,45 +405,45 @@ fn end_to_end_accept_fires_payload_then_normal_editing_resumes() {
     );
 }
 
-// ── picker-push!: applies on a matching token, #f otherwise ────────────────
+// ── picker-replace!: applies on a matching token, #f otherwise ─────────────
 
 #[test]
-fn picker_push_bang_applies_matching_token_and_rejects_stale_or_no_picker() {
+fn picker_replace_applies_a_matching_token_and_rejects_stale_or_no_picker() {
     let (mut ed, _tmp) = editor_with(
         r#"
         (define tok #f)
         (define-typed-command! "go" "" (lambda (pane)
           (set! tok (picker-show! pane (list (cons "one" "p1")) (test-picker-keys (lambda (x) (log! 'info (text-of x))))))))
-        (define-command! "push-real" "" (lambda ()
-          (log! 'info (text-of (picker-push! tok (list (cons "two" "p2")))))))
-        (define-command! "push-stale" "" (lambda ()
-          (log! 'info (text-of (picker-push! (+ tok 1) (list (cons "three" "p3")))))))
+        (define-command! "feed-real" "" (lambda ()
+          (log! 'info (text-of (picker-replace! tok (list (cons "two" "p2") (cons "three" "p3")))))))
+        (define-command! "feed-stale" "" (lambda ()
+          (log! 'info (text-of (picker-replace! (+ tok 1) (list (cons "four" "p4")))))))
         "#,
     );
     type_cmd(&mut ed, ":go");
     assert_eq!(ed.state.input.picker().unwrap().total_len(), 1);
 
-    call(&mut ed, "push-real");
+    call(&mut ed, "feed-real");
     assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#t");
     assert_eq!(ed.state.input.picker().unwrap().total_len(), 2);
 
-    call(&mut ed, "push-stale");
+    call(&mut ed, "feed-stale");
     assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
     assert_eq!(
         ed.state.input.picker().unwrap().total_len(),
         2,
-        "a stale-token push must not apply"
+        "a stale-token replace must not apply"
     );
 
     ed.feed_key(key_esc());
     ed.settle();
     assert!(ed.state.input.picker().is_none());
 
-    call(&mut ed, "push-real");
+    call(&mut ed, "feed-real");
     assert_eq!(
         ed.state.status_msg.text().unwrap().to_owned(),
         "#f",
-        "pushing after the picker closed must be a silent #f, not an error"
+        "feeding after the picker closed must be a silent #f, not an error"
     );
     assert!(ed.state.input.picker().is_none());
 }
@@ -741,9 +741,9 @@ fn picker_accept_switching_buffers_mid_frame_scrolls_new_buffer_into_view() {
 // ── Direct host-impl call: the `lsp: None` construction arm ────────────────
 
 #[test]
-fn direct_host_impl_open_push_and_close_with_no_lsp_borrow() {
+fn direct_host_impl_open_replace_and_close_with_no_lsp_borrow() {
     use crate::editor::host_impl::EditorHostImpl;
-    use hume_scripting::host::{PickerCommonOpts, PickerFeedMode, PickerOpts, UiWrites};
+    use hume_scripting::host::{PickerCommonOpts, PickerOpts, UiWrites};
 
     let mut ed = editor_from("-[a]>bc\n");
 
@@ -773,13 +773,12 @@ fn direct_host_impl_open_push_and_close_with_no_lsp_borrow() {
 
     let _pane = focused_pane(&ed);
     let mut host = EditorHostImpl::new(&mut ed.state, &mut ed.view);
-    assert!(!host.picker_feed(
+    assert!(!host.picker_replace(
         hume_core::HostToken::mint(),
         vec![(
             "x".to_string(),
             hume_scripting::Rooted::for_test(hume_scripting::ScriptValue::Bool(false))
         )],
-        PickerFeedMode::Append
     ));
     assert_eq!(ed.state.input.picker().unwrap().total_len(), 1);
 
@@ -907,7 +906,7 @@ fn live_picker_keystroke_keeps_previous_rows_until_the_new_search_delivers() {
             #:debounce-ms 100000
             #:source (picker-command-source (lambda (q) (log! 'info (string-append "q=" q)) #f))))))
         (define-command! "seed-row" "" (lambda ()
-          (picker-push! tok (list (cons "one" "p1")))))
+          (picker-replace! tok (list (cons "one" "p1")))))
         "#,
     );
     type_cmd(&mut ed, ":go");
@@ -1070,7 +1069,7 @@ fn live_picker_rows_keep_source_order_regardless_of_query() {
             #:debounce-ms 100000
             #:source (picker-command-source (lambda (q) #f))))))
         (define-command! "seed-rows" "" (lambda ()
-          (picker-push! tok (list (cons "b" "b") (cons "a" "a") (cons "c" "c")))))
+          (picker-replace! tok (list (cons "b" "b") (cons "a" "a") (cons "c" "c")))))
         "#,
     );
     type_cmd(&mut ed, ":go");
@@ -1236,9 +1235,7 @@ fn live_picker_feeds_through_a_superseded_query_token_are_refused() {
             #:debounce-ms 100000
             #:source (lambda (token q) (if #f #f))))))
         (define-command! "seed-row" "" (lambda ()
-          (picker-push! tok (list (cons "one" "p1")))))
-        (define-command! "push-old" "" (lambda ()
-          (log! 'info (text-of (picker-push! tok (list (cons "two" "p2")))))))
+          (picker-replace! tok (list (cons "one" "p1")))))
         (define-command! "replace-old" "" (lambda ()
           (log! 'info (text-of (picker-replace! tok '())))))
         "#,
@@ -1248,24 +1245,18 @@ fn live_picker_feeds_through_a_superseded_query_token_are_refused() {
     ed.feed_key(key('a'));
     ed.settle();
 
-    for command in ["push-old", "replace-old"] {
-        call(&mut ed, command);
-        assert_eq!(
-            ed.state.status_msg.text().unwrap().to_owned(),
-            "#f",
-            "{command}"
-        );
-        let picker = ed.state.input.picker().unwrap();
-        assert_eq!(
-            picker.total_len(),
-            1,
-            "{command}: a feed for a superseded query must not touch the rows"
-        );
-        assert!(
-            picker.is_pending(),
-            "{command}: a refused feed must not settle the session: the current query's answer has not arrived"
-        );
-    }
+    call(&mut ed, "replace-old");
+    assert_eq!(ed.state.status_msg.text().unwrap().to_owned(), "#f");
+    let picker = ed.state.input.picker().unwrap();
+    assert_eq!(
+        picker.total_len(),
+        1,
+        "a feed for a superseded query must not touch the rows"
+    );
+    assert!(
+        picker.is_pending(),
+        "a refused feed must not settle the session: the current query's answer has not arrived"
+    );
 }
 
 #[test]
@@ -1474,8 +1465,6 @@ fn widget_token_builtins_treat_a_false_token_as_stale_not_an_error() {
                (call! "move-right" pane))
              (when (not (drawer-selection #f))
                (call! "move-right" pane))
-             (when (not (picker-push! #f (list (cons "a" "p"))))
-               (call! "move-right" pane))
              (when (not (picker-replace! #f (list (cons "a" "p"))))
                (call! "move-right" pane))
              (when (not (picker-source-spawn! #f "true" (list)))
@@ -1489,9 +1478,9 @@ fn widget_token_builtins_treat_a_false_token_as_stale_not_an_error() {
 
     assert_eq!(
         state(&ed),
-        "abcdefg-[h]>ijklmnop\n",
+        "abcdef-[g]>hijklmnop\n",
         "none of the 9 builtins may raise on a stale/false token, and each \
-         of the 6 that return a value must answer the stale case, not a live one"
+         of the 5 that return a value must answer the stale case, not a live one"
     );
 }
 
@@ -1512,7 +1501,7 @@ fn live_picker_over_a_stale_row(source: &str) -> (Editor, tempfile::TempDir) {
             #:debounce-ms 0
             #:source {source}))))
         (define-command! "seed-row" "" (lambda ()
-          (picker-push! tok (list (cons "stale" "stale")))))
+          (picker-replace! tok (list (cons "stale" "stale")))))
         (define-command! "deliver" "" (lambda ()
           (picker-replace! feed (list (cons "late" "late")))))
         (define-command! "close" "" (lambda () (picker-close! tok)))
@@ -1619,7 +1608,7 @@ fn an_item_key_typed_into_a_pending_picker_waits_for_its_first_rows() {
             (test-picker-keys (lambda (x) (log! 'info (text-of "picked" x))))
             #:pending #t))))
         (define-command! "feed" "" (lambda ()
-          (picker-push! tok (list (cons "one" "p1")))))
+          (picker-replace! tok (list (cons "one" "p1")))))
         "#,
     );
     type_cmd(&mut ed, ":go");

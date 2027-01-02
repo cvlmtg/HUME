@@ -47,7 +47,7 @@ fn status_text_lists_a_running_server_with_root_and_pending_count() {
     );
     assert!(
         text.contains("running"),
-        "must show the lifecycle state, spelled the same as lsp-server-status's 'running: {text:?}"
+        "must show the lifecycle state: {text:?}"
     );
     assert!(
         text.contains("0 in flight"),

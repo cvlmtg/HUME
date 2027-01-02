@@ -24,9 +24,6 @@
 (define (lsp-install/seeded-server? name)
   (if (data-file (lsp-install/data-path "registrations") name) #t #f))
 
-(define (lsp-install/server-names)
-  (data-file-names (lsp-install/data-path "registrations")))
-
 (define lsp-install/language-rows
   (read-data-file (path-join lsp-install/dir "data" "language-servers.scm")))
 

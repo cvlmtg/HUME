@@ -49,15 +49,13 @@ Registrations and lists apply once the code that made them finishes, but `lsp-se
 
 ## Running servers
 
-A **server value** is an opaque value naming one server instance. `lsp-servers`, the `on-lsp-attach` hook and each `lsp-request-all!` result hand one out, and `#:to`, `lsp-server-name`, `lsp-capabilities` and `lsp-stop!` take one.
+A **server value** is an opaque value naming one server instance. `lsp-servers`, the `on-lsp-attach` hook and each `lsp-request-all!` result hand one out, and `#:to`, `lsp-server-name`, `lsp-capability` and `lsp-stop!` take one.
 
 | Call | Effect |
 |------|--------|
 | `lsp-servers` | `(lsp-servers buffer)`{.sig} Every server attached to `buffer`, as server values, running or not, in order |
 | `lsp-server-name` | `(lsp-server-name server)`{.sig} The name `server` was registered under |
-| `lsp-server-status` | `(lsp-server-status)`{.sig} A list with one hashmap per server instance, in any state, with keys `'name`, a string, `'languages`, a list of language names, `'root`, the path of its project root, `'state` (`'starting`, `'running`, `'crashed` or `'dead`) and `'pending`, the number of requests awaiting an answer |
-| `lsp-capabilities` | `(lsp-capabilities server)`{.sig} A JSON handle onto `server`'s `ServerCapabilities`, or `#f` while it is starting or after `lsp-stop!`. A crashed server keeps its last capabilities |
-| `lsp-capability` | `(lsp-capability server #:feature f)`{.sig} `(lsp-capability server #:method m)`{.sig} What `server` advertises for the feature, or for the capability the method needs: `#t`, a JSON handle onto the provider's options (its `"triggerCharacters"`, say), or `#f`, under the same conditions as `lsp-capabilities`. Give one of the two keywords |
+| `lsp-capability` | `(lsp-capability server #:feature f)`{.sig} `(lsp-capability server #:method m)`{.sig} What `server` advertises for the feature, or for the capability the method needs: `#t`, a JSON handle onto the provider's options (its `"triggerCharacters"`, say), or `#f`. Also `#f` while `server` is starting or after `lsp-stop!`; a crashed server keeps its last capabilities. Give one of the two keywords |
 | `lsp-stop!`<br>`lsp-restart!` | `(lsp-stop! target)`{.sig} `(lsp-restart! target)`{.sig} Queue stopping, or stopping then restarting, a server. `target` is a server value (that running server), a buffer or pane value (every server attached to that buffer) or a server-name string (every running copy of it). `lsp-restart!` raises while the file in view is in an [untrusted folder](../writing-plugins/files-and-processes.md#untrusted-folders) |
 | `lsp-show-status!` | `(lsp-show-status! pane)`{.sig} Open the `[lsp-status]` read-only view on `pane` once the call returns, if `pane` is still the one you're looking at; otherwise report an error in `:messages`. `pane` must be the focused pane |
 
@@ -131,7 +129,7 @@ A standard method such as `textDocument/hover` or `textDocument/formatting` is t
 
 `(lsp-route pane #:method "textDocument/hover")` gives the servers such a request would reach, or the reason it would reach none.
 
-To reach one server in particular, such as the one an earlier answer came from, get its value from `(lsp-servers pane)` and pass `#:to server`. `(lsp-server-name server)` gives its name, `(lsp-capabilities server)` its capabilities, and `(lsp-capability server #:feature 'completion)` what it advertises for one feature.
+To reach one server in particular, such as the one an earlier answer came from, get its value from `(lsp-servers pane)` and pass `#:to server`. `(lsp-server-name server)` gives its name, and `(lsp-capability server #:feature 'completion)` what it advertises for one feature.
 
 ### Asking every server
 
@@ -219,7 +217,7 @@ The triggers are removed when the buffer detaches from `server`, and when a chan
 
 ## JSON handles
 
-An `lsp-request!` response, `lsp-capabilities`, a `buffer-diagnostics` entry's `'raw` field, the `on-lsp-notification` hook's params, `on-completion-accept`'s item and `json-parse`'s result are opaque JSON handles, not decoded hashmaps. Read them with these calls instead of `hashmap-ref`/`hashmap?`/`list?`:
+An `lsp-request!` response, `lsp-capability`, a `buffer-diagnostics` entry's `'raw` field, the `on-lsp-notification` hook's params, `on-completion-accept`'s item and `json-parse`'s result are opaque JSON handles, not decoded hashmaps. Read them with these calls instead of `hashmap-ref`/`hashmap?`/`list?`:
 
 | Call | Effect |
 |------|--------|
@@ -230,4 +228,4 @@ An `lsp-request!` response, `lsp-capabilities`, a `buffer-diagnostics` entry's `
 | `json-list` | `(json-list j)`{.sig} The elements of `j`, a JSON array handle, as a list, each converted as `json-ref` would. Raises if `j` isn't an array |
 | `json-array?`<br>`json-object?` | `(json-array? v)`{.sig} `(json-object? v)`{.sig} `#t` if `v` is a JSON handle onto an array/object, `#f` for anything else, including a value that isn't a handle |
 
-Values HUME builds itself, rather than decoding from a server's JSON, are ordinary hashmaps read with `hashmap-ref`: `lsp-request!`'s `err`, `lsp-server-status`, and a `buffer-diagnostics` entry outside its `'raw` field.
+Values HUME builds itself, rather than decoding from a server's JSON, are ordinary hashmaps read with `hashmap-ref`: `lsp-request!`'s `err` and a `buffer-diagnostics` entry outside its `'raw` field.

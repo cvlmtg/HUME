@@ -11,8 +11,7 @@ Any plugin can drive a picker with these editor functions, opening one and pushi
 | `picker-show!` | `(picker-show! pane items keymap [#:prompt text] [#:pending bool] [#:query text] [#:truncate side] [#:render proc] [#:on-close thunk])`{.sig} Open a fuzzy-finder panel over a fixed `items` list of `(display . payload)` pairs. `keymap` is a hashmap from each key the picker answers, a string, to a `(lambda (token) ...)` or a `(lambda (payload token) ...)`. Returns a token, or `#f` when a `#:repeatable` command's `.` answers the picker without opening it. See [Picker keys](#picker-keys) and [Picker options](#picker-options). `pane` must be the focused pane |
 | `picker-show-live!` | `(picker-show-live! pane keymap #:source proc [#:prompt text] [#:query text] [#:debounce-ms ms] [#:truncate side] [#:render proc] [#:on-close thunk])`{.sig} Open a picker whose query runs `proc`, a function of the picker token and the query, on every keystroke, after `ms` milliseconds without typing (default 150). `keymap`, `#:truncate`, `#:render` and `#:on-close` as for `picker-show!`. Returns a token, or `#f` under `.` as `picker-show!` does. See [Picker options](#picker-options). `pane` must be the focused pane |
 | `picker-command-source` | `(picker-command-source argv-for [#:cwd dir] [#:nul bool] [#:ok-exit-codes codes])`{.sig} A `#:source` for `picker-show-live!` that runs the program the procedure `argv-for` returns for the query. See [Picker options](#picker-options) |
-| `picker-push!` | `(picker-push! token items)`{.sig} Append a batch of `(display . payload)` items to an open picker. Returns `#t`, or `#f` for a stale token. A `picker-show-live!` source passes the token it was called with; once the user has typed on, that token stops feeding the picker |
-| `picker-replace!` | `(picker-replace! token items)`{.sig} Replace an open picker's items. Returns `#t`, or `#f` for a stale token |
+| `picker-replace!` | `(picker-replace! token items)`{.sig} Replace an open picker's items with `items`, a list of `(display . payload)` pairs. The selected item stays selected when the new list has one with the same `display`; otherwise, and for the first items of a new query, the first row is selected. Returns `#t`, or `#f` for a stale token. A `picker-show-live!` source passes the token it was called with; once the user has typed on, that token stops feeding the picker |
 | `picker-source-spawn!` | `(picker-source-spawn! token cmd args [#:cwd dir] [#:nul bool] [#:ok-exit-codes codes])`{.sig} Stream a subprocess's stdout lines into an open picker as items. Returns `#t`, or `#f` for a stale token, starting nothing. Raises when the program can't be started. See [Picker options](#picker-options) |
 | `picker-source-stop!` | `(picker-source-stop! token)`{.sig} Kill a picker's still-running spawned source. Returns `#f` for a stale token |
 | `picker-move!` | `(picker-move! token count [#:by step])`{.sig} Move the selection of the picker `token` names by `count` rows, pages or half pages (`step`: `'row`, the default, `'page` or `'half-page`); a negative `count` moves up |
@@ -43,14 +42,14 @@ A key the `keymap` leaves unbound edits the query: a plain character types into 
 
 - `#:prompt` is the label shown before the query (default `""`).
 - `#:query` is the query the picker opens with (default `""`).
-- `#:pending #t` marks the panel as "results still arriving" until the first `picker-push!` or `picker-replace!`.
+- `#:pending #t` marks the panel as "results still arriving" until the first `picker-replace!`.
 - `#:truncate` is `'head` (default) or `'tail`, the end of an over-long row that is cut.
 - `#:render` styles or rewrites each row as it is shown; see [Drawing rows](../../writing-plugins/input.md#drawing-rows).
 - `#:on-close` is a procedure of no arguments, called once when the picker closes.
 
 `picker-show-live!` takes the same keywords but `#:pending`, and:
 
-- `#:source` (required): a procedure called as `(proc token query)`. It fills the picker with `picker-replace!`, `picker-push!` or `picker-source-spawn!`, through the `token` it was given.
+- `#:source` (required): a procedure called as `(proc token query)`. It fills the picker with `picker-replace!` or `picker-source-spawn!`, through the `token` it was given.
 - `#:debounce-ms` (default `150`): how long the user must stop typing before the source is called, in milliseconds.
 - A `#:query` that is not empty runs the source as the picker opens.
 

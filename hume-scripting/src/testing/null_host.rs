@@ -817,12 +817,6 @@ impl LspRegistryReads for EmptyLspHost {
 }
 
 impl LspReads for EmptyLspHost {
-    fn lsp_capabilities(
-        &self,
-        _server: hume_lsp::backend::ServerId,
-    ) -> Option<std::sync::Arc<serde_json::Value>> {
-        None
-    }
     fn lsp_capability(
         &self,
         _server: hume_lsp::backend::ServerId,
@@ -842,9 +836,6 @@ impl LspReads for EmptyLspHost {
         Ok(crate::LspRoute::Unavailable(
             "EmptyLspHost: no servers".to_string(),
         ))
-    }
-    fn lsp_server_status(&self) -> Vec<crate::types::LspServerStatusEntry> {
-        Vec::new()
     }
     fn lsp_position_params(&self, _pane: ShownHandle) -> Result<PositionParams, String> {
         Err("EmptyLspHost: lsp_position_params not available".into())

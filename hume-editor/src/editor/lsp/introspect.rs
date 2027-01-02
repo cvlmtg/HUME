@@ -41,21 +41,6 @@ pub(in crate::editor) fn capability(
     provider_of(lsp, server, query).map(|value| std::sync::Arc::new(value.clone()))
 }
 
-/// `server`'s raw wire capabilities. See `LspClient::capabilities_json`'s
-/// doc comment for why this, not the typed decode, is what
-/// `(lsp-capabilities …)` hands to Scheme. `Arc`-wrapped: this clone is a
-/// refcount bump, not a deep copy of the capabilities blob.
-pub(in crate::editor) fn capabilities(
-    lsp: &LspState,
-    server: ServerId,
-) -> Option<std::sync::Arc<serde_json::Value>> {
-    lsp.instances
-        .get(server)?
-        .client
-        .capabilities_json()
-        .cloned()
-}
-
 /// Every server attached to `bid`, in any state.
 pub(in crate::editor) fn servers(
     state: &EditorState,
@@ -90,29 +75,6 @@ pub(in crate::editor) fn route_servers(
         }
         Err(unavailable) => hume_scripting::LspRoute::Unavailable(unavailable.to_string()),
     })
-}
-
-/// One entry per server instance: `:lsp-status`'s data in
-/// structured form.
-pub(in crate::editor) fn server_status(
-    lsp: &LspState,
-) -> Vec<hume_scripting::LspServerStatusEntry> {
-    sorted_instances(lsp)
-        .into_iter()
-        .map(|i| hume_scripting::LspServerStatusEntry {
-            name: i.name.clone(),
-            languages: lsp
-                .registry
-                .languages_of(&i.name)
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-            root: i.client.root().to_path_buf(),
-            state: i.client.state(),
-            pending: i.client.pending_count(),
-            encoding: i.client.encoding(),
-        })
-        .collect()
 }
 
 /// Every instance, ordered by name then root.
@@ -314,21 +276,22 @@ impl crate::editor::Editor {
     /// stopped.
     pub(in crate::editor) fn lsp_status_text(&self) -> String {
         let lsp = &self.state.lsp;
-        let status = server_status(lsp);
+        let instances = sorted_instances(lsp);
 
         let mut lines = Vec::new();
-        if status.is_empty() {
+        if instances.is_empty() {
             lines.push("No LSP servers running.".to_string());
         }
-        for entry in status {
+        for instance in instances {
+            let client = &instance.client;
             lines.push(format!(
                 "{} [{}] @ {}: {}, {} in flight, encoding: {:?}",
-                entry.name,
-                entry.languages.join(", "),
-                entry.root.display(),
-                entry.state.name(),
-                entry.pending,
-                entry.encoding,
+                instance.name,
+                lsp.registry.languages_of(&instance.name).join(", "),
+                client.root().display(),
+                client.state().name(),
+                client.pending_count(),
+                client.encoding(),
             ));
         }
 

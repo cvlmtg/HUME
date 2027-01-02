@@ -12,10 +12,8 @@
 
 ;;; `name`'s install numbers, oldest first.
 (define (lsp-install/installs name)
-  (let ((dir (lsp-install/server-dir name)))
-    (if (file-exists? dir)
-        (list-sort < (filter-map lsp-install/install-number (dir-entries dir)))
-        '())))
+  (list-sort < (filter-map lsp-install/install-number
+                           (dir-entries (lsp-install/server-dir name)))))
 
 ;;; `(folder . receipt)` for `name`'s newest install with a readable receipt, or #f.
 (define (lsp-install/current-install name)
@@ -70,7 +68,7 @@
            (guard (err (#t (guard (delete-err (#t (log! 'error (string-append "LSP: could not delete the failed install in "
                                                folder ": " (error-text delete-err)))))
                  (remove-dir! folder)
-                 (when (and (file-exists? dir) (null? (dir-entries dir)))
+                 (when (null? (dir-entries dir))
                    (remove-dir! dir)))
                (raise err)))
              (make-dir! folder)

@@ -1,5 +1,5 @@
 // Inlay hints: debounced textDocument/inlayHint on viewport change and on a
-// server's refresh request, composing `lsp-request!`, `lsp-capabilities`,
+// server's refresh request, composing `lsp-request!`, `lsp-capability`,
 // debounce, `set-inlay-hints!`, `on-viewport-changed`, `on-inlay-hints-refresh`,
 // and rendering (not tested here, its own pinned snapshots cover that).
 // Named lsp_inlay_feature.rs because lsp_inlay_hints.rs already covers rendering

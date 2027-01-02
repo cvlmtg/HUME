@@ -416,18 +416,11 @@ fn the_ranked_view_is_asked_for_as_many_items_as_the_script_names() {
 }
 
 #[test]
-fn accepting_and_dismissing_reach_the_host() {
+fn accepting_reaches_the_host() {
     let mut host = editor_host();
     let mut editor = RecordingHost::new();
-    run_on(
-        &mut host,
-        &mut editor,
-        "(completion-accept! 2) (completion-dismiss!)",
-    );
-    assert_eq!(
-        editor.calls,
-        [Call::CompletionAccept(2), Call::CompletionDismiss]
-    );
+    run_on(&mut host, &mut editor, "(completion-accept! 2)");
+    assert_eq!(editor.calls, [Call::CompletionAccept(2)]);
     assert_eq!(
         refusal_on(&mut host, &mut editor, r#"(completion-accept! "x")"#),
         r#"idx: expected a non-negative exact integer "x""#

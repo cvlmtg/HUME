@@ -9,8 +9,8 @@ use crate::editor::input_stack::{menu, picker, prompt};
 use crate::editor::syntax::GrammarLoads;
 use hume_core::{HostToken, NonEmpty, Severity, TruncateEnd};
 use hume_scripting::host::{
-    DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerFeedMode, PickerOpts,
-    PickerSourceOpts, PickerStep, PopupKind, RowDisplay, SetError, UiReads, UiWrites,
+    DrawerItems, FocusedHandle, LivePickerOpts, PickerBinding, PickerOpts, PickerSourceOpts,
+    PickerStep, PopupKind, RowDisplay, SetError, UiReads, UiWrites,
 };
 
 impl<'a> UiReads for EditorHostImpl<'a> {
@@ -235,20 +235,15 @@ impl<'a> UiWrites for EditorHostImpl<'a> {
         picker::open_picker(self.state, self.view, session)
     }
 
-    fn picker_feed(
+    fn picker_replace(
         &mut self,
         token: HostToken,
         items: Vec<(String, hume_scripting::Rooted)>,
-        mode: PickerFeedMode,
     ) -> bool {
         let Some(session) = picker::session_for_feed(self.state, token) else {
             return false;
         };
-        let items = picker::picker_items(items);
-        match mode {
-            PickerFeedMode::Append => session.push(items),
-            PickerFeedMode::Replace => session.replace(items),
-        }
+        session.replace(picker::picker_items(items));
         true
     }
 

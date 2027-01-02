@@ -102,8 +102,8 @@ reaches each of them. `git-runs?` asks `(trust-program? …)`, which answers for
 and for the running code as a program start would. While it answers `#f` the plugin tries
 nothing:
 
-- `ensure-trust!` answers `#f`, without `trust-ask!`, so neither fetch starts and
-  `ref-text` stays as it is;
+- `ensure-trust!` answers `#f`, so neither fetch starts and `ref-text` stays as it is.
+  `trust-ask!` tells the user nothing about a folder they trust;
 - `invalidate-ref!` keeps the cached blob, so the signs stay and an edit still diffs
   against it. The next unrestricted refresh, at the buffer's next enter, refetches;
 - ref completion answers `'()`.

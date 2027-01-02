@@ -194,11 +194,9 @@
   (let ([dir (help/manual-dir)])
     (append-map
       (lambda (folder)
-        (let ([path (path-join dir folder)])
-          (if (dir? path)
-              (map (lambda (file) (string-append folder "/" file))
-                   (filter (lambda (file) (string-suffix? ".md" file)) (dir-entries path)))
-              '())))
+        (map (lambda (file) (string-append folder "/" file))
+             (filter (lambda (file) (string-suffix? ".md" file))
+                     (dir-entries (path-join dir folder)))))
       help/folders)))
 
 ;;; A hashmap from each key the `definitions` of a page name to the `entry`

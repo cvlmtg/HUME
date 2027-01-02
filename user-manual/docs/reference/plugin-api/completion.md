@@ -21,7 +21,6 @@ All answers are ranked together in one menu, each against its source's token, th
 | `set-hook-triggers!` | `(set-hook-triggers! language source chars)`{.sig} Characters that fire the `on-trigger-char` hook, tagged `source`, when typed in a `language` buffer, or in every buffer for `"*"`, for features other than completion such as signature help. Replaces the previous set for that language; `'()` removes it |
 | `completion-top` | `(completion-top n)`{.sig} The top `n` ranked items of the open menu, each a hashmap of `'label`, `'kind`, `'detail` and `'source`, the name of the source that offered it. `'kind` and `'detail` are `#f` for an item with none |
 | `completion-accept!` | `(completion-accept! idx)`{.sig} Accept item `idx` in `completion-top`'s ranked order, firing the `on-completion-accept` hook. Raises when no Insert-mode completion menu is open |
-| `completion-dismiss!` | `(completion-dismiss!)`{.sig} Close the open menu; a no-op if none is open |
 
 ## Built-in sources
 

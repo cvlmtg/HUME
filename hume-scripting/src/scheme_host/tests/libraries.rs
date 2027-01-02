@@ -5,12 +5,7 @@ use super::fs::{FS_NAMES, INSTALL_NAMES};
 use super::*;
 use crate::scheme_host::libraries::{LibraryParts, NativeLibrary, SourceLibrary, SourceText};
 
-const PLATFORM_NAMES: &[&str] = &[
-    "platform-os",
-    "platform-arch",
-    "hume-version",
-    "hume-version>=?",
-];
+const PLATFORM_NAMES: &[&str] = &["platform-os", "platform-arch", "hume-version>=?"];
 
 const PROCESS_NAMES: &[&str] = &[
     "run-capture!",
@@ -29,7 +24,6 @@ const TEXT_NAMES: &[&str] = &[
     "string-fit",
     "string-width",
     "diff-lines",
-    "diff-words",
     "json-parse",
     "json-ref",
     "json-contains?",
@@ -203,25 +197,6 @@ fn the_os_and_the_architecture_are_the_symbols_rust_spells() {
     );
 }
 
-#[test]
-fn the_version_is_a_hashmap_of_the_running_editor() {
-    let mut host = libraries_host();
-    let commit = version::COMMIT.map_or("#f".to_owned(), |sha| format!("{sha:?}"));
-    holds(
-        &mut host,
-        &format!(
-            "(let ((v (hume-version)))
-               (and (= (hashmap-ref v 'major) {})
-                    (= (hashmap-ref v 'minor) {})
-                    (= (hashmap-ref v 'patch) {})
-                    (equal? (hashmap-ref v 'commit) {commit})))",
-            version::MAJOR,
-            version::MINOR,
-            version::PATCH
-        ),
-    );
-}
-
 /// The running version with its last non-zero component lowered by one,
 /// and with its patch raised by one.
 fn neighbours() -> ([u32; 3], [u32; 3]) {
@@ -384,44 +359,6 @@ fn a_line_diff_is_a_list_of_hunks_with_hand_counted_lines() {
                          (= (hashmap-ref new-span 'start-char) 6)
                          (= (hashmap-ref new-span 'end-char) 7)))))"#,
     );
-}
-
-#[test]
-fn a_word_diff_lists_the_changed_words_with_char_offsets_and_texts() {
-    let mut host = libraries_host();
-    holds(
-        &mut host,
-        r#"(let* ((hunks (diff-words "a b c" "a x c"))
-                  (hunk (car hunks)))
-             (and (= (length hunks) 1)
-                  (= (hashmap-ref hunk 'old-start-char) 2)
-                  (= (hashmap-ref hunk 'old-end-char) 3)
-                  (= (hashmap-ref hunk 'new-start-char) 2)
-                  (= (hashmap-ref hunk 'new-end-char) 3)
-                  (string=? (hashmap-ref hunk 'old-text) "b")
-                  (string=? (hashmap-ref hunk 'new-text) "x")))"#,
-    );
-    holds(
-        &mut host,
-        r#"(let ((hunk (car (diff-words "a c" "a b c"))))
-             (and (= (hashmap-ref hunk 'old-start-char) 2)
-                  (= (hashmap-ref hunk 'old-end-char) 2)
-                  (= (hashmap-ref hunk 'new-end-char) 4)
-                  (string=? (hashmap-ref hunk 'old-text) "")
-                  (string=? (hashmap-ref hunk 'new-text) "b ")))"#,
-    );
-    // A pure deletion: the new side is empty.
-    holds(
-        &mut host,
-        r#"(let ((hunk (car (diff-words "a big c" "a c"))))
-             (and (= (hashmap-ref hunk 'old-start-char) 2)
-                  (= (hashmap-ref hunk 'old-end-char) 6)
-                  (= (hashmap-ref hunk 'new-start-char) 2)
-                  (= (hashmap-ref hunk 'new-end-char) 2)
-                  (string=? (hashmap-ref hunk 'old-text) "big ")
-                  (string=? (hashmap-ref hunk 'new-text) "")))"#,
-    );
-    holds(&mut host, r#"(null? (diff-words "a b" "a b"))"#);
 }
 
 #[test]

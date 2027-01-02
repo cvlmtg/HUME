@@ -47,7 +47,6 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::with_parameters("completion-emit!", &COMPLETION_EMIT),
     HostNative::new("completion-top", Arity::Exactly(1), completion_top),
     HostNative::new("completion-accept!", Arity::Exactly(1), completion_accept),
-    HostNative::new("completion-dismiss!", Arity::Exactly(0), completion_dismiss),
     HostNative::new(
         "set-completion-triggers!",
         Arity::Exactly(3),
@@ -177,12 +176,6 @@ fn completion_accept(
 ) -> Result<Value, Error> {
     let idx = decode::non_negative(arguments[0], "idx")?;
     completion::completion_accept(ctx, idx).map_err(raise)?;
-    Ok(Value::Unspecified)
-}
-
-/// `(completion-dismiss!)`: see [`completion::completion_dismiss`].
-fn completion_dismiss(ctx: &mut ScriptCtx<'_>, _: &mut Heap, _: &[Value]) -> Result<Value, Error> {
-    completion::completion_dismiss(ctx).map_err(raise)?;
     Ok(Value::Unspecified)
 }
 

@@ -28,25 +28,23 @@
     (lsp-install/language-names)))
 
 (define (lsp-install/register-installed-servers!)
-  (let ((sdir (lsp-install/servers-dir)))
-    (when (file-exists? sdir)
-      (for-each
-        (lambda (name)
-          (let ((current (lsp-install/current-install name)))
-            (cond
-              ((not current)
-               (log! 'warning (string-append "LSP: interrupted install of " name
-                                          " — run :lsp-install to redo, or :lsp-uninstall")))
-              ((not (lsp-install/seeded-server? name))
-               (log! 'warning (string-append "LSP: orphan server " name
-                                          " — not in the seeded catalog, run :lsp-uninstall to remove")))
-              (else
-               (let ((folder  (car current))
-                     (receipt (cdr current)))
-                 (lsp-install/register-server!
-                   name
-                   (path-join folder (lsp-install/receipt-bin receipt))
-                   (map (lambda (entry) (cons (car entry) (path-join folder (cdr entry))))
-                        (lsp-install/receipt-env-dirs receipt))))))))
-        (call! "stdlib/list-subdirs" sdir))))
+  (for-each
+    (lambda (name)
+      (let ((current (lsp-install/current-install name)))
+        (cond
+          ((not current)
+           (log! 'warning (string-append "LSP: interrupted install of " name
+                                      " — run :lsp-install to redo, or :lsp-uninstall")))
+          ((not (lsp-install/seeded-server? name))
+           (log! 'warning (string-append "LSP: orphan server " name
+                                      " — not in the seeded catalog, run :lsp-uninstall to remove")))
+          (else
+           (let ((folder  (car current))
+                 (receipt (cdr current)))
+             (lsp-install/register-server!
+               name
+               (path-join folder (lsp-install/receipt-bin receipt))
+               (map (lambda (entry) (cons (car entry) (path-join folder (cdr entry))))
+                    (lsp-install/receipt-env-dirs receipt))))))))
+    (call! "stdlib/list-subdirs" (lsp-install/servers-dir)))
   (lsp-install/set-default-lists!))
