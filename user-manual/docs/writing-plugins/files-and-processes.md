@@ -100,7 +100,7 @@ Work you schedule while restricted, with `after!` for example, stays restricted 
 (spawn-async! "curl" (list "-fsSL" "-o" dest "--" url) on-done #:cwd (plugin-dir))
 ```
 
-When you do, pass every path as an absolute path, since a relative path is taken from the program's directory.
+When you do, pass every path as an absolute path, since a relative path is taken from the program's directory. Don't use this to run a program on the project, as `git -C` does: the project's files can still decide what it runs. Check `(trust-program? dir)` for the project's folder first.
 
 The rule also covers `pipe` when your code runs it with `run-command-as-key!`, and a pipe that `repeat-last-action` repeats for your code. Both start in HUME's working directory, so they are refused when it is untrusted. The `|` and `.` the user types are not.
 

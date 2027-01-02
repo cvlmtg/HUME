@@ -10,7 +10,7 @@
 - HUME no longer uses a `runtime/` folder in the directory it is started in. If it reports no runtime directory, set `HUME_RUNTIME`.
 - A relative `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` or `HUME_RUNTIME` is a startup error. Set an absolute path.
 - Language servers, git and plugins run nothing from a folder you haven't trusted. Run `:trust` in each project. See [Trusted Folders](user-manual/docs/trusted-folders.md).
-- A plugin can't start a program in an untrusted working directory. If the program has nothing to do with the project, pass `#:cwd`, for example `(plugin-dir)`.
+- A plugin can't start a program in an untrusted working directory. If the program has nothing to do with the project, start it in a trusted folder instead, for example with `#:cwd (plugin-dir)`.
 - While a file in an untrusted folder is in view, a script's commands, hooks and callbacks can't change global options, language servers, grammars or the working directory. Do it from `init.scm` or the top level of a plugin, or check `(trust-code?)` first. See [Untrusted folders](user-manual/docs/writing-plugins/files-and-processes.md#untrusted-folders).
 - A file with no project root, outside the working directory, gets its own folder as the language server's workspace.
 - `core:markdown` needs the new `core:paths` plugin to follow links to files and web addresses, and to complete their paths. Add `(load-plugin! "core:paths")` to your `init.scm`.
