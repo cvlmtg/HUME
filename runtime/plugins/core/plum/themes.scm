@@ -72,7 +72,7 @@
       (let ((shippers (map car (filter (lambda (other) (member name (cdr other))) others)))
             (installed (plum/theme-file (plum/themes-dir) name)))
         (cond
-          ((null? shippers) (remove-file! installed))
+          ((null? shippers) (plum/delete-if-present! installed))
           ((not (and (file-exists? installed)
                      (let ((text (plum/theme-text (plum/themes-dir) name)))
                        (find

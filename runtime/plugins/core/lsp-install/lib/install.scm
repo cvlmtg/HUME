@@ -12,14 +12,13 @@
   (let ((archive (path-join dir asset)))
     (call! "stdlib/download!" url archive)
     (lsp-install/verify-sha256! archive sha)
-    (if (eq? fmt 'raw)
-        (lsp-install/mark-executable! (list archive))
-        (begin
-          (cond
-            ((eq? fmt 'gz) (lsp-install/unpack-gz! archive (path-join dir bin)))
-            (else (lsp-install/mark-executable!
-                    (call! "stdlib/extract-archive!" (symbol->string fmt) archive dir))))
-          (remove-file! archive)))
+    (case fmt
+      ((raw) (lsp-install/mark-executable! (list archive)))
+      ((gz) (lsp-install/unpack-gz! archive (path-join dir bin)))
+      (else
+       (lsp-install/mark-executable!
+         (call! "stdlib/extract-archive!" (symbol->string fmt) archive dir))
+       (delete-file archive)))
     (unless (file-exists? (path-join dir bin))
       (error (string-append "lsp-install/install-download!: " name
                             ": expected binary not found after unpack: " bin)))

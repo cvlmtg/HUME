@@ -406,7 +406,6 @@ pub(in crate::scheme_host::tests) const CALLS: &[(&str, &str)] = &[
     ("file?", "(file? \"gate-file\")"),
     ("symlink?", "(symlink? \"gate-file\")"),
     ("make-dir!", "(make-dir! \"gate-made\")"),
-    ("remove-file!", "(remove-file! \"gate-gone\")"),
     ("rename-file!", "(rename-file! \"gate-from\" \"gate-to\")"),
     ("read-file", "(read-file \"gate-file\")"),
     ("write-file!", "(write-file! \"gate-written\" \"gate\")"),

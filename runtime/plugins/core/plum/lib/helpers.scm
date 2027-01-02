@@ -16,6 +16,10 @@
   (guard (err (#t (log! 'error (plum/msg what " failed: " (error-text err)))))
     (thunk)))
 
+;;; Deletes the file at `path`, if there is one.
+(define (plum/delete-if-present! path)
+  (when (file-exists? path) (delete-file path)))
+
 ;; ── Two-level repo discovery ──────────────────────────────────────────────────
 
 ;;; "user/repo" for each `root`/<user>/<repo>/ holding `marker` — see docs/repos.md's "Plugin discovery".

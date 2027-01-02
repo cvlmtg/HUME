@@ -444,6 +444,25 @@ fn remove_theme_deletes_copies_and_clone() {
     );
 }
 
+/// A theme file the user deleted by hand doesn't stop the removal.
+#[test]
+fn remove_theme_whose_copy_is_missing_deletes_the_clone() {
+    let (data_tmp, _origin_tmp, _origin) =
+        installed_fixture(&[("themes/acme_dark.toml", THEME_TOML)]);
+    let data_dir = canonical_data_dir(data_tmp.path());
+    std::fs::remove_file(data_dir.join("themes/acme_dark.toml")).unwrap();
+
+    let mut ed = plum_editor(data_tmp.path());
+    type_cmd(&mut ed, ":plum-remove-theme acme/theme.hume");
+
+    assert!(!data_dir.join("themes/sources/acme/theme.hume").exists());
+    let status = ed.state.status_msg.text().unwrap_or_default();
+    assert!(
+        status.contains("removed acme/theme.hume: acme_dark"),
+        "{status:?}"
+    );
+}
+
 /// Tab on `:plum-remove-theme`'s argument completes against installed theme
 /// repo slugs.
 #[test]

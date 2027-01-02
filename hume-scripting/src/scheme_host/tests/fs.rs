@@ -34,7 +34,6 @@ pub(super) const FS_NAMES: &[&str] = &[
     "dir-entries",
     "make-dir!",
     "remove-dir!",
-    "remove-file!",
     "rename-file!",
     "read-file",
     "write-file!",
@@ -799,7 +798,7 @@ fn directories_and_files_are_made_replaced_moved_and_removed() {
     run_on(
         &mut host,
         &mut editor,
-        "(remove-file! \"x/g\") (remove-file! \"x/g\") (remove-dir! \"x\") (remove-dir! \"x\")",
+        "(remove-dir! \"x\") (remove-dir! \"x\")",
     );
     assert!(!tmp.path().join("x").exists());
 }

@@ -67,7 +67,6 @@ A path given to any of these calls is taken as written, and a relative path is t
 | `symlink?` | `(symlink? path)`{.sig} `#t` if `path` itself is a symbolic link |
 | `read-file` | `(read-file path)`{.sig} The whole text of the file at `path` |
 | `write-file!` | `(write-file! path text)`{.sig} Create the file at `path` with `text`, or replace its content |
-| `remove-file!` | `(remove-file! path)`{.sig} Delete the file at `path`. A missing file is no error, where `delete-file` raises |
 | `rename-file!` | `(rename-file! from to)`{.sig} Rename or move `from` to `to`, as the operating system does |
 
 ### Paths

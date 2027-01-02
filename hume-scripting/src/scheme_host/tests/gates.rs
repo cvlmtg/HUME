@@ -234,7 +234,6 @@ const OUTSIDE: &[&str] = &[
     "register-grammar!",
     "register-lsp-server!",
     "remove-dir!",
-    "remove-file!",
     "rename-file!",
     "replace-dir!",
     "run-capture!",

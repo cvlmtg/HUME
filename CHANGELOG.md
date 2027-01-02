@@ -18,6 +18,7 @@
 - In Markdown, a link that starts with `/` is read from the project's root, as on GitHub, instead of the root of your disk. Make a link such as `/home/me/notes/a.md` relative.
 - `stdlib/open-externally!` refuses a URL other than an `http`, `https` or `mailto` one. Open other kinds with `spawn-async!`.
 - `stdlib/git-toplevel` is removed. Use `(repository-root (cwd))`, in the `session-root` line of your `init.scm` too.
+- `remove-file!` is removed. Use the standard `delete-file`, which raises when the file is missing.
 
 ### Installation
 - Install with winget on Windows: `winget install cvlmtg.HUME`.

@@ -37,7 +37,7 @@
     (make-dir! (plum/grammar-staging-dir))
     (dynamic-wind (lambda () #t)
                   (lambda () (body path))
-                  (lambda () (remove-file! path)))))
+                  (lambda () (plum/delete-if-present! path)))))
 
 ;; ── Index ─────────────────────────────────────────────────────────────────────
 ;; See docs/grammars.md's "Grammar source".
@@ -315,5 +315,5 @@
         (lambda (path)
           (if (dir? path)
               (remove-dir! path)
-              (remove-file! path)))
+              (delete-file path)))
         #:none "no grammar files to remove"))))

@@ -4,7 +4,7 @@
 
 Each helper is a [script function](../writing-plugins/commands.md#script-functions) reached through `call!`, never a plain Scheme procedure. A script function may take an optional argument by position, where an editor function takes a keyword. Each signature shows which.
 
-For lists, strings and files, use the procedures every script already has: [SRFI 1](https://srfi.schemers.org/srfi-1/srfi-1.html)'s `find` and `concatenate`, [SRFI 152](https://srfi.schemers.org/srfi-152/srfi-152.html)'s string procedures, and the [filesystem calls](plugin-api/files-and-processes.md#filesystem-directories) `write-file!`, `remove-dir!`, `remove-file!`, `dir-entries` and `path-absolute?`.
+For lists, strings and files, use the procedures every script already has: [SRFI 1](https://srfi.schemers.org/srfi-1/srfi-1.html)'s `find` and `concatenate`, [SRFI 152](https://srfi.schemers.org/srfi-152/srfi-152.html)'s string procedures, and the [filesystem calls](plugin-api/files-and-processes.md#filesystem-directories) `write-file!`, `remove-dir!`, `dir-entries` and `path-absolute?`.
 
 ## Setup
 

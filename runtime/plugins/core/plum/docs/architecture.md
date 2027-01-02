@@ -29,6 +29,7 @@ source.
 | `plum/install-repo!` | The plugin and theme install (see [`repos.md`](repos.md#pinned-plugins)) |
 | `plum/git-sync!` | The checkout behind both install and update (see [`repos.md`](repos.md#pinned-plugins)) |
 | `plum/batch-run!` | Runs a command's items one by one, collecting failures rather than aborting (see below) |
+| `plum/delete-if-present!` | Deletes a file that may be missing, such as a download that failed |
 | `plum/two-level-repos` | The `<root>/<user>/<repo>/` walk behind plugin and theme-repo discovery |
 
 `plum/batch-run!` logs a summary built with its `verb` argument, then each failure, or the
@@ -40,8 +41,8 @@ Its keyword arguments:
 - `#:progress` labels the line printed as each item starts (see [Output model](#output-model)).
 
 Directory listing, downloads, digests and archive extraction come from `core:stdlib`
-through `call!`. Filesystem cleanup calls `(hume fs)`'s `remove-dir!` and `remove-file!`
-directly, and list search uses SRFI 1.
+through `call!`. Filesystem cleanup calls `(hume fs)`'s `remove-dir!` and the
+standard `delete-file` directly, and list search uses SRFI 1.
 
 ## Path safety
 

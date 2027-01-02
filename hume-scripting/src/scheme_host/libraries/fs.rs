@@ -65,7 +65,6 @@ pub(in crate::scheme_host) const NATIVES: &[HostNative] = &[
     HostNative::new("dir-entries", Arity::Exactly(1), dir_entries_native),
     HostNative::new("make-dir!", Arity::Exactly(1), make_dir),
     HostNative::new("remove-dir!", Arity::Exactly(1), remove_dir),
-    HostNative::new("remove-file!", Arity::Exactly(1), remove_file),
     HostNative::new("rename-file!", Arity::Exactly(2), rename_file),
     HostNative::new("read-file", Arity::Exactly(1), read_file),
     HostNative::new("write-file!", Arity::Exactly(2), write_file),
@@ -298,20 +297,6 @@ fn remove_dir(
             let shown = convert::string(heap, dir.display().to_string());
             Error::file(e.to_string(), [shown])
         })?;
-    Ok(Value::Unspecified)
-}
-
-/// `(remove-file! path)`: deletes the file, a missing one included.
-fn remove_file(
-    ctx: &mut ScriptCtx<'_>,
-    heap: &mut Heap,
-    arguments: &[Value],
-) -> Result<Value, Error> {
-    let path = ctx.path_arg(heap, arguments[0], "path")?;
-    let permit = ctx.permit_outside("remove-file!").map_err(raise)?;
-    permit
-        .remove_file_if_present(&path)
-        .map_err(|e| file_error(&path, &e))?;
     Ok(Value::Unspecified)
 }
 

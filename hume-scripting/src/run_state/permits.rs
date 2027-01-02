@@ -92,11 +92,6 @@ impl OutsidePermit {
         std::fs::create_dir_all(dir)
     }
 
-    /// Deletes the file `path`, a missing one included.
-    pub(crate) fn remove_file_if_present(&self, path: &Path) -> io::Result<()> {
-        hume_platform::io::removed_or_absent(std::fs::remove_file(path))
-    }
-
     /// Deletes the directory tree at `dir`, a missing one included.
     pub(crate) fn remove_dir_tree_if_present(&self, dir: &Path) -> io::Result<()> {
         hume_platform::io::removed_or_absent(std::fs::remove_dir_all(dir))
