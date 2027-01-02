@@ -1,5 +1,6 @@
 //! Unix-only tests, gated once at the `mod unix;` declaration in the
-//! parent: symlinks, directory permissions and root-anchored paths.
+//! parent: symlinks, directory permissions, root-anchored paths and a `..`
+//! after a missing folder.
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
@@ -180,6 +181,19 @@ fn symlinks_answer_as_the_link_and_as_what_it_points_at() {
             );
         }
     }
+}
+
+/// Windows drops `missing/..` by name and finds `repo`.
+#[test]
+fn repository_root_is_false_past_a_missing_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join("repo/.git")).unwrap();
+    let (mut host, mut editor) = (fs_host(), site(&tmp));
+    holds_on(
+        &mut host,
+        &mut editor,
+        "(eq? (repository-root \"missing/../repo\") #f)",
+    );
 }
 
 #[test]

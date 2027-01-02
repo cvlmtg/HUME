@@ -607,10 +607,11 @@ fn repository_root_is_the_nearest_folder_above_that_holds_a_repository() {
             "{path}"
         );
     }
-    for path in ["plain", "missing/../repo"] {
-        let source = format!("(eq? (repository-root \"{path}\") #f)");
-        holds_on(&mut host, &mut editor, &source);
-    }
+    holds_on(
+        &mut host,
+        &mut editor,
+        "(eq? (repository-root \"plain\") #f)",
+    );
 }
 
 /// What `(read-data-file path)` gives for a file holding `contents`, as
